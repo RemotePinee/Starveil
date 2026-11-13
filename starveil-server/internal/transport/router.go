@@ -1,0 +1,41 @@
+package transport
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+)
+
+// Readiness 是就绪检查：返回 nil 表示可接流量。
+type Readiness func(ctx context.Context) error
+
+// NewRouter 组装 mux：健康检查 + API 分发。
+//
+// 这里只放"与业务无关"的入口；具体 action 由 cmd/api 装配 Dispatcher 时注入。
+func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness) *http.ServeMux {
+	mux := http.NewServeMux()
+
+	// 存活探针：只要进程能处理请求就返回 200，不碰 DB。
+	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	// 就绪探针：依赖未接好时返回 503，让网关把流量摘走。
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if ready != nil {
+			if err := ready(r.Context()); err != nil {
+				logger.Warn("not ready", slog.String("err", err.Error()))
+				Fail(w, 9500)
+				return
+			}
+		}
+		OK(w, map[string]string{"status": "ok"})
+	})
+
+	if dispatcher != nil {
+		// 前缀必须与客户端写死的入口一致，见 APIPrefix。
+		mux.Handle(APIPrefix, dispatcher)
+	}
+	return mux
+}

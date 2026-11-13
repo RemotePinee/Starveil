@@ -1,0 +1,124 @@
+// Command api 是 Starveil 后端的 HTTP 入口。
+//
+// 只做装配：读配置 → 建 logger → 连库 → 注册 handler → 起服务 → 优雅退出。
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/platform/config"
+	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/service"
+	"github.com/RemotePinee/starveil-server/internal/transport"
+	"github.com/RemotePinee/starveil-server/internal/transport/handlers"
+)
+
+// shutdownGrace 是收到信号后留给在途请求的时间。
+const shutdownGrace = 15 * time.Second
+
+func main() {
+	if err := run(); err != nil {
+		// 启动期失败只写 stderr：此时 logger 可能还没建好。
+		_, _ = os.Stderr.WriteString("startup failed: " + err.Error() + "\n")
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	logger := applog.New(cfg.LogLevel)
+	slog.SetDefault(logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := openDB(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	if db != nil {
+		defer func() { _ = db.Close() }()
+	}
+
+	srv := newServer(cfg, logger, db)
+	logger.Info("http listening", slog.String("addr", cfg.Addr), slog.Bool("db", db != nil))
+	return serve(ctx, srv, logger)
+}
+
+// serve 起监听并等待退出信号，负责优雅关闭。
+func serve(ctx context.Context, srv *http.Server, logger *slog.Logger) error {
+	errCh := make(chan error, 1)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+
+	logger.Info("shutdown 开始")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	logger.Info("shutdown 完成")
+	return nil
+}
+
+// openDB 在配了 DSN 时连库；dev 下允许不连（只跑健康检查与路由）。
+func openDB(ctx context.Context, cfg config.Config, logger *slog.Logger) (*mysql.DB, error) {
+	if cfg.DBDSN == "" {
+		logger.Warn("未配置 DB_DSN：业务接口不会注册")
+		return nil, nil
+	}
+	db, err := mysql.Open(ctx, cfg.DBDSN)
+	if err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+// newServer 装配 handler 与超时；不在这里做任何 IO。
+func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) *http.Server {
+	dispatcher := transport.NewDispatcher()
+	var ready transport.Readiness
+	if db != nil {
+		ready = db.Ping
+		handlers.NewVod(service.NewVodService(mysql.NewVodRepo(db))).Register(dispatcher)
+	}
+
+	handler := transport.Chain(
+		transport.NewRouter(logger, dispatcher, ready),
+		transport.RequestID,
+		transport.AccessLog(logger),
+		transport.Recover(logger),
+		transport.SecurityHeaders,
+		transport.BodyLimit(cfg.MaxBodyBytes),
+		transport.Timeout(cfg.RequestTimeout),
+	)
+
+	return &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+		ReadTimeout:       cfg.ReadTimeout,
+		WriteTimeout:      cfg.WriteTimeout,
+		IdleTimeout:       cfg.IdleTimeout,
+	}
+}

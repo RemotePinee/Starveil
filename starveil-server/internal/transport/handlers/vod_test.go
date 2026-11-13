@@ -1,0 +1,135 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/vod"
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/service"
+	"github.com/RemotePinee/starveil-server/internal/transport"
+)
+
+// fakeReader 记录收到的过滤条件，返回固定数据。
+type fakeReader struct {
+	listFilter vod.Filter
+	items      []vod.Item
+	total      int
+	detail     vod.Detail
+	err        error
+}
+
+func (f *fakeReader) List(_ context.Context, filter vod.Filter) ([]vod.Item, int, error) {
+	f.listFilter = filter
+	if f.err != nil {
+		return nil, 0, f.err
+	}
+	return f.items, f.total, nil
+}
+
+func (f *fakeReader) Detail(_ context.Context, _ int, _ int) (vod.Detail, error) {
+	if f.err != nil {
+		return vod.Detail{}, f.err
+	}
+	return f.detail, nil
+}
+
+func (f *fakeReader) Categories(context.Context) ([]vod.Category, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return []vod.Category{{ID: 3, Name: "短剧"}, {ID: 4, Name: "电影", ParentID: 3}}, nil
+}
+
+func newTestServer(t *testing.T, reader *fakeReader) http.Handler {
+	t.Helper()
+	d := transport.NewDispatcher()
+	NewVod(service.NewVodService(reader)).Register(d)
+	return d
+}
+
+func decode(t *testing.T, rec *httptest.ResponseRecorder) transport.Envelope {
+	t.Helper()
+	var env transport.Envelope
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatalf("响应不是 JSON: %v (%s)", err, rec.Body.String())
+	}
+	return env
+}
+
+func TestListMapsQueryAndPageShape(t *testing.T) {
+	reader := &fakeReader{
+		items: []vod.Item{{ID: 7, Name: "谷雨", CategoryID: 3, Category: "短剧"}},
+		total: 42,
+	}
+	srv := newTestServer(t, reader)
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/icciu_api.php/v1.vod?type=3&page=2&limit=10&wd=%E8%B0%B7&by=hits&type_ids=25,26,abc", nil))
+
+	env := decode(t, rec)
+	if env.Code != int(200) {
+		t.Fatalf("code 应为 200，实际 %d（msg=%s）", env.Code, env.Msg)
+	}
+	data, _ := json.Marshal(env.Data)
+	var page struct {
+		Total int `json:"total"`
+		Page  int `json:"page"`
+		Limit int `json:"limit"`
+		List  []struct {
+			ID       int    `json:"vod_id"`
+			Name     string `json:"vod_name"`
+			TypeName string `json:"type_name"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(data, &page); err != nil {
+		t.Fatalf("分页壳字段不符: %v (%s)", err, data)
+	}
+	if page.Total != 42 || page.Page != 2 || page.Limit != 10 || len(page.List) != 1 {
+		t.Fatalf("分页字段不符: %+v", page)
+	}
+	if page.List[0].ID != 7 || page.List[0].TypeName != "短剧" {
+		t.Fatalf("条目字段不符: %+v", page.List[0])
+	}
+
+	// 过滤条件要按契约落到 domain.Filter 上。
+	got := reader.listFilter
+	if got.CategoryID != 3 || got.Keyword != "谷" || got.Order != vod.OrderHits {
+		t.Fatalf("过滤条件映射不符: %+v", got)
+	}
+	if len(got.TypeIDs) != 2 || got.TypeIDs[0] != 25 || got.TypeIDs[1] != 26 {
+		t.Fatalf("type_ids 解析不符: %+v", got.TypeIDs)
+	}
+}
+
+func TestDetailNotFound(t *testing.T) {
+	srv := newTestServer(t, &fakeReader{err: mysql.ErrNotFound})
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail?vod_id=9", nil))
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("找不到详情应回 404，实际 %d", rec.Code)
+	}
+	if env := decode(t, rec); env.Code != 404 || env.Data != nil {
+		t.Fatalf("错误壳不符: %+v", env)
+	}
+}
+
+func TestTypesReturnsList(t *testing.T) {
+	srv := newTestServer(t, &fakeReader{})
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/types", nil))
+
+	env := decode(t, rec)
+	data, _ := json.Marshal(env.Data)
+	want := `{"list":[{"type_id":3,"type_name":"短剧"},{"type_id":4,"type_name":"电影"}]}`
+	if string(data) != want {
+		t.Fatalf("分类响应不符:\n got=%s\nwant=%s", data, want)
+	}
+}

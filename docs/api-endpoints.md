@@ -1,0 +1,158 @@
+# 客户端接口全量清单（后端开发基线）
+
+> 来源：`core/network/src/main/kotlin/com/starveil/core/network/` 下 12 个 Retrofit 接口，逐条对过签名。
+> 共 **61 个端点**（`ApiPaths` 54 个常量，部分路径 GET/POST 复用）。
+> 这是重写后端时唯一要满足的契约面；客户端不改，路径与响应壳不变。
+
+---
+
+## 0. 通用约定
+
+| 项 | 值 |
+|---|---|
+| 前缀 | `https://{host}/icciu_api.php/`（`ApiPaths.PREFIX`）；弹幕走 `https://{host}/api.php/`（另一套） |
+| 路径形态 | `v1.<domain>/<action>`，方法名大小写不敏感，后端按 action 前缀反射分发 `get*/post*/delete*` |
+| 响应壳 | `{ code: Int, msg: String, data: T? }`，`code == 200` 为成功；业务码沿用旧值（401 未登录、403 禁登、900x 参数/风控） |
+| 签名 | 每个请求带 `apikey` / `keytime`（`ApiSignatureInterceptor`）——**后端不校验，客户端仍发，勿当安全机制** |
+| 登录态 | Cookie（`Set-Cookie` 7 个），核心是 `user_check = md5(user_random-user_name-user_id-)`；无 Bearer |
+| 分页 | `page` 从 1 起；`limit` 各接口上限不同（见备注） |
+| 编码 | 表单 `application/x-www-form-urlencoded`；上传 multipart 字段名固定 `file` |
+
+---
+
+## 1. 启动与首页（7）
+
+| 方法 | 路径 | 参数 | 响应 | 后端来源 |
+|---|---|---|---|---|
+| GET | `v1.main/startup` | – | `StartupDto` | 插件（含 mac_type 分类树） |
+| GET | `v1.main/banner` | `type_id` | `HomeBannerListDto` | `cuican_banner` |
+| GET | `v1.main/category` | `need_vod` | `HomeBlockListDto` | `cuican_block` + `mac_vod` |
+| GET | `v1.main/links` | – | `HomeLinkListDto` | `cuican_link` + `mac_vod` |
+| GET | `v1.main/featured` | `type_id` | `HomeSpotlightDto`（单对象） | `cuican_card` + `mac_vod` |
+| GET | `v1.main/hot` | `type_id` | `HomeSpotlightDto` | 同上 |
+| GET | `v1.main/guess` | `type_id` | `HomeSpotlightDto` | 同上 |
+
+## 2. 影片 / 分类 / 搜索 / 榜单 / 进度（11）
+
+| 方法 | 路径 | 参数 | 响应 | 备注 |
+|---|---|---|---|---|
+| GET | `v1.vod` | `type`,`page`,`limit`,`class`,`area`,`year`,`lang`,`by`,`type_ids` | `PageDto<VodDto>` | 同时承担列表/筛选/搜索；`type_ids` 是逗号串 |
+| GET | `v1.vod`（搜索） | `wd`,`page`,`limit`,`type?` | `PageDto<VodDto>` | 同路由，多 `wd` |
+| GET | `v1.vod/detail` | `vod_id`,`rel_limit` | `VodDto` | 含三层播放列表 |
+| GET | `v1.vod/types` | – | `VodTypeListDto` | mac_type |
+| GET | `v1.vod/vodphb` | `order_by`,`type`,`page`,`limit` | `RankBoardDto` | `order_by` 带方向空格；无 total |
+| GET | `v1.vod/vodPhbAll` | – | `RankCatalogDto` | `{zhui, list}` 两组 |
+| GET | `v1.vod/videoProgress` | `vod_id` | `VideoProgressDto` | 需登录；未看过回 0 |
+| POST | `v1.vod/videoProgress` | `vod_id`,`source_index`,`episode_index`,`progress`,`vod_name`,`vod_pic` | `String` | 落 `cuican_vlog` |
+| GET | `v1.user/checkVodTrySee` | `id`,`nid`,`mid` | `TrySeeDto` | 试看判定 |
+| GET | `v1.user/videoProgressList` | – | `VideoProgressListDto` | 最近 10 条 |
+| POST | `v1.user/viewSeconds` | `view_seconds` | `ScoreDto` | **增量**秒数，不是累计 |
+
+## 3. 鉴权 / 用户 / 收藏（13）
+
+| 方法 | 路径 | 参数 | 响应 | 备注 |
+|---|---|---|---|---|
+| POST | `v1.auth/login` | `user_name`,`user_pwd` | `JsonElement` | 成功下发 7 个 cookie |
+| POST | `v1.auth/register` | `user_name`,`user_pwd`,`user_pwd2`,`uid`,`code` | `JsonElement` | 注册≠登录 |
+| GET | `v1.auth/registerSms` | `to`,`ac=phone` | `String` | |
+| GET | `v1.auth/findpass` | `to`,`user_pwd`,`user_pwd2`,`code`,`ac`,`type=2` | `String` | **GET 带密码**（历史契约） |
+| GET | `v1.auth/findpasssms` | `to`,`ac=phone` | `String` | 与注册短信不同路径 |
+| POST | `v1.auth/deviceLogin` | `device_token`,`device_name`,`recovery` | `DeviceLoginDto` | 首调建号；恢复会换 token |
+| GET | `v1.user/detail` | – | `UserInfoDto` | 未登录 403 |
+| POST | `v1.user/index` | `user_nick_name` | `JsonElement` | 白名单字段 |
+| GET | `v1.user/favs` | `page`,`limit`,`ulog_type=2` | `PageDto<FavoriteDto>` | |
+| POST | `v1.user/ulog` | `id`,`mid=1`,`type=2` | `String` | 加收藏 |
+| DELETE | `v1.user/ulog` | `ids`,`type=2` | `String` | `ids` 是影片 id 逗号串 |
+| POST | `v1.upload/user` | multipart `file` | `AvatarDto` | 头像，落 `user_portrait` |
+| POST | `v1.user/sign` | – | `ScoreDto` | 签到（GET 查状态） |
+
+## 4. 积分 / 任务 / 分享（6）
+
+| 方法 | 路径 | 参数 | 响应 |
+|---|---|---|---|
+| GET | `v1.user/sign` | – | `SignStateDto` |
+| GET | `v1.user/task` | – | `PointsTaskListDto` |
+| POST | `v1.user/task` | `key`（目前只认 `watch`） | `ScoreDto` |
+| GET | `v1.user/shareInfo` | – | `ShareInfoDto` |
+| POST | `v1.user/shareScore` | – | `ScoreDto` |
+| POST | `v1.user/shareScore`(同) | – | 每日首次有效 |
+
+## 5. 会员 / 订单 / 支付 / 提现 / 卡密（10）
+
+| 方法 | 路径 | 参数 | 响应 | 备注 |
+|---|---|---|---|---|
+| GET | `v1.user/groups` | – | `MemberGroupCatalogDto` | `list` 是「组 id → 组」对象；VIP 组键 `"3"` |
+| POST | `v1.user/order` | `price`,`payment` | `OrderDto` | `price` 单位元 |
+| GET | `v1.user/order` | `order_code` | `OrderStatusDto` | 同路径不同动词 |
+| POST | `v1.user/group` | `long`,`group_id`,`order_code` | `GroupUpgradeDto` | 订单已支付后才可调，服务端幂等 |
+| GET | `v1.user/payTip` | – | `PayTipDto` | 提示文案在 `msg` |
+| GET | `v1.user/goldTip` | – | `GoldTipDto` | 最低提现额在 `msg` |
+| POST | `v1.user/goldWithdrawApply` | `num`,`type`,`account`,`realname`,`qrcode?` | `WithdrawApplyResultDto` | 只表示已提交 |
+| POST | `v1.upload/withdraw` | multipart `file` | `AvatarDto` | 收款码 |
+| POST | `v1.user/buy` | `card_pwd` | `BuyCardResultDto` | 卡密 |
+| POST | `v1.user/buypopedom` | `type=4`,`id`,`sid`,`nid`,`mid=1`,`pay_type=1` | `String` | 单集购买 |
+| GET | `v1.user/pay` | （H5 支付页，系统浏览器打开） | HTML | 不在 Retrofit 里 |
+
+## 6. 广告（3 + 1 服务端回调）
+
+| 方法 | 路径 | 参数 | 响应 |
+|---|---|---|---|
+| POST | `v1.ad/session` | `vod_id`,`episode_number` | `AdSessionDto`（`token/seconds/video_url`） |
+| POST | `v1.ad/progress` | `token`,`position` | `AdProgressDto` |
+| POST | `v1.ad/complete` | `token` | `AdCompleteDto`（`unlocked=1` 才算解锁） |
+| GET/POST | `v1.ad/ssv` | 广告平台服务端回调 | 纯文本 `ok` |
+
+## 7. 运营内容（9）
+
+| 方法 | 路径 | 参数 | 响应 | 备注 |
+|---|---|---|---|---|
+| GET | `v1.topic/topicList` | – | `PageDto<TopicDto>` | |
+| GET | `v1.topic/topicDetail` | `topic_id` | `TopicDetailDto` | |
+| GET | `v1.zhibo` | `page`,`limit`,`group` | `LivePageDto` | `limit` 上限 60 |
+| GET | `v1.comment` | `vod_id`,`page`,`limit` | `CommentListDto` | `limit` 夹 1..60 |
+| POST | `v1.comment` | `vod_id`,`content` | `Unit` | 未登录 401 |
+| POST | `v1.gbook` | `content` | `String` | ≤300 字，60 秒冷却 |
+| GET | `v1.main/messages` | `page`,`size` | `MessageListDto` | 公告/推送靠 `kind` |
+| POST | `v1.main/messageRead` | body `MessageReadDto` | `Unit` | 批量已读 |
+| GET | `v1.main/version` | – | `VersionDto` | `code=0` 表示未配置 |
+
+## 8. 弹幕（2，走 macCMS 内置接口）
+
+| 方法 | 路径 | 参数 | 响应 |
+|---|---|---|---|
+| GET | `/api.php/danmaku/get_list` | `vod_id`,`sid`,`nid`,`limit=2000` | `CmsDanmakuListDto`（成功码 `code==1`） |
+| POST | `/api.php/danmaku/send` | `vod_id`,`sid`,`nid`,`time`,`text`,`type`,`color` | `CmsDanmakuSendDto` |
+
+> 注意：这两条**不属于 `/icciu_api.php/`**，是 macCMS 核心接口。独立后端要自己实现同样的 `/api.php/danmaku/*` 形状（含 `code==1` 语义），否则客户端弹幕全废。
+
+---
+
+## 9. 后端实现时的坑（来自客户端注释）
+
+1. `login` / `register` 的 `data` 必须是宽松类型（客户端用 `JsonElement` 接），不要改成固定对象。
+2. `v1.vod` 一个路由四种语义（列表/筛选/搜索/短剧分类），参数错一个就静默返回全量。
+3. `v1.user/order` GET/POST 同路径、响应不同，路由实现不能只按路径匹配。
+4. `v1.user/sign`、`v1.user/task` 同样 GET/POST 复用。
+5. `v1.vod/vodphb` 只有 `list` 没有 total，不能按分页壳解析；`vodPhbAll` 是 `{zhui,list}`。
+6. `findpass` 用 GET 传密码 —— 新后端必须原样接受（改 POST 需要发版）。
+7. 收藏删除的 `ids` 是影片 id 串，不是 `ulog_id`。
+8. `viewSeconds` 是增量秒数；旧数据里有双倍虚增，迁移时按历史值原样保留，不做回溯修正。
+9. 弹幕接口在另一套路径、另一套成功码（`code==1`），不要合并进 `{code,msg,data}` 中间件。
+10. 所有 `type_id=0` 表示"全部/全局"，不是"未分类"。
+
+---
+
+## 10. 与后端计划的对应
+
+| 清单分区 | 计划阶段 | 自持后数据来源 |
+|---|---|---|
+| 1 启动与首页 | M1 + M4 | `cuican_*` + `vod` |
+| 2 影片/榜单/进度 | M1 | `category` / `vod` / `vod_episode` / `play_log` |
+| 3 鉴权与用户 | M2 | `account` |
+| 4 积分任务 | M2 | `points_ledger` |
+| 5 会员订单支付 | M2 | `member_group` / `order` / `card_key` |
+| 6 广告 | M2（纯自有） | `cuican_ad_session` |
+| 7 运营内容 | M4 | `cuican_*` |
+| 8 弹幕 | M4（新实现） | `cuican_danmu` + `/api.php` 兼容层 |
+
+下一步：按本清单生成 `api/openapi.yaml`（M0 产物），再按第 2 节采集协议写 worker。

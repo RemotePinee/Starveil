@@ -1,0 +1,68 @@
+version: "2"
+
+run:
+  timeout: 3m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - revive
+    - gosec
+    - bodyclose
+    - errorlint
+    - noctx
+    - misspell
+    - unparam
+    - nestif
+    - cyclop
+    - funlen
+    - gocognit
+    - dupl
+    - gochecknoglobals
+  settings:
+    cyclop:
+      max-complexity: 10
+    funlen:
+      lines: 40
+      statements: 60
+    gocognit:
+      min-complexity: 15
+    nestif:
+      min-complexity: 3
+    dupl:
+      threshold: 120
+    revive:
+      rules:
+        - name: exported
+          disabled: true          # 注释已在文件级写清，不强制每个导出符号再写一遍
+        - name: unused-parameter
+          disabled: true          # handler 签名由 net/http 决定
+        - name: var-naming
+        - name: errorf
+        - name: indent-error-flow
+        - name: context-as-argument
+  exclusions:
+    rules:
+      # 测试里长断言与表格数据天然长，与客户端一致：行数限制只约束业务代码。
+      - path: _test\.go
+        linters:
+          - funlen
+          - dupl
+          - gocyclo
+          - cyclop
+          - gocognit
+          - gosec
+          - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

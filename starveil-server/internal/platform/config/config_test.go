@@ -1,0 +1,75 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestValidateProdRequiresDSN(t *testing.T) {
+	base := Config{
+		Env:               EnvProd,
+		Addr:              ":8080",
+		ReadHeaderTimeout: time.Second,
+		ReadTimeout:       time.Second,
+		WriteTimeout:      time.Second,
+		IdleTimeout:       time.Second,
+		RequestTimeout:    time.Second,
+		MaxBodyBytes:      1 << 20,
+		LogLevel:          "info",
+	}
+
+	err := base.Validate()
+	if err == nil || !strings.Contains(err.Error(), "DB_DSN") {
+		t.Fatalf("prod 缺 DSN 必须报错，实际 err=%v", err)
+	}
+
+	withDSN := base
+	withDSN.DBDSN = "user:pass@tcp(127.0.0.1:3306)/starveil"
+	if err := withDSN.Validate(); err != nil {
+		t.Fatalf("合法配置不应报错: %v", err)
+	}
+}
+
+func TestValidateRejectsBadValues(t *testing.T) {
+	cases := map[string]Config{
+		"env": {
+			Env: "staging", Addr: ":8080", ReadHeaderTimeout: time.Second,
+			ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second,
+			RequestTimeout: time.Second, MaxBodyBytes: 1 << 20, LogLevel: "info",
+		},
+		"body too small": {
+			Env: EnvDev, Addr: ":8080", ReadHeaderTimeout: time.Second,
+			ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second,
+			RequestTimeout: time.Second, MaxBodyBytes: 16, LogLevel: "info",
+		},
+		"log level": {
+			Env: EnvDev, Addr: ":8080", ReadHeaderTimeout: time.Second,
+			ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second,
+			RequestTimeout: time.Second, MaxBodyBytes: 1 << 20, LogLevel: "verbose",
+		},
+	}
+	for name, c := range cases {
+		if err := c.Validate(); err == nil {
+			t.Fatalf("%s: 期望报错，实际通过", name)
+		}
+	}
+}
+
+func TestLoadDevDefaults(t *testing.T) {
+	t.Setenv("ENV", "")
+	t.Setenv("ADDR", "")
+	t.Setenv("DB_DSN", "")
+	// 清掉可能影响断言的自定义值。
+	for _, k := range []string{"READ_TIMEOUT", "MAX_BODY_BYTES", "LOG_LEVEL"} {
+		t.Setenv(k, "")
+	}
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("dev 默认配置应可启动: %v", err)
+	}
+	if cfg.Env != EnvDev || cfg.Addr != ":8080" {
+		t.Fatalf("默认值不符: env=%s addr=%s", cfg.Env, cfg.Addr)
+	}
+}

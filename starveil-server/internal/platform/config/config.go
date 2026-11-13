@@ -1,0 +1,175 @@
+// Package config 读取并校验服务端运行配置。
+//
+// 规则：**所有可调值来自环境变量**，代码里只放安全的默认值；生产环境缺关键项直接启动失败，
+// 不允许"带着空 DSN 起服务、第一次请求才炸"。
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Env 是运行环境标识。
+type Env string
+
+const (
+	// EnvDev 本地开发：允许缺省 DSN。
+	EnvDev Env = "dev"
+	// EnvProd 生产：缺 DB_DSN 直接拒绝启动。
+	EnvProd Env = "prod"
+)
+
+// 配置边界，集中在此，避免魔法数字散落。
+const (
+	minBodyBytes = 1 << 10  // 1 KiB
+	maxBodyBytes = 64 << 20 // 64 MiB
+)
+
+// Config 是服务启动所需的全部参数。
+type Config struct {
+	Env  Env
+	Addr string
+
+	// DBDSN 为 MySQL DSN；dev 下允许为空（只跑健康检查与路由）。
+	DBDSN string
+	// RedisAddr 形如 host:port；空表示不启用缓存。
+	RedisAddr string
+
+	ReadHeaderTimeout time.Duration
+	ReadTimeout       time.Duration
+	WriteTimeout      time.Duration
+	IdleTimeout       time.Duration
+	// RequestTimeout 是单个请求的 context 上限，防止慢客户端占住连接。
+	RequestTimeout time.Duration
+
+	// MaxBodyBytes 限制请求体大小，默认 1 MiB（上传接口另有独立上限）。
+	MaxBodyBytes int64
+	// LogLevel 取 debug / info / warn / error。
+	LogLevel string
+}
+
+// Load 从环境变量组装配置并校验。
+func Load() (Config, error) {
+	c := Config{
+		Env:               Env(strings.ToLower(getenv("ENV", string(EnvDev)))),
+		Addr:              getenv("ADDR", ":8080"),
+		DBDSN:             os.Getenv("DB_DSN"),
+		RedisAddr:         os.Getenv("REDIS_ADDR"),
+		ReadHeaderTimeout: getdur("READ_HEADER_TIMEOUT", 5*time.Second),
+		ReadTimeout:       getdur("READ_TIMEOUT", 15*time.Second),
+		WriteTimeout:      getdur("WRITE_TIMEOUT", 20*time.Second),
+		IdleTimeout:       getdur("IDLE_TIMEOUT", 60*time.Second),
+		RequestTimeout:    getdur("REQUEST_TIMEOUT", 15*time.Second),
+		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20),
+		LogLevel:          getenv("LOG_LEVEL", "info"),
+	}
+	if err := c.Validate(); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+// Validate 校验配置值。每个检查各自成函数，错误一次全列出，避免改一个重启一次。
+func (c Config) Validate() error {
+	checks := []string{
+		c.checkEnv(),
+		c.checkAddr(),
+		c.checkDSN(),
+		c.checkTimeouts(),
+		c.checkBody(),
+		c.checkLogLevel(),
+	}
+	problems := make([]string, 0, len(checks))
+	for _, p := range checks {
+		if p != "" {
+			problems = append(problems, p)
+		}
+	}
+	if len(problems) > 0 {
+		return errors.New("config 校验失败: " + strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// IsDev 便于调用方按环境切换行为。
+func (c Config) IsDev() bool { return c.Env == EnvDev }
+
+func (c Config) checkEnv() string {
+	if c.Env == EnvDev || c.Env == EnvProd {
+		return ""
+	}
+	return fmt.Sprintf("ENV 非法: %q（只接受 dev/prod）", c.Env)
+}
+
+func (c Config) checkAddr() string {
+	if strings.TrimSpace(c.Addr) == "" {
+		return "ADDR 不能为空"
+	}
+	return ""
+}
+
+func (c Config) checkDSN() string {
+	if c.Env == EnvProd && strings.TrimSpace(c.DBDSN) == "" {
+		return "prod 需要 DB_DSN"
+	}
+	return ""
+}
+
+func (c Config) checkTimeouts() string {
+	if c.ReadHeaderTimeout > 0 && c.ReadTimeout > 0 && c.WriteTimeout > 0 &&
+		c.IdleTimeout > 0 && c.RequestTimeout > 0 {
+		return ""
+	}
+	return "超时参数必须为正数"
+}
+
+func (c Config) checkBody() string {
+	if c.MaxBodyBytes >= minBodyBytes && c.MaxBodyBytes <= maxBodyBytes {
+		return ""
+	}
+	return fmt.Sprintf("MAX_BODY_BYTES 越界: %d", c.MaxBodyBytes)
+}
+
+func (c Config) checkLogLevel() string {
+	switch c.LogLevel {
+	case "debug", "info", "warn", "error":
+		return ""
+	default:
+		return fmt.Sprintf("LOG_LEVEL 非法: %q", c.LogLevel)
+	}
+}
+
+func getenv(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func getdur(key string, fallback time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return fallback
+	}
+	return d
+}
+
+func getint(key string, fallback int64) int64 {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return fallback
+	}
+	return n
+}

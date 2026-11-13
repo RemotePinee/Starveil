@@ -1,0 +1,177 @@
+package transport
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log/slog"
+	"net"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
+)
+
+// RequestIDHeader 与网关约定：上游有就复用，没有就生成。
+const RequestIDHeader = "X-Request-Id"
+
+type ridKey struct{}
+
+// RequestID 给每个请求挂一个 id，并回写到响应头，方便与访问日志对齐。
+func RequestID(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rid := strings.TrimSpace(r.Header.Get(RequestIDHeader))
+		if rid == "" || len(rid) > 64 {
+			rid = newRequestID()
+		}
+		w.Header().Set(RequestIDHeader, rid)
+		ctx := context.WithValue(r.Context(), ridKey{}, rid)
+		ctx = applog.Into(ctx, applog.From(ctx))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// RequestIDFrom 取当前请求 id（日志里用）。
+func RequestIDFrom(ctx context.Context) string {
+	if v, ok := ctx.Value(ridKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+func newRequestID() string {
+	var b [12]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// 随机源不可用时退回时间戳：id 只用于对齐日志，不承担安全职责。
+		return "t" + time.Now().UTC().Format("20060102T150405.000")
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// Recover 把 panic 变成 500 壳，并记录堆栈到日志（不返回给客户端）。
+func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if v := recover(); v != nil {
+					logger.Error("panic",
+						slog.Any("panic", v),
+						slog.String("path", r.URL.Path),
+						slog.String("request_id", RequestIDFrom(r.Context())),
+						slog.String("stack", string(debug.Stack())),
+					)
+					Fail(w, apierr.Internal)
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// SecurityHeaders 加一组保守的响应头。
+//
+// 不含 HSTS：本项目绝大多数部署是 HTTP 内网反代，HSTS 会把人锁在 https 上。
+func SecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Resource-Policy", "same-site")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// BodyLimit 限制请求体大小，超限由 MaxBytesReader 直接断流。
+func BodyLimit(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Body != nil && limit > 0 {
+				r.Body = http.MaxBytesReader(w, r.Body, limit)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// Timeout 给每个请求挂 context 截止时间，避免慢查询无限占用。
+func Timeout(d time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if d <= 0 {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), d)
+			defer cancel()
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// statusRecorder 记录状态码供访问日志使用。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusRecorder) Write(p []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	n, err := s.ResponseWriter.Write(p)
+	s.bytes += n
+	return n, err
+}
+
+// AccessLog 打一条结构化访问日志。
+//
+// 只记 path，不记 query：查询串里有 `user_pwd`（找回密码是 GET 带密码）与播放签名，
+// 落盘就是泄漏。需要排查时用 request_id 对齐上游。
+func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			rec := &statusRecorder{ResponseWriter: w}
+			next.ServeHTTP(rec, r)
+			if rec.status == 0 {
+				rec.status = http.StatusOK
+			}
+			logger.Info("http",
+				slog.String("method", r.Method),
+				slog.String("path", r.URL.Path),
+				slog.Int("status", rec.status),
+				slog.Int("bytes", rec.bytes),
+				slog.Duration("dur", time.Since(start)),
+				slog.String("request_id", RequestIDFrom(r.Context())),
+				slog.String("ip", clientIP(r)),
+			)
+		})
+	}
+}
+
+// clientIP 取直连地址；不信任 X-Forwarded-For（可信代理列表在网关层维护）。
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// Chain 按书写顺序从外到内套中间件。
+func Chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler {
+	for i := len(mws) - 1; i >= 0; i-- {
+		h = mws[i](h)
+	}
+	return h
+}

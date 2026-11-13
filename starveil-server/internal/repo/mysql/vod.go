@@ -1,0 +1,217 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/vod"
+)
+
+// ErrNotFound 表示按条件没查到；上层翻译成 404。
+var ErrNotFound = errors.New("mysql: 记录不存在")
+
+// VodRepo 实现内容域读取。
+type VodRepo struct {
+	db *DB
+}
+
+// NewVodRepo 构造仓库。
+func NewVodRepo(db *DB) *VodRepo { return &VodRepo{db: db} }
+
+// List 返回一页影片与总数。
+func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, error) {
+	where, args := vodWhere(f)
+
+	total, err := r.count(ctx, where, args)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	//nolint:gosec // 拼接的只有常量列名与白名单排序，值全部走占位符
+	sqlText := query(qVodList) + where + " ORDER BY " + f.Order.SQL() + " LIMIT ? OFFSET ?"
+	rows, err := r.db.db.QueryContext(ctx, sqlText, append(args, f.Limit, f.Offset())...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("mysql: 查询列表失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	items, err := scanItems(rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// Detail 返回详情（含剧集与相关推荐）。relLimit 由调用方夹取。
+func (r *VodRepo) Detail(ctx context.Context, id int, relLimit int) (vod.Detail, error) {
+	row := r.db.db.QueryRowContext(ctx, query(qVodByID), id)
+	item, err := scanItem(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return vod.Detail{}, ErrNotFound
+	}
+	if err != nil {
+		return vod.Detail{}, err
+	}
+
+	sources, err := r.sources(ctx, id)
+	if err != nil {
+		return vod.Detail{}, err
+	}
+
+	related, err := r.related(ctx, item.CategoryID, id, relLimit)
+	if err != nil {
+		return vod.Detail{}, err
+	}
+	return vod.Detail{Item: item, Sources: sources, Related: related}, nil
+}
+
+// Categories 返回分类树（扁平列表，父 id 由调用方组装）。
+func (r *VodRepo) Categories(ctx context.Context) ([]vod.Category, error) {
+	rows, err := r.db.db.QueryContext(ctx, query(qCategoryAll))
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询分类失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []vod.Category
+	for rows.Next() {
+		var c vod.Category
+		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Sort); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类失败: %w", err)
+		}
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历分类失败: %w", err)
+	}
+	return out, nil
+}
+
+func (r *VodRepo) count(ctx context.Context, where string, args []any) (int, error) {
+	var total int
+	err := r.db.db.QueryRowContext(ctx, query(qVodCount)+where, args...).Scan(&total)
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 统计列表失败: %w", err)
+	}
+	return total, nil
+}
+
+func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) {
+	rows, err := r.db.db.QueryContext(ctx, query(qVodEpisodes), vodID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询剧集失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var sources []vod.Source
+	for rows.Next() {
+		var (
+			idx, number int
+			from        string
+			title, url  string
+		)
+		if err := rows.Scan(&idx, &from, &number, &title, &url); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描剧集失败: %w", err)
+		}
+		if len(sources) == 0 || sources[len(sources)-1].Index != idx {
+			sources = append(sources, vod.Source{Index: idx, From: from})
+		}
+		last := &sources[len(sources)-1]
+		last.Episodes = append(last.Episodes, vod.Episode{
+			SourceIndex: idx, Number: number, Title: title, URL: url,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历剧集失败: %w", err)
+	}
+	return sources, nil
+}
+
+func (r *VodRepo) related(ctx context.Context, categoryID, excludeID, limit int) ([]vod.Item, error) {
+	if categoryID <= 0 || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := r.db.db.QueryContext(ctx, query(qVodRelated), categoryID, excludeID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询相关推荐失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanItems(rows)
+}
+
+// vodWhere 把过滤条件翻译成 SQL 片段与参数。
+//
+// **只拼常量**：列名与操作符都写死，值走占位符；排序方向来自 domain 的白名单。
+func vodWhere(f vod.Filter) (string, []any) {
+	var sb strings.Builder
+	args := make([]any, 0, 8)
+
+	if f.CategoryID > 0 {
+		sb.WriteString(" AND v.category_id = ?")
+		args = append(args, f.CategoryID)
+	}
+	if len(f.TypeIDs) > 0 {
+		sb.WriteString(" AND v.category_id IN (" + placeholders(len(f.TypeIDs)) + ")")
+		for _, id := range f.TypeIDs {
+			args = append(args, id)
+		}
+	}
+	if f.Keyword != "" {
+		sb.WriteString(" AND v.name LIKE ?")
+		args = append(args, "%"+escapeLike(f.Keyword)+"%")
+	}
+	appendEquals(&sb, &args, "v.area", f.Area)
+	appendEquals(&sb, &args, "v.year", f.Year)
+	appendEquals(&sb, &args, "v.lang", f.Lang)
+	appendEquals(&sb, &args, "v.class", f.Class)
+	return sb.String(), args
+}
+
+func appendEquals(sb *strings.Builder, args *[]any, column, value string) {
+	if value == "" {
+		return
+	}
+	sb.WriteString(" AND " + column + " = ?")
+	*args = append(*args, value)
+}
+
+// escapeLike 转义 LIKE 的通配符，避免用户输入 "%" 变成"匹配全部"。
+func escapeLike(s string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(s)
+}
+
+// scanner 兼容 *sql.Row 与 *sql.Rows 的单行读取。
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanItem(s scanner) (vod.Item, error) {
+	var it vod.Item
+	err := s.Scan(
+		&it.ID, &it.Name, &it.Poster, &it.Remarks, &it.Year, &it.Area,
+		&it.Score, &it.Blurb, &it.CategoryID, &it.Category, &it.ParentName,
+	)
+	if err != nil {
+		return vod.Item{}, err
+	}
+	return it, nil
+}
+
+func scanItems(rows *sql.Rows) ([]vod.Item, error) {
+	var out []vod.Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, fmt.Errorf("mysql: 扫描列表失败: %w", err)
+		}
+		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历列表失败: %w", err)
+	}
+	return out, nil
+}
