@@ -54,6 +54,14 @@ type AccountRepo interface {
 	AddPoints(ctx context.Context, accountID int64, delta float64, reason, ref string) (float64, error)
 	SettingInt(ctx context.Context, key string, def int) (int, error)
 	AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds int) (int, error)
+
+	CreateOrder(ctx context.Context, o mysql.OrderRow) (int64, error)
+	ListOrders(ctx context.Context, accountID int64, page, limit int) ([]mysql.OrderRow, int, error)
+	OrderByNo(ctx context.Context, orderNo string, accountID int64) (mysql.OrderRow, error)
+	PayChannels(ctx context.Context) ([]map[string]string, error)
+	RedeemCard(ctx context.Context, accountID int64, cardNo, cardPwd string, now time.Time) (string, int, time.Time, error)
+	CreateWithdraw(ctx context.Context, w mysql.WithdrawRow) (int64, error)
+	ListWithdraws(ctx context.Context, accountID int64, limit int) ([]mysql.WithdrawRow, error)
 }
 
 // Session 是登录成功后要写给客户端的信息。

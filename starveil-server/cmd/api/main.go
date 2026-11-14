@@ -111,15 +111,11 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 		handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db))).Register(dispatcher)
 	}
 	if db != nil && cfg.AdminPassword != "" {
-		authStore := mysql.NewAdminAuthStore(db)
-		auth, err := admin.NewAuth(cfg.AdminPassword, authStore)
+		h, err := newAdminHandler(cfg, logger, db)
 		if err != nil {
 			return nil, err
 		}
-		adminHome := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(db)))
-		adminVod := handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(db)))
-		adminOps := handlers.NewAdminOps(service.NewAdminOpsService(mysql.NewAdminOpsRepo(db)))
-		adminHandler = handlers.NewAdminRouter(auth, logger, adminHome, adminVod, adminOps)
+		adminHandler = h
 	}
 
 	handler := transport.Chain(
@@ -140,4 +136,18 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
 	}, nil
+}
+
+// newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
+func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB) (http.Handler, error) {
+	auth, err := admin.NewAuth(cfg.AdminPassword, mysql.NewAdminAuthStore(db))
+	if err != nil {
+		return nil, err
+	}
+	opsRepo := mysql.NewAdminOpsRepo(db)
+	home := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(db)))
+	vod := handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(db)))
+	ops := handlers.NewAdminOps(service.NewAdminOpsService(opsRepo))
+	manage := handlers.NewAdminManage(service.NewAdminManageService(opsRepo))
+	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage), nil
 }

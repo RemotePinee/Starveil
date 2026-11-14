@@ -1,0 +1,230 @@
+/**
+ * 后台各页的资源配置：一份表决定列、表单字段与接口。
+ *
+ * 加一个新页面 = 在这里加一条；页面组件不需要改。
+ */
+export type FieldType = 'text' | 'number' | 'select' | 'textarea' | 'switch';
+
+export type Field = {
+  key: string;
+  label: string;
+  type?: FieldType;
+  options?: { value: string; label: string }[];
+};
+
+export type ResourceConfig = {
+  /** 左侧导航标题 */
+  title: string;
+  /** 后台接口路径（相对 /admin/api/） */
+  endpoint: string;
+  /** 主键字段名 */
+  idKey: string;
+  /** 是否只读（订单/用户/提现这类不给新增） */
+  readonly?: boolean;
+  /** 表格里显示的列 */
+  columns: { key: string; label: string }[];
+  /** 编辑表单字段 */
+  fields: Field[];
+  /** 列表是否分页（用 page/limit 参数） */
+  paged?: boolean;
+};
+
+const STATUS: Field = {
+  key: 'status',
+  label: '状态',
+  type: 'select',
+  options: [
+    { value: 'published', label: '已发布' },
+    { value: 'draft', label: '草稿' },
+    { value: 'offline', label: '已下线' },
+  ],
+};
+
+export const RESOURCES: Record<string, ResourceConfig> = {
+  content: {
+    title: '片库',
+    endpoint: 'vods/list',
+    idKey: 'id',
+    readonly: true,
+    paged: true,
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'name', label: '片名' },
+      { key: 'category', label: '分类' },
+      { key: 'episodes', label: '集数' },
+      { key: 'hits', label: '播放' },
+      { key: 'updated_at', label: '更新' },
+    ],
+    fields: [],
+  },
+  topics: {
+    title: '专题',
+    endpoint: 'topics',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'title', label: '标题' },
+      { key: 'status', label: '状态' },
+      { key: 'sort', label: '排序' },
+    ],
+    fields: [
+      { key: 'title', label: '标题' },
+      { key: 'subtitle', label: '副标题' },
+      { key: 'cover', label: '封面' },
+      { key: 'blurb', label: '简介', type: 'textarea' },
+      { key: 'sort', label: '排序', type: 'number' },
+      STATUS,
+      { key: 'vod_ids', label: '影片 id（逗号分隔）' },
+    ],
+  },
+  live: {
+    title: '直播',
+    endpoint: 'live',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'name', label: '名称' },
+      { key: 'group_id', label: '分组' },
+      { key: 'status', label: '状态' },
+    ],
+    fields: [
+      { key: 'name', label: '名称' },
+      { key: 'group_id', label: '分组 id', type: 'number' },
+      { key: 'cover', label: '封面' },
+      { key: 'url', label: '播放地址' },
+      { key: 'epg_url', label: '节目单地址' },
+      { key: 'sort', label: '排序', type: 'number' },
+      STATUS,
+    ],
+  },
+  'live/groups': {
+    title: '直播分组',
+    endpoint: 'live/groups',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'name', label: '名称' },
+      { key: 'sort', label: '排序' },
+    ],
+    fields: [
+      { key: 'name', label: '名称' },
+      { key: 'sort', label: '排序', type: 'number' },
+      STATUS,
+    ],
+  },
+  messages: {
+    title: '推送',
+    endpoint: 'messages',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'title', label: '标题' },
+      { key: 'kind', label: '类型' },
+    ],
+    fields: [
+      { key: 'title', label: '标题' },
+      { key: 'content', label: '内容', type: 'textarea' },
+      {
+        key: 'kind',
+        label: '类型',
+        type: 'select',
+        options: [
+          { value: 'notice', label: '公告' },
+          { value: 'push', label: '推送' },
+          { value: 'system', label: '系统' },
+        ],
+      },
+      { key: 'link_type', label: '跳转类型（url/vod/topic）' },
+      { key: 'link_id', label: '跳转 id', type: 'number' },
+      { key: 'link_url', label: '跳转链接' },
+    ],
+  },
+  versions: {
+    title: '版本',
+    endpoint: 'versions',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'platform', label: '平台' },
+      { key: 'version', label: '版本' },
+      { key: 'build', label: 'build' },
+      { key: 'gray', label: '灰度' },
+    ],
+    fields: [
+      {
+        key: 'platform',
+        label: '平台',
+        type: 'select',
+        options: [
+          { value: 'android', label: 'Android' },
+          { value: 'ios', label: 'iOS' },
+        ],
+      },
+      { key: 'version', label: '版本号' },
+      { key: 'build', label: 'build 号', type: 'number' },
+      { key: 'url', label: '下载地址' },
+      { key: 'changelog', label: '更新说明', type: 'textarea' },
+      { key: 'gray', label: '灰度百分比', type: 'number' },
+      { key: 'force', label: '强制更新', type: 'switch' },
+      STATUS,
+    ],
+  },
+  orders: {
+    title: '订单',
+    endpoint: 'orders',
+    idKey: 'id',
+    readonly: true,
+    paged: true,
+    columns: [
+      { key: 'order_no', label: '单号' },
+      { key: 'username', label: '用户' },
+      { key: 'amount', label: '金额' },
+      { key: 'payment', label: '渠道' },
+      { key: 'status', label: '状态' },
+      { key: 'created_at', label: '时间' },
+    ],
+    fields: [],
+  },
+  withdraws: {
+    title: '提现',
+    endpoint: 'withdraws',
+    idKey: 'id',
+    readonly: true,
+    paged: true,
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'username', label: '用户' },
+      { key: 'amount', label: '金额' },
+      { key: 'method', label: '方式' },
+      { key: 'realname', label: '姓名' },
+      { key: 'status', label: '状态' },
+    ],
+    fields: [],
+  },
+  users: {
+    title: '用户',
+    endpoint: 'users',
+    idKey: 'id',
+    paged: true,
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'username', label: '用户名' },
+      { key: 'phone', label: '手机' },
+      { key: 'group_id', label: '会员组' },
+      { key: 'points', label: '积分' },
+      { key: 'status', label: '状态' },
+    ],
+    fields: [
+      { key: 'group_id', label: '会员组 id', type: 'number' },
+      {
+        key: 'status',
+        label: '状态',
+        type: 'select',
+        options: [
+          { value: 'active', label: '正常' },
+          { value: 'banned', label: '封禁' },
+        ],
+      },
+    ],
+  },
+};

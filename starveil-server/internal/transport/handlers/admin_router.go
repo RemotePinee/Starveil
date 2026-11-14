@@ -25,29 +25,37 @@ type AdminHandler func(w http.ResponseWriter, r *http.Request)
 
 // AdminRouter 负责后台路由、鉴权、CSRF 与审计。
 type AdminRouter struct {
-	auth  *admin.Auth
-	log   *slog.Logger
-	home  *AdminHome
-	vod   *AdminVod
-	ops   *AdminOps
-	table map[string]map[string]AdminHandler
+	auth   *admin.Auth
+	log    *slog.Logger
+	home   *AdminHome
+	vod    *AdminVod
+	ops    *AdminOps
+	manage *AdminManage
+	table  map[string]map[string]AdminHandler
 }
 
 // NewAdminRouter 装配后台路由。
-func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops}
+func NewAdminRouter(
+	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps, manage *AdminManage,
+) *AdminRouter {
+	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage}
 	r.table = map[string]map[string]AdminHandler{
 		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
 		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
 		"home/links":   {http.MethodGet: home.ListLinks, http.MethodPost: home.SaveLink},
 		"settings":     {http.MethodGet: home.ListSettings, http.MethodPut: home.SaveSettings},
 		"vods":         {http.MethodGet: vod.Search},
+		"vods/list":    {http.MethodGet: manage.ListVods},
 
-		"topics":      {http.MethodGet: ops.ListTopics, http.MethodPost: ops.SaveTopic},
-		"live/groups": {http.MethodGet: ops.ListLiveGroups, http.MethodPost: ops.SaveLiveGroup},
-		"live":        {http.MethodGet: ops.ListLives, http.MethodPost: ops.SaveLive},
-		"messages":    {http.MethodGet: ops.ListMessages, http.MethodPost: ops.SaveMessage},
-		"versions":    {http.MethodGet: ops.ListVersions, http.MethodPost: ops.SaveVersion},
+		"topics":           {http.MethodGet: ops.ListTopics, http.MethodPost: ops.SaveTopic},
+		"live/groups":      {http.MethodGet: ops.ListLiveGroups, http.MethodPost: ops.SaveLiveGroup},
+		"live":             {http.MethodGet: ops.ListLives, http.MethodPost: ops.SaveLive},
+		"messages":         {http.MethodGet: ops.ListMessages, http.MethodPost: ops.SaveMessage},
+		"versions":         {http.MethodGet: ops.ListVersions, http.MethodPost: ops.SaveVersion},
+		"orders":           {http.MethodGet: manage.ListOrders},
+		"withdraws":        {http.MethodGet: manage.ListWithdraws},
+		"withdraws/review": {http.MethodPost: manage.ReviewWithdraw},
+		"users":            {http.MethodGet: manage.ListUsers, http.MethodPost: manage.UpdateUser},
 	}
 	return r
 }
