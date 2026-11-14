@@ -1,0 +1,108 @@
+package mysql
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/platform/admin"
+)
+
+// AdminAuthStore 是后台会话与登录尝试的 MySQL 实现。
+//
+// IP 一律用 INET6_ATON 存成 VARBINARY(16)：兼容 IPv6、省空间，
+// 也避免把 "1.2.3.4 " 这种带空格的字符串当不同 IP 绕过频控。
+type AdminAuthStore struct {
+	db *DB
+}
+
+// NewAdminAuthStore 构造存储。
+func NewAdminAuthStore(db *DB) *AdminAuthStore { return &AdminAuthStore{db: db} }
+
+// CreateSession 落一行会话（只存令牌哈希）。
+func (s *AdminAuthStore) CreateSession(ctx context.Context, in admin.Session) error {
+	_, err := s.db.db.ExecContext(ctx, `INSERT INTO admin_session
+ (token_hash, ip, user_agent, expires_at) VALUES (?, INET6_ATON(?), ?, ?)`,
+		in.TokenHash, in.IP, in.UserAgent, in.ExpiresAt)
+	if err != nil {
+		return fmt.Errorf("mysql: 建后台会话失败: %w", err)
+	}
+	return nil
+}
+
+// TouchSession 校验会话有效并刷新 last_seen_at。
+//
+// 用一条 UPDATE 同时完成"校验 + 续期观察"：影响行数为 1 说明会话存在、
+// 未过期、未吊销；0 说明令牌无效，不做二次查询。
+func (s *AdminAuthStore) TouchSession(ctx context.Context, tokenHash string, now time.Time) (bool, error) {
+	res, err := s.db.db.ExecContext(ctx, `UPDATE admin_session
+ SET last_seen_at = ?
+ WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`, now, tokenHash, now)
+	if err != nil {
+		return false, fmt.Errorf("mysql: 校验后台会话失败: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("mysql: 读取会话影响行数失败: %w", err)
+	}
+	return n > 0, nil
+}
+
+// RevokeSession 吊销会话（幂等：已吊销的再调用不会报错）。
+func (s *AdminAuthStore) RevokeSession(ctx context.Context, tokenHash string) error {
+	_, err := s.db.db.ExecContext(ctx,
+		"UPDATE admin_session SET revoked_at = CURRENT_TIMESTAMP(3) WHERE token_hash = ? AND revoked_at IS NULL",
+		tokenHash)
+	if err != nil {
+		return fmt.Errorf("mysql: 吊销后台会话失败: %w", err)
+	}
+	return nil
+}
+
+// RecordAttempt 记录一次登录尝试。
+func (s *AdminAuthStore) RecordAttempt(ctx context.Context, ip string, succeeded bool, at time.Time) error {
+	_, err := s.db.db.ExecContext(ctx,
+		"INSERT INTO admin_login_attempt (ip, succeeded, created_at) VALUES (INET6_ATON(?), ?, ?)",
+		ip, succeeded, at)
+	if err != nil {
+		return fmt.Errorf("mysql: 记录登录尝试失败: %w", err)
+	}
+	return nil
+}
+
+// CountFailures 统计窗口内某 IP 的失败次数。
+func (s *AdminAuthStore) CountFailures(ctx context.Context, ip string, since time.Time) (int, error) {
+	var n int
+	err := s.db.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_login_attempt
+ WHERE ip = INET6_ATON(?) AND succeeded = 0 AND created_at >= ?`, ip, since).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 统计登录失败失败: %w", err)
+	}
+	return n, nil
+}
+
+// CleanupExpired 清理过期会话与旧尝试记录（由定时任务调用）。
+func (s *AdminAuthStore) CleanupExpired(ctx context.Context, now time.Time) error {
+	if _, err := s.db.db.ExecContext(ctx, "DELETE FROM admin_session WHERE expires_at < ?", now); err != nil {
+		return fmt.Errorf("mysql: 清理过期会话失败: %w", err)
+	}
+	if _, err := s.db.db.ExecContext(ctx,
+		"DELETE FROM admin_login_attempt WHERE created_at < ?", now.Add(-7*24*time.Hour)); err != nil {
+		return fmt.Errorf("mysql: 清理登录尝试失败: %w", err)
+	}
+	return nil
+}
+
+// 编译期断言：满足鉴权层所需契约。
+var _ admin.Store = (*AdminAuthStore)(nil)
+
+// Audit 写入一条后台操作审计。
+func (s *AdminAuthStore) Audit(ctx context.Context, action, target, result, ip, userAgent string) error {
+	_, err := s.db.db.ExecContext(ctx, `INSERT INTO admin_audit
+ (action, target, result, ip, user_agent) VALUES (?, ?, ?, INET6_ATON(?), ?)`,
+		action, target, result, ip, userAgent)
+	if err != nil {
+		return fmt.Errorf("mysql: 写审计失败: %w", err)
+	}
+	return nil
+}

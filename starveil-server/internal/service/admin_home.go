@@ -1,0 +1,223 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+)
+
+// AdminHomeRepo 是后台首页编排的仓库契约。
+type AdminHomeRepo interface {
+	ListBanners(ctx context.Context) ([]mysql.BannerRow, error)
+	UpsertBanner(ctx context.Context, b mysql.BannerRow) (int, error)
+	DeleteBanner(ctx context.Context, id int) error
+
+	ListBlocks(ctx context.Context) ([]mysql.BlockRow, error)
+	UpsertBlock(ctx context.Context, b mysql.BlockRow) (int, error)
+	DeleteBlock(ctx context.Context, id int) error
+
+	ListLinks(ctx context.Context) ([]mysql.LinkRow, error)
+	UpsertLink(ctx context.Context, l mysql.LinkRow) (int, error)
+	DeleteLink(ctx context.Context, id int) error
+
+	SaveSettings(ctx context.Context, pairs map[string]string) error
+}
+
+// validTargetType 是快捷入口允许的目标类型，与客户端跳转分支一一对应。
+func validTargetType(t string) bool {
+	switch t {
+	case "url", "vod", "topic", "live":
+		return true
+	default:
+		return false
+	}
+}
+
+// AdminHomeService 承载后台编排的校验与编排。
+//
+// 校验集中在服务层而不是 handler：同一套规则将来也会被批量导入、
+// 定时任务复用，放在 HTTP 层就复制三份。
+type AdminHomeService struct {
+	repo AdminHomeRepo
+}
+
+// NewAdminHomeService 构造服务。
+func NewAdminHomeService(repo AdminHomeRepo) *AdminHomeService {
+	return &AdminHomeService{repo: repo}
+}
+
+// Banners 返回全部轮播。
+func (s *AdminHomeService) Banners(ctx context.Context) ([]mysql.BannerRow, error) {
+	out, err := s.repo.ListBanners(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 轮播列表失败: %w", err)
+	}
+	return out, nil
+}
+
+// SaveBanner 校验并保存轮播。
+func (s *AdminHomeService) SaveBanner(ctx context.Context, b mysql.BannerRow) (int, error) {
+	if err := validateTitle(b.Title); err != nil {
+		return 0, err
+	}
+	if err := validateStatus(b.Status); err != nil {
+		return 0, err
+	}
+	if b.VodID < 0 || b.CategoryID < 0 {
+		return 0, fmt.Errorf("service: vod_id / category_id 不能为负")
+	}
+	if len(b.Pic) > 255 || len(b.URL) > 255 {
+		return 0, fmt.Errorf("service: 图片或跳转地址过长")
+	}
+	id, err := s.repo.UpsertBanner(ctx, b)
+	if err != nil {
+		return 0, fmt.Errorf("service: 保存轮播失败: %w", err)
+	}
+	return id, nil
+}
+
+// DeleteBanner 删除轮播。
+func (s *AdminHomeService) DeleteBanner(ctx context.Context, id int) error {
+	if id <= 0 {
+		return fmt.Errorf("service: 非法的轮播 id")
+	}
+	return s.repo.DeleteBanner(ctx, id)
+}
+
+// Blocks 返回全部专区。
+func (s *AdminHomeService) Blocks(ctx context.Context) ([]mysql.BlockRow, error) {
+	out, err := s.repo.ListBlocks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 专区列表失败: %w", err)
+	}
+	return out, nil
+}
+
+// SaveBlock 校验并保存专区；VodIDs 非 nil 时同步顺序。
+func (s *AdminHomeService) SaveBlock(ctx context.Context, b mysql.BlockRow) (int, error) {
+	if err := validateTitle(b.Title); err != nil {
+		return 0, err
+	}
+	if err := validateStatus(b.Status); err != nil {
+		return 0, err
+	}
+	if !b.Slot.Valid() {
+		return 0, fmt.Errorf("service: 非法卡片位 %q", b.Slot)
+	}
+	if b.Layout == "" {
+		b.Layout = "row"
+	}
+	b.VodIDs = dedupePositive(b.VodIDs)
+	id, err := s.repo.UpsertBlock(ctx, b)
+	if err != nil {
+		return 0, fmt.Errorf("service: 保存专区失败: %w", err)
+	}
+	return id, nil
+}
+
+// DeleteBlock 删除专区。
+func (s *AdminHomeService) DeleteBlock(ctx context.Context, id int) error {
+	if id <= 0 {
+		return fmt.Errorf("service: 非法的专区 id")
+	}
+	return s.repo.DeleteBlock(ctx, id)
+}
+
+// Links 返回全部入口。
+func (s *AdminHomeService) Links(ctx context.Context) ([]mysql.LinkRow, error) {
+	out, err := s.repo.ListLinks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 入口列表失败: %w", err)
+	}
+	return out, nil
+}
+
+// SaveLink 校验并保存入口。
+func (s *AdminHomeService) SaveLink(ctx context.Context, l mysql.LinkRow) (int, error) {
+	if err := validateTitle(l.Title); err != nil {
+		return 0, err
+	}
+	if err := validateStatus(l.Status); err != nil {
+		return 0, err
+	}
+	if l.TargetType == "" {
+		l.TargetType = "url"
+	}
+	if !validTargetType(l.TargetType) {
+		return 0, fmt.Errorf("service: 非法目标类型 %q", l.TargetType)
+	}
+	if l.TargetType == "url" && strings.TrimSpace(l.URL) == "" {
+		return 0, fmt.Errorf("service: 目标类型为 url 时必须填地址")
+	}
+	if l.TargetType != "url" && l.TargetID <= 0 {
+		return 0, fmt.Errorf("service: 目标类型 %q 必须填目标 id", l.TargetType)
+	}
+	id, err := s.repo.UpsertLink(ctx, l)
+	if err != nil {
+		return 0, fmt.Errorf("service: 保存入口失败: %w", err)
+	}
+	return id, nil
+}
+
+// DeleteLink 删除入口。
+func (s *AdminHomeService) DeleteLink(ctx context.Context, id int) error {
+	if id <= 0 {
+		return fmt.Errorf("service: 非法的入口 id")
+	}
+	return s.repo.DeleteLink(ctx, id)
+}
+
+// SaveSettings 批量保存配置；只接受已有的键，避免后台写入拼错的键。
+func (s *AdminHomeService) SaveSettings(ctx context.Context, pairs map[string]string, known map[string]struct{}) error {
+	if len(pairs) == 0 {
+		return fmt.Errorf("service: 没有要保存的配置")
+	}
+	for k := range pairs {
+		if _, ok := known[k]; !ok {
+			return fmt.Errorf("service: 未知配置项 %q", k)
+		}
+	}
+	if err := s.repo.SaveSettings(ctx, pairs); err != nil {
+		return fmt.Errorf("service: 保存配置失败: %w", err)
+	}
+	return nil
+}
+
+func validateTitle(title string) error {
+	t := strings.TrimSpace(title)
+	if t == "" {
+		return fmt.Errorf("service: 标题不能为空")
+	}
+	if len([]rune(t)) > 100 {
+		return fmt.Errorf("service: 标题过长")
+	}
+	return nil
+}
+
+func validateStatus(status string) error {
+	if !mysql.ValidStatus(status) {
+		return fmt.Errorf("service: 非法状态 %q", status)
+	}
+	return nil
+}
+
+func dedupePositive(ids []int) []int {
+	seen := make(map[int]struct{}, len(ids))
+	out := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+// 编译期断言：仓库实现满足服务所需契约。
+var _ AdminHomeRepo = (*mysql.AdminHomeRepo)(nil)

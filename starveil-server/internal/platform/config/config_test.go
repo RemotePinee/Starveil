@@ -17,6 +17,7 @@ func TestValidateProdRequiresDSN(t *testing.T) {
 		RequestTimeout:    time.Second,
 		MaxBodyBytes:      1 << 20,
 		LogLevel:          "info",
+		AdminPassword:     "admin-pass-123",
 	}
 
 	err := base.Validate()

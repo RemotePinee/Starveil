@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -51,7 +52,10 @@ func run() error {
 		defer func() { _ = db.Close() }()
 	}
 
-	srv := newServer(cfg, logger, db)
+	srv, err := newServer(cfg, logger, db)
+	if err != nil {
+		return err
+	}
 	logger.Info("http listening", slog.String("addr", cfg.Addr), slog.Bool("db", db != nil))
 	return serve(ctx, srv, logger)
 }
@@ -95,18 +99,28 @@ func openDB(ctx context.Context, cfg config.Config, logger *slog.Logger) (*mysql
 }
 
 // newServer 装配 handler 与超时；不在这里做任何 IO。
-func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) *http.Server {
+func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Server, error) {
 	dispatcher := transport.NewDispatcher()
 	var ready transport.Readiness
+	var adminHandler http.Handler
 	if db != nil {
 		ready = db.Ping
 		vodRepo := mysql.NewVodRepo(db)
 		handlers.NewVod(service.NewVodService(vodRepo)).Register(dispatcher)
 		handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(dispatcher)
 	}
+	if db != nil && cfg.AdminPassword != "" {
+		authStore := mysql.NewAdminAuthStore(db)
+		auth, err := admin.NewAuth(cfg.AdminPassword, authStore)
+		if err != nil {
+			return nil, err
+		}
+		adminHome := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(db)))
+		adminHandler = handlers.NewAdminRouter(auth, logger, adminHome)
+	}
 
 	handler := transport.Chain(
-		transport.NewRouter(logger, dispatcher, ready),
+		transport.NewRouter(logger, dispatcher, ready, adminHandler),
 		transport.RequestID,
 		transport.AccessLog(logger),
 		transport.Recover(logger),
@@ -122,5 +136,5 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) *http.Serve
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,
-	}
+	}, nil
 }

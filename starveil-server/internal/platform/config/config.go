@@ -50,6 +50,10 @@ type Config struct {
 	MaxBodyBytes int64
 	// LogLevel 取 debug / info / warn / error。
 	LogLevel string
+
+	// AdminPassword 是后台登录口令；为空表示不启用后台接口。
+	// 生产环境必须设置，否则后台整块不可用（而不是"空密码可登录"）。
+	AdminPassword string
 }
 
 // Load 从环境变量组装配置并校验。
@@ -66,6 +70,7 @@ func Load() (Config, error) {
 		RequestTimeout:    getdur("REQUEST_TIMEOUT", 15*time.Second),
 		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20),
 		LogLevel:          getenv("LOG_LEVEL", "info"),
+		AdminPassword:     getenv("ADMIN_PASSWORD", ""),
 	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err
@@ -82,6 +87,7 @@ func (c Config) Validate() error {
 		c.checkTimeouts(),
 		c.checkBody(),
 		c.checkLogLevel(),
+		c.checkAdminPassword(),
 	}
 	problems := make([]string, 0, len(checks))
 	for _, p := range checks {
@@ -141,6 +147,21 @@ func (c Config) checkLogLevel() string {
 	default:
 		return fmt.Sprintf("LOG_LEVEL 非法: %q", c.LogLevel)
 	}
+}
+
+// checkAdminPassword 只要求 prod 必须配：dev 想先跑客户端接口时可以不设，
+// 此时后台整块不挂载，而不是"空密码也能登录"。
+func (c Config) checkAdminPassword() string {
+	if c.AdminPassword == "" {
+		if c.Env == EnvProd {
+			return "prod 需要 ADMIN_PASSWORD（否则后台不可用）"
+		}
+		return ""
+	}
+	if len(c.AdminPassword) < 8 {
+		return "ADMIN_PASSWORD 至少 8 位"
+	}
+	return ""
 }
 
 func getenv(key, fallback string) string {

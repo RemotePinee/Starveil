@@ -1,0 +1,76 @@
+/*
+ * 设计令牌 —— 与昨晚拍板的 Bento v3 稿完全对齐（来源：previews/661b9bec）。
+ *
+ * 命名用 `--sf-` 前缀，避免与 Tailwind v4 @theme 同名覆盖。
+ * 规则（scripts/check-tokens.mjs 机器校验）：除本文件外禁止出现颜色/像素字面量。
+ */
+
+:root {
+  /* 画布与底板 */
+  --sf-canvas: #f1eef5;
+  --sf-tile: #ffffff;
+  --sf-tile2: #f6f3fb;
+  --sf-line: rgb(20 19 26 / 7%);
+  --sf-soft: rgb(20 19 26 / 8%);
+
+  /* 文字三阶 */
+  --sf-fg: #14131a;
+  --sf-fg2: #5c5966;
+  --sf-fg3: #918d9c;
+
+  /* 强调 */
+  --sf-lime: #d8f63c;
+  --sf-tomato: #e5432a;
+  --sf-ink: #14131a;
+
+  /* 圆角：tile 22、海报 10、胶囊 999 */
+  --sf-radius-tile: 22px;
+  --sf-radius-poster: 10px;
+  --sf-radius-pill: 999px;
+
+  /* 间距 */
+  --sf-space-1: 4px;
+  --sf-space-2: 7px;
+  --sf-space-3: 11px;
+  --sf-space-4: 14px;
+  --sf-space-5: 18px;
+
+  /* 字体：正文无衬线，数字与标签用等宽 */
+  --sf-font-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* 动效 */
+  --sf-duration: 150ms;
+  --sf-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+
+  /* 布局 */
+  --sf-shell-pad: 14px;
+  --sf-topbar-height: 30px;
+  --sf-footer-height: 18px;
+
+  /*
+   * 海报占位渐变：真实封面由后端下发，这里只在没有图时兜底。
+   * 放在令牌里是因为它们是视觉常量，散落到组件里就没法统一替换。
+   */
+  --sf-poster-1: linear-gradient(160deg, #cbb39a, #3b2e25);
+  --sf-poster-2: linear-gradient(160deg, #5b6a4e, #26301f);
+  --sf-poster-3: linear-gradient(160deg, #c9d3e0, #6d7b8c);
+  --sf-poster-4: linear-gradient(160deg, #c46a2a, #5a2a10);
+  --sf-poster-5: linear-gradient(160deg, #3c4a7a, #171c2e);
+}
+
+:root[data-theme='dark'] {
+  --sf-canvas: #101015;
+  --sf-tile: #18171f;
+  --sf-tile2: #201f29;
+  --sf-line: rgb(236 234 240 / 7%);
+  --sf-soft: rgb(128 128 140 / 16%);
+
+  --sf-fg: #eceaf0;
+  --sf-fg2: #9d9aa8;
+  --sf-fg3: #5d5a68;
+
+  --sf-lime: #cbf22b;
+  --sf-tomato: #f4502c;
+  --sf-ink: #141318;
+}

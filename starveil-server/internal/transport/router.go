@@ -9,11 +9,21 @@ import (
 // Readiness 是就绪检查：返回 nil 表示可接流量。
 type Readiness func(ctx context.Context) error
 
+// AdminPrefix 是后台接口前缀，与客户端 /icciu_api.php/ 完全隔离。
+const AdminPrefix = "/admin/api/"
+
 // NewRouter 组装 mux：健康检查 + API 分发。
 //
 // 这里只放"与业务无关"的入口；具体 action 由 cmd/api 装配 Dispatcher 时注入。
-func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness) *http.ServeMux {
+//
+// adminHandler 为空表示未配置后台口令，此时 /admin/api/ 整块不挂载——
+// 宁可 404，也不要留一个"能进但没数据"的后台。
+func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness, adminHandler http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
+
+	if adminHandler != nil {
+		mux.Handle(AdminPrefix, adminHandler)
+	}
 
 	// 存活探针：只要进程能处理请求就返回 200，不碰 DB。
 	mux.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {

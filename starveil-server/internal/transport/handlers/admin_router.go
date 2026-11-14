@@ -1,0 +1,284 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/platform/admin"
+	"github.com/RemotePinee/starveil-server/internal/transport"
+)
+
+// Cookie 名：会话用 HttpOnly（JS 读不到），CSRF 用可读 cookie 做双提交。
+const (
+	cookieSession = "sf_admin"
+	cookieCSRF    = "sf_csrf"
+	csrfHeader    = "X-CSRF-Token"
+)
+
+// AdminHandler 是后台各资源的处理函数。
+type AdminHandler func(w http.ResponseWriter, r *http.Request)
+
+// AdminRouter 负责后台路由、鉴权、CSRF 与审计。
+type AdminRouter struct {
+	auth  *admin.Auth
+	log   *slog.Logger
+	home  *AdminHome
+	table map[string]map[string]AdminHandler
+}
+
+// NewAdminRouter 装配后台路由。
+func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome) *AdminRouter {
+	r := &AdminRouter{auth: auth, log: log, home: home}
+	r.table = map[string]map[string]AdminHandler{
+		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
+		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
+		"home/links":   {http.MethodGet: home.ListLinks, http.MethodPost: home.SaveLink},
+	}
+	return r
+}
+
+// ServeHTTP 分发后台请求。
+func (a *AdminRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, transport.AdminPrefix)
+
+	if a.publicRoute(w, r, path) {
+		return
+	}
+	if !a.authorize(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet && !a.checkCSRF(r) {
+		transport.FailMsg(w, apierr.Forbidden, "缺少或错误的 CSRF 令牌")
+		return
+	}
+	resource, idPart := splitAdminPath(path)
+	if idPart != "" {
+		a.handleDelete(w, r, resource, idPart)
+		return
+	}
+	a.dispatch(w, r, resource)
+}
+
+// publicRoute 处理无需令牌的接口（登录 / 登出）。返回 true 表示已处理。
+func (a *AdminRouter) publicRoute(w http.ResponseWriter, r *http.Request, path string) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	switch path {
+	case "login":
+		a.login(w, r)
+		return true
+	case "logout":
+		a.logout(w, r)
+		return true
+	default:
+		return false
+	}
+}
+
+// dispatch 按资源与动词分发，并对写操作记审计。
+func (a *AdminRouter) dispatch(w http.ResponseWriter, r *http.Request, resource string) {
+	methods, ok := a.table[resource]
+	if !ok {
+		transport.Fail(w, apierr.ActionInvalid)
+		return
+	}
+	fn, ok := methods[r.Method]
+	if !ok {
+		transport.Fail(w, apierr.ActionInvalid)
+		return
+	}
+	if r.Method == http.MethodGet {
+		fn(w, r)
+		return
+	}
+
+	// 写操作：用状态码判定结果，handler 本身不需要知道审计存在。
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	fn(rec, r)
+	a.audit(r, strings.ReplaceAll(resource, "/", ".")+"."+strings.ToLower(r.Method), "", rec.result())
+}
+
+func (a *AdminRouter) handleDelete(w http.ResponseWriter, r *http.Request, resource, idPart string) {
+	if r.Method != http.MethodDelete {
+		transport.Fail(w, apierr.ActionInvalid)
+		return
+	}
+	if !a.checkCSRF(r) {
+		transport.FailMsg(w, apierr.Forbidden, "缺少或错误的 CSRF 令牌")
+		return
+	}
+	id := atoiDigits(idPart)
+	if id <= 0 {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	switch resource {
+	case "home/banners":
+		a.home.DeleteBanner(rec, r, id)
+	case "home/blocks":
+		a.home.DeleteBlock(rec, r, id)
+	case "home/links":
+		a.home.DeleteLink(rec, r, id)
+	default:
+		transport.Fail(rec, apierr.ActionInvalid)
+	}
+	a.audit(r, strings.ReplaceAll(resource, "/", ".")+".delete", idPart, rec.result())
+}
+
+func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "请求体不是合法 JSON")
+		return
+	}
+	res, err := a.auth.Login(r.Context(), in.Password, clientIP(r), r.UserAgent())
+	if err != nil {
+		if errors.Is(err, admin.ErrTooManyAttempts) {
+			transport.Fail(w, apierr.TooManyRequests)
+			return
+		}
+		a.log.Warn("admin login rejected", slog.String("ip", clientIP(r)))
+		transport.Fail(w, apierr.Unauthorized)
+		return
+	}
+
+	csrf := admin.HashToken(res.Token + clientIP(r))[:32]
+	secure := isHTTPS(r)
+	//nolint:gosec // Secure 由 isHTTPS 决定（含反代终止 TLS），HttpOnly/SameSite 已显式设置
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieSession, Value: res.Token, Path: "/", HttpOnly: true,
+		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
+	})
+	//nolint:gosec // CSRF cookie 必须可被前端读取（双提交），因此 HttpOnly=false 是有意为之
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieCSRF, Value: csrf, Path: "/", HttpOnly: false,
+		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
+	})
+	transport.OK(w, map[string]any{
+		"token":      res.Token,
+		"csrf":       csrf,
+		"expires_at": res.ExpiresAt.Format(time.RFC3339),
+	})
+}
+
+func (a *AdminRouter) logout(w http.ResponseWriter, r *http.Request) {
+	if raw := sessionToken(r); raw != "" {
+		if err := a.auth.Logout(r.Context(), raw); err != nil {
+			a.log.Warn("admin logout failed", slog.String("err", err.Error()))
+		}
+	}
+	clear := func(name string, httpOnly bool) *http.Cookie {
+		//nolint:gosec // 清理 cookie：属性与签发时保持一致，避免浏览器拒绝覆盖
+		return &http.Cookie{
+			Name: name, Value: "", Path: "/", MaxAge: -1,
+			HttpOnly: httpOnly, Secure: isHTTPS(r), SameSite: http.SameSiteStrictMode,
+		}
+	}
+	http.SetCookie(w, clear(cookieSession, true))
+	http.SetCookie(w, clear(cookieCSRF, false))
+	transport.OKMsg(w, "已退出", nil)
+}
+
+// authorize 校验令牌；失败时已写响应。
+func (a *AdminRouter) authorize(w http.ResponseWriter, r *http.Request) bool {
+	if err := a.auth.Authorize(r.Context(), sessionToken(r)); err != nil {
+		transport.Fail(w, apierr.Unauthorized)
+		return false
+	}
+	return true
+}
+
+// sessionToken 优先取 HttpOnly cookie，其次取 Bearer（给脚本用）。
+func sessionToken(r *http.Request) string {
+	if c, err := r.Cookie(cookieSession); err == nil && c.Value != "" {
+		return c.Value
+	}
+	if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return strings.TrimSpace(tok)
+	}
+	return ""
+}
+
+// checkCSRF 校验双提交：请求头必须与 cookie 一致。
+func (a *AdminRouter) checkCSRF(r *http.Request) bool {
+	c, err := r.Cookie(cookieCSRF)
+	if err != nil || c.Value == "" {
+		return false
+	}
+	return r.Header.Get(csrfHeader) == c.Value
+}
+
+func (a *AdminRouter) audit(r *http.Request, action, target, result string) {
+	if err := a.auth.Audit(r.Context(), action, target, result, clientIP(r), r.UserAgent()); err != nil {
+		a.log.Warn("admin audit failed", slog.String("err", err.Error()), slog.String("action", action))
+	}
+}
+
+// statusRecorder 记录 handler 写出的状态码，用于审计结果判定。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// result 把状态码翻译成审计结果。
+func (s *statusRecorder) result() string {
+	if s.status >= 400 {
+		return "rejected"
+	}
+	return "ok"
+}
+
+// isHTTPS 判断请求是否经由 TLS（含反代终止 TLS 的情况）。
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// splitAdminPath 把 home/blocks/12 拆成 ("home/blocks", "12")。
+func splitAdminPath(path string) (resource, id string) {
+	i := strings.LastIndex(path, "/")
+	if i < 0 {
+		return path, ""
+	}
+	if last := path[i+1:]; atoiDigits(last) > 0 {
+		return path[:i], last
+	}
+	return path, ""
+}
+
+// atoiDigits 只接受纯数字，避免 "-1" / "1e3" 这类奇怪 id 进 SQL。
+func atoiDigits(s string) int {
+	if s == "" {
+		return -1
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return -1
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
+// clientIP 只取直连地址，不信任 X-Forwarded-For（后台审计用）。
+func clientIP(r *http.Request) string {
+	host := r.RemoteAddr
+	if i := strings.LastIndex(host, ":"); i > 0 {
+		return host[:i]
+	}
+	return host
+}

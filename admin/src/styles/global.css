@@ -1,0 +1,99 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/*
+ * 把令牌映射成 Tailwind 工具类。
+ * 页面只允许出现语义类名（bg-tile / text-fg2 / rounded-tile），
+ * 任何数值色、裸圆角、裸像素都会被 scripts/check-tokens.mjs 拦截。
+ */
+@theme {
+  --color-canvas: var(--sf-canvas);
+  --color-tile: var(--sf-tile);
+  --color-tile2: var(--sf-tile2);
+  --color-line: var(--sf-line);
+  --color-soft: var(--sf-soft);
+
+  --color-fg: var(--sf-fg);
+  --color-fg2: var(--sf-fg2);
+  --color-fg3: var(--sf-fg3);
+
+  --color-lime: var(--sf-lime);
+  --color-tomato: var(--sf-tomato);
+  --color-ink: var(--sf-ink);
+
+  --radius-tile: var(--sf-radius-tile);
+  --radius-poster: var(--sf-radius-poster);
+  --radius-pill: var(--sf-radius-pill);
+
+  --font-sans: var(--sf-font-sans);
+  --font-mono: var(--sf-font-mono);
+
+  --ease-sf: var(--sf-ease);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--sf-canvas);
+    color: var(--sf-fg);
+    font-family: var(--sf-font-sans);
+    font-size: 12.5px;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sf-lime);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition: none !important;
+    }
+  }
+}
+
+@layer components {
+  /* 外壳：顶栏 / bento / 底部状态条，整屏不滚动，与拍板稿一致 */
+  .app {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sf-space-3);
+    padding: var(--sf-space-4) var(--sf-space-5) var(--sf-space-2);
+    min-height: 0;
+  }
+
+  /*
+   * Bento：12 列 × 2 行，行高比 1.55 : 1（上带主，下带辅）。
+   * 小屏退化成单列纵向堆叠，行高改为 auto——否则固定比例会把内容压扁。
+   */
+  .bento {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: var(--sf-space-3);
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-rows: auto;
+  }
+
+  @media (min-width: 1024px) {
+    .bento {
+      grid-template-rows: 1.55fr 1fr;
+      grid-auto-rows: auto;
+    }
+  }
+}
