@@ -10,3 +10,15 @@ func parseFloat(raw string) float64 {
 	}
 	return v
 }
+
+// atoiDefault 解析整数，空串或非法值返回默认值（用于"全部"这类筛选）。
+func atoiDefault(raw string, def int) int {
+	if raw == "" {
+		return def
+	}
+	v := atoi(raw)
+	if v == 0 && raw != "0" {
+		return def
+	}
+	return v
+}

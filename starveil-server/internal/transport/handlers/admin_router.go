@@ -25,22 +25,32 @@ type AdminHandler func(w http.ResponseWriter, r *http.Request)
 
 // AdminRouter 负责后台路由、鉴权、CSRF 与审计。
 type AdminRouter struct {
-	auth    *admin.Auth
-	log     *slog.Logger
-	home    *AdminHome
-	vod     *AdminVod
-	ops     *AdminOps
-	manage  *AdminManage
-	collect *AdminCollect
-	table   map[string]map[string]AdminHandler
+	auth     *admin.Auth
+	log      *slog.Logger
+	home     *AdminHome
+	vod      *AdminVod
+	ops      *AdminOps
+	manage   *AdminManage
+	collect  *AdminCollect
+	catalog  *AdminCatalog
+	deleters map[string]func(http.ResponseWriter, *http.Request, int)
+	table    map[string]map[string]AdminHandler
 }
 
 // NewAdminRouter 装配后台路由。
 func NewAdminRouter(
 	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps,
-	manage *AdminManage, collectHandler *AdminCollect,
+	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog,
 ) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage, collect: collectHandler}
+	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage,
+		collect: collectHandler, catalog: catalog}
+	r.deleters = map[string]func(http.ResponseWriter, *http.Request, int){
+		"home/banners": home.DeleteBanner, "home/blocks": home.DeleteBlock, "home/links": home.DeleteLink,
+		"topics": ops.DeleteTopic, "live/groups": ops.DeleteLiveGroup, "live": ops.DeleteLive,
+		"messages": ops.DeleteMessage, "versions": ops.DeleteVersion,
+		"categories": catalog.DeleteCategory, "groups": catalog.DeleteGroup,
+		"danmaku": catalog.DeleteDanmaku, "comments": catalog.DeleteComment,
+	}
 	r.table = map[string]map[string]AdminHandler{
 		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
 		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
@@ -59,6 +69,10 @@ func NewAdminRouter(
 		"withdraws/review": {http.MethodPost: manage.ReviewWithdraw},
 		"users":            {http.MethodGet: manage.ListUsers, http.MethodPost: manage.UpdateUser},
 		"overview":         {http.MethodGet: manage.Overview},
+		"categories":       {http.MethodGet: catalog.ListCategories, http.MethodPost: catalog.SaveCategory},
+		"groups":           {http.MethodGet: catalog.ListGroups, http.MethodPost: catalog.SaveGroup},
+		"danmaku":          {http.MethodGet: catalog.ListDanmaku, http.MethodPost: catalog.SetDanmakuStatus},
+		"comments":         {http.MethodGet: catalog.ListComments, http.MethodPost: catalog.SetCommentStatus},
 		"collect/status":   {http.MethodGet: r.collectStatus},
 		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
 	}
@@ -138,29 +152,10 @@ func (a *AdminRouter) dispatch(w http.ResponseWriter, r *http.Request, resource 
 
 // deleter 按资源返回删除函数；未知资源返回 nil。
 //
-// 单独成函数是为了把"资源 → 处理器"的映射集中在一处：
-// 加一个新资源的删除只改这里，handleDelete 保持简单（圈复杂度可控）。
+// 用 map 而不是 switch：资源一多 switch 就超圈复杂度阈值，
+// 而这里本质是"名字 → 函数"的查表。
 func (a *AdminRouter) deleter(resource string) func(http.ResponseWriter, *http.Request, int) {
-	switch resource {
-	case "home/banners":
-		return a.home.DeleteBanner
-	case "home/blocks":
-		return a.home.DeleteBlock
-	case "home/links":
-		return a.home.DeleteLink
-	case "topics":
-		return a.ops.DeleteTopic
-	case "live/groups":
-		return a.ops.DeleteLiveGroup
-	case "live":
-		return a.ops.DeleteLive
-	case "messages":
-		return a.ops.DeleteMessage
-	case "versions":
-		return a.ops.DeleteVersion
-	default:
-		return nil
-	}
+	return a.deleters[resource]
 }
 
 func (a *AdminRouter) handleDelete(w http.ResponseWriter, r *http.Request, resource, idPart string) {

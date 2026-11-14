@@ -34,6 +34,8 @@ type TaskProgress struct {
 }
 
 // ListTasks 返回启用中的任务。
+//
+//nolint:dupl // 与其它列表 scan 同形，见 admin_catalog.go 的说明
 func (r *AccountRepo) ListTasks(ctx context.Context) ([]TaskDef, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT task_id, task_name, task_type, task_action,
  COALESCE(task_icon,''), task_desc, task_points, task_target, task_sort

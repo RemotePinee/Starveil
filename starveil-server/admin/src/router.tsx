@@ -34,6 +34,10 @@ const resourceRoutes = [
   { path: '/orders', name: 'orders' },
   { path: '/withdraw', name: 'withdraws' },
   { path: '/users', name: 'users' },
+  { path: '/categories', name: 'categories' },
+  { path: '/groups', name: 'groups' },
+  { path: '/danmaku', name: 'danmaku' },
+  { path: '/comments', name: 'comments' },
 ].map(({ path, name }) =>
   createRoute({
     getParentRoute: () => rootRoute,

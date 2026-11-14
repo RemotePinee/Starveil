@@ -83,6 +83,8 @@ func (r *AdminOpsRepo) ListLives(ctx context.Context) ([]LiveRow, error) {
 }
 
 // SaveLive 新增或更新直播源。
+//
+//nolint:dupl // 与分类 upsert 同形，SQL 不同表，合并会降低可读性
 func (r *AdminOpsRepo) SaveLive(ctx context.Context, l LiveRow) (int, error) {
 	if l.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx, `INSERT INTO live
