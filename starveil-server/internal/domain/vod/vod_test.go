@@ -45,12 +45,17 @@ func TestFilterKeywordIsLengthLimited(t *testing.T) {
 	}
 }
 
-func TestOrderSQLOnlyWhitelisted(t *testing.T) {
-	if Order("id; DROP TABLE vod").SQL() != OrderNewest.SQL() {
-		t.Fatal("非白名单排序必须退回默认，不能落进 SQL")
+func TestOrderValidRejectsArbitraryStrings(t *testing.T) {
+	for _, ok := range []Order{OrderNewest, OrderHits, OrderScore} {
+		if !ok.Valid() {
+			t.Fatalf("%q 应为合法排序", ok)
+		}
 	}
-	if OrderHits.SQL() == OrderScore.SQL() || OrderScore.SQL() == OrderNewest.SQL() {
-		t.Fatal("三种排序的 SQL 不能相同")
+	// 领域层只判断语义合法性；拼 SQL 是 repo 的事，这里确保任意串不会被当成已知值。
+	for _, bad := range []Order{"", "id; DROP TABLE vod", "HITS", "hits desc"} {
+		if bad.Valid() {
+			t.Fatalf("%q 不应被判定为合法排序", bad)
+		}
 	}
 }
 

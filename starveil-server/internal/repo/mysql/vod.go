@@ -31,7 +31,7 @@ func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, erro
 	}
 
 	//nolint:gosec // 拼接的只有常量列名与白名单排序，值全部走占位符
-	sqlText := query(qVodList) + where + " ORDER BY " + f.Order.SQL() + " LIMIT ? OFFSET ?"
+	sqlText := query(qVodList) + where + " ORDER BY " + orderClause(f.Order) + " LIMIT ? OFFSET ?"
 	rows, err := r.db.db.QueryContext(ctx, sqlText, append(args, f.Limit, f.Offset())...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询列表失败: %w", err)
@@ -199,6 +199,22 @@ func scanItem(s scanner) (vod.Item, error) {
 		return vod.Item{}, err
 	}
 	return it, nil
+}
+
+// orderClause 把领域排序枚举映射为带表别名的 SQL 片段。
+//
+// 为什么放在 repo：SQL 需要 `v.` 前缀（列表查询 JOIN 了两次 category，
+// 裸列名 updated_at 会歧义），而领域层不应该知道表结构和别名。
+// 只允许白名单值，未知排序退回默认，**绝不拼接调用方传入的原始字符串**。
+func orderClause(o vod.Order) string {
+	switch o {
+	case vod.OrderHits:
+		return "v.hits DESC, v.id DESC"
+	case vod.OrderScore:
+		return "v.score DESC, v.hits DESC, v.id DESC"
+	default:
+		return "v.updated_at DESC, v.id DESC"
+	}
 }
 
 func scanItems(rows *sql.Rows) ([]vod.Item, error) {

@@ -15,7 +15,8 @@ const (
 	MaxKeyword   = 64
 )
 
-// Order 是排序方式，只有这几个值能落进 SQL。
+// Order 是排序方式。领域层只表达语义，不产出 SQL：
+// 具体列名与方向（含表别名）由 repo 层映射，避免领域模型耦合表结构。
 type Order string
 
 const (
@@ -27,15 +28,13 @@ const (
 	OrderScore Order = "score"
 )
 
-// SQL 返回列名与方向；未知值退回默认，绝不拼接原始字符串。
-func (o Order) SQL() string {
+// Valid 判断是否为已知排序值，未知值一律按默认处理。
+func (o Order) Valid() bool {
 	switch o {
-	case OrderHits:
-		return "hits DESC, id DESC"
-	case OrderScore:
-		return "score DESC, hits DESC, id DESC"
+	case OrderNewest, OrderHits, OrderScore:
+		return true
 	default:
-		return "updated_at DESC, id DESC"
+		return false
 	}
 }
 

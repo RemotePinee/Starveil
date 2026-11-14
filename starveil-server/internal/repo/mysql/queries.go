@@ -19,7 +19,7 @@ const (
 	qCategoryAll = "category_list"
 )
 
-// query 返回 queries/<name>.sql 的内容（去掉首尾空白，保留内部注释）。
+// query 返回 queries/<name>.sql 的内容（已剥离注释）。
 //
 // 读不到直接 panic：这是编译期资源，缺文件属于装配错误，不该等到请求时才暴露。
 func query(name string) string {
@@ -27,7 +27,25 @@ func query(name string) string {
 	if err != nil {
 		panic(fmt.Sprintf("mysql: 缺少查询文件 %s.sql: %v", name, err))
 	}
-	return strings.TrimSpace(string(body))
+	return stripComments(string(body))
+}
+
+// stripComments 去掉整行的 SQL 注释。
+//
+// 为什么在加载时统一处理：查询文件是给人读的，注释里常有中文和括号；
+// 原样发给 MySQL 时，只要有一行写错（例如把 `--` 写成 `//`）就是 1064 语法错误。
+// 在调用点逐个小心并不可靠——把"注释不进 SQL"变成加载器的职责。
+func stripComments(body string) string {
+	lines := strings.Split(body, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "--") || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
 // placeholders 生成 `?, ?, ?`，用于 IN 子句。
