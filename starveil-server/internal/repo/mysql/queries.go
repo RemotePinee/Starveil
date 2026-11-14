@@ -16,6 +16,7 @@ const (
 	qVodByID     = "vod_by_id"
 	qVodEpisodes = "vod_episodes"
 	qVodRelated  = "vod_related"
+	qVodByIDs    = "vod_by_ids"
 	qCategoryAll = "category_list"
 
 	qBannerList = "banner_list"

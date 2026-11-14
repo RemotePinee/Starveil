@@ -20,44 +20,47 @@ type AdminHomeRepo struct {
 func NewAdminHomeRepo(db *DB) *AdminHomeRepo { return &AdminHomeRepo{db: db} }
 
 // BannerRow 是后台视角的轮播（含未发布）。
+//
+// 字段标签必须与前端表单一致（snake_case）：这些结构体直接作为 API 响应体，
+// 少一个标签，运营看到的就是"未命名"。
 type BannerRow struct {
-	ID         int
-	Title      string
-	Subtitle   string
-	Pic        string
-	VodID      int
-	URL        string
-	Style      string
-	CategoryID int
-	Sort       int
-	Status     string
+	ID         int    `json:"id"`
+	Title      string `json:"title"`
+	Subtitle   string `json:"subtitle"`
+	Pic        string `json:"pic"`
+	VodID      int    `json:"vod_id"`
+	URL        string `json:"url"`
+	Style      string `json:"style"`
+	CategoryID int    `json:"category_id"`
+	Sort       int    `json:"sort"`
+	Status     string `json:"status"`
 }
 
 // BlockRow 是后台视角的专区。
 type BlockRow struct {
-	ID         int
-	Title      string
-	Subtitle   string
-	Layout     string
-	Slot       home.Slot
-	CategoryID int
-	Sort       int
-	Status     string
-	VodIDs     []int
+	ID         int       `json:"id"`
+	Title      string    `json:"title"`
+	Subtitle   string    `json:"subtitle"`
+	Layout     string    `json:"layout"`
+	Slot       home.Slot `json:"slot"`
+	CategoryID int       `json:"category_id"`
+	Sort       int       `json:"sort"`
+	Status     string    `json:"status"`
+	VodIDs     []int     `json:"vod_ids"`
 }
 
 // LinkRow 是后台视角的快捷入口。
 type LinkRow struct {
-	ID         int
-	Title      string
-	Subtitle   string
-	Bg         string
-	Icon       string
-	TargetType string
-	TargetID   int
-	URL        string
-	Sort       int
-	Status     string
+	ID         int    `json:"id"`
+	Title      string `json:"title"`
+	Subtitle   string `json:"subtitle"`
+	Bg         string `json:"bg"`
+	Icon       string `json:"icon"`
+	TargetType string `json:"target_type"`
+	TargetID   int    `json:"target_id"`
+	URL        string `json:"url"`
+	Sort       int    `json:"sort"`
+	Status     string `json:"status"`
 }
 
 // ValidStatus 判断状态值是否合法（白名单，避免后台写入拼错的值）。

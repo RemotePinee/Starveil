@@ -45,6 +45,42 @@ func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, erro
 	return items, total, nil
 }
 
+// ByIDs 按 id 批量取影片，用于后台选片与预览回显。
+//
+// ids 为空返回空；顺序按传入顺序重排，保证运营看到的顺序和配置一致。
+func (r *VodRepo) ByIDs(ctx context.Context, ids []int) ([]vod.Item, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(ids))
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	//nolint:gosec // 占位符数量来自 ids 长度，值全部走参数
+	sqlText := query(qVodByIDs) + " AND v.id IN (" + placeholders(len(ids)) + ")"
+	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 按 id 查询影片失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	items, err := scanItems(rows)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int]vod.Item, len(items))
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	out := make([]vod.Item, 0, len(items))
+	for _, id := range ids {
+		if it, ok := byID[id]; ok {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
 // Detail 返回详情（含剧集与相关推荐）。relLimit 由调用方夹取。
 func (r *VodRepo) Detail(ctx context.Context, id int, relLimit int) (vod.Detail, error) {
 	row := r.db.db.QueryRowContext(ctx, query(qVodByID), id)

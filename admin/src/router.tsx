@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { Shell } from '@/components/shell/Shell';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
+import { ComposePage } from '@/features/home/ComposePage';
 import { PlaceholderPage } from '@/features/PlaceholderPage';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -9,6 +10,13 @@ const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
   component: DashboardPage,
+});
+
+// 首页编排：已接后台接口，不再是占位页
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/home',
+  component: ComposePage,
 });
 
 type PageDef = { path: string; title: string; description: string; planned: string[] };
@@ -20,12 +28,6 @@ const PAGES: PageDef[] = [
     title: '采集',
     description: '资源站绑定、采集任务与失败重试',
     planned: ['资源站列表与绑定状态', '手动触发采集与进度', '失败条目重试与换源', '采集日志与 P95 耗时'],
-  },
-  {
-    path: '/home',
-    title: '首页编排',
-    description: '轮播 / 专区 / 快捷入口 / 卡片位 / 模块开关',
-    planned: ['轮播增删改与拖拽排序（实时预览联动）', '专区拖拽排序与影片挑选', '快捷入口目标（url / 影片 / 专题 / 直播）', '三个固定卡片位的标题与影片', '模块显隐与 bottom_tab_icons 开关'],
   },
   {
     path: '/content',
@@ -93,7 +95,7 @@ const pageRoutes = PAGES.map((page) =>
   }),
 );
 
-const routeTree = rootRoute.addChildren([indexRoute, ...pageRoutes]);
+const routeTree = rootRoute.addChildren([indexRoute, homeRoute, ...pageRoutes]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 

@@ -23,8 +23,9 @@
   --sf-tomato: #e5432a;
   --sf-ink: #14131a;
 
-  /* 圆角：tile 22、海报 10、胶囊 999 */
+  /* 圆角：tile 22、card 12（预览里的轮播/卡片）、poster 10、胶囊 999 */
   --sf-radius-tile: 22px;
+  --sf-radius-card: 12px;
   --sf-radius-poster: 10px;
   --sf-radius-pill: 999px;
 
@@ -47,6 +48,9 @@
   --sf-shell-pad: 14px;
   --sf-topbar-height: 30px;
   --sf-footer-height: 18px;
+
+  /* 手机预览宽度：与 iPhone 逻辑宽度接近，改一处即全站一致 */
+  --sf-phone-width: 320px;
 
   /*
    * 海报占位渐变：真实封面由后端下发，这里只在没有图时兜底。

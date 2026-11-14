@@ -28,17 +28,19 @@ type AdminRouter struct {
 	auth  *admin.Auth
 	log   *slog.Logger
 	home  *AdminHome
+	vod   *AdminVod
 	table map[string]map[string]AdminHandler
 }
 
 // NewAdminRouter 装配后台路由。
-func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: home}
+func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod) *AdminRouter {
+	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod}
 	r.table = map[string]map[string]AdminHandler{
 		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
 		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
 		"home/links":   {http.MethodGet: home.ListLinks, http.MethodPost: home.SaveLink},
 		"settings":     {http.MethodGet: home.ListSettings, http.MethodPut: home.SaveSettings},
+		"vods":         {http.MethodGet: vod.Search},
 	}
 	return r
 }

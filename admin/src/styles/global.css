@@ -22,6 +22,7 @@
   --color-ink: var(--sf-ink);
 
   --radius-tile: var(--sf-radius-tile);
+  --radius-card: var(--sf-radius-card);
   --radius-poster: var(--sf-radius-poster);
   --radius-pill: var(--sf-radius-pill);
 
