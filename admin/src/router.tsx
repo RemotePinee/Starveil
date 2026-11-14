@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter } from '@tanstack/react-rout
 import { Shell } from '@/components/shell/Shell';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { ComposePage } from '@/features/home/ComposePage';
+import { SettingsPage } from '@/features/settings/SettingsPage';
 import { PlaceholderPage } from '@/features/PlaceholderPage';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -17,6 +18,13 @@ const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/home',
   component: ComposePage,
+});
+
+// 站点设置：schema 驱动，键集合由后端校验
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: SettingsPage,
 });
 
 type PageDef = { path: string; title: string; description: string; planned: string[] };
@@ -77,12 +85,6 @@ const PAGES: PageDef[] = [
     description: '账号、会员组与积分',
     planned: ['用户列表与搜索', '会员组调整与到期时间', '积分流水查看', '封禁 / 解封'],
   },
-  {
-    path: '/settings',
-    title: '站点设置',
-    description: '128 个配置键，按域分组渲染',
-    planned: ['分组表单（外观 / 广告 / 播放 / 会员 / 短信 / CDN）', '修改即校验，保存写回 setting 表', '敏感项（密钥）单独遮罩与审计'],
-  },
 ];
 
 const pageRoutes = PAGES.map((page) =>
@@ -95,7 +97,7 @@ const pageRoutes = PAGES.map((page) =>
   }),
 );
 
-const routeTree = rootRoute.addChildren([indexRoute, homeRoute, ...pageRoutes]);
+const routeTree = rootRoute.addChildren([indexRoute, homeRoute, settingsRoute, ...pageRoutes]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 
