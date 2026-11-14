@@ -18,6 +18,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   const [form, setForm] = useState<Row>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const pageSize = 20;
   const editable = !cfg.readonly;
@@ -30,6 +31,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
       if (keyword) p.set('wd', keyword);
     }
     const qs = p.toString();
+    setLoading(true);
     try {
       const res = await api.get<{ list: Row[]; total?: number }>(qs ? `${cfg.endpoint}?${qs}` : cfg.endpoint);
       setRows(res.list ?? []);
@@ -39,6 +41,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
       else setError(err instanceof ApiError ? err.message : '加载失败');
+    } finally {
+      setLoading(false);
     }
   }, [cfg.endpoint, cfg.paged, page, keyword]);
 
@@ -106,6 +110,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           <DataTable
             idKey={cfg.idKey}
             rows={rows}
+            loading={loading}
             columns={cfg.columns.map((c) => ({
               key: c.key,
               label: c.label,

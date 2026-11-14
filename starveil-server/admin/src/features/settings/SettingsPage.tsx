@@ -71,45 +71,42 @@ export function SettingsPage() {
   if (!authed) return <LoginPage onSuccess={() => void load()} />;
 
   return (
-    <div className="bento">
-      <section className="flex min-h-0 flex-col lg:col-span-12">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-semibold text-fg2">站点设置</h2>
-          <span className="font-mono text-xs text-fg3">
-            {Object.keys(changed).length} 项待保存
-          </span>
+    <div className="workbench">
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">站点设置</h2>
+          <span className="badge">{Object.keys(changed).length} 项待保存</span>
+          {error ? <span className="text-xs text-tomato">{error}</span> : null}
           <span className="flex-1" />
           {saved ? <span className="text-xs text-fg3">{saved}</span> : null}
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={busy}
-            className="h-7 rounded-pill bg-lime px-4 text-sm font-bold text-ink disabled:opacity-40"
-          >
-            {busy ? '保存中…' : '保存'}
-          </button>
         </div>
 
-        {error ? (
-          <p className="mt-2 rounded-chip bg-tomato px-2 py-1 text-xs text-ink">{error}</p>
-        ) : null}
+        <div className="pane-body">
+          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 2xl:grid-cols-3">
+            {SETTING_GROUPS.map((group) => (
+              <section key={group.title} className="rounded-control bg-tile2/60 p-4">
+                <h3 className="text-sm font-semibold text-fg">{group.title}</h3>
+                <div className="mt-3 flex flex-col gap-3">
+                  {group.fields.map((field) => (
+                    <Field
+                      key={field.key}
+                      field={field}
+                      value={dirty[field.key] ?? values[field.key] ?? ''}
+                      onChange={(v) => setValue(field, v)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
 
-        <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto pr-1 xl:grid-cols-2">
-          {SETTING_GROUPS.map((group) => (
-            <section key={group.title} className="rounded-tile bg-tile p-4">
-              <h3 className="text-sm font-bold text-fg">{group.title}</h3>
-              <div className="mt-3 flex flex-col gap-2">
-                {group.fields.map((field) => (
-                  <Field
-                    key={field.key}
-                    field={field}
-                    value={dirty[field.key] ?? values[field.key] ?? ''}
-                    onChange={(v) => setValue(field, v)}
-                  />
-                ))}
-              </div>
-            </section>
-          ))}
+        <div className="pane-foot">
+          <span className="text-xs text-fg3">敏感项留空表示不修改</span>
+          <span className="flex-1" />
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+            {busy ? '保存中…' : '保存'}
+          </button>
         </div>
       </section>
     </div>

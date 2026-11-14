@@ -15,14 +15,17 @@ export function DataTable<T extends Record<string, unknown>>({
   idKey,
   empty = '暂无数据',
   actions,
+  loading,
 }: {
   columns: Column<T>[];
   rows: T[];
   idKey: string;
   empty?: string;
+  loading?: boolean;
   actions?: (row: T) => React.ReactNode;
 }) {
   return (
+    <div className="overflow-x-auto">
     <table className="tbl">
       <thead>
         <tr>
@@ -35,7 +38,13 @@ export function DataTable<T extends Record<string, unknown>>({
         </tr>
       </thead>
       <tbody>
-        {rows.length === 0 ? (
+        {loading ? (
+          <tr>
+            <td colSpan={columns.length + (actions ? 1 : 0)}>
+              <div className="empty">加载中…</div>
+            </td>
+          </tr>
+        ) : rows.length === 0 ? (
           <tr>
             <td colSpan={columns.length + (actions ? 1 : 0)}>
               <div className="empty">{empty}</div>
@@ -55,6 +64,7 @@ export function DataTable<T extends Record<string, unknown>>({
         )}
       </tbody>
     </table>
+    </div>
   );
 }
 

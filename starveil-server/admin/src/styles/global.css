@@ -121,8 +121,23 @@
       grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
     }
 
+  }
+
+  /* 编排页：1440 以上三栏；1024–1439 预览降到第二行整宽，避免编辑区被挤扁 */
+  @media (min-width: 1440px) {
     .workbench.with-list-side {
       grid-template-columns: var(--sf-list-width) minmax(0, 1fr) var(--sf-side-width);
+    }
+  }
+
+  @media (min-width: 1024px) and (max-width: 1439px) {
+    .workbench.with-list-side {
+      grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(320px, 40vh);
+    }
+
+    .workbench.with-list-side > :nth-child(3) {
+      grid-column: 1 / -1;
     }
   }
 

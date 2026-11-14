@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { FieldControl } from '@/components/ui/FieldControl';
 import { PhonePreview, type PreviewVod } from './PhonePreview';
 import { ApiError, AuthError, api } from '@/lib/api';
+import type { Field } from '@/features/resources/schema';
 
 type Kind = 'banners' | 'blocks' | 'links';
-type Row = Record<string, string | number | number[]>;
+type Row = Record<string, unknown>;
 
-type Field = {
-  key: string;
-  label: string;
-  type?: 'text' | 'number' | 'select';
-  options?: { value: string; label: string }[];
-};
-
-const STATUS_FIELD: Field = {
+const STATUS: Field = {
   key: 'status',
   label: '状态',
   type: 'select',
@@ -24,7 +19,7 @@ const STATUS_FIELD: Field = {
   ],
 };
 
-/** 三类内容的表单字段：与后端 DTO 同名，避免中间再映射一层。 */
+/** 三类内容的字段定义：与后端 DTO 同名，避免中间再映射一层。 */
 const FIELDS: Record<Kind, Field[]> = {
   banners: [
     { key: 'title', label: '标题' },
@@ -33,12 +28,12 @@ const FIELDS: Record<Kind, Field[]> = {
     { key: 'vod_id', label: '跳转影片 id', type: 'number' },
     { key: 'url', label: '跳转链接' },
     { key: 'sort', label: '排序', type: 'number' },
-    STATUS_FIELD,
+    STATUS,
   ],
   blocks: [
     { key: 'title', label: '标题' },
     { key: 'subtitle', label: '副标题' },
-    { key: 'layout', label: '布局（row/grid）' },
+    { key: 'layout', label: '布局（row / grid）' },
     {
       key: 'slot',
       label: '位置',
@@ -51,8 +46,8 @@ const FIELDS: Record<Kind, Field[]> = {
       ],
     },
     { key: 'sort', label: '排序', type: 'number' },
-    STATUS_FIELD,
-    { key: 'vod_ids', label: '影片 id（逗号分隔，按顺序展示）' },
+    STATUS,
+    { key: 'vod_ids', label: '影片 id（逗号分隔，按顺序显示）' },
   ],
   links: [
     { key: 'title', label: '标题' },
@@ -72,7 +67,7 @@ const FIELDS: Record<Kind, Field[]> = {
     { key: 'target_id', label: '目标 id', type: 'number' },
     { key: 'url', label: '链接地址' },
     { key: 'sort', label: '排序', type: 'number' },
-    STATUS_FIELD,
+    STATUS,
   ],
 };
 
@@ -88,7 +83,7 @@ const EMPTY: Record<Kind, Row> = {
   links: { id: 0, title: '', target_type: 'url', target_id: 0, url: '', sort: 0, status: 'published' },
 };
 
-/** 首页编排：左边改，右边手机预览实时跟着变。 */
+/** 首页编排：左列表 / 中编辑 / 右预览，改完立刻反映到手机预览。 */
 export function ComposePage() {
   const [authed, setAuthed] = useState(true);
   const [kind, setKind] = useState<Kind>('banners');
@@ -109,6 +104,7 @@ export function ComposePage() {
       ]);
       setRows({ banners: banners.list ?? [], blocks: blocks.list ?? [], links: links.list ?? [] });
       setAuthed(true);
+      setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
       else setError(err instanceof ApiError ? err.message : '加载失败');
@@ -120,7 +116,8 @@ export function ComposePage() {
   }, [load]);
 
   const preview = usePreviewVods(rows);
-  const blocksOf = (slot: string) => rows.blocks.filter((b) => b.slot === slot);
+  const blocksOf = (slot: string) =>
+    rows.blocks.filter((b) => b.slot === slot && b.status === 'published');
 
   async function save() {
     setBusy(true);
@@ -128,6 +125,7 @@ export function ComposePage() {
     try {
       await api.post(endpointOf(kind), normalize(kind, form));
       await load();
+      setForm(EMPTY[kind]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '保存失败');
     } finally {
@@ -135,10 +133,10 @@ export function ComposePage() {
     }
   }
 
-  async function remove(id: number) {
+  async function remove(id: unknown) {
     setBusy(true);
     try {
-      await api.del(`${endpointOf(kind)}/${id}`);
+      await api.del(`${endpointOf(kind)}/${String(id)}`);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '删除失败');
@@ -150,57 +148,51 @@ export function ComposePage() {
   if (!authed) return <LoginPage onSuccess={() => void load()} />;
 
   return (
-    <div className="bento">
-      {/* 左：列表 + 编辑 */}
-      <section className="flex min-h-0 flex-col gap-3 lg:col-span-7">
-        <div className="flex items-center gap-2">
+    <div className="workbench with-list-side">
+      <section className="pane">
+        <div className="pane-head gap-2">
           {TABS.map((t) => (
             <button
               key={t.kind}
               type="button"
+              aria-pressed={kind === t.kind}
               onClick={() => {
                 setKind(t.kind);
                 setForm(EMPTY[t.kind]);
               }}
-              className={`h-7 rounded-pill px-3 text-sm font-bold ${
-                kind === t.kind ? 'bg-lime text-ink' : 'bg-tile text-fg2 hover:bg-tile2'
+              className={`rounded-chip px-2 py-1 text-xs font-semibold ${
+                kind === t.kind ? 'bg-lime text-ink' : 'text-fg3 hover:bg-tile2'
               }`}
             >
               {t.label}
             </button>
           ))}
-          <span className="flex-1" />
-          <button
-            type="button"
-            onClick={() => setForm(EMPTY[kind])}
-            className="h-7 rounded-pill bg-tile px-3 text-sm font-bold text-fg2 hover:bg-tile2"
-          >
-            新增
-          </button>
         </div>
-
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-2">
-          <ul className="flex min-h-0 flex-col gap-1 overflow-y-auto rounded-tile bg-tile p-2">
-            {rows[kind].length === 0 ? (
-              <li className="p-2 text-sm text-fg3">还没有内容</li>
-            ) : null}
+        <div className="pane-body">
+          <ul className="flex flex-col p-2">
+            {rows[kind].length === 0 ? <li className="empty">还没有内容</li> : null}
             {rows[kind].map((row) => (
               <li key={String(row.id)}>
-                <div className="flex items-center gap-2 rounded-control px-2 py-1.5 hover:bg-tile2">
+                <div
+                  className={`group flex items-center gap-2 rounded-control px-2 py-2 hover:bg-tile2 ${
+                    String(form.id) === String(row.id) ? 'bg-tile2' : ''
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => setForm(row)}
-                    className="min-w-0 flex-1 truncate text-left text-sm"
+                    className="min-w-0 flex-1 text-left"
                   >
-                    <b className="font-semibold">{String(row.title || '未命名')}</b>
-                    <span className="ml-2 font-mono text-xs text-fg3">
+                    <div className="truncate text-sm text-fg">{String(row.title || '未命名')}</div>
+                    <div className="mt-0.5 font-mono text-xs text-fg3">
                       {String(row.slot ?? row.status ?? '')}
-                    </span>
+                    </div>
                   </button>
                   <button
                     type="button"
-                    onClick={() => void remove(Number(row.id))}
-                    className="shrink-0 rounded-chip px-2 py-0.5 text-xs text-tomato hover:bg-tomato hover:text-ink"
+                    aria-label={`删除 ${String(row.title ?? '')}`}
+                    onClick={() => void remove(row.id)}
+                    className="btn-danger shrink-0 rounded-chip px-2 py-0.5 text-xs opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     删除
                   </button>
@@ -208,52 +200,53 @@ export function ComposePage() {
               </li>
             ))}
           </ul>
-
-          <div className="flex min-h-0 flex-col gap-2 overflow-y-auto rounded-tile bg-tile p-3">
-            {FIELDS[kind].map((f) => (
-              <label key={f.key} className="flex flex-col gap-1 text-xs text-fg3">
-                {f.label}
-                {f.type === 'select' ? (
-                  <select
-                    value={String(form[f.key] ?? '')}
-                    onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                    className="h-8 rounded-control bg-tile2 px-2 text-sm text-fg outline-none"
-                  >
-                    {f.options?.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    value={String(form[f.key] ?? '')}
-                    onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                    inputMode={f.type === 'number' ? 'numeric' : 'text'}
-                    className="h-8 rounded-control bg-tile2 px-2 text-sm text-fg outline-none"
-                  />
-                )}
-              </label>
-            ))}
-
-            {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs text-ink">{error}</p> : null}
-
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={busy}
-              className="mt-1 h-8 rounded-pill bg-lime text-sm font-bold text-ink disabled:opacity-40"
-            >
-              {form.id ? '保存修改' : '创建'}
-            </button>
-          </div>
+        </div>
+        <div className="pane-foot">
+          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY[kind])}>
+            新建
+          </button>
         </div>
       </section>
 
-      {/* 右：手机预览 */}
-      <section className="flex min-h-0 flex-col gap-2 lg:col-span-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-fg2">客户端预览</h2>
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">
+            {form.id ? '编辑' : '新增'}·{TABS.find((t) => t.kind === kind)?.label}
+          </h2>
+          {error ? <span className="text-xs text-tomato">{error}</span> : null}
+        </div>
+        <div className="pane-body">
+          <div className="flex flex-col gap-3 p-4">
+            {FIELDS[kind].map((f) => (
+              <FieldControl
+                key={f.key}
+                field={f}
+                value={form[f.key]}
+                onChange={(v) => setForm((prev) => ({ ...prev, [f.key]: v }))}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="pane-foot">
+          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY[kind])}>
+            清空
+          </button>
+          <span className="flex-1" />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void save()}
+          >
+            {busy ? '保存中…' : form.id ? '保存修改' : '创建'}
+          </button>
+        </div>
+      </section>
+
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">客户端预览</h2>
+          <span className="flex-1" />
           <label className="flex items-center gap-2 text-xs text-fg3">
             <input
               type="checkbox"
@@ -264,12 +257,16 @@ export function ComposePage() {
             dock 图标
           </label>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto rounded-tile bg-tile p-3">
+        <div className="pane-body p-3">
           <PhonePreview
             dockIcons={dockIcons}
             banners={rows.banners
               .filter((b) => b.status === 'published')
-              .map((b) => ({ id: Number(b.id), title: String(b.title ?? ''), pic: String(b.pic ?? '') }))}
+              .map((b) => ({
+                id: Number(b.id),
+                title: String(b.title ?? ''),
+                pic: String(b.pic ?? ''),
+              }))}
             hot={preview(blocksOf('hot'))}
             guess={preview(blocksOf('guess'))}
             links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
@@ -295,11 +292,7 @@ function normalize(kind: Kind, form: Row): Row {
   return out;
 }
 
-/**
- * 预览用：把专区的 vod_ids 换成真实影片（名称 + 封面）。
- *
- * 走 /admin/api/vods?ids=… 一次取回，避免逐条请求。
- */
+/** 预览用：把专区的 vod_ids 换成真实影片（一次批量取回）。 */
 function usePreviewVods(rows: Record<Kind, Row[]>) {
   const [cache, setCache] = useState<Record<number, PreviewVod>>({});
   const ids = useMemo(() => {
@@ -308,7 +301,6 @@ function usePreviewVods(rows: Record<Kind, Row[]>) {
   }, [rows.blocks]);
 
   useEffect(() => {
-    if (ids.length === 0) return;
     const missing = ids.filter((id) => !cache[id]);
     if (missing.length === 0) return;
     void api
@@ -327,10 +319,8 @@ function usePreviewVods(rows: Record<Kind, Row[]>) {
 
   return useCallback(
     (blocks: Row[]): PreviewVod[] => {
-      const first = blocks
-        .filter((b) => b.status === 'published')
-        .sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))[0];
-      const list = Array.isArray(first?.vod_ids) ? (first!.vod_ids as number[]) : [];
+      const first = [...blocks].sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))[0];
+      const list = Array.isArray(first?.vod_ids) ? (first.vod_ids as number[]) : [];
       return list.map((id) => cache[Number(id)] ?? { id: Number(id), name: `#${id}` });
     },
     [cache],
