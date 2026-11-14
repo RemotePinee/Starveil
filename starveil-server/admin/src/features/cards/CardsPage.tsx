@@ -99,6 +99,9 @@ export function CardsPage() {
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             刷新
           </button>
+          <a className="btn btn-ghost" href="/admin/api/cards/export" download>
+            导出
+          </a>
         </div>
         <div className="pane-body">
           <DataTable

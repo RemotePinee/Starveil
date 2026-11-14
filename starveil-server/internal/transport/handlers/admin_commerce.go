@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"encoding/csv"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -105,4 +108,32 @@ func (h *AdminCommerce) DeletePayChannel(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	transport.OKMsg(w, "已删除", nil)
+}
+
+// ExportCards 导出卡密 CSV（Excel 友好：带 BOM、CRLF 行尾）。
+func (h *AdminCommerce) ExportCards(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Cards(r.Context(), r.URL.Query().Get("status"), 500)
+	if err != nil {
+		failInternal(w, r, "导出卡密失败", err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition",
+		fmt.Sprintf("attachment; filename=cards-%s.csv", time.Now().Format("20060102")))
+
+	// BOM 让 Excel 正确识别 UTF-8 中文
+	_, _ = w.Write([]byte{0xEF, 0xBB, 0xBF}) // UTF-8 BOM
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"卡号", "密码", "类型", "面值", "积分", "状态", "使用人", "创建时间"})
+	for _, c := range list {
+		usedBy := ""
+		if c.UsedBy > 0 {
+			usedBy = fmt.Sprintf("%d", c.UsedBy)
+		}
+		_ = cw.Write([]string{
+			c.CardNo, c.CardPwd, c.Type, fmt.Sprintf("%d", c.Value),
+			fmt.Sprintf("%d", c.Points), c.Status, usedBy, c.AddTime,
+		})
+	}
+	cw.Flush()
 }
