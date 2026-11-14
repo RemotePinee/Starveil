@@ -23,6 +23,17 @@ func NewPayment(svc *service.PaymentService) *Payment { return &Payment{svc: svc
 func (h *Payment) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.Payment", "notify", h.notify)
 	d.Handle(http.MethodPost, "v1.Payment", "notify", h.notify)
+	// 支付完成后浏览器回跳页：只做提示，不做业务判断（业务以回调+查单为准）
+	d.Handle(http.MethodGet, "v1.Payment", "return", h.paymentReturn)
+}
+
+func (h *Payment) paymentReturn(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8">
+<title>支付完成</title>
+<body style="font-family:system-ui;background:#101015;color:#eceaf0;display:grid;place-items:center;height:100vh;margin:0">
+<div style="text-align:center"><h1 style="font-size:20px">支付已完成</h1>
+<p style="color:#9d9aa8">请返回 App 查看会员状态</p></div>`))
 }
 
 func (h *Payment) notify(w http.ResponseWriter, r *http.Request) {

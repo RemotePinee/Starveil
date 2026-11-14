@@ -27,6 +27,7 @@ type ClientContentRepo interface {
 	ListDanmaku(ctx context.Context, vodID, episodeNo, limit int) ([]mysql.DanmakuItem, error)
 	AddDanmaku(ctx context.Context, vodID, episodeNo int, accountID int64, content string, at int, color string) error
 	TrySee(ctx context.Context, vodID int) (int, bool, error)
+	ClientLiveGroups(ctx context.Context) ([]map[string]any, error)
 }
 
 // ClientContentService 聚合榜单 / 专题 / 直播 / 消息 / 版本。
@@ -208,4 +209,13 @@ func trimLen(s string, n int) string {
 		runes = runes[:n]
 	}
 	return string(runes)
+}
+
+// LiveGroups 返回直播分组。
+func (s *ClientContentService) LiveGroups(ctx context.Context) ([]map[string]any, error) {
+	list, err := s.repo.ClientLiveGroups(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 直播分组查询失败: %w", err)
+	}
+	return list, nil
 }

@@ -46,6 +46,10 @@ func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness, adm
 	if dispatcher != nil {
 		// 前缀必须与客户端写死的入口一致，见 APIPrefix。
 		mux.Handle(APIPrefix, dispatcher)
+
+		// 用户上传（头像等）走静态目录；目录不存在时由服务端在首次上传时创建
+		mux.Handle("/uploads/", http.StripPrefix("/uploads/",
+			http.FileServer(http.Dir("data/uploads"))))
 	}
 	return mux
 }

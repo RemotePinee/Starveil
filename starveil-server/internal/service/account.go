@@ -55,6 +55,13 @@ type AccountRepo interface {
 	SettingInt(ctx context.Context, key string, def int) (int, error)
 	AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds int) (int, error)
 
+	TodayViewSeconds(ctx context.Context, accountID int64, day time.Time) (int, error)
+	AwardedToday(ctx context.Context, accountID int64, reason, day string) (bool, error)
+	AwardOnce(ctx context.Context, accountID int64, points float64, reason, day string) (float64, bool, error)
+	ListGroups(ctx context.Context) ([]mysql.GroupRow, error)
+	UpgradeGroup(ctx context.Context, accountID int64, groupID, months int, cost float64, now time.Time) error
+	UpdateAvatar(ctx context.Context, accountID int64, url string) error
+
 	CreateOrder(ctx context.Context, o mysql.OrderRow) (int64, error)
 	ListOrders(ctx context.Context, accountID int64, page, limit int) ([]mysql.OrderRow, int, error)
 	OrderByNo(ctx context.Context, orderNo string, accountID int64) (mysql.OrderRow, error)

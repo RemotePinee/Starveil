@@ -1,0 +1,162 @@
+package handlers
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/service"
+	"github.com/RemotePinee/starveil-server/internal/transport"
+)
+
+// 任务中心 / 会员组 / 头像上传。
+
+// RegisterTask 挂载任务与会员组接口。
+func (h *Account) RegisterTask(d *transport.Dispatcher) {
+	d.Handle(http.MethodGet, "v1.user", "task", h.task)
+	d.Handle(http.MethodPost, "v1.user", "shareScore", h.shareScore)
+	d.Handle(http.MethodPost, "v1.user", "watchClaim", h.watchClaim)
+	d.Handle(http.MethodPost, "v1.user", "upload", h.uploadAvatar)
+	d.Handle(http.MethodGet, "v1.user", "groups", h.groups)
+	d.Handle(http.MethodPost, "v1.user", "group", h.upgradeGroup)
+}
+
+func (h *Account) task(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	state, err := h.svc.Task(r.Context(), id)
+	if err != nil {
+		failInternal(w, r, "任务状态查询失败", err)
+		return
+	}
+	transport.OK(w, state)
+}
+
+func (h *Account) shareScore(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	points, applied, balance, err := h.svc.ShareScore(r.Context(), id)
+	if err != nil {
+		failInternal(w, r, "分享奖励失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"points": points, "applied": applied, "balance": balance})
+}
+
+func (h *Account) watchClaim(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	seconds, applied, balance, err := h.svc.WatchClaim(r.Context(), id)
+	if err != nil {
+		failInternal(w, r, "观看奖励失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"view_seconds": seconds, "applied": applied, "balance": balance})
+}
+
+func (h *Account) groups(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Groups(r.Context())
+	if err != nil {
+		failInternal(w, r, "会员组查询失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+func (h *Account) upgradeGroup(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	cost, expires, err := h.svc.UpgradeGroup(r.Context(), id, atoi(r.PostFormValue("group_id")))
+	if err != nil {
+		code := accountErrCode(err)
+		if errors.Is(err, service.ErrInsufficientPoints) {
+			code = apierr.ParamInvalid
+		}
+		transport.Fail(w, code)
+		return
+	}
+	transport.OK(w, map[string]any{
+		"cost": cost, "expires_at": expires.Format("2006-01-02 15:04:05"),
+	})
+}
+
+// uploadAvatar 接收头像文件并落盘。
+//
+// 约束：单文件 ≤2MB、只接受 jpeg/png/webp；文件名由服务端按账号 id 生成，
+// 不使用客户端提供的文件名（避免路径穿越与覆盖他人文件）。
+func (h *Account) uploadAvatar(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	if err := r.ParseMultipartForm(2 << 20); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "文件过大或格式错误")
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少文件")
+		return
+	}
+	defer func() { _ = file.Close() }()
+
+	url, err := saveAvatar(id, file, header.Header.Get("Content-Type"))
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	if err := h.svc.SetAvatar(r.Context(), id, url); err != nil {
+		transport.Fail(w, accountErrCode(err))
+		return
+	}
+	transport.OK(w, map[string]string{"avatar": url})
+}
+
+// saveAvatar 校验类型并落盘，返回可访问路径。
+func saveAvatar(accountID int64, src io.Reader, contentType string) (string, error) {
+	ext := extensionOf(contentType)
+	if ext == "" {
+		return "", errors.New("只支持 jpeg/png/webp")
+	}
+	dir := filepath.Join("data", "uploads", "avatar")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", errors.New("创建上传目录失败")
+	}
+	//nolint:gosec // 文件名由服务端按账号 id + 白名单扩展名拼出，不含客户端输入
+	dst, err := os.Create(filepath.Join(dir, "u"+strconv.FormatInt(accountID, 10)+ext))
+	if err != nil {
+		return "", errors.New("保存文件失败")
+	}
+	defer func() { _ = dst.Close() }()
+	if _, err := io.Copy(dst, src); err != nil {
+		return "", errors.New("写入文件失败")
+	}
+	return "/uploads/avatar/u" + strconv.FormatInt(accountID, 10) + ext, nil
+}
+
+func extensionOf(contentType string) string {
+	switch contentType {
+	case "image/jpeg":
+		return ".jpg"
+	case "image/png":
+		return ".png"
+	case "image/webp":
+		return ".webp"
+	default:
+		return ""
+	}
+}

@@ -31,6 +31,7 @@ func (h *ClientContent) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.topic", "detail", h.topicDetail)
 
 	d.Handle(http.MethodGet, "v1.zhibo", "index", h.lives)
+	d.Handle(http.MethodGet, "v1.zhibo", "group", h.liveGroups)
 
 	d.Handle(http.MethodGet, "v1.main", "messages", h.messages)
 	d.Handle(http.MethodPost, "v1.main", "messageRead", h.messageRead)
@@ -82,6 +83,15 @@ func (h *ClientContent) lives(w http.ResponseWriter, r *http.Request) {
 	list, err := h.svc.Lives(r.Context(), atoi(q.Get("group_id")), atoi(q.Get("limit")))
 	if err != nil {
 		failInternal(w, r, "直播列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+func (h *ClientContent) liveGroups(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.LiveGroups(r.Context())
+	if err != nil {
+		failInternal(w, r, "直播分组失败", err)
 		return
 	}
 	transport.OK(w, map[string]any{"list": list})
