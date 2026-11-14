@@ -40,13 +40,17 @@ func (h *ClientContent) adSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
+	// 客户端契约：表单 vod_id / episode_number，响应 {token, seconds, video_url}
 	token, expires, err := h.svc.AdSession(r.Context(), id,
-		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("episode_index")), r.PostFormValue("slot"))
+		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("episode_number")), r.PostFormValue("slot"))
 	if err != nil {
 		transport.Fail(w, apierr.ParamInvalid)
 		return
 	}
-	transport.OK(w, map[string]any{"token": token, "expires_at": expires.Format("2006-01-02 15:04:05")})
+	transport.OK(w, map[string]any{
+		"token": token, "seconds": 5, "video_url": "",
+		"expires_at": expires.Format("2006-01-02 15:04:05"),
+	})
 }
 
 // adProgress 记录观看进度（客户端播放广告时上报，服务端只做心跳，不改状态）。

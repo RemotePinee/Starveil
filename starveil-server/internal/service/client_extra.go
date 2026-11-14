@@ -1,0 +1,204 @@
+package service
+
+import (
+	"context"
+	//nolint:gosec // 广告平台协议规定 MD5 签名
+	"crypto/md5"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+)
+
+// 播放地址、剧集解锁、广告 SSV。
+
+// PlayInfo 是播放地址接口的返回。
+type PlayInfo struct {
+	URL         string `json:"url"`
+	Episode     int    `json:"episode_index"`
+	Locked      bool   `json:"locked"`
+	TrySeeSecs  int    `json:"try_see_seconds"`
+	Points      int    `json:"unlock_points"`
+	AlreadyOpen bool   `json:"unlocked"`
+}
+
+// PlayURL 按集取播放地址；付费墙开启且未解锁时按试看规则处理。
+func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, sid, nid int) (PlayInfo, error) {
+	if vodID <= 0 || nid <= 0 {
+		return PlayInfo{}, ErrWeakInput
+	}
+	url, err := s.repo.EpisodeURL(ctx, vodID, sid, nid)
+	if errors.Is(err, mysql.ErrNotFound) {
+		return PlayInfo{}, ErrOrderNotFound
+	}
+	if err != nil {
+		return PlayInfo{}, fmt.Errorf("service: 读取播放地址失败: %w", err)
+	}
+
+	info := PlayInfo{URL: url, Episode: nid}
+	open, err := s.canPlay(ctx, accountID, vodID, nid)
+	if err != nil {
+		return PlayInfo{}, err
+	}
+	if open {
+		info.AlreadyOpen = true
+		return info, nil
+	}
+	return s.withTrySee(ctx, info), nil
+}
+
+// canPlay 判断当前账号能否直接播放：付费墙关闭 / 已解锁 / 会员。
+func (s *AccountService) canPlay(ctx context.Context, accountID int64, vodID, nid int) (bool, error) {
+	if settingOr(ctx, s, "paywall_enabled") == 0 {
+		return true, nil
+	}
+	unlocked, err := s.repo.IsUnlocked(ctx, accountID, vodID, nid)
+	if err != nil {
+		return false, fmt.Errorf("service: 查询解锁状态失败: %w", err)
+	}
+	if unlocked {
+		return true, nil
+	}
+	if accountID > 0 {
+		profile, perr := s.repo.Profile(ctx, accountID, s.now())
+		if perr == nil && profile.IsVIP {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// withTrySee 给未解锁的地址补上试看信息；不给试看时清空地址。
+func (s *AccountService) withTrySee(ctx context.Context, info PlayInfo) PlayInfo {
+	trySee := settingOr(ctx, s, "trysee_minutes")
+	if trySee == 0 {
+		trySee = settingOr(ctx, s, "cdn_trysee_minutes")
+	}
+	info.Locked = true
+	info.TrySeeSecs = trySee * 60
+	info.Points = settingOr(ctx, s, "episode_points")
+	if info.TrySeeSecs == 0 && info.Points > 0 {
+		info.URL = ""
+	}
+	return info
+}
+
+// UnlockEpisode 解锁单集：会员免费，否则按积分扣。
+func (s *AccountService) UnlockEpisode(ctx context.Context, accountID int64, vodID, nid int) (PlayInfo, error) {
+	if vodID <= 0 || nid <= 0 || accountID <= 0 {
+		return PlayInfo{}, ErrWeakInput
+	}
+	// 付费墙关着的时候不需要解锁，直接当作已开放（客户端可能仍会调用）
+	if settingOr(ctx, s, "paywall_enabled") == 0 {
+		return PlayInfo{AlreadyOpen: true, Episode: nid}, nil
+	}
+	done, err := s.repo.IsUnlocked(ctx, accountID, vodID, nid)
+	if err != nil {
+		return PlayInfo{}, fmt.Errorf("service: 查询解锁状态失败: %w", err)
+	}
+	if done {
+		return PlayInfo{AlreadyOpen: true, Episode: nid}, nil
+	}
+
+	vip, err := s.isVIP(ctx, accountID)
+	if err != nil {
+		return PlayInfo{}, err
+	}
+	if vip {
+		return s.unlockAsVIP(ctx, accountID, vodID, nid)
+	}
+	return s.unlockByPoints(ctx, accountID, vodID, nid)
+}
+
+// unlockAsVIP 会员解锁：只写记录，不扣积分。
+func (s *AccountService) unlockAsVIP(ctx context.Context, accountID int64, vodID, nid int) (PlayInfo, error) {
+	if err := s.repo.AddUnlock(ctx, accountID, vodID, nid, "vip"); err != nil {
+		return PlayInfo{}, fmt.Errorf("service: 写解锁记录失败: %w", err)
+	}
+	return PlayInfo{AlreadyOpen: true, Episode: nid}, nil
+}
+
+// unlockByPoints 积分解锁：余额不足返回 ErrInsufficientPoints。
+func (s *AccountService) unlockByPoints(ctx context.Context, accountID int64, vodID, nid int) (PlayInfo, error) {
+	cost := settingOr(ctx, s, "episode_points")
+	if cost <= 0 {
+		return PlayInfo{}, ErrWeakInput
+	}
+	ok, balance, err := s.repo.UnlockWithPoints(ctx, accountID, vodID, nid, cost)
+	if err != nil {
+		return PlayInfo{}, fmt.Errorf("service: 解锁失败: %w", err)
+	}
+	if !ok {
+		return PlayInfo{}, ErrInsufficientPoints
+	}
+	return PlayInfo{AlreadyOpen: true, Episode: nid, Points: int(balance)}, nil
+}
+
+// isVIP 判断账号当前是否会员。
+func (s *AccountService) isVIP(ctx context.Context, accountID int64) (bool, error) {
+	profile, err := s.repo.Profile(ctx, accountID, s.now())
+	if err != nil {
+		return false, fmt.Errorf("service: 读取账号失败: %w", err)
+	}
+	return profile.IsVIP, nil
+}
+
+// AdSsv 处理广告平台服务端回调：验签 + 幂等 + 解锁。
+//
+// 签名串与易支付同构：按 key 升序 k=v&... 追加 ssv 密钥后取 MD5。
+func (s *AccountService) AdSsv(ctx context.Context, params map[string]string, secret string) error {
+	if secret == "" {
+		return ErrSmsNotConfigured
+	}
+	transID := params["trans_id"]
+	if transID == "" {
+		return ErrWeakInput
+	}
+	if !verifySsvSign(params, secret) {
+		return ErrPayRejected
+	}
+
+	seen, err := s.repo.SsvSeen(ctx, transID)
+	if err != nil {
+		return fmt.Errorf("service: 查询 SSV 记录失败: %w", err)
+	}
+	if seen {
+		return nil // 已处理，直接成功
+	}
+	accountID, _ := strconv.ParseInt(params["user_id"], 10, 64)
+	vodID, _ := strconv.Atoi(params["vod_id"])
+	episode, _ := strconv.Atoi(params["episode"])
+	if err := s.repo.RecordSsv(ctx, transID, accountID, vodID, episode); err != nil {
+		return fmt.Errorf("service: 记录 SSV 失败: %w", err)
+	}
+	return nil
+}
+
+// verifySsvSign 校验广告平台回调签名：key 升序 k=v&... + secret，取 MD5。
+func verifySsvSign(params map[string]string, secret string) bool {
+	keys := make([]string, 0, len(params))
+	for k, v := range params {
+		if k == "sign" || v == "" {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte('&')
+		}
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(params[k])
+	}
+	b.WriteString(secret)
+	//nolint:gosec // 见文件头：协议规定 MD5
+	sum := md5.Sum([]byte(b.String()))
+	return strings.EqualFold(hex.EncodeToString(sum[:]), params["sign"])
+}

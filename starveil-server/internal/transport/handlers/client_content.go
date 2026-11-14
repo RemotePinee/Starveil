@@ -43,6 +43,7 @@ func (h *ClientContent) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodPost, "v1.main", "messageRead", h.messageRead)
 	d.Handle(http.MethodGet, "v1.main", "version", h.version)
 	h.RegisterOps(d)
+	h.RegisterClientExtra(d)
 }
 
 func (h *ClientContent) rank(w http.ResponseWriter, r *http.Request) {

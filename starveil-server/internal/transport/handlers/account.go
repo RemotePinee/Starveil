@@ -31,6 +31,7 @@ func (h *Account) Register(d *transport.Dispatcher) {
 	h.RegisterCommerce(d)
 	h.RegisterTask(d)
 	h.RegisterPayInfo(d)
+	h.RegisterAuthExtra(d)
 }
 
 func (h *Account) login(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +102,21 @@ func (h *Account) currentAccount(w http.ResponseWriter, r *http.Request) (int64,
 	id, err := h.svc.Authenticate(r.Context(), atoi64(cUserID.Value), cName.Value, cCheck.Value)
 	if err != nil {
 		transport.Fail(w, apierr.Unauthorized)
+		return 0, false
+	}
+	return id, true
+}
+
+// currentAccountOrZero 尝试取登录态；未登录返回 (0,false) 但不写响应。
+func (h *Account) currentAccountOrZero(r *http.Request) (int64, bool) {
+	cID, err1 := r.Cookie(account.CookieUserID)
+	cName, err2 := r.Cookie(account.CookieUserName)
+	cCheck, err3 := r.Cookie(account.CookieUserCheck)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return 0, false
+	}
+	id, err := h.svc.Authenticate(r.Context(), atoi64(cID.Value), cName.Value, cCheck.Value)
+	if err != nil {
 		return 0, false
 	}
 	return id, true

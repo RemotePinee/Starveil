@@ -66,6 +66,19 @@ type AccountRepo interface {
 	TaskProgressToday(ctx context.Context, accountID int64, day string) (map[int]mysql.TaskProgress, error)
 	SetTaskProgress(ctx context.Context, accountID int64, taskID int, action string, progress int, day string) error
 	ClaimTask(ctx context.Context, accountID int64, taskID, points int, day string) (bool, float64, error)
+	CreateSmsCode(ctx context.Context, phone, purpose string, ttl time.Duration, ip string) (string, error)
+	VerifySmsCode(ctx context.Context, phone, purpose, code string) (bool, error)
+	CountSmsToday(ctx context.Context, phone string, day time.Time) (int, error)
+	FindOrCreateByDevice(ctx context.Context, token string) (int64, error)
+	SessionSaltAndName(ctx context.Context, accountID int64) (string, string, error)
+	ResetPassword(ctx context.Context, phone, hash string) (int64, error)
+	CredentialsByPhone(ctx context.Context, phone string) (account.Credentials, error)
+	EpisodeURL(ctx context.Context, vodID, sourceIndex, episodeNo int) (string, error)
+	IsUnlocked(ctx context.Context, accountID int64, vodID, episodeNo int) (bool, error)
+	AddUnlock(ctx context.Context, accountID int64, vodID, episodeNo int, source string) error
+	UnlockWithPoints(ctx context.Context, accountID int64, vodID, episodeNo, cost int) (bool, float64, error)
+	SsvSeen(ctx context.Context, transID string) (bool, error)
+	RecordSsv(ctx context.Context, transID string, accountID int64, vodID, episodeNo int) error
 
 	CreateOrder(ctx context.Context, o mysql.OrderRow) (int64, error)
 	ListOrders(ctx context.Context, accountID int64, page, limit int) ([]mysql.OrderRow, int, error)
@@ -255,4 +268,9 @@ func validateCredentials(username, password string) error {
 		return ErrWeakInput
 	}
 	return nil
+}
+
+// Setting 读取字符串配置（SSV 密钥、提示文案等由 handler 取用）。
+func (s *AccountService) Setting(ctx context.Context, key, def string) (string, error) {
+	return s.repo.SettingString(ctx, key, def)
 }

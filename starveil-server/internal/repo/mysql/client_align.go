@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"math/big"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/account"
 )
 
 // 客户端契约补齐所需的数据访问：短信码、设备登录、未读数、分享信息。
@@ -162,4 +164,11 @@ func randomHex(n int) (string, error) {
 		return "", fmt.Errorf("mysql: 生成随机串失败: %w", err)
 	}
 	return hex.EncodeToString(buf), nil
+}
+
+// CredentialsByPhone 按手机号取登录所需字段（找回密码后直接登录用）。
+func (r *AccountRepo) CredentialsByPhone(ctx context.Context, phone string) (account.Credentials, error) {
+	const q = `SELECT id, username, password_hash, session_salt, status, group_id, expires_at
+FROM account WHERE phone = ? AND deleted_at IS NULL LIMIT 1`
+	return r.scanCredentials(ctx, q, phone)
 }
