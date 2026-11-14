@@ -108,6 +108,7 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 		vodRepo := mysql.NewVodRepo(db)
 		handlers.NewVod(service.NewVodService(vodRepo)).Register(dispatcher)
 		handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(dispatcher)
+		handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db))).Register(dispatcher)
 	}
 	if db != nil && cfg.AdminPassword != "" {
 		authStore := mysql.NewAdminAuthStore(db)
