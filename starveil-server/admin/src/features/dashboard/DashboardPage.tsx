@@ -1,4 +1,17 @@
+import { useEffect, useState } from 'react';
 import { BigNumber, Kicker, Tile } from '@/components/bento/Tile';
+import { ApiError, AuthError, api } from '@/lib/api';
+
+type Overview = {
+  vod_total: number;
+  vod_today: number;
+  episode_total: number;
+  account_total: number;
+  account_today: number;
+  order_today: number;
+  amount_today: number;
+  pending_review: number;
+};
 
 /** 30 根柱子的高度：前半实心、中间番茄、其余淡色，与拍板稿的分布一致。 */
 const BARS = Array.from({ length: 30 }, (_, i) => ({
@@ -42,13 +55,31 @@ const TODOS: { text: string; strong: string; dot: 'lime' | 'tomato' | 'fg3'; met
  * 下带 1fr  ：采集流水线 / 最近入库海报行 / 待处理清单
  */
 export function DashboardPage() {
+  const [stats, setStats] = useState<Overview | null>(null);
+
+  useEffect(() => {
+    void api
+      .get<Overview>('overview')
+      .then(setStats)
+      .catch((err) => {
+        // 未登录由外壳统一处理；其它错误保持 0，不弹窗打断浏览
+        if (err instanceof AuthError || err instanceof ApiError) return;
+      });
+  }, []);
+
+  const vodToday = stats?.vod_today ?? 0;
+  const pending = stats?.pending_review ?? 0;
+  const episodes = stats?.episode_total ?? 0;
+  const orderToday = stats?.order_today ?? 0;
+  const vodTotal = stats?.vod_total ?? 0;
+
   return (
     <div className="bento">
       {/* 主格：青柠底，大数字 + 柱状分布 */}
       <Tile tone="lime" className="lg:col-span-4 lg:row-start-1">
         <Kicker>今天能上架</Kicker>
         <div className="mt-4 flex items-baseline">
-          <span className="font-sans text-6xl font-bold leading-none tracking-tighter tabular">42</span>
+          <span className="font-sans text-6xl font-bold leading-none tracking-tighter tabular">{vodToday}</span>
           <em className="ml-1 font-sans text-xs font-bold not-italic opacity-50">部</em>
         </div>
 
@@ -63,16 +94,16 @@ export function DashboardPage() {
         </div>
 
         <div className="mt-3 flex items-baseline gap-2 font-mono text-xs font-semibold tracking-wide text-ink/55">
-          <b className="font-bold text-tomato">31 部卡住</b>
-          <span>· 63 部待审 · 今日已上架 42</span>
+          <b className="font-bold text-tomato">{pending} 条待处理</b>
+          <span>· 今日入库 {vodToday} 部</span>
         </div>
       </Tile>
 
       {/* 播放趋势：面积图 + 横轴 */}
       <Tile className="lg:col-span-5 lg:row-start-1">
-        <Kicker dot="lime">今日播放</Kicker>
+        <Kicker dot="lime">今日订单</Kicker>
         <div className="mt-3 flex items-baseline">
-          <span className="font-sans text-3xl font-bold leading-none tracking-tighter tabular">184,320</span>
+          <span className="font-sans text-3xl font-bold leading-none tracking-tighter tabular">{orderToday}</span>
           <em className="ml-1 font-sans text-xs font-bold not-italic opacity-50">次</em>
         </div>
 
@@ -113,9 +144,9 @@ export function DashboardPage() {
       <Tile className="lg:col-span-3 lg:row-start-1">
         <div className="flex flex-1 flex-col justify-between divide-y divide-line">
           <div className="flex flex-1 flex-col justify-center gap-1">
-            <Kicker>在架</Kicker>
-            <BigNumber value="1,284" unit="部" size="sm" />
-            <div className="font-mono text-xs font-semibold text-fg3">38,166 集 · 本周 +42</div>
+            <Kicker>在架影片</Kicker>
+            <BigNumber value={String(vodTotal)} unit="部" size="sm" />
+            <div className="font-mono text-xs font-semibold text-fg3">{episodes} 集</div>
           </div>
           <div className="flex flex-1 flex-col justify-center gap-1 pt-3">
             <Kicker dot="tomato">卡住</Kicker>

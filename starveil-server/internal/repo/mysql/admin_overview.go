@@ -1,0 +1,40 @@
+package mysql
+
+import (
+	"context"
+	"fmt"
+)
+
+// AdminOverviewRow 是总览页的统计数据。
+type AdminOverviewRow struct {
+	VodTotal      int     `json:"vod_total"`
+	VodToday      int     `json:"vod_today"`
+	EpisodeTotal  int     `json:"episode_total"`
+	AccountTotal  int     `json:"account_total"`
+	AccountToday  int     `json:"account_today"`
+	OrderToday    int     `json:"order_today"`
+	AmountToday   float64 `json:"amount_today"`
+	PendingReview int     `json:"pending_review"`
+}
+
+// AdminOverview 汇总首页需要的几个计数（一次往返取完）。
+func (r *AdminOpsRepo) AdminOverview(ctx context.Context) (AdminOverviewRow, error) {
+	var out AdminOverviewRow
+
+	const q = `SELECT
+ (SELECT COUNT(*) FROM vod WHERE deleted_at IS NULL) AS vod_total,
+ (SELECT COUNT(*) FROM vod WHERE deleted_at IS NULL AND DATE(updated_at) = CURDATE()) AS vod_today,
+ (SELECT COUNT(*) FROM vod_episode) AS episode_total,
+ (SELECT COUNT(*) FROM account WHERE deleted_at IS NULL) AS account_total,
+ (SELECT COUNT(*) FROM account WHERE deleted_at IS NULL AND DATE(created_at) = CURDATE()) AS account_today,
+ (SELECT COUNT(*) FROM ` + "`order`" + ` WHERE DATE(created_at) = CURDATE()) AS order_today,
+ (SELECT COALESCE(SUM(amount), 0) FROM ` + "`order`" + ` WHERE status = 'paid' AND DATE(created_at) = CURDATE()) AS amount_today,
+ (SELECT COUNT(*) FROM comment WHERE status = 'pending') AS pending_review`
+
+	if err := r.db.db.QueryRowContext(ctx, q).Scan(
+		&out.VodTotal, &out.VodToday, &out.EpisodeTotal, &out.AccountTotal,
+		&out.AccountToday, &out.OrderToday, &out.AmountToday, &out.PendingReview); err != nil {
+		return AdminOverviewRow{}, fmt.Errorf("mysql: 统计总览失败: %w", err)
+	}
+	return out, nil
+}

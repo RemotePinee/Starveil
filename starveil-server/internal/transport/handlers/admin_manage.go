@@ -102,3 +102,13 @@ func (h *AdminManage) UpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	transport.OKMsg(w, "已更新", nil)
 }
+
+// Overview 返回总览统计。
+func (h *AdminManage) Overview(w http.ResponseWriter, r *http.Request) {
+	row, err := h.svc.Overview(r.Context())
+	if err != nil {
+		failInternal(w, r, "后台总览失败", err)
+		return
+	}
+	transport.OK(w, row)
+}

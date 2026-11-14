@@ -58,6 +58,7 @@ func NewAdminRouter(
 		"withdraws":        {http.MethodGet: manage.ListWithdraws},
 		"withdraws/review": {http.MethodPost: manage.ReviewWithdraw},
 		"users":            {http.MethodGet: manage.ListUsers, http.MethodPost: manage.UpdateUser},
+		"overview":         {http.MethodGet: manage.Overview},
 		"collect/status":   {http.MethodGet: r.collectStatus},
 		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
 	}

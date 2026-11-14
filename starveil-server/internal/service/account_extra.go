@@ -36,9 +36,9 @@ func (s *AccountService) Task(ctx context.Context, id int64) (mysql.TaskState, e
 		return mysql.TaskState{}, fmt.Errorf("service: 读取账号失败: %w", err)
 	}
 
-	signPoints := float64(settingOr(ctx, s, "sign_points", 0))
-	sharePoints := float64(settingOr(ctx, s, "share_points", 0))
-	step := settingOr(ctx, s, "view_seconds_award_step", 0)
+	signPoints := float64(settingOr(ctx, s, "sign_points"))
+	sharePoints := float64(settingOr(ctx, s, "share_points"))
+	step := settingOr(ctx, s, "view_seconds_award_step")
 
 	awarded := 0
 	if step > 0 {
@@ -57,7 +57,7 @@ func (s *AccountService) Task(ctx context.Context, id int64) (mysql.TaskState, e
 
 // ShareScore 分享奖励：每天首次有效。
 func (s *AccountService) ShareScore(ctx context.Context, id int64) (float64, bool, float64, error) {
-	points := settingOr(ctx, s, "share_points", 0)
+	points := settingOr(ctx, s, "share_points")
 	if points <= 0 {
 		return 0, false, 0, nil
 	}
@@ -79,7 +79,7 @@ func (s *AccountService) ShareScore(ctx context.Context, id int64) (float64, boo
 func (s *AccountService) WatchClaim(ctx context.Context, id int64) (int, bool, float64, error) {
 	now := s.now()
 	day := now.Format("2006-01-02")
-	step := settingOr(ctx, s, "view_seconds_award_step", 0)
+	step := settingOr(ctx, s, "view_seconds_award_step")
 	if step <= 0 {
 		return 0, false, 0, nil
 	}
@@ -151,10 +151,11 @@ func (s *AccountService) SetAvatar(ctx context.Context, id int64, url string) er
 	return nil
 }
 
-func settingOr(ctx context.Context, s *AccountService, key string, def int) int {
-	v, err := s.repo.SettingInt(ctx, key, def)
+// settingOr 读整数配置，失败按 0 处理（缺配置等于不奖励，不会误发积分）。
+func settingOr(ctx context.Context, s *AccountService, key string) int {
+	v, err := s.repo.SettingInt(ctx, key, 0)
 	if err != nil {
-		return def
+		return 0
 	}
 	return v
 }

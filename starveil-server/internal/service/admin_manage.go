@@ -17,6 +17,7 @@ type AdminManageRepo interface {
 	AdminListUsers(ctx context.Context, keyword string, page, limit int) ([]mysql.AdminUserRow, int, error)
 	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string) error
 	AdminListWithdraws(ctx context.Context, status string, page, limit int) ([]mysql.AdminWithdrawRow, int, error)
+	AdminOverview(ctx context.Context) (mysql.AdminOverviewRow, error)
 }
 
 // AdminManageService 承载后台管理查询与审核。
@@ -109,4 +110,13 @@ func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID i
 		return fmt.Errorf("service: 更新用户失败: %w", err)
 	}
 	return nil
+}
+
+// Overview 返回总览统计。
+func (s *AdminManageService) Overview(ctx context.Context) (mysql.AdminOverviewRow, error) {
+	row, err := s.repo.AdminOverview(ctx)
+	if err != nil {
+		return mysql.AdminOverviewRow{}, fmt.Errorf("service: 总览统计失败: %w", err)
+	}
+	return row, nil
 }
