@@ -25,20 +25,22 @@ type AdminHandler func(w http.ResponseWriter, r *http.Request)
 
 // AdminRouter 负责后台路由、鉴权、CSRF 与审计。
 type AdminRouter struct {
-	auth   *admin.Auth
-	log    *slog.Logger
-	home   *AdminHome
-	vod    *AdminVod
-	ops    *AdminOps
-	manage *AdminManage
-	table  map[string]map[string]AdminHandler
+	auth    *admin.Auth
+	log     *slog.Logger
+	home    *AdminHome
+	vod     *AdminVod
+	ops     *AdminOps
+	manage  *AdminManage
+	collect *AdminCollect
+	table   map[string]map[string]AdminHandler
 }
 
 // NewAdminRouter 装配后台路由。
 func NewAdminRouter(
-	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps, manage *AdminManage,
+	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps,
+	manage *AdminManage, collectHandler *AdminCollect,
 ) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage}
+	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage, collect: collectHandler}
 	r.table = map[string]map[string]AdminHandler{
 		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
 		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
@@ -56,8 +58,19 @@ func NewAdminRouter(
 		"withdraws":        {http.MethodGet: manage.ListWithdraws},
 		"withdraws/review": {http.MethodPost: manage.ReviewWithdraw},
 		"users":            {http.MethodGet: manage.ListUsers, http.MethodPost: manage.UpdateUser},
+		"collect/status":   {http.MethodGet: r.collectStatus},
+		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
 	}
 	return r
+}
+
+// collectStatus / collectEnqueue 允许 queue 为 nil（未配置 Redis 时返回 enabled=false）。
+func (a *AdminRouter) collectStatus(w http.ResponseWriter, r *http.Request) {
+	a.collect.Status(w, r)
+}
+
+func (a *AdminRouter) collectEnqueue(w http.ResponseWriter, r *http.Request) {
+	a.collect.Enqueue(w, r)
 }
 
 // ServeHTTP 分发后台请求。

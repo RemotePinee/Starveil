@@ -64,7 +64,6 @@ type Config struct {
 	EpaySiteName  string
 }
 
-// Load 从环境变量组装配置并校验。
 func Load() (Config, error) {
 	c := Config{
 		Env:               Env(strings.ToLower(getenv("ENV", string(EnvDev)))),

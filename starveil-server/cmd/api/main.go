@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RemotePinee/starveil-server/internal/collect"
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
@@ -52,12 +53,33 @@ func run() error {
 		defer func() { _ = db.Close() }()
 	}
 
-	srv, err := newServer(cfg, logger, db)
+	srv, err := newServer(cfg, logger, db, newCollectQueue(ctx, cfg, logger, db))
 	if err != nil {
 		return err
 	}
-	logger.Info("http listening", slog.String("addr", cfg.Addr), slog.Bool("db", db != nil))
+	logger.Info("http listening", slog.String("addr", cfg.Addr), slog.Bool("db", db != nil),
+		slog.Bool("collect", cfg.RedisAddr != ""))
 	return serve(ctx, srv, logger)
+}
+
+// newCollectQueue 建立采集队列，并在有数据库时启动消费 worker。
+//
+// Redis 不可用不应让整个服务起不来：采集是后台能力，降级成"采集页未配置"即可，
+// 前台接口必须照常可用。
+func newCollectQueue(ctx context.Context, cfg config.Config, logger *slog.Logger, db *mysql.DB) *collect.Queue {
+	if cfg.RedisAddr == "" {
+		return nil
+	}
+	queue, err := collect.NewQueue(cfg.RedisAddr, logger)
+	if err != nil {
+		logger.Warn("采集队列不可用，已跳过 worker", slog.String("err", err.Error()))
+		return nil
+	}
+	if db != nil {
+		worker := collect.NewWorker(queue, collect.NewFetcher(0, ""), mysql.NewCollectRepo(db), logger)
+		go worker.Run(ctx)
+	}
+	return queue
 }
 
 // serve 起监听并等待退出信号，负责优雅关闭。
@@ -99,7 +121,7 @@ func openDB(ctx context.Context, cfg config.Config, logger *slog.Logger) (*mysql
 }
 
 // newServer 装配 handler 与超时；不在这里做任何 IO。
-func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Server, error) {
+func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *collect.Queue) (*http.Server, error) {
 	dispatcher := transport.NewDispatcher()
 	var ready transport.Readiness
 	var adminHandler http.Handler
@@ -108,7 +130,7 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 		newClientHandlers(dispatcher, cfg, db)
 	}
 	if db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(cfg, logger, db)
+		h, err := newAdminHandler(cfg, logger, db, queue)
 		if err != nil {
 			return nil, err
 		}
@@ -136,7 +158,7 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 }
 
 // newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
-func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB) (http.Handler, error) {
+func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *collect.Queue) (http.Handler, error) {
 	auth, err := admin.NewAuth(cfg.AdminPassword, mysql.NewAdminAuthStore(db))
 	if err != nil {
 		return nil, err
@@ -146,7 +168,7 @@ func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB) (http
 	vod := handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(db)))
 	ops := handlers.NewAdminOps(service.NewAdminOpsService(opsRepo))
 	manage := handlers.NewAdminManage(service.NewAdminManageService(opsRepo))
-	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage), nil
+	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage, handlers.NewAdminCollect(queue)), nil
 }
 
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。

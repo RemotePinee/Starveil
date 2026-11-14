@@ -5,6 +5,7 @@ import { ComposePage } from '@/features/home/ComposePage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { PlaceholderPage } from '@/features/PlaceholderPage';
 import { ResourcePage } from '@/features/resources/ResourcePage';
+import { CollectPage } from '@/features/collect/CollectPage';
 import { RESOURCES } from '@/features/resources/schema';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -41,6 +42,13 @@ const resourceRoutes = [
   }),
 );
 
+// 采集页：队列状态 + 入队，接真接口
+const collectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/collect',
+  component: CollectPage,
+});
+
 // 站点设置：schema 驱动，键集合由后端校验
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -52,12 +60,6 @@ type PageDef = { path: string; title: string; description: string; planned: stri
 
 /** 待实现页面：路径与顶栏 NAV 一一对应。 */
 const PAGES: PageDef[] = [
-  {
-    path: '/collect',
-    title: '采集',
-    description: '资源站绑定、采集任务与失败重试',
-    planned: ['资源站列表与绑定状态', '手动触发采集与进度', '失败条目重试与换源', '采集日志与 P95 耗时'],
-  },
 ];
 
 const pageRoutes = PAGES.map((page) =>
@@ -70,7 +72,7 @@ const pageRoutes = PAGES.map((page) =>
   }),
 );
 
-const routeTree = rootRoute.addChildren([indexRoute, homeRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
+const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 
