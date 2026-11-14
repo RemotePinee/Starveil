@@ -108,7 +108,11 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 		vodRepo := mysql.NewVodRepo(db)
 		handlers.NewVod(service.NewVodService(vodRepo)).Register(dispatcher)
 		handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(dispatcher)
-		handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db))).Register(dispatcher)
+		accountHandler := handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db)))
+		accountHandler.Register(dispatcher)
+		handlers.NewClientContent(accountHandler,
+			service.NewClientContentService(mysql.NewAdminOpsRepo(db)),
+		).Register(dispatcher)
 	}
 	if db != nil && cfg.AdminPassword != "" {
 		h, err := newAdminHandler(cfg, logger, db)

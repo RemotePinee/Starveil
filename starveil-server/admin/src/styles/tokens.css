@@ -49,6 +49,12 @@
   --sf-topbar-height: 30px;
   --sf-footer-height: 18px;
 
+  /* 运营页：控件高度、表格行高、侧栏宽度集中管理，避免各页各写一套 */
+  --sf-control-height: 34px;
+  --sf-row-height: 44px;
+  --sf-side-width: 380px;
+  --sf-list-width: 300px;
+
   /* 手机预览宽度：与 iPhone 逻辑宽度接近，改一处即全站一致 */
   --sf-phone-width: 320px;
 

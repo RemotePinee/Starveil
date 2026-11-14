@@ -97,4 +97,230 @@
       grid-auto-rows: auto;
     }
   }
+
+  /*
+   * 运营页布局：主区吃满剩余宽度 + 固定宽侧栏/列表。
+   *
+   * 刻意不复用 .bento：bento 有固定行高比，套到表格页会把内容压出内部滚动条
+   * （上一版片库页"表格只占左半边 + 双滚动条"就是这么来的）。
+   */
+  .workbench {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sf-space-3);
+  }
+
+  @media (min-width: 1280px) {
+    .workbench.with-side {
+      grid-template-columns: minmax(0, 1fr) var(--sf-side-width);
+    }
+
+    .workbench.with-list {
+      grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
+    }
+
+    .workbench.with-list-side {
+      grid-template-columns: var(--sf-list-width) minmax(0, 1fr) var(--sf-side-width);
+    }
+  }
+
+  /* 面板：标题栏 + 可滚动主体 + 底部条；滚动只发生在 pane-body，不嵌套 */
+  .pane {
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--sf-radius-card);
+    background: var(--sf-tile);
+    overflow: hidden;
+  }
+
+  .pane-head {
+    display: flex;
+    align-items: center;
+    gap: var(--sf-space-3);
+    padding: var(--sf-space-3) var(--sf-space-4);
+    border-bottom: 1px solid var(--sf-line);
+    flex-shrink: 0;
+  }
+
+  .pane-body {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+  }
+
+  .pane-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--sf-space-3);
+    padding: var(--sf-space-2) var(--sf-space-4);
+    border-top: 1px solid var(--sf-line);
+    flex-shrink: 0;
+  }
+
+  /* ---------- 控件：统一高度与焦点态，页面里只写语义类 ---------- */
+  .ctl {
+    width: 100%;
+    height: var(--sf-control-height);
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: var(--sf-tile2);
+    color: var(--sf-fg);
+    font-size: 13px;
+    line-height: 1;
+    outline: none;
+  }
+
+  .ctl::placeholder {
+    color: var(--sf-fg3);
+  }
+
+  .ctl:focus {
+    border-color: var(--sf-lime);
+  }
+
+  textarea.ctl {
+    height: auto;
+    min-height: 72px;
+    padding: 8px 10px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  .ctl-search {
+    width: 200px;
+  }
+
+  .btn {
+    height: var(--sf-control-height);
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background-color 120ms var(--sf-ease);
+  }
+
+  .btn-primary {
+    background: var(--sf-lime);
+    color: var(--sf-ink);
+  }
+
+  .btn-primary:hover {
+    filter: brightness(1.06);
+  }
+
+  .btn-ghost {
+    background: var(--sf-tile2);
+    color: var(--sf-fg2);
+  }
+
+  .btn-ghost:hover {
+    color: var(--sf-fg);
+  }
+
+  .btn-danger {
+    background: transparent;
+    color: var(--sf-tomato);
+  }
+
+  .btn-danger:hover {
+    background: var(--sf-tomato);
+    color: var(--sf-ink);
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* ---------- 数据表格：表头吸顶、行高统一、数字右对齐 ---------- */
+  .tbl {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+  }
+
+  .tbl thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--sf-tile);
+    padding: 10px 14px;
+    text-align: left;
+    font-weight: 500;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sf-fg3);
+    border-bottom: 1px solid var(--sf-line);
+    white-space: nowrap;
+  }
+
+  .tbl tbody td {
+    height: var(--sf-row-height);
+    padding: 0 14px;
+    color: var(--sf-fg2);
+    border-bottom: 1px solid var(--sf-line);
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tbl tbody tr:hover td {
+    background: var(--sf-tile2);
+    color: var(--sf-fg);
+  }
+
+  .tbl .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tbl .strong {
+    color: var(--sf-fg);
+    font-weight: 600;
+  }
+
+  .tbl .actions {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  /* 空状态：紧凑，不撑满整屏 */
+  .empty {
+    padding: 48px 16px;
+    text-align: center;
+    color: var(--sf-fg3);
+    font-size: 13px;
+  }
+
+  /* 状态徽标 */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--sf-tile2);
+    color: var(--sf-fg2);
+  }
+
+  .badge-ok {
+    background: color-mix(in srgb, var(--sf-lime) 18%, transparent);
+    color: var(--sf-lime);
+  }
+
+  .badge-warn {
+    background: color-mix(in srgb, var(--sf-tomato) 18%, transparent);
+    color: var(--sf-tomato);
+  }
 }
