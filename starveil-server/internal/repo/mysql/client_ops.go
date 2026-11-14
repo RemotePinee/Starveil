@@ -152,11 +152,11 @@ type DanmakuItem struct {
 	Color    string `json:"color"`
 }
 
-// ListDanmaku 取某集弹幕。
+// ListDanmaku 取某集弹幕（列名对齐 mac_danmaku）。
 func (r *AdminOpsRepo) ListDanmaku(ctx context.Context, vodID, episodeNo, limit int) ([]DanmakuItem, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, content, at_second, color FROM danmaku
-WHERE vod_id = ? AND episode_no = ? AND status = 'published' ORDER BY at_second LIMIT ?`,
-		vodID, episodeNo, limit)
+	rows, err := r.db.db.QueryContext(ctx, `SELECT danmaku_id, danmaku_text, danmaku_time, danmaku_color
+FROM danmaku WHERE vod_id = ? AND vod_nid = ? AND danmaku_status = 1
+ORDER BY danmaku_time LIMIT ?`, vodID, episodeNo, limit)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询弹幕失败: %w", err)
 	}
@@ -165,19 +165,30 @@ WHERE vod_id = ? AND episode_no = ? AND status = 'published' ORDER BY at_second 
 	out := make([]DanmakuItem, 0, limit)
 	for rows.Next() {
 		var d DanmakuItem
-		if err := rows.Scan(&d.ID, &d.Content, &d.AtSecond, &d.Color); err != nil {
+		var at float64
+		if err := rows.Scan(&d.ID, &d.Content, &at, &d.Color); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描弹幕失败: %w", err)
 		}
+		d.AtSecond = int(at)
 		out = append(out, d)
 	}
 	return out, rows.Err()
 }
 
-// AddDanmaku 写弹幕。
-func (r *AdminOpsRepo) AddDanmaku(ctx context.Context, vodID, episodeNo int, accountID int64, content string, at int, color string) error {
+// AddDanmaku 写弹幕；颜色缺省用 #FFFFFF（与 macCMS 默认一致）。
+func (r *AdminOpsRepo) AddDanmaku(
+	ctx context.Context, vodID, episodeNo int, accountID int64, content string, at int, color string,
+) error {
+	if color == "" {
+		color = "#FFFFFF"
+	}
+	if len(color) != 7 || color[0] != '#' {
+		color = "#FFFFFF"
+	}
 	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO danmaku
- (vod_id, episode_no, account_id, content, at_second, color) VALUES (?,?,?,?,?,?)`,
-		vodID, episodeNo, accountID, content, at, color); err != nil {
+ (vod_id, vod_sid, vod_nid, user_id, danmaku_time, danmaku_color, danmaku_text, danmaku_send_time, danmaku_status)
+ VALUES (?, 0, ?, ?, ?, ?, ?, ?, 1)`,
+		vodID, episodeNo, accountID, at, color, content, time.Now().Unix()); err != nil {
 		return fmt.Errorf("mysql: 写弹幕失败: %w", err)
 	}
 	return nil

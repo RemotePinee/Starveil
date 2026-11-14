@@ -62,6 +62,10 @@ type AccountRepo interface {
 	UpgradeGroup(ctx context.Context, accountID int64, groupID, months int, cost float64, now time.Time) error
 	UpdateAvatar(ctx context.Context, accountID int64, url string) error
 	SettingString(ctx context.Context, key, def string) (string, error)
+	ListTasks(ctx context.Context) ([]mysql.TaskDef, error)
+	TaskProgressToday(ctx context.Context, accountID int64, day string) (map[int]mysql.TaskProgress, error)
+	SetTaskProgress(ctx context.Context, accountID int64, taskID int, action string, progress int, day string) error
+	ClaimTask(ctx context.Context, accountID int64, taskID, points int, day string) (bool, float64, error)
 
 	CreateOrder(ctx context.Context, o mysql.OrderRow) (int64, error)
 	ListOrders(ctx context.Context, accountID int64, page, limit int) ([]mysql.OrderRow, int, error)

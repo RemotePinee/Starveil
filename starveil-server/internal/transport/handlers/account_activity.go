@@ -14,6 +14,8 @@ import (
 // 收藏 / 签到 / 播放进度 / 观看时长：都是"登录后才有意义"的接口。
 
 // RegisterActivity 挂载账号域的活动类接口。
+//
+//nolint:dupl // 路由注册表逐条列路径，重复的是"路径→处理器"声明本身，抽象反而更难读
 func (h *Account) RegisterActivity(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.user", "favs", h.favs)
 	d.Handle(http.MethodPost, "v1.user", "ulog", h.addUlog)

@@ -17,8 +17,11 @@ import (
 // 任务中心 / 会员组 / 头像上传。
 
 // RegisterTask 挂载任务与会员组接口。
+//
+//nolint:dupl // 路由注册表逐条列路径，重复的是"路径→处理器"声明本身，抽象反而更难读
 func (h *Account) RegisterTask(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.user", "task", h.task)
+	d.Handle(http.MethodPost, "v1.user", "task", h.task)
 	d.Handle(http.MethodPost, "v1.user", "shareScore", h.shareScore)
 	d.Handle(http.MethodPost, "v1.user", "watchClaim", h.watchClaim)
 	// 客户端契约：v1.upload/user（multipart 字段 file）；旧名保留
@@ -34,12 +37,23 @@ func (h *Account) task(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	state, err := h.svc.Task(r.Context(), id)
+	// POST = 领取奖励（客户端 v1.user/task 两种动词）
+	if r.Method == http.MethodPost {
+		_ = r.ParseForm()
+		points, balance, cerr := h.svc.ClaimTask(r.Context(), id, atoi(r.PostFormValue("task_id")))
+		if cerr != nil {
+			transport.Fail(w, accountErrCode(cerr))
+			return
+		}
+		transport.OK(w, map[string]any{"points": points, "balance": balance})
+		return
+	}
+	list, points, err := h.svc.Tasks(r.Context(), id)
 	if err != nil {
 		failInternal(w, r, "任务状态查询失败", err)
 		return
 	}
-	transport.OK(w, state)
+	transport.OK(w, map[string]any{"list": list, "points": points})
 }
 
 func (h *Account) shareScore(w http.ResponseWriter, r *http.Request) {
