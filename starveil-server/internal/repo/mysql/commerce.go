@@ -112,9 +112,15 @@ func (r *AccountRepo) RedeemCard(ctx context.Context, accountID int64, cardNo, c
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	id, kind, value, err := lockCard(ctx, tx, cardNo, cardPwd)
+	id, kind, value, points, err := lockCard(ctx, tx, cardNo, cardPwd)
 	if err != nil {
 		return "", 0, time.Time{}, err
+	}
+	if kind == "points" {
+		if err := redeemPointsCard(ctx, tx, accountID, id, cardNo, points, now); err != nil {
+			return "", 0, time.Time{}, err
+		}
+		return kind, points, time.Time{}, nil
 	}
 	if _, err := tx.ExecContext(ctx,
 		"UPDATE card SET status='used', used_by=?, used_at=? WHERE id=?", accountID, now, id); err != nil {
@@ -131,30 +137,41 @@ func (r *AccountRepo) RedeemCard(ctx context.Context, accountID int64, cardNo, c
 }
 
 // lockCard 锁住卡密行并校验状态与口令。
-func lockCard(ctx context.Context, tx *sql.Tx, cardNo, cardPwd string) (int64, string, int, error) {
+func lockCard(ctx context.Context, tx *sql.Tx, cardNo, cardPwd string) (int64, string, int, int, error) {
 	var (
 		id       int64
 		kind     string
 		value    int
+		money    float64
+		points   int
 		status   string
+		sale     int
 		storedPw string
 	)
-	err := tx.QueryRowContext(ctx,
-		"SELECT id, card_type, card_value, status, card_pwd FROM card WHERE card_no = ? FOR UPDATE", cardNo).
-		Scan(&id, &kind, &value, &status, &storedPw)
+	err := tx.QueryRowContext(ctx, "SELECT id, card_type, card_value, card_money, card_points, "+
+		"status, sale_status, card_pwd FROM card WHERE card_no = ? FOR UPDATE", cardNo).
+		Scan(&id, &kind, &value, &money, &points, &status, &sale, &storedPw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", 0, ErrNotFound
+		return 0, "", 0, 0, ErrNotFound
 	}
 	if err != nil {
-		return 0, "", 0, fmt.Errorf("mysql: 查询卡密失败: %w", err)
+		return 0, "", 0, 0, fmt.Errorf("mysql: 查询卡密失败: %w", err)
 	}
 	if status != "unused" {
-		return 0, "", 0, fmt.Errorf("mysql: 卡密已被使用")
+		return 0, "", 0, 0, fmt.Errorf("mysql: 卡密已被使用")
 	}
 	if storedPw != cardPwd {
-		return 0, "", 0, fmt.Errorf("mysql: 卡密口令错误")
+		return 0, "", 0, 0, fmt.Errorf("mysql: 卡密口令错误")
 	}
-	return id, kind, value, nil
+	if sale == 0 {
+		return 0, "", 0, 0, fmt.Errorf("mysql: 卡密已停售")
+	}
+	// 金额卡按"元 → 积分"折算；点数卡直接发积分；会员卡按天数
+	if money > 0 {
+		points += int(money * 10)
+		kind = "points"
+	}
+	return id, kind, value, points, nil
 }
 
 // extendAccount 延长会员到期时间，返回新的到期时间。
@@ -243,4 +260,21 @@ func (r *AccountRepo) ListWithdraws(ctx context.Context, accountID int64, limit 
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// redeemPointsCard 核销积分卡：加积分 + 标记卡密已用，同一事务。
+func redeemPointsCard(
+	ctx context.Context, tx *sql.Tx, accountID, cardID int64, cardNo string, points int, now time.Time,
+) error {
+	if _, err := addPointsTx(ctx, tx, accountID, float64(points), "card", cardNo); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE card SET status='used', used_by=?, used_at=? WHERE id=?", accountID, now, cardID); err != nil {
+		return fmt.Errorf("mysql: 标记卡密失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mysql: 提交卡密核销失败: %w", err)
+	}
+	return nil
 }

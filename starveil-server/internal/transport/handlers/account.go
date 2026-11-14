@@ -113,7 +113,12 @@ func accountErrCode(err error) apierr.Code {
 		return apierr.Unauthorized
 	case errors.Is(err, service.ErrBanned):
 		return apierr.Forbidden
-	case errors.Is(err, service.ErrUsernameTaken), errors.Is(err, service.ErrWeakInput):
+	case errors.Is(err, service.ErrUsernameTaken),
+		errors.Is(err, service.ErrWeakInput),
+		errors.Is(err, service.ErrCardInvalid),
+		errors.Is(err, service.ErrWithdrawTooSmall),
+		errors.Is(err, service.ErrInsufficientPoints),
+		errors.Is(err, service.ErrOrderNotFound):
 		return apierr.ParamInvalid
 	default:
 		return apierr.Internal
