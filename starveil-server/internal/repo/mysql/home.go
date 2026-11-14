@@ -1,0 +1,190 @@
+package mysql
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/home"
+	"github.com/RemotePinee/starveil-server/internal/domain/vod"
+)
+
+// HomeRepo 提供首页运营内容的读取。
+//
+// 与 VodRepo 分文件而不是合并：一个是"运营编排"，一个是"影片本体"，
+// 生命周期的变更频率不同，放一起会让单文件很快超过规模上限。
+type HomeRepo struct {
+	db *DB
+}
+
+// NewHomeRepo 构造仓库。
+func NewHomeRepo(db *DB) *HomeRepo { return &HomeRepo{db: db} }
+
+// Banners 返回启用中的轮播；categoryID>0 时额外按分类过滤。
+func (r *HomeRepo) Banners(ctx context.Context, categoryID int) ([]home.Banner, error) {
+	sqlText := query(qBannerList)
+	args := make([]any, 0, 1)
+	if categoryID > 0 {
+		// category_id = 0 表示"全部分类"，与旧插件一致：通用轮播不该被分类过滤掉。
+		sqlText += " AND (b.category_id = 0 OR b.category_id = ?)"
+		args = append(args, categoryID)
+	}
+	sqlText += " ORDER BY b.sort, b.id"
+
+	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询轮播失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []home.Banner
+	for rows.Next() {
+		var b home.Banner
+		if err := rows.Scan(&b.ID, &b.Title, &b.Subtitle, &b.Pic, &b.VodID, &b.URL, &b.Style); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描轮播失败: %w", err)
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历轮播失败: %w", err)
+	}
+	return out, nil
+}
+
+// Blocks 返回指定卡片位下的专区，每个专区最多 perBlock 部影片。
+//
+// perBlock<=0 表示不限制。单查询取回全部关联行再在内存分组，
+// 避免"每个专区一次查询"的 N+1——首页一次请求会涉及十几个专区。
+func (r *HomeRepo) Blocks(ctx context.Context, slot home.Slot, categoryID, perBlock int) ([]home.Block, error) {
+	blocks, err := r.blockHeaders(ctx, slot, categoryID)
+	if err != nil || len(blocks) == 0 {
+		return blocks, err
+	}
+
+	sqlText := query(qBlockVods)
+	args := []any{string(slot)}
+	if categoryID > 0 {
+		//nolint:gosec // 拼接的只有常量条件，值走占位符
+		sqlText += " AND (b.category_id = 0 OR b.category_id = ?)"
+		args = append(args, categoryID)
+	}
+	sqlText += " ORDER BY bv.block_id, bv.sort, bv.id"
+
+	byBlock, err := r.scanBlockVods(ctx, sqlText, args, perBlock, len(blocks))
+	if err != nil {
+		return nil, err
+	}
+	for i := range blocks {
+		blocks[i].Vods = byBlock[blocks[i].ID]
+	}
+	return blocks, nil
+}
+
+// scanBlockVods 执行专区影片查询并按 block_id 分组，每组最多 perBlock 部。
+//
+// 单独成函数是为了压住 Blocks 的圈复杂度：分组逻辑与查询拼装是两件事。
+func (r *HomeRepo) scanBlockVods(
+	ctx context.Context, sqlText string, args []any, perBlock, hint int,
+) (map[int][]vod.Item, error) {
+	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询专区影片失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	byBlock := make(map[int][]vod.Item, hint)
+	for rows.Next() {
+		var (
+			blockID int
+			it      vod.Item
+		)
+		if err := rows.Scan(&blockID, &it.ID, &it.Name, &it.Poster, &it.Remarks,
+			&it.Year, &it.Area, &it.Score, &it.Blurb, &it.CategoryID,
+			&it.Category, &it.ParentName); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描专区影片失败: %w", err)
+		}
+		if perBlock > 0 && len(byBlock[blockID]) >= perBlock {
+			continue
+		}
+		byBlock[blockID] = append(byBlock[blockID], it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历专区影片失败: %w", err)
+	}
+	return byBlock, nil
+}
+
+// blockHeaders 只取专区表头，不含影片。
+func (r *HomeRepo) blockHeaders(ctx context.Context, slot home.Slot, categoryID int) ([]home.Block, error) {
+	//nolint:gosec // 拼接的只有常量条件，值走占位符
+	sqlText := query(qBlockList) + " AND b.slot = ?"
+	args := []any{string(slot)}
+	if categoryID > 0 {
+		sqlText += " AND (b.category_id = 0 OR b.category_id = ?)"
+		args = append(args, categoryID)
+	}
+	sqlText += " ORDER BY b.sort, b.id"
+
+	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询专区失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []home.Block
+	for rows.Next() {
+		var b home.Block
+		if err := rows.Scan(&b.ID, &b.Title, &b.Subtitle, &b.Layout, new(string)); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描专区失败: %w", err)
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历专区失败: %w", err)
+	}
+	return out, nil
+}
+
+// Links 返回启用中的快捷入口；bg 为空且指向影片时回退到封面（在 SQL 里完成）。
+func (r *HomeRepo) Links(ctx context.Context) ([]home.Link, error) {
+	rows, err := r.db.db.QueryContext(ctx, query(qLinkList))
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询快捷入口失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []home.Link
+	for rows.Next() {
+		var l home.Link
+		if err := rows.Scan(&l.Title, &l.Subtitle, &l.Bg, &l.TargetType, &l.TargetID, &l.URL); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描快捷入口失败: %w", err)
+		}
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历快捷入口失败: %w", err)
+	}
+	return out, nil
+}
+
+// Settings 返回全部配置键值。
+func (r *HomeRepo) Settings(ctx context.Context) (map[string]string, error) {
+	rows, err := r.db.db.QueryContext(ctx, query(qSettingAll))
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询配置失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]string, 128)
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描配置失败: %w", err)
+		}
+		out[strings.TrimSpace(k)] = v
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历配置失败: %w", err)
+	}
+	return out, nil
+}

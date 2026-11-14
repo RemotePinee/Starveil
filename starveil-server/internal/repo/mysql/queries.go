@@ -17,6 +17,12 @@ const (
 	qVodEpisodes = "vod_episodes"
 	qVodRelated  = "vod_related"
 	qCategoryAll = "category_list"
+
+	qBannerList = "banner_list"
+	qBlockList  = "block_list"
+	qBlockVods  = "block_vods"
+	qLinkList   = "link_list"
+	qSettingAll = "setting_all"
 )
 
 // query 返回 queries/<name>.sql 的内容（已剥离注释）。

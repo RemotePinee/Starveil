@@ -100,7 +100,9 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) *http.Serve
 	var ready transport.Readiness
 	if db != nil {
 		ready = db.Ping
-		handlers.NewVod(service.NewVodService(mysql.NewVodRepo(db))).Register(dispatcher)
+		vodRepo := mysql.NewVodRepo(db)
+		handlers.NewVod(service.NewVodService(vodRepo)).Register(dispatcher)
+		handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(dispatcher)
 	}
 
 	handler := transport.Chain(

@@ -1,0 +1,96 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/home"
+)
+
+// 首页专区默认最多下发的影片数：客户端列表按单行/双列渲染，20 已足够。
+const defaultPerBlock = 20
+
+// HomeReader 是首页内容的读取抽象，便于 handler 测试注入假实现。
+type HomeReader interface {
+	Banners(ctx context.Context, categoryID int) ([]home.Banner, error)
+	Blocks(ctx context.Context, slot home.Slot, categoryID, perBlock int) ([]home.Block, error)
+	Links(ctx context.Context) ([]home.Link, error)
+	Settings(ctx context.Context) (map[string]string, error)
+}
+
+// HomeService 是首页运营域服务。
+type HomeService struct {
+	repo HomeReader
+}
+
+// NewHomeService 构造服务。
+func NewHomeService(repo HomeReader) *HomeService { return &HomeService{repo: repo} }
+
+// Banners 返回轮播。
+func (s *HomeService) Banners(ctx context.Context, categoryID int) ([]home.Banner, error) {
+	out, err := s.repo.Banners(ctx, maxInt(categoryID, 0))
+	if err != nil {
+		return nil, fmt.Errorf("service: 轮播失败: %w", err)
+	}
+	return out, nil
+}
+
+// Blocks 返回首页专区列表。
+func (s *HomeService) Blocks(ctx context.Context, categoryID int) ([]home.Block, error) {
+	out, err := s.repo.Blocks(ctx, home.SlotHome, maxInt(categoryID, 0), defaultPerBlock)
+	if err != nil {
+		return nil, fmt.Errorf("service: 专区失败: %w", err)
+	}
+	return out, nil
+}
+
+// Spotlight 返回固定卡片位。
+//
+// 与旧插件一致：同一 slot 只取 sort 最小的启用组；组不存在或组内没有已上架影片时
+// 返回空列表 + 默认标题，客户端按"没有这个卡片位"降级，不报错。
+func (s *HomeService) Spotlight(ctx context.Context, slot home.Slot) (home.Spotlight, error) {
+	if !slot.Valid() || slot == home.SlotHome {
+		return home.Spotlight{}, fmt.Errorf("service: 非法卡片位 %q", slot)
+	}
+	blocks, err := s.repo.Blocks(ctx, slot, 0, defaultPerBlock)
+	if err != nil {
+		return home.Spotlight{}, fmt.Errorf("service: 卡片位失败: %w", err)
+	}
+	if len(blocks) == 0 {
+		return home.Spotlight{Title: slot.DefaultTitle()}, nil
+	}
+	first := blocks[0]
+	title := first.Title
+	if title == "" {
+		title = slot.DefaultTitle()
+	}
+	return home.Spotlight{Title: title, Subtitle: first.Subtitle, Vods: first.Vods}, nil
+}
+
+// Links 返回快捷入口。
+func (s *HomeService) Links(ctx context.Context) ([]home.Link, error) {
+	out, err := s.repo.Links(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 快捷入口失败: %w", err)
+	}
+	return out, nil
+}
+
+// Startup 返回站点配置。
+//
+// 客户端对未知键宽容（ignoreUnknownKeys=true），所以这里原样下发全部键，
+// 不做白名单过滤——运营新增配置项不需要后端发版。
+func (s *HomeService) Startup(ctx context.Context) (home.Startup, error) {
+	settings, err := s.repo.Settings(ctx)
+	if err != nil {
+		return home.Startup{}, fmt.Errorf("service: 配置失败: %w", err)
+	}
+	return home.Startup{Settings: settings}, nil
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
