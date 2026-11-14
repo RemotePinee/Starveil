@@ -238,6 +238,8 @@ FROM home_block ORDER BY slot, sort, id`)
 }
 
 // attachBlockVods 一次性把每个专区的影片 id 顺序补上，避免 N+1。
+//
+//nolint:dupl // 与 attachTopicVods 同形；见那边的说明
 func (r *AdminHomeRepo) attachBlockVods(ctx context.Context, blocks []BlockRow, index map[int]int) error {
 	if len(blocks) == 0 {
 		return nil

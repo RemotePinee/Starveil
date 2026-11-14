@@ -29,18 +29,25 @@ type AdminRouter struct {
 	log   *slog.Logger
 	home  *AdminHome
 	vod   *AdminVod
+	ops   *AdminOps
 	table map[string]map[string]AdminHandler
 }
 
 // NewAdminRouter 装配后台路由。
-func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod}
+func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps) *AdminRouter {
+	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops}
 	r.table = map[string]map[string]AdminHandler{
 		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
 		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
 		"home/links":   {http.MethodGet: home.ListLinks, http.MethodPost: home.SaveLink},
 		"settings":     {http.MethodGet: home.ListSettings, http.MethodPut: home.SaveSettings},
 		"vods":         {http.MethodGet: vod.Search},
+
+		"topics":      {http.MethodGet: ops.ListTopics, http.MethodPost: ops.SaveTopic},
+		"live/groups": {http.MethodGet: ops.ListLiveGroups, http.MethodPost: ops.SaveLiveGroup},
+		"live":        {http.MethodGet: ops.ListLives, http.MethodPost: ops.SaveLive},
+		"messages":    {http.MethodGet: ops.ListMessages, http.MethodPost: ops.SaveMessage},
+		"versions":    {http.MethodGet: ops.ListVersions, http.MethodPost: ops.SaveVersion},
 	}
 	return r
 }
@@ -107,6 +114,33 @@ func (a *AdminRouter) dispatch(w http.ResponseWriter, r *http.Request, resource 
 	a.audit(r, strings.ReplaceAll(resource, "/", ".")+"."+strings.ToLower(r.Method), "", rec.result())
 }
 
+// deleter 按资源返回删除函数；未知资源返回 nil。
+//
+// 单独成函数是为了把"资源 → 处理器"的映射集中在一处：
+// 加一个新资源的删除只改这里，handleDelete 保持简单（圈复杂度可控）。
+func (a *AdminRouter) deleter(resource string) func(http.ResponseWriter, *http.Request, int) {
+	switch resource {
+	case "home/banners":
+		return a.home.DeleteBanner
+	case "home/blocks":
+		return a.home.DeleteBlock
+	case "home/links":
+		return a.home.DeleteLink
+	case "topics":
+		return a.ops.DeleteTopic
+	case "live/groups":
+		return a.ops.DeleteLiveGroup
+	case "live":
+		return a.ops.DeleteLive
+	case "messages":
+		return a.ops.DeleteMessage
+	case "versions":
+		return a.ops.DeleteVersion
+	default:
+		return nil
+	}
+}
+
 func (a *AdminRouter) handleDelete(w http.ResponseWriter, r *http.Request, resource, idPart string) {
 	if r.Method != http.MethodDelete {
 		transport.Fail(w, apierr.ActionInvalid)
@@ -117,21 +151,14 @@ func (a *AdminRouter) handleDelete(w http.ResponseWriter, r *http.Request, resou
 		return
 	}
 	id := atoiDigits(idPart)
-	if id <= 0 {
+	fn := a.deleter(resource)
+	if id <= 0 || fn == nil {
 		transport.Fail(w, apierr.ParamInvalid)
 		return
 	}
+
 	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-	switch resource {
-	case "home/banners":
-		a.home.DeleteBanner(rec, r, id)
-	case "home/blocks":
-		a.home.DeleteBlock(rec, r, id)
-	case "home/links":
-		a.home.DeleteLink(rec, r, id)
-	default:
-		transport.Fail(rec, apierr.ActionInvalid)
-	}
+	fn(rec, r, id)
 	a.audit(r, strings.ReplaceAll(resource, "/", ".")+".delete", idPart, rec.result())
 }
 

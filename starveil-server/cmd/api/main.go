@@ -117,7 +117,8 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 		}
 		adminHome := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(db)))
 		adminVod := handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(db)))
-		adminHandler = handlers.NewAdminRouter(auth, logger, adminHome, adminVod)
+		adminOps := handlers.NewAdminOps(service.NewAdminOpsService(mysql.NewAdminOpsRepo(db)))
+		adminHandler = handlers.NewAdminRouter(auth, logger, adminHome, adminVod, adminOps)
 	}
 
 	handler := transport.Chain(
