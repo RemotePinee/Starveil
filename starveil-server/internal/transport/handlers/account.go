@@ -28,6 +28,7 @@ func (h *Account) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.user", "detail", h.detail)
 	d.Handle(http.MethodPost, "v1.user", "index", h.updateIndex)
 	h.RegisterActivity(d)
+	h.RegisterCommerce(d)
 }
 
 func (h *Account) login(w http.ResponseWriter, r *http.Request) {

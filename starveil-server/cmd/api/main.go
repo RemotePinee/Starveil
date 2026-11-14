@@ -105,14 +105,7 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB) (*http.Serv
 	var adminHandler http.Handler
 	if db != nil {
 		ready = db.Ping
-		vodRepo := mysql.NewVodRepo(db)
-		handlers.NewVod(service.NewVodService(vodRepo)).Register(dispatcher)
-		handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(dispatcher)
-		accountHandler := handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db)))
-		accountHandler.Register(dispatcher)
-		handlers.NewClientContent(accountHandler,
-			service.NewClientContentService(mysql.NewAdminOpsRepo(db)),
-		).Register(dispatcher)
+		newClientHandlers(dispatcher, cfg, db)
 	}
 	if db != nil && cfg.AdminPassword != "" {
 		h, err := newAdminHandler(cfg, logger, db)
@@ -154,4 +147,20 @@ func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB) (http
 	ops := handlers.NewAdminOps(service.NewAdminOpsService(opsRepo))
 	manage := handlers.NewAdminManage(service.NewAdminManageService(opsRepo))
 	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage), nil
+}
+
+// newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
+func newClientHandlers(d *transport.Dispatcher, cfg config.Config, db *mysql.DB) {
+	vodRepo := mysql.NewVodRepo(db)
+	handlers.NewVod(service.NewVodService(vodRepo)).Register(d)
+	handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(d)
+
+	accountHandler := handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db)))
+	accountHandler.Register(d)
+	handlers.NewClientContent(accountHandler, service.NewClientContentService(mysql.NewAdminOpsRepo(db))).Register(d)
+
+	handlers.NewPayment(service.NewPaymentService(mysql.NewAccountRepo(db), service.PaymentConfig{
+		PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
+		NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
+	})).Register(d)
 }

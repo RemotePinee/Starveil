@@ -25,9 +25,11 @@ type OrderRow struct {
 
 // CreateOrder 建单；order_no 由服务层生成，唯一键兜住并发重复。
 func (r *AccountRepo) CreateOrder(ctx context.Context, o OrderRow) (int64, error) {
+	// amount_cents 与 amount 同时写：回调比对只用整数分，避免浮点误差
+	cents := int64(o.Amount*100 + 0.5)
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO `+"`order`"+`
- (order_no, account_id, amount, payment, status, plan, group_id) VALUES (?,?,?,?,? ,?,?)`,
-		o.OrderNo, o.AccountID, o.Amount, o.Payment, "pending", o.Plan, o.GroupID)
+ (order_no, account_id, amount, amount_cents, payment, status, plan, group_id) VALUES (?,?,?,?,?,?,?,?)`,
+		o.OrderNo, o.AccountID, o.Amount, cents, o.Payment, "pending", o.Plan, o.GroupID)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 建单失败: %w", err)
 	}

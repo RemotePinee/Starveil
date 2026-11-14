@@ -54,6 +54,14 @@ type Config struct {
 	// AdminPassword 是后台登录口令；为空表示不启用后台接口。
 	// 生产环境必须设置，否则后台整块不可用（而不是"空密码可登录"）。
 	AdminPassword string
+
+	// 易支付商户参数。密钥只从环境变量读，不落库、不进日志。
+	EpayPID       string
+	EpayKey       string
+	EpayAPI       string
+	EpayNotifyURL string
+	EpayReturnURL string
+	EpaySiteName  string
 }
 
 // Load 从环境变量组装配置并校验。
@@ -71,6 +79,12 @@ func Load() (Config, error) {
 		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20),
 		LogLevel:          getenv("LOG_LEVEL", "info"),
 		AdminPassword:     getenv("ADMIN_PASSWORD", ""),
+		EpayPID:           getenv("EPAY_PID", ""),
+		EpayKey:           getenv("EPAY_KEY", ""),
+		EpayAPI:           getenv("EPAY_API", ""),
+		EpayNotifyURL:     getenv("EPAY_NOTIFY_URL", ""),
+		EpayReturnURL:     getenv("EPAY_RETURN_URL", ""),
+		EpaySiteName:      getenv("EPAY_SITENAME", "Starveil"),
 	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err
