@@ -1,0 +1,108 @@
+package handlers
+
+import (
+	"net/http"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/service"
+	"github.com/RemotePinee/starveil-server/internal/transport"
+)
+
+// AdminCommerce 是卡密与支付渠道的后台处理器。
+type AdminCommerce struct {
+	svc *service.AdminCommerceService
+}
+
+// NewAdminCommerce 构造处理器。
+func NewAdminCommerce(svc *service.AdminCommerceService) *AdminCommerce {
+	return &AdminCommerce{svc: svc}
+}
+
+// ListCards 返回卡密列表。
+func (h *AdminCommerce) ListCards(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Cards(r.Context(), r.URL.Query().Get("status"), atoi(r.URL.Query().Get("limit")))
+	if err != nil {
+		failInternal(w, r, "卡密列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+// GenerateCards 批量生成卡密：{count, card_type, card_money, card_points, card_value}。
+func (h *AdminCommerce) GenerateCards(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Count  int     `json:"count"`
+		Type   string  `json:"card_type"`
+		Money  float64 `json:"card_money"`
+		Points int     `json:"card_points"`
+		Days   int     `json:"card_value"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	made, err := h.svc.GenerateCards(r.Context(), in.Count, in.Type, in.Money, in.Points, in.Days)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已生成", map[string]int{"count": made})
+}
+
+// SetCardStatus 停用/启用：{id, sale_status}。
+func (h *AdminCommerce) SetCardStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID   int64 `json:"id"`
+		Sale int   `json:"sale_status"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.SetCardStatus(r.Context(), in.ID, in.Sale); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已更新", nil)
+}
+
+// DeleteCard 删除未使用卡密。
+func (h *AdminCommerce) DeleteCard(w http.ResponseWriter, r *http.Request, id int) {
+	if err := h.svc.DeleteCard(r.Context(), int64(id)); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已删除", nil)
+}
+
+// ListPayChannels 返回支付渠道。
+func (h *AdminCommerce) ListPayChannels(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.PayChannels(r.Context())
+	if err != nil {
+		failInternal(w, r, "支付渠道列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+// SavePayChannel 新增或更新支付渠道。
+func (h *AdminCommerce) SavePayChannel(w http.ResponseWriter, r *http.Request) {
+	var in mysql.PayChannelRow
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := h.svc.SavePayChannel(r.Context(), in)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, map[string]int{"id": id})
+}
+
+// DeletePayChannel 删除支付渠道。
+func (h *AdminCommerce) DeletePayChannel(w http.ResponseWriter, r *http.Request, id int) {
+	if err := h.svc.DeletePayChannel(r.Context(), id); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已删除", nil)
+}

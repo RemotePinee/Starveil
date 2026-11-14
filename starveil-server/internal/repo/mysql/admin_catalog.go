@@ -19,6 +19,8 @@ type CategoryRow struct {
 }
 
 // AdminListCategories 返回全部分类（带影片数）。
+//
+//nolint:dupl // 与其它列表 scan 同形，抽泛型会让列映射更难核对
 func (r *AdminOpsRepo) AdminListCategories(ctx context.Context) ([]CategoryRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT c.id, c.parent_id, c.name, c.sort,
  COALESCE(c.source_type_id,''), (SELECT COUNT(*) FROM vod v WHERE v.category_id = c.id AND v.deleted_at IS NULL)

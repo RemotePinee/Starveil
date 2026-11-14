@@ -201,6 +201,29 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     ],
     fields: [],
   },
+  paychannels: {
+    title: '支付渠道',
+    endpoint: 'paychannels',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'code', label: '标识' },
+      { key: 'name', label: '名称' },
+      { key: 'provider', label: '驱动' },
+      { key: 'sort', label: '排序' },
+      { key: 'status', label: '状态' },
+    ],
+    fields: [
+      { key: 'code', label: '标识（如 epay）' },
+      { key: 'name', label: '名称' },
+      { key: 'provider', label: '驱动（epay）' },
+      { key: 'sort', label: '排序', type: 'number' },
+      { key: 'status', label: '状态', type: 'select', options: [
+        { value: 'published', label: '启用' },
+        { value: 'offline', label: '停用' },
+      ] },
+    ],
+  },
   categories: {
     title: '分类',
     endpoint: 'categories',

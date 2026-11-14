@@ -6,6 +6,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage';
 import { PlaceholderPage } from '@/features/PlaceholderPage';
 import { ResourcePage } from '@/features/resources/ResourcePage';
 import { CollectPage } from '@/features/collect/CollectPage';
+import { CardsPage } from '@/features/cards/CardsPage';
 import { RESOURCES } from '@/features/resources/schema';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -38,6 +39,7 @@ const resourceRoutes = [
   { path: '/groups', name: 'groups' },
   { path: '/danmaku', name: 'danmaku' },
   { path: '/comments', name: 'comments' },
+  { path: '/pay', name: 'paychannels' },
 ].map(({ path, name }) =>
   createRoute({
     getParentRoute: () => rootRoute,
@@ -51,6 +53,12 @@ const collectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/collect',
   component: CollectPage,
+});
+
+const cardsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cards',
+  component: CardsPage,
 });
 
 // 站点设置：schema 驱动，键集合由后端校验
@@ -76,7 +84,7 @@ const pageRoutes = PAGES.map((page) =>
   }),
 );
 
-const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
+const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, cardsRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 

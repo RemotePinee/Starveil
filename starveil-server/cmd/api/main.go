@@ -169,8 +169,9 @@ func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue
 	ops := handlers.NewAdminOps(service.NewAdminOpsService(opsRepo))
 	manage := handlers.NewAdminManage(service.NewAdminManageService(opsRepo))
 	catalog := handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo))
+	commerce := handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo))
 	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage,
-		handlers.NewAdminCollect(queue), catalog), nil
+		handlers.NewAdminCollect(queue), catalog, commerce), nil
 }
 
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。

@@ -33,6 +33,7 @@ type AdminRouter struct {
 	manage   *AdminManage
 	collect  *AdminCollect
 	catalog  *AdminCatalog
+	commerce *AdminCommerce
 	deleters map[string]func(http.ResponseWriter, *http.Request, int)
 	table    map[string]map[string]AdminHandler
 }
@@ -40,42 +41,12 @@ type AdminRouter struct {
 // NewAdminRouter 装配后台路由。
 func NewAdminRouter(
 	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps,
-	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog,
+	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog, commerce *AdminCommerce,
 ) *AdminRouter {
 	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage,
-		collect: collectHandler, catalog: catalog}
-	r.deleters = map[string]func(http.ResponseWriter, *http.Request, int){
-		"home/banners": home.DeleteBanner, "home/blocks": home.DeleteBlock, "home/links": home.DeleteLink,
-		"topics": ops.DeleteTopic, "live/groups": ops.DeleteLiveGroup, "live": ops.DeleteLive,
-		"messages": ops.DeleteMessage, "versions": ops.DeleteVersion,
-		"categories": catalog.DeleteCategory, "groups": catalog.DeleteGroup,
-		"danmaku": catalog.DeleteDanmaku, "comments": catalog.DeleteComment,
-	}
-	r.table = map[string]map[string]AdminHandler{
-		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
-		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
-		"home/links":   {http.MethodGet: home.ListLinks, http.MethodPost: home.SaveLink},
-		"settings":     {http.MethodGet: home.ListSettings, http.MethodPut: home.SaveSettings},
-		"vods":         {http.MethodGet: vod.Search},
-		"vods/list":    {http.MethodGet: manage.ListVods},
-
-		"topics":           {http.MethodGet: ops.ListTopics, http.MethodPost: ops.SaveTopic},
-		"live/groups":      {http.MethodGet: ops.ListLiveGroups, http.MethodPost: ops.SaveLiveGroup},
-		"live":             {http.MethodGet: ops.ListLives, http.MethodPost: ops.SaveLive},
-		"messages":         {http.MethodGet: ops.ListMessages, http.MethodPost: ops.SaveMessage},
-		"versions":         {http.MethodGet: ops.ListVersions, http.MethodPost: ops.SaveVersion},
-		"orders":           {http.MethodGet: manage.ListOrders},
-		"withdraws":        {http.MethodGet: manage.ListWithdraws},
-		"withdraws/review": {http.MethodPost: manage.ReviewWithdraw},
-		"users":            {http.MethodGet: manage.ListUsers, http.MethodPost: manage.UpdateUser},
-		"overview":         {http.MethodGet: manage.Overview},
-		"categories":       {http.MethodGet: catalog.ListCategories, http.MethodPost: catalog.SaveCategory},
-		"groups":           {http.MethodGet: catalog.ListGroups, http.MethodPost: catalog.SaveGroup},
-		"danmaku":          {http.MethodGet: catalog.ListDanmaku, http.MethodPost: catalog.SetDanmakuStatus},
-		"comments":         {http.MethodGet: catalog.ListComments, http.MethodPost: catalog.SetCommentStatus},
-		"collect/status":   {http.MethodGet: r.collectStatus},
-		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
-	}
+		collect: collectHandler, catalog: catalog, commerce: commerce}
+	r.deleters = buildDeleters(r)
+	r.table = buildTable(r)
 	return r
 }
 
@@ -328,4 +299,47 @@ func clientIP(r *http.Request) string {
 		return host[:i]
 	}
 	return host
+}
+
+// buildDeleters 资源名 → 删除函数。
+func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Request, int) {
+	return map[string]func(http.ResponseWriter, *http.Request, int){
+		"home/banners": r.home.DeleteBanner, "home/blocks": r.home.DeleteBlock, "home/links": r.home.DeleteLink,
+		"topics": r.ops.DeleteTopic, "live/groups": r.ops.DeleteLiveGroup, "live": r.ops.DeleteLive,
+		"messages": r.ops.DeleteMessage, "versions": r.ops.DeleteVersion,
+		"categories": r.catalog.DeleteCategory, "groups": r.catalog.DeleteGroup,
+		"danmaku": r.catalog.DeleteDanmaku, "comments": r.catalog.DeleteComment,
+		"cards": r.commerce.DeleteCard, "paychannels": r.commerce.DeletePayChannel,
+	}
+}
+
+// buildTable 资源名 + 方法 → 处理器。
+func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	return map[string]map[string]AdminHandler{
+		"home/banners":     {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
+		"home/blocks":      {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
+		"home/links":       {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
+		"settings":         {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
+		"vods":             {http.MethodGet: r.vod.Search},
+		"vods/list":        {http.MethodGet: r.manage.ListVods},
+		"topics":           {http.MethodGet: r.ops.ListTopics, http.MethodPost: r.ops.SaveTopic},
+		"live/groups":      {http.MethodGet: r.ops.ListLiveGroups, http.MethodPost: r.ops.SaveLiveGroup},
+		"live":             {http.MethodGet: r.ops.ListLives, http.MethodPost: r.ops.SaveLive},
+		"messages":         {http.MethodGet: r.ops.ListMessages, http.MethodPost: r.ops.SaveMessage},
+		"versions":         {http.MethodGet: r.ops.ListVersions, http.MethodPost: r.ops.SaveVersion},
+		"orders":           {http.MethodGet: r.manage.ListOrders},
+		"withdraws":        {http.MethodGet: r.manage.ListWithdraws},
+		"withdraws/review": {http.MethodPost: r.manage.ReviewWithdraw},
+		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
+		"overview":         {http.MethodGet: r.manage.Overview},
+		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
+		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
+		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
+		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
+		"cards":            {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
+		"cards/status":     {http.MethodPost: r.commerce.SetCardStatus},
+		"paychannels":      {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
+		"collect/status":   {http.MethodGet: r.collectStatus},
+		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
+	}
 }
