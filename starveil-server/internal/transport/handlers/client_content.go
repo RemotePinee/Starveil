@@ -27,12 +27,18 @@ func (h *ClientContent) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.vod", "vodphb", h.rank)
 	d.Handle(http.MethodGet, "v1.vod", "vodPhbAll", h.rankAll)
 
+	// 客户端契约：v1.topic/topicList、v1.topic/topicDetail；旧名保留为别名
+	d.Handle(http.MethodGet, "v1.topic", "topicList", h.topics)
+	d.Handle(http.MethodGet, "v1.topic", "topicDetail", h.topicDetail)
 	d.Handle(http.MethodGet, "v1.topic", "index", h.topics)
 	d.Handle(http.MethodGet, "v1.topic", "detail", h.topicDetail)
 
+	// v1.zhibo 是裸路径（客户端 ApiPaths.LIVE_LIST），同时保留 zhibo/index
+	d.Handle(http.MethodGet, "v1.zhibo", "", h.lives)
 	d.Handle(http.MethodGet, "v1.zhibo", "index", h.lives)
 	d.Handle(http.MethodGet, "v1.zhibo", "group", h.liveGroups)
 
+	d.Handle(http.MethodGet, "v1.main", "push", h.push)
 	d.Handle(http.MethodGet, "v1.main", "messages", h.messages)
 	d.Handle(http.MethodPost, "v1.main", "messageRead", h.messageRead)
 	d.Handle(http.MethodGet, "v1.main", "version", h.version)
@@ -108,6 +114,19 @@ func (h *ClientContent) messages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, map[string]any{"list": list})
+}
+
+func (h *ClientContent) push(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.accounts.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	n, err := h.svc.Unread(r.Context(), id)
+	if err != nil {
+		failInternal(w, r, "未读统计失败", err)
+		return
+	}
+	transport.OK(w, map[string]int{"count": n})
 }
 
 func (h *ClientContent) messageRead(w http.ResponseWriter, r *http.Request) {

@@ -48,8 +48,10 @@ func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness, adm
 		mux.Handle(APIPrefix, dispatcher)
 
 		// 用户上传（头像等）走静态目录；目录不存在时由服务端在首次上传时创建
-		mux.Handle("/uploads/", http.StripPrefix("/uploads/",
-			http.FileServer(http.Dir("data/uploads"))))
+		uploads := http.FileServer(http.Dir("data/uploads"))
+		mux.Handle("/uploads/", http.StripPrefix("/uploads/", uploads))
+		// 客户端契约里提现二维码是 /upload/withdraw/...（单数），两个前缀都给上
+		mux.Handle("/upload/", http.StripPrefix("/upload/", uploads))
 	}
 	return mux
 }

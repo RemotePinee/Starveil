@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/service"
@@ -20,6 +21,9 @@ func (h *Account) RegisterTask(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.user", "task", h.task)
 	d.Handle(http.MethodPost, "v1.user", "shareScore", h.shareScore)
 	d.Handle(http.MethodPost, "v1.user", "watchClaim", h.watchClaim)
+	// 客户端契约：v1.upload/user（multipart 字段 file）；旧名保留
+	d.Handle(http.MethodPost, "v1.upload", "user", h.uploadAvatar)
+	d.Handle(http.MethodPost, "v1.upload", "withdraw", h.uploadWithdraw)
 	d.Handle(http.MethodPost, "v1.user", "upload", h.uploadAvatar)
 	d.Handle(http.MethodGet, "v1.user", "groups", h.groups)
 	d.Handle(http.MethodPost, "v1.user", "group", h.upgradeGroup)
@@ -126,7 +130,58 @@ func (h *Account) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, map[string]string{"avatar": url})
 }
 
+// uploadWithdraw 提现收款码上传：返回 `data.file`，提交提现时原样作为 qrcode 回传。
+//
+// 路径前缀固定 /upload/withdraw/（客户端与插件都按这个前缀校验）。
+func (h *Account) uploadWithdraw(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	if err := r.ParseMultipartForm(2 << 20); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "文件过大或格式错误")
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少文件")
+		return
+	}
+	defer func() { _ = file.Close() }()
+
+	url, err := saveUpload(file, header.Header.Get("Content-Type"), "withdraw",
+		strconv.FormatInt(id, 10)+"_"+strconv.FormatInt(time.Now().Unix(), 10))
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, map[string]string{"file": url})
+}
+
 // saveAvatar 校验类型并落盘，返回可访问路径。
+// saveUpload 通用落盘：文件名由服务端拼，扩展名走白名单。
+func saveUpload(src io.Reader, contentType, dir, name string) (string, error) {
+	ext := extensionOf(contentType)
+	if ext == "" {
+		return "", errors.New("只支持 jpeg/png/webp")
+	}
+	full := filepath.Join("data", "uploads", dir)
+	if err := os.MkdirAll(full, 0o750); err != nil {
+		return "", errors.New("创建上传目录失败")
+	}
+	//nolint:gosec // 文件名由服务端拼出（账号 id + 时间戳 + 白名单扩展名）
+	dst, err := os.Create(filepath.Join(full, name+ext))
+	if err != nil {
+		return "", errors.New("保存文件失败")
+	}
+	defer func() { _ = dst.Close() }()
+	if _, err := io.Copy(dst, src); err != nil {
+		return "", errors.New("写入文件失败")
+	}
+	return "/upload/" + dir + "/" + name + ext, nil
+}
+
 func saveAvatar(accountID int64, src io.Reader, contentType string) (string, error) {
 	ext := extensionOf(contentType)
 	if ext == "" {

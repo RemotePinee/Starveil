@@ -30,6 +30,7 @@ func (h *Account) Register(d *transport.Dispatcher) {
 	h.RegisterActivity(d)
 	h.RegisterCommerce(d)
 	h.RegisterTask(d)
+	h.RegisterPayInfo(d)
 }
 
 func (h *Account) login(w http.ResponseWriter, r *http.Request) {

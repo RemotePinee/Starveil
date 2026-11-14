@@ -15,12 +15,19 @@ func (h *ClientContent) RegisterOps(d *transport.Dispatcher) {
 	d.Handle(http.MethodPost, "v1.ad", "progress", h.adProgress)
 	d.Handle(http.MethodPost, "v1.ad", "complete", h.adComplete)
 
+	// 客户端用裸路径 v1.comment / v1.gbook / v1.danmu，动词区分读写
+	d.Handle(http.MethodGet, "v1.comment", "", h.comments)
+	d.Handle(http.MethodPost, "v1.comment", "", h.addComment)
 	d.Handle(http.MethodGet, "v1.comment", "index", h.comments)
 	d.Handle(http.MethodPost, "v1.comment", "add", h.addComment)
 
+	d.Handle(http.MethodGet, "v1.gbook", "", h.gbook)
+	d.Handle(http.MethodPost, "v1.gbook", "", h.addGbook)
 	d.Handle(http.MethodGet, "v1.gbook", "index", h.gbook)
 	d.Handle(http.MethodPost, "v1.gbook", "add", h.addGbook)
 
+	d.Handle(http.MethodGet, "v1.danmu", "", h.danmaku)
+	d.Handle(http.MethodPost, "v1.danmu", "", h.addDanmaku)
 	d.Handle(http.MethodGet, "v1.danmu", "index", h.danmaku)
 	d.Handle(http.MethodPost, "v1.danmu", "add", h.addDanmaku)
 

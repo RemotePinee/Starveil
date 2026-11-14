@@ -28,6 +28,7 @@ type ClientContentRepo interface {
 	AddDanmaku(ctx context.Context, vodID, episodeNo int, accountID int64, content string, at int, color string) error
 	TrySee(ctx context.Context, vodID int) (int, bool, error)
 	ClientLiveGroups(ctx context.Context) ([]map[string]any, error)
+	UnreadMessages(ctx context.Context, accountID int64) (int, error)
 }
 
 // ClientContentService 聚合榜单 / 专题 / 直播 / 消息 / 版本。
@@ -218,4 +219,13 @@ func (s *ClientContentService) LiveGroups(ctx context.Context) ([]map[string]any
 		return nil, fmt.Errorf("service: 直播分组查询失败: %w", err)
 	}
 	return list, nil
+}
+
+// Unread 返回未读消息条数（铃铛红点）。
+func (s *ClientContentService) Unread(ctx context.Context, accountID int64) (int, error) {
+	n, err := s.repo.UnreadMessages(ctx, accountID)
+	if err != nil {
+		return 0, fmt.Errorf("service: 未读统计失败: %w", err)
+	}
+	return n, nil
 }
