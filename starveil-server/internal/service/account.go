@@ -40,6 +40,20 @@ type AccountRepo interface {
 	UpdatePasswordHash(ctx context.Context, id int64, hash string) error
 	TouchLogin(ctx context.Context, id int64, ip string, at time.Time) error
 	UpdateNickname(ctx context.Context, id int64, nickname string) error
+
+	AddFavorite(ctx context.Context, accountID int64, vodID int) error
+	RemoveFavorites(ctx context.Context, accountID int64, vodIDs []int) error
+	ListFavorites(ctx context.Context, accountID int64, page, limit int) ([]mysql.FavoriteItem, int, error)
+
+	SaveProgress(ctx context.Context, accountID int64, p mysql.Progress) error
+	GetProgress(ctx context.Context, accountID int64, vodID int) (mysql.Progress, error)
+	ListProgress(ctx context.Context, accountID int64, limit int) ([]mysql.Progress, error)
+
+	SignIn(ctx context.Context, accountID int64, day time.Time, points float64) (mysql.SignInResult, error)
+	SignedToday(ctx context.Context, accountID int64, day time.Time) (bool, error)
+	AddPoints(ctx context.Context, accountID int64, delta float64, reason, ref string) (float64, error)
+	SettingInt(ctx context.Context, key string, def int) (int, error)
+	AddViewSeconds(ctx context.Context, accountID int64, day time.Time, seconds int) (int, error)
 }
 
 // Session 是登录成功后要写给客户端的信息。
