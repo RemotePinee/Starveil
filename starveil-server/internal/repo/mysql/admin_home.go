@@ -311,6 +311,31 @@ FROM home_link ORDER BY sort, id`)
 	return out, rows.Err()
 }
 
+// SettingPair 是一条配置键值。
+type SettingPair struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// ListSettings 返回全部配置键值（后台需要用完整键集合做校验）。
+func (r *AdminHomeRepo) ListSettings(ctx context.Context) ([]SettingPair, error) {
+	rows, err := r.db.db.QueryContext(ctx, "SELECT key_name, value FROM setting ORDER BY key_name")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询配置失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []SettingPair
+	for rows.Next() {
+		var p SettingPair
+		if err := rows.Scan(&p.Key, &p.Value); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描配置失败: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // SaveSettings 批量 upsert 配置项（键名由 service 白名单校验）。
 func (r *AdminHomeRepo) SaveSettings(ctx context.Context, pairs map[string]string) error {
 	if len(pairs) == 0 {

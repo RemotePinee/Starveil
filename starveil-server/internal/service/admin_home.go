@@ -23,6 +23,7 @@ type AdminHomeRepo interface {
 	DeleteLink(ctx context.Context, id int) error
 
 	SaveSettings(ctx context.Context, pairs map[string]string) error
+	ListSettings(ctx context.Context) ([]mysql.SettingPair, error)
 }
 
 // validTargetType 是快捷入口允许的目标类型，与客户端跳转分支一一对应。
@@ -169,13 +170,32 @@ func (s *AdminHomeService) DeleteLink(ctx context.Context, id int) error {
 	return s.repo.DeleteLink(ctx, id)
 }
 
-// SaveSettings 批量保存配置；只接受已有的键，避免后台写入拼错的键。
-func (s *AdminHomeService) SaveSettings(ctx context.Context, pairs map[string]string, known map[string]struct{}) error {
+// Settings 返回全部配置键值，供后台渲染表单。
+func (s *AdminHomeService) Settings(ctx context.Context) ([]mysql.SettingPair, error) {
+	out, err := s.repo.ListSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 配置列表失败: %w", err)
+	}
+	return out, nil
+}
+
+// SaveSettings 批量保存配置；只接受库里已存在的键，避免后台写入拼错的键。
+//
+// 键集合从库里现读而不是写死：新增配置项只需要 INSERT 一行，不用发版。
+func (s *AdminHomeService) SaveSettings(ctx context.Context, pairs map[string]string) error {
 	if len(pairs) == 0 {
 		return fmt.Errorf("service: 没有要保存的配置")
 	}
+	known, err := s.repo.ListSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("service: 读取配置键失败: %w", err)
+	}
+	allowed := make(map[string]struct{}, len(known))
+	for _, p := range known {
+		allowed[p.Key] = struct{}{}
+	}
 	for k := range pairs {
-		if _, ok := known[k]; !ok {
+		if _, ok := allowed[k]; !ok {
 			return fmt.Errorf("service: 未知配置项 %q", k)
 		}
 	}

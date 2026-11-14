@@ -38,6 +38,7 @@ func NewAdminRouter(auth *admin.Auth, log *slog.Logger, home *AdminHome) *AdminR
 		"home/banners": {http.MethodGet: home.ListBanners, http.MethodPost: home.SaveBanner},
 		"home/blocks":  {http.MethodGet: home.ListBlocks, http.MethodPost: home.SaveBlock},
 		"home/links":   {http.MethodGet: home.ListLinks, http.MethodPost: home.SaveLink},
+		"settings":     {http.MethodGet: home.ListSettings, http.MethodPut: home.SaveSettings},
 	}
 	return r
 }

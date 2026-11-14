@@ -168,6 +168,31 @@ func (h *AdminHome) DeleteLink(w http.ResponseWriter, r *http.Request, id int) {
 	transport.OKMsg(w, "已删除", nil)
 }
 
+// ListSettings 返回全部配置键值，前端按分组渲染。
+func (h *AdminHome) ListSettings(w http.ResponseWriter, r *http.Request) {
+	pairs, err := h.svc.Settings(r.Context())
+	if err != nil {
+		failInternal(w, r, "后台配置列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": pairs})
+}
+
+// SaveSettings 批量保存配置：请求体 {items: {"key": "value"}}。
+func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Items map[string]string `json:"items"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.SaveSettings(r.Context(), in.Items); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已保存", map[string]int{"updated": len(in.Items)})
+}
+
 // decodeJSON 统一解析并限制体积；失败时已经写过响应，返回 false。
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(dst); err != nil {
