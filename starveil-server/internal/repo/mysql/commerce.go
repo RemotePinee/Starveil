@@ -83,6 +83,8 @@ func (r *AccountRepo) OrderByNo(ctx context.Context, orderNo string, accountID i
 }
 
 // PayChannels 返回启用的支付渠道。
+//
+//nolint:dupl // 与首页仓库的同名方法同形，合并会让依赖方向变乱
 func (r *AccountRepo) PayChannels(ctx context.Context) ([]map[string]string, error) {
 	rows, err := r.db.db.QueryContext(ctx,
 		"SELECT code, name FROM pay_channel WHERE status = 'published' ORDER BY sort, id")

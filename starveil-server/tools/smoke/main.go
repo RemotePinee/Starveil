@@ -1,0 +1,234 @@
+// Command smoke 对运行中的服务做端到端冒烟。
+//
+// 为什么要有它：单测覆盖不到"真实 HTTP + 真实库"的组合，
+// 而每次改动都手工点一遍接口不可持续。这个工具按业务链路走一遍，
+// 任何一步失败都打印具体响应，退出码非 0 便于 CI 拦截。
+//
+// 用法：
+//
+//	BASE=http://127.0.0.1:8080 ADMIN_PASSWORD=... go run ./tools/smoke
+//	BASE=... ADMIN_PASSWORD=... SMOKE_SKIP_WRITE=1 go run ./tools/smoke   # 只读校验
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+type envelope struct {
+	Code int             `json:"code"`
+	Msg  string          `json:"msg"`
+	Data json.RawMessage `json:"data"`
+}
+
+type client struct {
+	base string
+	http *http.Client
+	csrf string
+}
+
+var failures int //nolint:gochecknoglobals // 冒烟工具的全局失败计数，只在 main 里用
+
+func main() {
+	base := env("BASE", "http://127.0.0.1:8080")
+	jar, _ := cookiejar.New(nil)
+	c := &client{base: strings.TrimRight(base, "/"), http: &http.Client{Jar: jar, Timeout: 15 * time.Second}}
+
+	c.publicSmoke()
+	if pw := env("ADMIN_PASSWORD", ""); pw != "" {
+		c.adminSmoke(pw)
+	}
+	c.accountSmoke()
+
+	if failures > 0 {
+		fmt.Printf("\n✗ %d 项失败\n", failures)
+		os.Exit(1)
+	}
+	fmt.Println("\n✓ 冒烟全部通过")
+}
+
+// publicSmoke 校验无需登录的接口。
+func (c *client) publicSmoke() {
+	c.expectGET("公共", "v1.main/startup", []string{"app_theme_ui", "force_login", "bottom_tabs", "payments"})
+	c.expectGET("公共", "v1.main/banner", []string{"list"})
+	c.expectGET("公共", "v1.vod?limit=3", []string{"list", "total"})
+	c.expectGET("公共", "v1.vod/types", []string{"list"})
+	c.expectGET("公共", "v1.vod/vodPhbAll?limit=3", []string{"list"})
+	c.expectGET("公共", "v1.zhibo", []string{"list"})
+	c.expectGET("公共", "v1.topic/topicList", []string{"list"})
+	c.expectGET("公共", "v1.main/version?platform=android", []string{"platform"})
+}
+
+// adminSmoke 校验后台登录、总览与关键列表。
+func (c *client) adminSmoke(password string) {
+	status, body := c.do(http.MethodPost, "admin/api/login", map[string]string{"password": password}, false)
+	if status != http.StatusOK {
+		c.fail("后台登录", fmt.Sprintf("HTTP %d %s", status, body))
+		return
+	}
+	var env envelope
+	_ = json.Unmarshal([]byte(body), &env)
+	var data struct {
+		CSRF string `json:"csrf"`
+	}
+	_ = json.Unmarshal(env.Data, &data)
+	c.csrf = data.CSRF
+
+	c.expectAdminGET("总览", "admin/api/overview", []string{"vod_total"})
+	c.expectAdminGET("片库", "admin/api/vods/list?limit=5", []string{"list", "total"})
+	c.expectAdminGET("分类", "admin/api/categories", []string{"list"})
+	c.expectAdminGET("会员组", "admin/api/groups", []string{"list"})
+	c.expectAdminGET("弹幕", "admin/api/danmaku", []string{"list"})
+	c.expectAdminGET("评论", "admin/api/comments", []string{"list"})
+	c.expectAdminGET("卡密", "admin/api/cards?limit=5", []string{"list"})
+	c.expectAdminGET("支付渠道", "admin/api/paychannels", []string{"list"})
+	c.expectAdminGET("编排-轮播", "admin/api/home/banners", []string{"list"})
+	c.expectAdminGET("设置", "admin/api/settings", []string{"list"})
+	c.expectAdminGET("采集源", "admin/api/collect/sources", []string{"list"})
+	c.expectAdminGET("采集历史", "admin/api/collect/jobs", []string{"list"})
+}
+
+// accountSmoke 走一遍注册/登录/详情（只读模式跳过）。
+func (c *client) accountSmoke() {
+	if env("SMOKE_SKIP_WRITE", "") == "1" {
+		return
+	}
+	name := fmt.Sprintf("smoke_%d", time.Now().Unix()%1000000)
+	status, body := c.form("v1.auth/register", url.Values{"user_name": {name}, "user_pwd": {"pass1234"}})
+	if status != http.StatusOK {
+		c.fail("注册", fmt.Sprintf("HTTP %d %s", status, body))
+		return
+	}
+	ok("注册", name)
+	c.expectGET("账号详情", "v1.user/detail", []string{"user_id", "user_name"})
+	c.expectGET("任务中心", "v1.user/task", []string{"list"})
+	c.expectGET("收藏", "v1.user/favs", []string{"list"})
+	c.expectGET("播放进度", "v1.user/videoProgressList", []string{"list"})
+}
+
+func (c *client) expectGET(label, path string, want []string) {
+	status, body := c.do(http.MethodGet, path, nil, false)
+	if status != http.StatusOK {
+		c.fail(label, fmt.Sprintf("HTTP %d %s", status, body))
+		return
+	}
+	c.checkFields(label, body, want)
+}
+
+func (c *client) expectAdminGET(label, path string, want []string) {
+	status, body := c.do(http.MethodGet, path, nil, true)
+	if status != http.StatusOK {
+		c.fail(label, fmt.Sprintf("HTTP %d %s", status, body))
+		return
+	}
+	c.checkFields(label, body, want)
+}
+
+func (c *client) checkFields(label, body string, want []string) {
+	var env envelope
+	if err := json.Unmarshal([]byte(body), &env); err != nil {
+		c.fail(label, "响应不是合法 JSON: "+body)
+		return
+	}
+	if env.Code != 200 {
+		c.fail(label, fmt.Sprintf("code=%d msg=%s", env.Code, env.Msg))
+		return
+	}
+	s := string(env.Data)
+	missing := make([]string, 0, len(want))
+	for _, w := range want {
+		if !strings.Contains(s, `"`+w+`"`) {
+			missing = append(missing, w)
+		}
+	}
+	if len(missing) > 0 {
+		c.fail(label, "缺少字段 "+strings.Join(missing, ",")+"；data="+truncate(s, 120))
+		return
+	}
+	ok(label, "")
+}
+
+func (c *client) do(method, path string, body any, admin bool) (int, string) {
+	var reader io.Reader
+	contentType := ""
+	if body != nil {
+		b, _ := json.Marshal(body)
+		reader = bytes.NewReader(b)
+		contentType = "application/json"
+	}
+	req, err := http.NewRequestWithContext(context.Background(), method, c.base+apiPath(path), reader)
+	if err != nil {
+		return 0, err.Error()
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if admin && c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(b)
+}
+
+func (c *client) form(path string, values url.Values) (int, string) {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.base+apiPath(path), strings.NewReader(values.Encode()))
+	if err != nil {
+		return 0, err.Error()
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(b)
+}
+
+// apiPath 客户端接口统一挂在 /icciu_api.php/ 下，后台走 /admin/api/。
+func apiPath(path string) string {
+	if strings.HasPrefix(path, "admin/") {
+		return "/" + path
+	}
+	return "/icciu_api.php/" + path
+}
+
+func ok(label, extra string) {
+	if extra != "" {
+		extra = " " + extra
+	}
+	fmt.Printf("✓ %s%s\n", label, extra)
+}
+
+func (c *client) fail(label, detail string) {
+	failures++
+	fmt.Printf("✗ %s: %s\n", label, detail)
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}

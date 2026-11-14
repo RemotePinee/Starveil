@@ -135,16 +135,34 @@ func TestSpotlightUsesConfiguredTitle(t *testing.T) {
 	}
 }
 
-func TestStartupReturnsFlatSettings(t *testing.T) {
-	f := &fakeHome{settings: map[string]string{"app_theme_ui": "3", "ad_enabled": "1"}}
+func TestStartupMapsToClientContract(t *testing.T) {
+	f := &fakeHome{settings: map[string]string{
+		"app_theme_ui": "3", "app_force_login": "1", "member_enabled": "0",
+		"login_modes": `["device"]`, "banner_limit": "8",
+	}}
 	h := newHomeServer(f)
 
 	code, data := homeRequest(t, h, "/icciu_api.php/v1.main/startup")
 	if code != 200 {
 		t.Fatalf("code 应为 200，实际 %d", code)
 	}
-	if data["app_theme_ui"] != "3" || data["ad_enabled"] != "1" {
-		t.Fatalf("配置未原样下发: %#v", data)
+	// 客户端字段名与后台键名不同，必须由服务端显式映射
+	if data["app_theme_ui"] != "3" {
+		t.Fatalf("app_theme_ui 未下发: %#v", data["app_theme_ui"])
+	}
+	if data["force_login"] != "1" {
+		t.Fatalf("app_force_login 应映射成 force_login: %#v", data["force_login"])
+	}
+	if data["vip_purchase"] != "0" {
+		t.Fatalf("member_enabled=0 时 vip_purchase 应为 0: %#v", data["vip_purchase"])
+	}
+	// JSON 解码后数字是 float64
+	if v, _ := data["banner_limit"].(float64); v != 8 {
+		t.Fatalf("banner_limit 应为 8: %#v", data["banner_limit"])
+	}
+	modes, _ := data["login_modes"].([]any)
+	if len(modes) != 1 || modes[0] != "device" {
+		t.Fatalf("login_modes 应解析成数组: %#v", data["login_modes"])
 	}
 }
 
@@ -161,4 +179,9 @@ func TestLinksShape(t *testing.T) {
 	if item["target_type"] != "url" || item["url"] != "https://x" {
 		t.Fatalf("入口字段不符: %#v", item)
 	}
+}
+
+// PayChannels 供 StartupPayload 使用；测试里不需要真实渠道。
+func (f *fakeHome) PayChannels(context.Context) ([]map[string]string, error) {
+	return nil, nil
 }

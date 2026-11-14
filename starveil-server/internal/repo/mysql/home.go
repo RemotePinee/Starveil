@@ -188,3 +188,25 @@ func (r *HomeRepo) Settings(ctx context.Context) (map[string]string, error) {
 	}
 	return out, nil
 }
+
+// PayChannels 返回已启用的支付渠道（启动配置下发用）。
+//
+//nolint:dupl // 与账号域的同名方法查询相同但分属不同仓库，合并会让依赖方向变乱
+func (r *HomeRepo) PayChannels(ctx context.Context) ([]map[string]string, error) {
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT code, name FROM pay_channel WHERE status = 'published' ORDER BY sort, id")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询支付渠道失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]map[string]string, 0, 4)
+	for rows.Next() {
+		var code, name string
+		if err := rows.Scan(&code, &name); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描支付渠道失败: %w", err)
+		}
+		out = append(out, map[string]string{"code": code, "name": name})
+	}
+	return out, rows.Err()
+}

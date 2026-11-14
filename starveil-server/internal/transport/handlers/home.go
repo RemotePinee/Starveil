@@ -32,14 +32,14 @@ func (h *Home) Register(d *transport.Dispatcher) {
 }
 
 func (h *Home) startup(w http.ResponseWriter, r *http.Request) {
-	startup, err := h.svc.Startup(r.Context())
+	startup, err := h.svc.StartupPayload(r.Context())
 	if err != nil {
 		applog.From(r.Context()).Error("配置读取失败", "err", err.Error())
 		transport.Fail(w, apierr.Internal)
 		return
 	}
 	// 客户端 StartupDto 是扁平对象，直接把键值映射作为 data 下发。
-	transport.OK(w, startup.Settings)
+	transport.OK(w, startup)
 }
 
 func (h *Home) banner(w http.ResponseWriter, r *http.Request) {

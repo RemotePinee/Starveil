@@ -16,6 +16,7 @@ type HomeReader interface {
 	Blocks(ctx context.Context, slot home.Slot, categoryID, perBlock int) ([]home.Block, error)
 	Links(ctx context.Context) ([]home.Link, error)
 	Settings(ctx context.Context) (map[string]string, error)
+	PayChannels(ctx context.Context) ([]map[string]string, error)
 }
 
 // HomeService 是首页运营域服务。
