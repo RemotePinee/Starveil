@@ -115,17 +115,7 @@ func (w *Worker) handle(ctx context.Context, raw string) {
 
 	imported, ferr := w.run(ctx, job)
 	job.Attempts++
-	record := map[string]any{
-		"id": job.ID, "source": job.SourceURL, "pages": job.Pages,
-		"imported": imported, "attempts": job.Attempts, "at": time.Now().Format(time.DateTime),
-	}
-	if ferr != nil {
-		record["error"] = ferr.Error()
-	}
-	if b, mErr := json.Marshal(record); mErr == nil {
-		_, _ = w.queue.client.Do("SET", LastKey, string(b))
-	}
-
+	w.record(job, imported, ferr)
 	if ferr == nil {
 		w.log.Info("collect 完成", "id", job.ID, "imported", imported)
 		return
@@ -137,6 +127,32 @@ func (w *Worker) handle(ctx context.Context, raw string) {
 	}
 	w.log.Warn("collect 失败，重入队", "id", job.ID, "attempts", job.Attempts, "err", ferr)
 	_ = w.queue.Enqueue(job)
+}
+
+// record 写最近任务快照与历史表。
+func (w *Worker) record(job Job, imported int, ferr error) {
+	record := map[string]any{
+		"id": job.ID, "source": job.SourceURL, "pages": job.Pages,
+		"imported": imported, "attempts": job.Attempts, "at": time.Now().Format(time.DateTime),
+	}
+	if ferr != nil {
+		record["error"] = ferr.Error()
+	}
+	if b, err := json.Marshal(record); err == nil {
+		_, _ = w.queue.client.Do("SET", LastKey, string(b))
+	}
+	if job.ID == "" {
+		return
+	}
+	status := "done"
+	errText := ""
+	if ferr != nil {
+		status = "failed"
+		errText = ferr.Error()
+	}
+	if jobID, err := w.repo.CreateJob(context.Background(), job.SourceID, job.SourceURL, job.Pages); err == nil {
+		_ = w.repo.FinishJob(context.Background(), jobID, imported, job.Attempts, status, errText)
+	}
 }
 
 // run 抓取并写库，返回成功入库的影片数。

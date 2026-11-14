@@ -139,3 +139,13 @@ func nullableID(id int) any {
 	}
 	return nil
 }
+
+// CreateJob / FinishJob / ListJobs 让采集 worker 复用后台的历史记录方法。
+func (r *CollectRepo) CreateJob(ctx context.Context, sourceID int, url string, pages int) (int64, error) {
+	return NewAdminOpsRepo(r.db).CreateCollectJob(ctx, sourceID, url, pages)
+}
+
+// FinishJob 落任务结果。
+func (r *CollectRepo) FinishJob(ctx context.Context, id int64, imported, attempts int, status, errText string) error {
+	return NewAdminOpsRepo(r.db).FinishCollectJob(ctx, id, imported, attempts, status, errText)
+}

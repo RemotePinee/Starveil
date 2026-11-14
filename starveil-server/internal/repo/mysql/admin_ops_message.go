@@ -8,6 +8,8 @@ import (
 // 消息推送与版本下发：都带"发布"语义，但字段完全不同，故分两段实现。
 
 // ListMessages 返回全部消息。
+//
+//nolint:dupl // 与其它列表 scan 同形，见 collect_admin.go 说明
 func (r *AdminOpsRepo) ListMessages(ctx context.Context) ([]MessageRow, error) {
 	rows, err := r.db.db.QueryContext(ctx,
 		"SELECT id, title, COALESCE(content,''), kind, link_type, link_id, link_url FROM message ORDER BY id DESC")

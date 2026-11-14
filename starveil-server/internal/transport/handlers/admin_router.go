@@ -339,6 +339,8 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"cards":            {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
 		"cards/status":     {http.MethodPost: r.commerce.SetCardStatus},
 		"paychannels":      {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
+		"collect/sources":  {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
+		"collect/jobs":     {http.MethodGet: r.collect.ListJobs},
 		"collect/status":   {http.MethodGet: r.collectStatus},
 		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
 	}

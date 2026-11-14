@@ -13,11 +13,25 @@ type LastJob = {
 };
 
 type Status = { enabled: boolean; queued?: number; dead?: number; last?: LastJob };
+type Source = { id: number; name: string; api_url: string; status: string };
+type JobRow = {
+  id: number;
+  source_url: string;
+  pages: number;
+  imported: number;
+  attempts: number;
+  status: string;
+  error: string;
+  started_at: string;
+};
 
 /** 采集页：队列状态 + 入队 + 最近一次任务结果，全部走真接口。 */
 export function CollectPage() {
   const [authed, setAuthed] = useState(true);
   const [status, setStatus] = useState<Status>({ enabled: false });
+  const [sources, setSources] = useState<Source[]>([]);
+  const [jobs, setJobs] = useState<JobRow[]>([]);
+  const [sourceID, setSourceID] = useState('');
   const [source, setSource] = useState('');
   const [pages, setPages] = useState('1');
   const [error, setError] = useState('');
@@ -26,8 +40,14 @@ export function CollectPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get<Status>('collect/status');
+      const [res, src, jobRes] = await Promise.all([
+        api.get<Status>('collect/status'),
+        api.get<{ list: Source[] }>('collect/sources'),
+        api.get<{ list: JobRow[] }>('collect/jobs?limit=10'),
+      ]);
       setStatus(res);
+      setSources(src.list ?? []);
+      setJobs(jobRes.list ?? []);
       setAuthed(true);
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
@@ -50,6 +70,7 @@ export function CollectPage() {
     setNotice('');
     try {
       await api.post('collect/enqueue', {
+        source_id: sourceID ? Number(sourceID) : 0,
         source_url: source.trim(),
         pages: Number(pages) || 1,
       });
@@ -108,6 +129,42 @@ export function CollectPage() {
               <p className="empty">还没有跑过任务</p>
             )}
           </div>
+
+          <div className="px-4 pb-4">
+            <h3 className="mb-2 text-xs text-fg3">采集历史</h3>
+            <div className="overflow-x-auto rounded-control bg-tile2">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>来源</th>
+                    <th className="num">入库</th>
+                    <th className="num">尝试</th>
+                    <th>状态</th>
+                    <th>时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5}>
+                        <div className="empty">还没有任务</div>
+                      </td>
+                    </tr>
+                  ) : (
+                    jobs.map((j) => (
+                      <tr key={j.id}>
+                        <td>{j.source_url}</td>
+                        <td className="num">{j.imported}</td>
+                        <td className="num">{j.attempts}</td>
+                        <td>{j.status}</td>
+                        <td>{j.started_at}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -117,6 +174,17 @@ export function CollectPage() {
         </div>
         <div className="pane-body">
           <div className="flex flex-col gap-3 p-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">选择采集源</span>
+              <select className="ctl" value={sourceID} onChange={(e) => setSourceID(e.target.value)}>
+                <option value="">手动填写地址</option>
+                {sources.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}（{s.api_url}）
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs text-fg3">采集源地址</span>
               <input

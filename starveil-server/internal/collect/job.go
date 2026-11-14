@@ -12,6 +12,7 @@ import (
 // Job 是一次采集任务。
 type Job struct {
 	ID         string    `json:"id"`
+	SourceID   int       `json:"source_id"`
 	SourceURL  string    `json:"source_url"`
 	Pages      int       `json:"pages"`
 	Attempts   int       `json:"attempts"`
