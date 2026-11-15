@@ -39,6 +39,10 @@
   --font-sans: var(--sf-font-sans);
   --font-mono: var(--sf-font-mono);
 
+  /* 预览尺寸：手机宽度与热榜卡片宽度 */
+  --spacing-phone: var(--sf-preview-phone-width);
+  --spacing-hotcard: var(--sf-hot-card-width);
+
   --ease-sf: var(--sf-ease);
 }
 

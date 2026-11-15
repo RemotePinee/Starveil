@@ -55,6 +55,8 @@
   /* 预览里的极小字号：客户端是按 sp 排的，这里按 9:16 缩比固定 */
   --sf-text-micro: 9px;
   --sf-text-mini: 11px;
+  /* kicker：拍板稿里 8px mono + 0.2em 字距的小标签 */
+  --sf-text-kicker: 8px;
 
   --sf-font-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -67,6 +69,9 @@
   --sf-shell-pad: 14px;
   --sf-topbar-height: 30px;
   --sf-footer-height: 18px;
+  /* 编排预览：手机宽 322（拍板稿尺寸）、热度榜卡片 74 */
+  --sf-preview-phone-width: 322px;
+  --sf-hot-card-width: 74px;
 
   /* 运营页：控件高度、表格行高、侧栏宽度集中管理，避免各页各写一套 */
   --sf-control-height: 34px;

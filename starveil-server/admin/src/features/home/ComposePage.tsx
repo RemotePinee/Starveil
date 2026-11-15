@@ -1,124 +1,82 @@
+/**
+ * 首页编排：左（模块开关/顺序 + 底栏配置）/ 中（客户端预览）/ 右（片库选片）。
+ *
+ * 数据契约（与客户端 + 插件一致）：
+ * - `home_modules`：首页模块顺序，勾掉即从数组里去掉；
+ * - `bottom_tabs`：`{id,label,icon,visible,order,mode}`，最多 5 个可见；
+ * - `bottom_tab_icons`：底栏是否画图标，关掉后客户端只画文字、字号放大一档。
+ * 这三个都是 setting 里的 JSON，保存即生效。
+ */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FieldControl } from '@/components/ui/FieldControl';
-import { PhonePreview, type PreviewVod } from './PhonePreview';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
-import type { Field } from '@/features/resources/schema';
+import { MODULE_LABELS, PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
+import { TAB_ICON_LABELS, TabIcon } from './TabIcon';
 
-type Kind = 'banners' | 'blocks' | 'links';
 type Row = Record<string, unknown>;
-type TabKind = Kind | 'module';
+type Module = { key: string; on: boolean };
+type DockTab = { id: string; label: string; icon: string; mode: string; visible: boolean };
 
-/** 与插件后台 HomePage 的 7 个页签一一对应。 */
-type Tab = { key: string; kind: TabKind; label: string; endpoint: string; slot?: string };
-
-const TABS: Tab[] = [
-  { key: 'banner', kind: 'banners', label: '轮播', endpoint: 'home/banners' },
-  { key: 'featured', kind: 'blocks', label: '编辑精选', endpoint: 'home/blocks', slot: 'featured' },
-  { key: 'hot', kind: 'blocks', label: '热度榜', endpoint: 'home/blocks', slot: 'hot' },
-  { key: 'guess', kind: 'blocks', label: '猜你喜欢', endpoint: 'home/blocks', slot: 'guess' },
-  { key: 'blocks', kind: 'blocks', label: '首页专区', endpoint: 'home/blocks', slot: 'home' },
-  { key: 'links', kind: 'links', label: '快捷入口', endpoint: 'home/links' },
-  { key: 'module', kind: 'module', label: '模块与底部菜单', endpoint: 'settings' },
+const ALL_MODULES = Object.keys(MODULE_LABELS);
+const DEFAULT_DOCK: DockTab[] = [
+  { id: 'home', label: '首页', icon: 'home', mode: 'home', visible: true },
+  { id: 'second', label: '短剧', icon: 'shortplay', mode: 'shortplay', visible: true },
+  { id: 'rank', label: '榜单', icon: 'rank', mode: 'rank', visible: true },
+  { id: 'member', label: '会员', icon: 'vip', mode: 'vip', visible: true },
+  { id: 'mine', label: '我的', icon: 'user', mode: 'user', visible: true },
 ];
-
-const STATUS: Field = {
-  key: 'status',
-  label: '状态',
-  type: 'select',
-  options: [
-    { value: 'published', label: '已发布' },
-    { value: 'draft', label: '草稿' },
-    { value: 'offline', label: '已下线' },
-  ],
+const ICONS = Object.keys(TAB_ICON_LABELS);
+const MODES = ['home', 'topic', 'live', 'shortplay', 'rank', 'vip', 'user'];
+const MODE_LABELS: Record<string, string> = {
+  home: '首页',
+  topic: '专题列表',
+  live: '直播',
+  shortplay: '短剧',
+  rank: '榜单',
+  vip: '会员中心',
+  user: '个人中心',
 };
 
-/** 三类内容的字段：与后端 DTO 同名。卡片位（精选/热榜/猜你喜欢）与专区共用 blocks 字段。 */
-const FIELDS: Record<Kind, Field[]> = {
-  banners: [
-    { key: 'title', label: '标题（留空自动用影片名）' },
-    { key: 'subtitle', label: '副标题' },
-    { key: 'pic', label: '图片地址' },
-    { key: 'vod_id', label: '跳转影片 id', type: 'number' },
-    { key: 'url', label: '跳转链接' },
-    { key: 'sort', label: '排序', type: 'number' },
-    STATUS,
-  ],
-  blocks: [
-    { key: 'title', label: '标题' },
-    { key: 'subtitle', label: '副标题' },
-    { key: 'layout', label: '布局（row / grid）' },
-    { key: 'category_id', label: '分类 id（0=全部）', type: 'number' },
-    { key: 'sort', label: '排序', type: 'number' },
-    STATUS,
-    { key: 'vod_ids', label: '影片 id（逗号分隔，按顺序显示）' },
-  ],
-  links: [
-    { key: 'title', label: '标题' },
-    { key: 'subtitle', label: '副标题' },
-    { key: 'bg', label: '背景图' },
-    {
-      key: 'target_type',
-      label: '目标类型',
-      type: 'select',
-      options: [
-        { value: 'url', label: '链接' },
-        { value: 'vod', label: '影片' },
-        { value: 'topic', label: '专题' },
-        { value: 'live', label: '直播' },
-      ],
-    },
-    { key: 'target_id', label: '目标 id', type: 'number' },
-    { key: 'url', label: '链接地址' },
-    { key: 'sort', label: '排序', type: 'number' },
-    STATUS,
-  ],
-};
-
-const EMPTY: Record<Kind, Row> = {
-  banners: { id: 0, title: '', pic: '', vod_id: 0, sort: 0, status: 'published' },
-  blocks: { id: 0, title: '', layout: 'row', category_id: 0, sort: 0, status: 'published', vod_ids: '' },
-  links: { id: 0, title: '', target_type: 'url', target_id: 0, url: '', sort: 0, status: 'published' },
-};
-
-/** 模块页的字段（写 setting 表，整段 JSON）。 */
-const MODULE_FIELDS: Field[] = [
-  { key: 'home_modules', label: '首页模块顺序（JSON 数组）', type: 'textarea' },
-  { key: 'bottom_tabs', label: '底部菜单（JSON 数组）', type: 'textarea' },
-  { key: 'bottom_tab_icons', label: 'dock 显示图标', type: 'switch' },
-];
-
-/** 首页编排：7 个页签 + 左列表 / 中编辑 / 右预览。 */
 export function ComposePage() {
   const [authed, setAuthed] = useState(true);
-  const [tabKey, setTabKey] = useState('banner');
-  const [rows, setRows] = useState<Record<Kind, Row[]>>({ banners: [], blocks: [], links: [] });
-  const [form, setForm] = useState<Row>(EMPTY.banners);
-  const [module, setModule] = useState<Row>({});
-  const [moduleOrder, setModuleOrder] = useState<string[]>([]);
+  const [modules, setModules] = useState<Module[]>([]);
+  const [dock, setDock] = useState<DockTab[]>(DEFAULT_DOCK);
+  const [dockIcons, setDockIcons] = useState(true);
+  const [rows, setRows] = useState<{ banners: Row[]; blocks: Row[]; links: Row[] }>({
+    banners: [],
+    blocks: [],
+    links: [],
+  });
+  const [current, setCurrent] = useState('hot');
+  const [keyword, setKeyword] = useState('');
+  const [results, setResults] = useState<PreviewVod[]>([]);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
 
-  const tab: Tab = TABS.find((t) => t.key === tabKey) ?? TABS[0]!;
-  const kind: Kind = tab.kind === 'module' ? 'blocks' : tab.kind;
+  useAuthGuard(authed);
 
   const load = useCallback(async () => {
     try {
-      const [banners, blocks, links, settings] = await Promise.all([
+      const [settings, banners, blocks, links] = await Promise.all([
+        api.get<{ list: { key: string; value: string }[] }>('settings'),
         api.get<{ list: Row[] }>('home/banners'),
         api.get<{ list: Row[] }>('home/blocks'),
         api.get<{ list: Row[] }>('home/links'),
-        api.get<{ list: { key: string; value: string }[] }>('settings'),
       ]);
-      setRows({ banners: banners.list ?? [], blocks: blocks.list ?? [], links: links.list ?? [] });
-      const map: Row = {};
+      const map: Record<string, string> = {};
       for (const s of settings.list ?? []) map[s.key] = s.value;
-      setModule({
-        home_modules: map.home_modules ?? '[]',
-        bottom_tabs: map.bottom_tabs ?? '[]',
-        bottom_tab_icons: map.bottom_tab_icons === '1',
-      });
-      setModuleOrder(parseModules(map.home_modules));
+
+      // 后台没配过（空数组/缺失）时按客户端默认全开，否则整页都是 OFF，像坏了一样
+      const saved = parseList(map.home_modules);
+      const enabled = saved.length > 0 ? saved : ALL_MODULES;
+      const ordered = [
+        ...enabled.filter((k) => ALL_MODULES.includes(k)),
+        ...ALL_MODULES.filter((k) => !enabled.includes(k)),
+      ];
+      setModules(ordered.map((k) => ({ key: k, on: enabled.includes(k) })));
+      setDock(parseDock(map.bottom_tabs));
+      setDockIcons(map.bottom_tab_icons !== '0');
+      setRows({ banners: banners.list ?? [], blocks: blocks.list ?? [], links: links.list ?? [] });
       setAuthed(true);
       setError('');
     } catch (err) {
@@ -131,249 +89,318 @@ export function ComposePage() {
     void load();
   }, [load]);
 
-  const visible = useMemo(() => {
-    if (tab.kind === 'banners') return rows.banners;
-    if (tab.kind === 'blocks') return rows.blocks.filter((b) => b.slot === tab.slot);
-    if (tab.kind === 'links') return rows.links;
-    return [];
-  }, [rows, tab]);
-
   const preview = usePreviewVods(rows);
-  const blocksOf = (slot: string) =>
-    rows.blocks.filter((b) => b.slot === slot && b.status === 'published');
+  const blocksOf = (slot: string) => rows.blocks.filter((b) => b.slot === slot && b.status === 'published');
 
-  // 首页专区（slot=home）逐块渲染，与客户端 HomeBlockSection 对应
-  const previewBlocks = blocksOf('home').map((b) => ({
-    id: Number(b.id),
-    title: String(b.title ?? ''),
-    layout: String(b.layout ?? 'row'),
-    vods: preview([b]),
-  }));
-
-  function switchTab(next: Tab) {
-    setTabKey(next.key);
-    setError('');
-    setForm(next.kind === 'module' || next.kind === undefined ? {} : EMPTY[next.kind]);
-  }
-
-  async function save() {
-    setBusy(true);
-    setError('');
+  /** 保存三项配置；失败保留原状态并提示。 */
+  async function save(next: { modules?: Module[]; dock?: DockTab[]; icons?: boolean }) {
+    const m = next.modules ?? modules;
+    const d = next.dock ?? dock;
+    const ic = next.icons ?? dockIcons;
+    const payload = {
+      home_modules: JSON.stringify(m.filter((x) => x.on).map((x) => x.key)),
+      bottom_tabs: JSON.stringify(
+        d.map((t, i) => ({
+          id: t.id,
+          label: t.label,
+          icon: t.icon,
+          mode: t.mode,
+          visible: t.visible,
+          order: i,
+        })),
+      ),
+      bottom_tab_icons: ic ? '1' : '0',
+    };
+    setModules(m);
+    setDock(d);
+    setDockIcons(ic);
     try {
-      if (tab.kind === 'module') {
-        await api.put('settings', {
-          items: {
-            home_modules: String(module.home_modules ?? '[]'),
-            bottom_tabs: String(module.bottom_tabs ?? '[]'),
-            bottom_tab_icons: module.bottom_tab_icons ? '1' : '0',
-          },
-        });
-      } else {
-        await api.post(tab.endpoint, normalize(tab.kind, form, tab.slot));
-        setForm(EMPTY[tab.kind]);
-      }
-      await load();
+      await api.put('settings', { items: payload });
+      setNotice('已保存');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '保存失败');
-    } finally {
-      setBusy(false);
     }
   }
 
-  async function remove(id: unknown) {
-    setBusy(true);
-    try {
-      await api.del(`${tab.endpoint}/${String(id)}`);
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
-    } finally {
-      setBusy(false);
-    }
+  const toggleModule = (key: string) => {
+    void save({ modules: modules.map((m) => (m.key === key ? { ...m, on: !m.on } : m)) });
+  };
+
+  const moveModule = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= modules.length) return;
+    const next = [...modules];
+    const a = next[index]!;
+    const b = next[target]!;
+    next[index] = b;
+    next[target] = a;
+    void save({ modules: next });
+  };
+
+  async function search() {
+    setError('');
+    const q = keyword.trim();
+    const res = await api.get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
+      `vods?wd=${encodeURIComponent(q)}&limit=20`,
+    );
+    setResults((res.list ?? []).map((v) => ({ id: v.vod_id, name: v.vod_name, pic: v.vod_pic })));
   }
 
-  useAuthGuard(authed);
+  /** 把片子加入当前模块：只对 featured / hot / guess / 专区（blocks）生效。 */
+  async function addVod(vod: PreviewVod) {
+    const slot = current === 'blocks' ? 'home' : current;
+    const block = rows.blocks.find((b) => b.slot === slot) ?? rows.blocks[0];
+    if (!block) {
+      setError('该模块还没有对应的专区，请先在「专区」里新建');
+      return;
+    }
+    const ids = Array.isArray(block.vod_ids) ? (block.vod_ids as number[]) : [];
+    if (ids.includes(vod.id)) {
+      setNotice('已在列表中');
+      return;
+    }
+    await api.post('home/blocks', { ...block, vod_ids: [...ids, vod.id] });
+    setNotice(`已把「${vod.name}」加入该模块`);
+    await load();
+  }
+
+  const enabledModules = modules.filter((m) => m.on).map((m) => m.key);
 
   return (
-    <div className="workbench with-list-side">
-      {/* 左：页签 + 列表 */}
-      <section className="pane">
-        <div className="pane-head flex-wrap gap-1">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              aria-pressed={tabKey === t.key}
-              onClick={() => switchTab(t)}
-              className={`rounded-pill px-2.5 py-1 text-mini font-semibold transition-colors ${
-                tabKey === t.key ? 'bg-lime text-ink' : 'text-fg3 hover:bg-tile2 hover:text-fg2'
-              }`}
+    <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)_300px] gap-3">
+      {/* 左：模块与底栏 */}
+      <section className="flex min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3">
+        <div className="flex items-baseline gap-2 px-2 pb-2">
+          <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">首页模块</b>
+          <em className="ml-auto font-mono text-kicker not-italic text-fg3">{enabledModules.length}</em>
+        </div>
+
+        <div className="flex flex-col gap-0.5">
+          {modules.map((m, i) => (
+            <div
+              key={m.key}
+              className={`group flex items-center gap-1.5 rounded-control px-1.5 py-1 transition-colors hover:bg-tile2 ${
+                current === m.key ? 'bg-tile2' : ''
+              } ${m.on ? '' : 'opacity-40'}`}
             >
-              {t.label}
-            </button>
+              <button
+                type="button"
+                aria-label="上移"
+                onClick={() => moveModule(i, -1)}
+                className="row-act px-0.5 text-kicker"
+                disabled={i === 0}
+              >
+                ↑
+              </button>
+              <span className="w-3.5 font-mono text-kicker text-fg3">{String(i + 1).padStart(2, '0')}</span>
+              <button type="button" onClick={() => setCurrent(m.key)} className="min-w-0 flex-1 text-left">
+                <span className="truncate text-mini font-semibold text-fg">{MODULE_LABELS[m.key]}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={m.on ? '隐藏该模块' : '显示该模块'}
+                aria-pressed={m.on}
+                onClick={() => toggleModule(m.key)}
+                className={`h-3 w-3 shrink-0 rounded-pill ${m.on ? 'bg-lime' : 'bg-soft'}`}
+              />
+            </div>
           ))}
         </div>
-        <div className="px-4 pt-3">
-          <div className="flex items-center gap-1.5 font-mono text-micro uppercase tracking-[0.2em] text-fg3">
-            <span className="h-1 w-1 rounded-pill bg-current" />
-            {tab.label}
-            <span className="ml-auto">{visible.length}</span>
-          </div>
-        </div>
-        <div className="pane-body">
-          {tab.kind === 'module' ? (
-            <p className="p-4 text-sm text-fg3">
-              模块顺序与底部菜单在右侧编辑，改动即时作用到客户端预览。
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-0.5 p-2">
-              {visible.length === 0 ? <li className="empty">这个位置还没有内容</li> : null}
-              {visible.map((row) => (
-                <li key={String(row.id)}>
-                  <div
-                    className={`group flex items-center gap-2 rounded-control px-2.5 py-2 transition-colors hover:bg-tile2 ${
-                      String(form.id) === String(row.id) ? 'bg-tile2' : ''
-                    }`}
-                  >
-                    <button type="button" onClick={() => setForm(row)} className="min-w-0 flex-1 text-left">
-                      <div className="truncate text-sm font-semibold tracking-tight text-fg">
-                        {String(row.title || '未命名')}
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-micro uppercase tracking-[0.14em] text-fg3">
-                        {String(row.status ?? 'draft')} · sort {String(row.sort ?? 0)}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`删除 ${String(row.title ?? '')}`}
-                      onClick={() => void remove(row.id)}
-                      className="row-act row-act-danger shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                    >
-                      删除
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="pane-foot">
-          {tab.kind !== 'module' ? (
-            <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY[kind])}>
-              新建{tab.label}
-            </button>
-          ) : null}
-        </div>
-      </section>
 
-      {/* 中：编辑 */}
-      <section className="pane">
-        <div className="pane-head">
-          <div className="flex flex-col gap-1.5">
-            <span className="font-mono text-micro uppercase tracking-[0.2em] text-fg3">
-              {form.id ? 'EDIT' : 'CREATE'}
-            </span>
-            <h2 className="text-base font-bold tracking-tight text-fg">
-              {tab.kind === 'module' ? tab.label : `${tab.label} · ${form.title ? String(form.title) : '未命名'}`}
-            </h2>
-          </div>
-          {error ? <span className="ml-auto text-xs text-tomato">{error}</span> : null}
-        </div>
-        <div className="pane-body">
-          <div className="flex flex-col gap-3 p-4">
-            {tab.kind === 'module'
-              ? MODULE_FIELDS.map((f) => (
-                  <FieldControl
-                    key={f.key}
-                    field={f}
-                    value={module[f.key]}
-                    onChange={(v) => setModule((prev) => ({ ...prev, [f.key]: v }))}
-                  />
-                ))
-              : FIELDS[kind].map((f) => (
-                  <FieldControl
-                    key={f.key}
-                    field={f}
-                    value={form[f.key]}
-                    onChange={(v) => setForm((prev) => ({ ...prev, [f.key]: v }))}
-                  />
-                ))}
-          </div>
-        </div>
-        <div className="pane-foot">
+        <div className="my-2 h-px bg-soft" />
+
+        <div className="flex items-center gap-2 px-2 pb-1.5">
+          <span className="text-mini font-semibold text-fg2">底栏图标</span>
+          <span className="ml-auto text-kicker text-fg3">{dockIcons ? '显示' : '仅文字'}</span>
           <button
             type="button"
-            className="btn btn-ghost"
-            onClick={() => (tab.kind === 'module' ? void load() : setForm(EMPTY[kind]))}
+            role="switch"
+            aria-checked={dockIcons}
+            onClick={() => void save({ icons: !dockIcons })}
+            className={`h-3.5 w-6 shrink-0 rounded-pill ${dockIcons ? 'bg-lime' : 'bg-tile2'}`}
           >
-            {tab.kind === 'module' ? '重置' : '清空'}
+            <span
+              className={`block h-2.5 w-2.5 rounded-pill bg-canvas transition-transform ${
+                dockIcons ? 'translate-x-3' : 'translate-x-0.5'
+              }`}
+            />
           </button>
-          <span className="flex-1" />
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
-            {busy ? '保存中…' : '保存'}
-          </button>
+        </div>
+
+        <div className="flex flex-col gap-1 px-1">
+          {dock.map((t, i) => (
+            <div key={t.id} className="flex flex-col gap-1 rounded-control px-1.5 py-1.5 hover:bg-tile2">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className={`grid h-4 w-4 shrink-0 place-items-center rounded-tiny ${
+                    t.visible ? 'bg-lime text-ink' : 'bg-tile2 text-fg3'
+                  }`}
+                >
+                  <TabIcon icon={t.icon} className="h-3 w-3" />
+                </span>
+                <input
+                  value={t.label}
+                  onChange={(e) => {
+                    const next = [...dock];
+                    next[i] = { ...t, label: e.target.value };
+                    setDock(next);
+                  }}
+                  onBlur={() => void save({})}
+                  className="min-w-0 flex-1 bg-transparent text-mini font-semibold text-fg outline-none"
+                  aria-label="按钮名称"
+                />
+                <button
+                  type="button"
+                  aria-label={t.visible ? '隐藏该栏' : '显示该栏'}
+                  aria-pressed={t.visible}
+                  onClick={() => {
+                    const next = [...dock];
+                    next[i] = { ...t, visible: !t.visible };
+                    void save({ dock: next });
+                  }}
+                  className={`shrink-0 rounded-tiny px-1 text-kicker ${t.visible ? 'text-success' : 'text-fg3'}`}
+                >
+                  {t.visible ? '●' : '○'}
+                </button>
+              </div>
+              <div className="flex items-center gap-1 pl-5">
+                <select
+                  value={t.icon}
+                  onChange={(e) => {
+                    const next = [...dock];
+                    next[i] = { ...t, icon: e.target.value };
+                    void save({ dock: next });
+                  }}
+                  className="min-w-0 flex-1 rounded-tiny bg-tile2 px-1 py-0.5 text-kicker text-fg2 outline-none"
+                  aria-label="图标"
+                >
+                  {ICONS.map((k) => (
+                    <option key={k} value={k}>
+                      {TAB_ICON_LABELS[k as keyof typeof TAB_ICON_LABELS]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={t.mode}
+                  onChange={(e) => {
+                    const next = [...dock];
+                    next[i] = { ...t, mode: e.target.value };
+                    void save({ dock: next });
+                  }}
+                  className="min-w-0 flex-1 rounded-tiny bg-tile2 px-1 py-0.5 text-kicker text-fg2 outline-none"
+                  aria-label="去向"
+                >
+                  {MODES.map((k) => (
+                    <option key={k} value={k}>
+                      {MODE_LABELS[k]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
-      {/* 右：客户端预览 */}
-      <section className="pane">
-        <div className="pane-head">
-          <div className="flex flex-col gap-1.5">
-            <span className="font-mono text-micro uppercase tracking-[0.2em] text-fg3">Preview</span>
-            <h2 className="text-base font-bold tracking-tight text-fg">客户端预览</h2>
-          </div>
-          <span className="flex-1" />
-          <label className="flex items-center gap-2 text-xs text-fg3">
-            <input
-              type="checkbox"
-              checked={Boolean(module.bottom_tab_icons)}
-              onChange={(e) => setModule((prev) => ({ ...prev, bottom_tab_icons: e.target.checked }))}
-              className="h-3 w-3 accent-lime"
-            />
-            dock 图标
-          </label>
-        </div>
-        <div className="pane-body flex justify-center overflow-hidden p-3">
-          <PhonePreview
-            dockIcons={Boolean(module.bottom_tab_icons)}
-            modules={moduleOrder}
-            banners={rows.banners
-              .filter((b) => b.status === 'published')
-              .map((b) => ({ id: Number(b.id), title: String(b.title ?? ''), pic: String(b.pic ?? '') }))}
-            links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
-            featured={preview(blocksOf('featured'))}
-            blocks={previewBlocks}
-            hot={preview(blocksOf('hot'))}
-            guess={preview(blocksOf('guess'))}
+      {/* 中：客户端预览 */}
+      <section className="flex min-h-0 items-center justify-center">
+        <PhonePreview
+          dockIcons={dockIcons}
+          dockTabs={dock.map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]}
+          modules={enabledModules}
+          banners={rows.banners
+            .filter((b) => b.status === 'published')
+            .map((b) => ({ id: Number(b.id), title: String(b.title ?? ''), pic: String(b.pic ?? '') }))}
+          links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
+          featured={preview(blocksOf('featured'))}
+          blocks={blocksOf('home').map((b) => ({
+            id: Number(b.id),
+            title: String(b.title ?? ''),
+            layout: String(b.layout ?? 'row'),
+            vods: preview([b]),
+          }))}
+          hot={preview(blocksOf('hot'))}
+          guess={preview(blocksOf('guess'))}
+        />
+      </section>
+
+      {/* 右：片库选片 */}
+      <section className="flex min-h-0 flex-col rounded-tile bg-tile p-3">
+        <div className="flex h-7 items-center gap-1.5 rounded-pill bg-tile2 px-2.5 text-mini text-fg3">
+          <span aria-hidden>⌕</span>
+          <input
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void search();
+            }}
+            placeholder="搜片库，回车搜索"
+            className="min-w-0 flex-1 bg-transparent text-fg outline-none"
           />
+        </div>
+        <div className="px-0.5 pb-2 pt-2.5 font-mono text-kicker uppercase tracking-[0.14em] text-fg3">
+          当前模块 · {MODULE_LABELS[current]}
+        </div>
+        {error ? <p className="rounded-control bg-tomato px-2 py-1 text-kicker text-ink">{error}</p> : null}
+        {notice ? <p className="px-0.5 text-kicker text-success">{notice}</p> : null}
+        <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
+          {results.length === 0 ? <p className="empty">搜一下片名，回车</p> : null}
+          {results.map((v) => (
+            <div key={v.id} className="flex items-center gap-2 rounded-control px-1.5 py-1.5 hover:bg-tile2">
+              <span
+                className="h-8 w-6 shrink-0 rounded-tiny"
+                style={{ background: `var(--sf-poster-${(v.id % 5) + 1})` }}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-mini font-semibold text-fg">{v.name}</div>
+                <div className="font-mono text-kicker text-fg3">#{v.id}</div>
+              </div>
+              <button type="button" className="row-act" onClick={() => void addVod(v)}>
+                加入
+              </button>
+            </div>
+          ))}
         </div>
       </section>
     </div>
   );
 }
 
-/** 表单值按字段类型转换；卡片位保存时强制带上自己的 slot。 */
-function normalize(kind: Kind, form: Row, slot?: string): Row {
-  const out: Row = { ...form, id: Number(form.id ?? 0) };
-  for (const f of FIELDS[kind]) {
-    if (f.type === 'number') out[f.key] = Number(form[f.key] ?? 0) || 0;
+/** 解析 home_modules（JSON 数组），非法值回落空数组。 */
+function parseList(raw?: string): string[] {
+  try {
+    const v = JSON.parse(raw ?? '[]');
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
   }
-  if (kind === 'blocks') {
-    out.slot = slot ?? form.slot ?? 'home';
-    out.vod_ids = String(form.vod_ids ?? '')
-      .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => Number.isInteger(n) && n > 0);
-  }
-  return out;
 }
 
-/** 预览用：把专区 vod_ids 换成真实影片（一次批量取回）。 */
-function usePreviewVods(rows: Record<Kind, Row[]>) {
+/** 解析 bottom_tabs；缺字段按默认 5 栏补齐。 */
+function parseDock(raw?: string): DockTab[] {
+  try {
+    const v = JSON.parse(raw ?? '[]') as DockTab[];
+    if (!Array.isArray(v) || v.length === 0) return DEFAULT_DOCK;
+    return v
+      .map((t) => ({
+        id: String(t.id ?? ''),
+        label: String(t.label ?? ''),
+        icon: String(t.icon ?? 'topic'),
+        mode: String(t.mode ?? 'topic'),
+        visible: t.visible !== false,
+      }))
+      .slice(0, 5);
+  } catch {
+    return DEFAULT_DOCK;
+  }
+}
+
+/** 把专区里的 vod_ids 换成真实影片（一次批量取回）。 */
+function usePreviewVods(rows: { blocks: Row[] }) {
   const [cache, setCache] = useState<Record<number, PreviewVod>>({});
   const ids = useMemo(() => {
-    const all = rows.blocks.flatMap((b) => (Array.isArray(b.vod_ids) ? b.vod_ids : []));
-    return [...new Set(all.map(Number))].slice(0, 40);
+    const all = rows.blocks.flatMap((b) => (Array.isArray(b.vod_ids) ? (b.vod_ids as number[]) : []));
+    return [...new Set(all.map(Number))].slice(0, 60);
   }, [rows.blocks]);
 
   useEffect(() => {
@@ -381,7 +408,7 @@ function usePreviewVods(rows: Record<Kind, Row[]>) {
     if (missing.length === 0) return;
     void api
       .get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
-        `vods?ids=${missing.join(',')}&limit=50`,
+        `vods?ids=${missing.join(',')}&limit=60`,
       )
       .then((res) => {
         const next = { ...cache };
@@ -394,21 +421,11 @@ function usePreviewVods(rows: Record<Kind, Row[]>) {
   }, [ids, cache]);
 
   return useCallback(
-    (blocks: Row[]): PreviewVod[] => {
-      const first = [...blocks].sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0))[0];
-      const list = Array.isArray(first?.vod_ids) ? (first.vod_ids as number[]) : [];
-      return list.map((id) => cache[Number(id)] ?? { id: Number(id), name: `#${id}` });
+    (list: Row[]): PreviewVod[] => {
+      const first = list[0];
+      const vodIDs = Array.isArray(first?.vod_ids) ? (first.vod_ids as number[]) : [];
+      return vodIDs.map((id) => cache[Number(id)] ?? { id: Number(id), name: `#${id}` });
     },
     [cache],
   );
-}
-
-/** parseModules 解析后台 home_modules（JSON 数组），失败返回空数组走默认顺序。 */
-function parseModules(raw: unknown): string[] {
-  try {
-    const v = JSON.parse(String(raw ?? '[]'));
-    return Array.isArray(v) ? v.map((x) => String(x)) : [];
-  } catch {
-    return [];
-  }
 }
