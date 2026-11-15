@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
@@ -39,7 +41,7 @@ func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, si
 		return PlayInfo{}, fmt.Errorf("service: 读取播放地址失败: %w", err)
 	}
 
-	info := PlayInfo{URL: url, Episode: nid}
+	info := PlayInfo{URL: s.signedCDN(ctx, url), Episode: nid}
 	open, err := s.canPlay(ctx, accountID, vodID, nid)
 	if err != nil {
 		return PlayInfo{}, err
@@ -72,7 +74,74 @@ func (s *AccountService) canPlay(ctx context.Context, accountID int64, vodID, ni
 	return false, nil
 }
 
+// signedCDN 给播放地址加 CDN 防盗链签名。
+//
+// 客户端（Media3Player.onAuthExpired）明确按"地址里的 t 过期 → 403 → 重新拉地址"
+// 这套逻辑写的，所以签名由服务端生成，有效期 6 小时与客户端注释一致：
+//
+//	tencent: txTime=<hex 过期秒>&txSecret=md5(key + path + txTime)
+//	self   : t=<过期秒>&sign=md5(key + path + t)
+//
+// cdn_enabled 关着、没配密钥、或地址不是 http(s) 时原样返回——
+// 直链（解析站地址）不该被签名改写，否则播放器反而拉不动。
+func (s *AccountService) signedCDN(ctx context.Context, raw string) string {
+	if raw == "" || settingOr(ctx, s, "cdn_enabled") == 0 {
+		return raw
+	}
+	key := settingOrString(ctx, s, "cdn_sign_key")
+	if key == "" {
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return raw
+	}
+	if domain := settingOrString(ctx, s, "cdn_domain"); domain != "" {
+		host := strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
+		if host != "" {
+			u.Host = host
+		}
+	}
+
+	expire := s.now().Add(6 * time.Hour).Unix()
+	path := u.EscapedPath()
+	q := u.Query()
+	if settingOrString(ctx, s, "cdn_sign_type") == "self" {
+		ts := strconv.FormatInt(expire, 10)
+		q.Set("t", ts)
+		q.Set("sign", md5Hex(key+path+ts))
+	} else {
+		txTime := strconv.FormatInt(expire, 16)
+		q.Set("txTime", txTime)
+		q.Set("txSecret", md5Hex(key+path+txTime))
+	}
+	// 密钥轮换用：rev 参与缓存 key，改一次旧签名地址立即失效
+	if rev := settingOr(ctx, s, "cdn_sign_rev"); rev > 0 {
+		q.Set("rev", strconv.Itoa(rev))
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func md5Hex(v string) string {
+	sum := md5.Sum([]byte(v))
+	return hex.EncodeToString(sum[:])
+}
+
+// settingOrString 读字符串配置，失败按空串处理（缺配置等于不启用该特性）。
+func settingOrString(ctx context.Context, s *AccountService, key string) string {
+	v, err := s.repo.SettingString(ctx, key, "")
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
 // withTrySee 给未解锁的地址补上试看信息；不给试看时清空地址。
+//
+// 试看时长与客户端约定一致（TrySeeDto）：先取 trysee_minutes，为 0 再取
+// cdn_trysee_minutes——客户端注释里写的就是"后端按 cdn_trysee_minutes × 60"。
+// 试看窗口由客户端按 try_see_seconds 截断；为 0 且需要积分时直接不下发地址。
 func (s *AccountService) withTrySee(ctx context.Context, info PlayInfo) PlayInfo {
 	trySee := settingOr(ctx, s, "trysee_minutes")
 	if trySee == 0 {

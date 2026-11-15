@@ -83,31 +83,27 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
+    /*
+     * CDN 与试看。
+     *
+     * 服务端 internal/service/client_extra.go 的 signedCDN() 会按这些值给播放地址签名：
+     *   tencent: txTime + txSecret=md5(key+path+txTime)
+     *   self   : t + sign=md5(key+path+t)
+     * 有效期 6 小时；客户端拉流 403（onAuthExpired）会回来重新取地址，
+     * 所以这里改密钥/失效序号后旧地址立即失效、App 下一次播放自动换新地址。
+     *
+     * 试看语义：trysee_minutes 为 0 时用 cdn_trysee_minutes 兜底；
+     * 两者都为 0 且单集需要积分 → 后端不下发地址。只在付费墙开启时生效。
+     */
     title: 'CDN 与试看',
     fields: [
-      { key: 'cdn_enabled', label: '启用 CDN', type: SWITCH },
-      { key: 'cdn_sign_type', label: 'CDN 签名模式（tencent/self）' },
-      { key: 'cdn_domain', label: 'CDN 域名' },
-      { key: 'cdn_sign_key', label: 'CDN 签名密钥', type: 'secret' },
-      {
-        key: 'cdn_trysee_minutes',
-        label: 'CDN 试看分钟数',
-        type: 'number',
-        hint: '独立试看为 0 时才用它',
-      },
-      { key: 'cdn_sign_rev', label: 'CDN 签名失效序号', type: 'number', hint: '地址泄露时 +1 立刻失效' },
-      /*
-       * 独立试看：服务端 client_extra.go 的 withTrySee() 先读 trysee_minutes，
-       * 为 0 才回落到 cdn_trysee_minutes —— 与 cdn_enabled 无关，
-       * 所以不开 CDN 时填这里的分钟数照样生效。
-       * 原来的 trysee_status（独立试看开关）服务端从未读取，属于死键，已从界面移除。
-       */
-      {
-        key: 'trysee_minutes',
-        label: '独立试看分钟数',
-        type: 'number',
-        hint: '不开 CDN 也生效；填 0 回落到 CDN 试看',
-      },
+      { key: 'cdn_enabled', label: '启用 CDN', type: SWITCH, hint: '关掉则播放地址原样下发，不签名' },
+      { key: 'cdn_sign_type', label: '签名模式', hint: 'tencent = 腾讯云；self = 自建 md5' },
+      { key: 'cdn_domain', label: 'CDN 域名', hint: '填了就把地址 host 换过去' },
+      { key: 'cdn_sign_key', label: '签名密钥', type: 'secret' },
+      { key: 'trysee_minutes', label: '试看分钟数', type: 'number', hint: '0 = 不给试看；为 0 时用 CDN 试看兜底' },
+      { key: 'cdn_trysee_minutes', label: 'CDN 试看分钟数', type: 'number', hint: '独立试看为 0 时才用它' },
+      { key: 'cdn_sign_rev', label: '签名失效序号', type: 'number', hint: '地址泄露时 +1，旧地址立即失效' },
       { key: 'player_info', label: '播放器配置', type: 'kv', hint: '键值逐行配置' },
     ],
   },
