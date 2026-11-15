@@ -164,3 +164,39 @@ func (h *AdminCatalog) DeleteComment(w http.ResponseWriter, r *http.Request, id 
 	}
 	transport.OKMsg(w, "已删除", nil)
 }
+
+// ListGbook 留言审核列表。
+func (h *AdminCatalog) ListGbook(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	list, err := h.svc.Gbook(r.Context(), q.Get("status"), atoi(q.Get("limit")))
+	if err != nil {
+		failInternal(w, r, "留言列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+// SetGbookStatus 审核留言：{id, status}。
+func (h *AdminCatalog) SetGbookStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.SetGbookStatus(r.Context(), in.ID, in.Status); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已更新", nil)
+}
+
+// DeleteGbook 删除留言。
+func (h *AdminCatalog) DeleteGbook(w http.ResponseWriter, r *http.Request, id int) {
+	if err := h.svc.DeleteGbook(r.Context(), int64(id)); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已删除", nil)
+}

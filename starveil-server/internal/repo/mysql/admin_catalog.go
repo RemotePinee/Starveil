@@ -281,3 +281,57 @@ func nullableString(s string) any {
 	}
 	return s
 }
+
+// GbookAdminRow 是后台留言行。
+type GbookAdminRow struct {
+	ID      int64  `json:"id"`
+	User    string `json:"user_name"`
+	Content string `json:"content"`
+	Status  string `json:"status"`
+	At      string `json:"created_at"`
+}
+
+// AdminListGbook 留言审核列表。
+func (r *AdminOpsRepo) AdminListGbook(ctx context.Context, status string, limit int) ([]GbookAdminRow, error) {
+	args := make([]any, 0, 2)
+	where := "1=1"
+	if status != "" {
+		where += " AND g.status = ?"
+		args = append(args, status)
+	}
+	args = append(args, limit)
+	rows, err := r.db.db.QueryContext(ctx, `SELECT g.id, COALESCE(a.username,''), g.content, g.status, g.created_at
+FROM gbook g LEFT JOIN account a ON a.id = g.account_id WHERE `+where+" ORDER BY g.id DESC LIMIT ?", args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询留言失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]GbookAdminRow, 0, limit)
+	for rows.Next() {
+		var g GbookAdminRow
+		var at interface{ Format(string) string }
+		if err := rows.Scan(&g.ID, &g.User, &g.Content, &g.Status, &at); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描留言失败: %w", err)
+		}
+		g.At = at.Format("2006-01-02 15:04")
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+// AdminSetGbookStatus 审核留言。
+func (r *AdminOpsRepo) AdminSetGbookStatus(ctx context.Context, id int64, status string) error {
+	if _, err := r.db.db.ExecContext(ctx, "UPDATE gbook SET status = ? WHERE id = ?", status, id); err != nil {
+		return fmt.Errorf("mysql: 更新留言状态失败: %w", err)
+	}
+	return nil
+}
+
+// AdminDeleteGbook 删除留言。
+func (r *AdminOpsRepo) AdminDeleteGbook(ctx context.Context, id int64) error {
+	if _, err := r.db.db.ExecContext(ctx, "DELETE FROM gbook WHERE id = ?", id); err != nil {
+		return fmt.Errorf("mysql: 删除留言失败: %w", err)
+	}
+	return nil
+}

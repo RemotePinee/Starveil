@@ -27,6 +27,10 @@ type AdminCatalogRepo interface {
 	AdminListComments(ctx context.Context, status string, limit int) ([]mysql.CommentAdminRow, error)
 	AdminSetCommentStatus(ctx context.Context, id int64, status string) error
 	AdminDeleteComment(ctx context.Context, id int64) error
+
+	AdminListGbook(ctx context.Context, status string, limit int) ([]mysql.GbookAdminRow, error)
+	AdminSetGbookStatus(ctx context.Context, id int64, status string) error
+	AdminDeleteGbook(ctx context.Context, id int64) error
 }
 
 // AdminCatalogService 承载目录类校验。
@@ -162,4 +166,34 @@ func (s *AdminCatalogService) DeleteComment(ctx context.Context, id int64) error
 		return fmt.Errorf("service: 非法评论 id")
 	}
 	return s.repo.AdminDeleteComment(ctx, id)
+}
+
+// Gbook 留言审核列表。
+func (s *AdminCatalogService) Gbook(ctx context.Context, status string, limit int) ([]mysql.GbookAdminRow, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	out, err := s.repo.AdminListGbook(ctx, status, limit)
+	if err != nil {
+		return nil, fmt.Errorf("service: 留言列表失败: %w", err)
+	}
+	return out, nil
+}
+
+// SetGbookStatus 审核留言。
+func (s *AdminCatalogService) SetGbookStatus(ctx context.Context, id int64, status string) error {
+	switch status {
+	case "published", "pending", "rejected":
+	default:
+		return fmt.Errorf("service: 非法留言状态 %q", status)
+	}
+	return s.repo.AdminSetGbookStatus(ctx, id, status)
+}
+
+// DeleteGbook 删除留言。
+func (s *AdminCatalogService) DeleteGbook(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return fmt.Errorf("service: 非法留言 id")
+	}
+	return s.repo.AdminDeleteGbook(ctx, id)
 }

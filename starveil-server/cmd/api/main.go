@@ -18,6 +18,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/schedule"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/handlers"
@@ -170,8 +171,13 @@ func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue
 	manage := handlers.NewAdminManage(service.NewAdminManageService(opsRepo))
 	catalog := handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo))
 	commerce := handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo))
+	// 调度器与后台共用同一个 Redis 队列；未配 Redis 时只跑不需要队列的任务（会话清理）
+	authStore := mysql.NewAdminAuthStore(db)
+	runner := schedule.New(opsRepo, authStore, queue, logger)
+	go runner.Run(context.Background())
+	cronHandler := handlers.NewAdminCron(opsRepo, runner)
 	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage,
-		handlers.NewAdminCollect(queue, opsRepo), catalog, commerce), nil
+		handlers.NewAdminCollect(queue, opsRepo), catalog, commerce, cronHandler), nil
 }
 
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。

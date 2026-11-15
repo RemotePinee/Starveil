@@ -201,6 +201,68 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     ],
     fields: [],
   },
+  gbook: {
+    title: '留言审核',
+    endpoint: 'gbook',
+    idKey: 'id',
+    paged: true,
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'user_name', label: '用户' },
+      { key: 'content', label: '内容' },
+      { key: 'status', label: '状态' },
+      { key: 'created_at', label: '时间' },
+    ],
+    fields: [
+      { key: 'status', label: '状态', type: 'select', options: [
+        { value: 'published', label: '通过' },
+        { value: 'pending', label: '待审' },
+        { value: 'rejected', label: '拒绝' },
+      ] },
+    ],
+  },
+  livegroups: {
+    title: '直播分组',
+    endpoint: 'live/groups',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'name', label: '名称' },
+      { key: 'sort', label: '排序' },
+      { key: 'status', label: '状态' },
+    ],
+    fields: [
+      { key: 'name', label: '名称' },
+      { key: 'sort', label: '排序', type: 'number' },
+      { key: 'status', label: '状态', type: 'select', options: [
+        { value: 'published', label: '启用' },
+        { value: 'offline', label: '停用' },
+      ] },
+    ],
+  },
+  sources: {
+    title: '采集源',
+    endpoint: 'collect/sources',
+    idKey: 'id',
+    columns: [
+      { key: 'id', label: 'ID' },
+      { key: 'name', label: '名称' },
+      { key: 'api_url', label: '地址' },
+      { key: 'sort', label: '排序' },
+      { key: 'status', label: '状态' },
+    ],
+    fields: [
+      { key: 'name', label: '名称' },
+      { key: 'api_url', label: '资源站根地址（不带 /api.php）' },
+      { key: 'api_type', label: '类型（1 json）', type: 'number' },
+      { key: 'api_mid', label: '模式（1 仅列表 / 2 含播放地址）', type: 'number' },
+      { key: 'sort', label: '排序', type: 'number' },
+      { key: 'status', label: '状态', type: 'select', options: [
+        { value: 'published', label: '启用' },
+        { value: 'offline', label: '停用' },
+      ] },
+    ],
+  },
   paychannels: {
     title: '支付渠道',
     endpoint: 'paychannels',

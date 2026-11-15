@@ -7,6 +7,7 @@ import { PlaceholderPage } from '@/features/PlaceholderPage';
 import { ResourcePage } from '@/features/resources/ResourcePage';
 import { CollectPage } from '@/features/collect/CollectPage';
 import { CardsPage } from '@/features/cards/CardsPage';
+import { CronPage } from '@/features/cron/CronPage';
 import { RESOURCES } from '@/features/resources/schema';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -40,6 +41,9 @@ const resourceRoutes = [
   { path: '/danmaku', name: 'danmaku' },
   { path: '/comments', name: 'comments' },
   { path: '/pay', name: 'paychannels' },
+  { path: '/gbook', name: 'gbook' },
+  { path: '/livegroups', name: 'livegroups' },
+  { path: '/sources', name: 'sources' },
 ].map(({ path, name }) =>
   createRoute({
     getParentRoute: () => rootRoute,
@@ -59,6 +63,12 @@ const cardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cards',
   component: CardsPage,
+});
+
+const cronRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cron',
+  component: CronPage,
 });
 
 // 站点设置：schema 驱动，键集合由后端校验
@@ -84,7 +94,7 @@ const pageRoutes = PAGES.map((page) =>
   }),
 );
 
-const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, cardsRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
+const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, cardsRoute, cronRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 

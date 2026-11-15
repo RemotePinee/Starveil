@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useState } from 'react';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { DataTable } from '@/components/ui/DataTable';
+import { ApiError, AuthError, api } from '@/lib/api';
+
+type CronRow = {
+  id: number;
+  name: string;
+  action: string;
+  cron_expr: string;
+  params: string;
+  enabled: boolean;
+  last_run_at: string;
+  last_result: string;
+  run_count: number;
+};
+
+const ACTIONS = [
+  { value: 'collect', label: '采集（params 填采集源 id）' },
+  { value: 'cleanup', label: '清理过期会话' },
+];
+
+const EMPTY: CronRow = {
+  id: 0,
+  name: '',
+  action: 'collect',
+  cron_expr: '0 */6 * * *',
+  params: '1',
+  enabled: true,
+  last_run_at: '',
+  last_result: '',
+  run_count: 0,
+};
+
+/** 定时任务：后台自定义 cron 表达式、启停、立即执行。 */
+export function CronPage() {
+  const [authed, setAuthed] = useState(true);
+  const [rows, setRows] = useState<CronRow[]>([]);
+  const [form, setForm] = useState<CronRow>(EMPTY);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ list: CronRow[] }>('cron');
+      setRows(res.list ?? []);
+      setAuthed(true);
+      setError('');
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(err instanceof ApiError ? err.message : '加载失败');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.post('cron', { ...form, id: Number(form.id) || 0 });
+      setForm(EMPTY);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runNow(id: number) {
+    setBusy(true);
+    setNotice('');
+    try {
+      const res = await api.post<null>('cron/run', { id });
+      setNotice(res === null ? '已执行' : '已执行');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '执行失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    try {
+      await api.del(`cron/${id}`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '删除失败');
+    }
+  }
+
+  if (!authed) return <LoginPage onSuccess={() => void load()} />;
+
+  return (
+    <div className="workbench with-side">
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">定时任务</h2>
+          <span className="badge">{rows.length}</span>
+          {error ? <span className="text-xs text-tomato">{error}</span> : null}
+          {notice ? <span className="text-xs text-lime">{notice}</span> : null}
+          <span className="flex-1" />
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            刷新
+          </button>
+        </div>
+        <div className="pane-body">
+          <DataTable
+            idKey="id"
+            rows={rows as unknown as Record<string, unknown>[]}
+            columns={[
+              { key: 'name', label: '名称', strong: true },
+              { key: 'cron_expr', label: '表达式' },
+              { key: 'action', label: '动作' },
+              { key: 'enabled', label: '启用' },
+              { key: 'last_run_at', label: '上次执行' },
+              { key: 'last_result', label: '结果' },
+              { key: 'run_count', label: '次数', numeric: true },
+            ]}
+            actions={(row) => {
+              const t = row as unknown as CronRow;
+              return (
+                <>
+                  <button
+                    type="button"
+                    className="rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
+                    onClick={() => setForm(t)}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="ml-1 rounded-chip px-2 py-1 text-xs text-lime hover:bg-tile2"
+                    disabled={busy}
+                    onClick={() => void runNow(t.id)}
+                  >
+                    执行
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
+                    onClick={() => void remove(t.id)}
+                  >
+                    删除
+                  </button>
+                </>
+              );
+            }}
+          />
+        </div>
+      </section>
+
+      <section className="pane">
+        <div className="pane-head">
+          <h3 className="text-sm font-semibold text-fg">{form.id ? '编辑任务' : '新增任务'}</h3>
+        </div>
+        <div className="pane-body">
+          <div className="flex flex-col gap-3 p-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">名称</span>
+              <input
+                className="ctl"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">动作</span>
+              <select
+                className="ctl"
+                value={form.action}
+                onChange={(e) => setForm({ ...form, action: e.target.value })}
+              >
+                {ACTIONS.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">cron 表达式（分 时 日 月 周）</span>
+              <input
+                className="ctl"
+                value={form.cron_expr}
+                onChange={(e) => setForm({ ...form, cron_expr: e.target.value })}
+              />
+              <span className="text-xs text-fg3">例：0 */6 * * * 每 6 小时；30 2 * * * 每天 02:30</span>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">参数（采集源 id）</span>
+              <input
+                className="ctl"
+                value={form.params}
+                onChange={(e) => setForm({ ...form, params: e.target.value })}
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs text-fg3">
+              启用
+              <button
+                type="button"
+                role="switch"
+                aria-checked={form.enabled}
+                onClick={() => setForm({ ...form, enabled: !form.enabled })}
+                className={`h-5 w-9 rounded-pill ${form.enabled ? 'bg-lime' : 'bg-tile2'}`}
+              >
+                <span
+                  className={`block h-4 w-4 rounded-pill bg-canvas ${
+                    form.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </label>
+          </div>
+        </div>
+        <div className="pane-foot">
+          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
+            清空
+          </button>
+          <span className="flex-1" />
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+            {busy ? '保存中…' : '保存'}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

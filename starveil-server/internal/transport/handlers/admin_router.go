@@ -34,6 +34,7 @@ type AdminRouter struct {
 	collect  *AdminCollect
 	catalog  *AdminCatalog
 	commerce *AdminCommerce
+	cron     *AdminCron
 	deleters map[string]func(http.ResponseWriter, *http.Request, int)
 	table    map[string]map[string]AdminHandler
 }
@@ -41,10 +42,11 @@ type AdminRouter struct {
 // NewAdminRouter 装配后台路由。
 func NewAdminRouter(
 	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps,
-	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog, commerce *AdminCommerce,
+	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog,
+	commerce *AdminCommerce, cronHandler *AdminCron,
 ) *AdminRouter {
 	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage,
-		collect: collectHandler, catalog: catalog, commerce: commerce}
+		collect: collectHandler, catalog: catalog, commerce: commerce, cron: cronHandler}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r
@@ -310,6 +312,7 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 		"categories": r.catalog.DeleteCategory, "groups": r.catalog.DeleteGroup,
 		"danmaku": r.catalog.DeleteDanmaku, "comments": r.catalog.DeleteComment,
 		"cards": r.commerce.DeleteCard, "paychannels": r.commerce.DeletePayChannel,
+		"cron": r.cron.Delete, "gbook": r.catalog.DeleteGbook,
 	}
 }
 
@@ -339,6 +342,9 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"cards":            {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
 		"cards/status":     {http.MethodPost: r.commerce.SetCardStatus},
 		"cards/export":     {http.MethodGet: r.commerce.ExportCards},
+		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
+		"cron":             {http.MethodGet: r.cron.List, http.MethodPost: r.cron.Save},
+		"cron/run":         {http.MethodPost: r.cron.RunNow},
 		"paychannels":      {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
 		"collect/sources":  {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
 		"collect/jobs":     {http.MethodGet: r.collect.ListJobs},
