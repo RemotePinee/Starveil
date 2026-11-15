@@ -3,6 +3,7 @@ import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { Switch } from '@/components/ui/Switch';
 import { PlansEditor } from './PlansEditor';
+import { JsonArrayEditor, KeyValueEditor, MultiPicker } from './JsonEditors';
 import { SETTING_GROUPS, type SettingField } from './schema';
 
 /**
@@ -232,6 +233,12 @@ function Field({
         />
       ) : field.key === 'vip_plans' ? (
         <PlansEditor value={value} onChange={onChange} />
+      ) : type === 'multi' ? (
+        <MultiPicker value={value} options={field.options ?? []} onChange={onChange} />
+      ) : type === 'kv' ? (
+        <KeyValueEditor value={value} onChange={onChange} />
+      ) : type === 'list' ? (
+        <JsonArrayEditor value={value} onChange={onChange} />
       ) : type === 'textarea' ? (
         <textarea
           value={value}

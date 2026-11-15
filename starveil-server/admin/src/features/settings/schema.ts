@@ -5,16 +5,26 @@
  * 而"怎么分组、叫什么名字、什么控件"是纯展示问题，放前端改起来不用重发布后端。
  *
  * type 取值：
- *   switch  0/1 开关；number 数字；text 单行；textarea 多行（JSON 用）；
+ *   switch  0/1 开关；number 数字；text 单行；textarea 多行（自由文本）；
+ *   multi  字符串数组（胶囊多选，options 限定取值）；
+ *   kv     对象（键值行编辑）；list 数组里放标量（逐行编辑）；
  *   secret  敏感值，输入框遮罩，后端不回显真值。
+ *
+ * 为什么新增这几类：设置里原本有多处要手写 JSON（登录方式 `["device","password"]`、
+ * 播放器配置 `{}`、用户等级 `[]`），运营看不懂、改错一个引号整站就起不来。
+ * 落库仍是原来的 JSON 字符串，后端零改动。
  */
-export type FieldType = 'switch' | 'number' | 'text' | 'textarea' | 'secret';
+export type FieldType = 'switch' | 'number' | 'text' | 'textarea' | 'secret' | 'multi' | 'kv' | 'list';
+
+export type FieldOption = { value: string; label: string };
 
 export type SettingField = {
   key: string;
   label: string;
   type?: FieldType;
   hint?: string;
+  /** type=multi 的可选值：不填就没有胶囊，只能当普通文本改 */
+  options?: FieldOption[];
 };
 
 export type SettingGroup = {
@@ -54,7 +64,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     fields: [
       { key: 'member_enabled', label: '会员体系', type: SWITCH },
       { key: 'vip_plans', label: '会员套餐', type: 'textarea', hint: 'JSON 数组' },
-      { key: 'user_levels', label: '用户等级', type: 'textarea', hint: 'JSON 数组' },
+      { key: 'user_levels', label: '用户等级', type: 'list', hint: '一行一项' },
     ],
   },
   {
@@ -83,15 +93,33 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'cdn_sign_rev', label: 'CDN 签名失效序号', type: 'number', hint: '地址泄露时 +1 立刻失效' },
       { key: 'trysee_status', label: '独立试看开关', type: SWITCH },
       { key: 'trysee_minutes', label: '独立试看分钟数', type: 'number' },
-      { key: 'player_info', label: '播放器配置', type: 'textarea', hint: 'JSON' },
+      { key: 'player_info', label: '播放器配置', type: 'kv', hint: '键值逐行配置' },
     ],
   },
   {
     title: '登录与注册',
     fields: [
       { key: 'login_default', label: '默认登录方式（device/password）' },
-      { key: 'login_modes', label: '登录方式', type: 'textarea', hint: 'JSON 数组' },
-      { key: 'register_modes', label: '注册方式', type: 'textarea', hint: 'JSON 数组' },
+      {
+        key: 'login_modes',
+        label: '登录方式',
+        type: 'multi',
+        hint: '至少选一项',
+        options: [
+          { value: 'device', label: '设备一键登录' },
+          { value: 'password', label: '账号密码' },
+        ],
+      },
+      {
+        key: 'register_modes',
+        label: '注册方式',
+        type: 'multi',
+        hint: '至少选一项',
+        options: [
+          { value: 'phone', label: '手机号+短信' },
+          { value: 'account', label: '账号密码' },
+        ],
+      },
       { key: 'register_require_sms', label: '注册需短信验证', type: SWITCH },
       { key: 'device_recovery', label: '设备恢复', type: SWITCH },
       { key: 'device_recovery_salt', label: '设备恢复盐', type: 'secret' },
