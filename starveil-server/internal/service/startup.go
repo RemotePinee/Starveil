@@ -103,8 +103,6 @@ func startupScalars(get func(string, string) string, num func(string, int) int) 
 	return map[string]any{
 		"code": "0", "name": get("site_name", ""), "status": "1",
 		"app_theme_ui":            get("app_theme_ui", "1"),
-		"app_banner_style":        get("app_banner_style", "1"),
-		"app_ui_tab_fun":          get("app_ui_tab_fun", "0"),
 		"app_cc_fd_jc":            get("app_cc_fd_jc", "1"),
 		"ui_home_data":            get("ui_home_data", "3"),
 		"ui_home_topbg":           get("ui_home_topbg", "0"),
@@ -123,8 +121,6 @@ func startupScalars(get func(string, string) string, num func(string, int) int) 
 		"device_recovery":         get("device_recovery", "1"),
 		"agreement_url":           get("agreement_url", ""),
 		"privacy_url":             get("privacy_url", ""),
-		"banner_style":            get("banner_style", "1"),
-		"banner_limit":            num("banner_limit", 6),
 		"bottom_tab_icons":        num("bottom_tab_icons", 1),
 		"shortplay_types":         []any{},
 		"shortplay_tabs":          []any{},

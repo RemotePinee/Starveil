@@ -193,26 +193,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
-    title: '应用与首页',
-    fields: [
-      /*
-       * 轮播样式：客户端首页轮播固定 16:9（HomeContentSections.BANNER_RATIO），
-       * app_banner_style 只被解析成 bannerStyleCode 就没人用了，banner_style
-       * 更是插件时代的旧键。既然客户端没做多档样式，后台就不放这两个开关，
-       * 免得运营改完没有任何变化。
-       */
-      { key: 'app_ui_tab_fun', label: '底部功能位（第二栏）', type: 'number', hint: '1 = 专题，其它 = 直播' },
-      { key: 'app_config_img', label: '配置页图片' },
-      { key: 'app_config_url', label: '配置页链接' },
-      { key: 'app_ui_tab_fun', label: '底部功能位（第二栏）', type: 'number', hint: '1 = 专题，其它 = 直播' },
-      { key: 'app_config_img', label: '配置页图片' },
-      { key: 'app_config_url', label: '配置页链接' },
-      // 底栏与首页模块已经搬到「首页装修 · 编排」里改，设置页不再重复放一份：
-      // 同一份 JSON 两个入口改，很容易互相覆盖。
-      { key: 'allowed_origins', label: '跨域白名单', type: 'textarea', hint: 'JSON 数组' },
-    ],
-  },
-  {
     title: '采集',
     fields: [
       { key: 'collect_user_agent', label: '采集 UA' },

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { Switch } from '@/components/ui/Switch';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { PlansEditor } from './PlansEditor';
 import { JsonArrayEditor, KeyValueEditor, MultiPicker } from './JsonEditors';
 import { SETTING_GROUPS, type SettingField } from './schema';
@@ -221,8 +222,12 @@ function Field({
         disabled ? 'pointer-events-none opacity-40' : ''
       }`}
     >
-      <span className="w-40 shrink-0 truncate" title={field.hint ?? field.label}>
-        {field.label}
+      <span className="w-40 shrink-0 truncate">
+        <Tooltip text={tooltipOf(field)}>
+          <span className="cursor-help border-b border-transparent border-dotted border-b-fg3/50">
+            {field.label}
+          </span>
+        </Tooltip>
       </span>
 
       {type === 'switch' ? (
@@ -260,3 +265,35 @@ function Field({
     </label>
   );
 }
+
+/**
+ * tooltipOf 拼悬浮解读：一句话说清"改这个会动到客户端哪里"。
+ *
+ * 卡片里不放长文案——111 个键每个挂一段说明会把页面撑成说明书，
+ * 所以统一挂悬浮：hint 在前（行为说明），CLIENT_HINTS 在后（客户端落点）。
+ */
+function tooltipOf(field: SettingField): string {
+  const parts = [field.hint, CLIENT_HINTS[field.key]].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : field.label;
+}
+
+/** 客户端落点：按字段写清楚它出现在哪个页面/哪个位置。 */
+const CLIENT_HINTS: Record<string, string> = {
+  site_name: '客户端：启动页与「我的」顶部的站点名',
+  site_url: '客户端：分享链接与 H5 回跳用的站点地址',
+  site_logo: '客户端：启动页 logo 与关于页',
+  app_theme_ui: '客户端：整体皮肤档位（1–5），影响配色与圆角',
+  vip_group_id: '客户端：会员中心判定哪些用户算会员',
+  member_enabled: '客户端：关掉后会员页与底栏会员入口一起消失',
+  paywall: '客户端：播放页是否按集收费',
+  episode_points: '客户端：播放页解锁下一集要扣多少积分',
+  checkin_points: '客户端：「我的 · 签到」每次给多少积分',
+  watch_reward: '客户端：观看奖励弹窗的积分数量',
+  login_modes: '客户端：登录页可用的按钮',
+  register_modes: '客户端：注册页可用的方式',
+  register_require_sms: '客户端：注册页是否必须走短信验证码',
+  device_recovery: '客户端：重装后能否用设备锚找回账号',
+  sms_ttl_seconds: '客户端：验证码倒计时秒数',
+  collect_concurrency: '服务端：采集并发，与客户端无关',
+  collect_timeout_seconds: '服务端：单次采集超时，与客户端无关',
+};

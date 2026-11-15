@@ -138,7 +138,7 @@ func TestSpotlightUsesConfiguredTitle(t *testing.T) {
 func TestStartupMapsToClientContract(t *testing.T) {
 	f := &fakeHome{settings: map[string]string{
 		"app_theme_ui": "3", "app_force_login": "1", "member_enabled": "0",
-		"login_modes": `["device"]`, "banner_limit": "8",
+		"login_modes": `["device"]`, "collect_concurrency": "4",
 	}}
 	h := newHomeServer(f)
 
@@ -156,9 +156,9 @@ func TestStartupMapsToClientContract(t *testing.T) {
 	if data["vip_purchase"] != "0" {
 		t.Fatalf("member_enabled=0 时 vip_purchase 应为 0: %#v", data["vip_purchase"])
 	}
-	// JSON 解码后数字是 float64
-	if v, _ := data["banner_limit"].(float64); v != 8 {
-		t.Fatalf("banner_limit 应为 8: %#v", data["banner_limit"])
+	// JSON 解码后数字是 float64；轮播条数等死键已随客户端契约清理
+	if _, ok := data["banner_limit"]; ok {
+		t.Fatalf("banner_limit 已下线，不应再下发: %#v", data["banner_limit"])
 	}
 	modes, _ := data["login_modes"].([]any)
 	if len(modes) != 1 || modes[0] != "device" {
