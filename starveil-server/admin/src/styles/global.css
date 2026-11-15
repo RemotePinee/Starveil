@@ -162,13 +162,32 @@
 
   @media (min-width: 1280px) {
     .workbench.with-side {
-      grid-template-columns: minmax(0, 1fr) var(--sf-side-width);
+      grid-template-columns: minmax(0, 1fr) var(--sf-split-w) var(--sf-side-width);
     }
 
     .workbench.with-list {
-      grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
+      grid-template-columns: var(--sf-list-width) var(--sf-split-w) minmax(0, 1fr);
     }
 
+  }
+
+  /*
+   * 拖拽分隔条：两栏之间留一条 8px 的窄带，平时不可见，
+   * hover/拖动时显出一条 lime 细线。双击恢复默认宽度。
+   */
+  .split-handle {
+    width: 100%;
+    min-height: var(--sf-space-6);
+    cursor: col-resize;
+    border-radius: 999px;
+    background: transparent;
+    transition: background var(--sf-duration) var(--sf-ease);
+    touch-action: none;
+  }
+
+  .split-handle:hover,
+  .split-handle.is-dragging {
+    background: color-mix(in srgb, var(--sf-lime) 55%, transparent);
   }
 
   /* 编排页：≥1200 固定三栏（列表 / 编辑 / 预览），不给右侧留空白 */

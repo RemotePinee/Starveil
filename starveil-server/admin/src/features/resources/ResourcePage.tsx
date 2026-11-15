@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { FieldControl } from '@/components/ui/FieldControl';
+import { SplitHandle } from '@/components/ui/SplitHandle';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { RESOURCES, type ResourceConfig } from './schema';
@@ -261,6 +262,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           </div>
         ) : null}
       </section>
+
+      {editable ? <SplitHandle target="side" /> : null}
 
       {detail ? (
         <section className="pane">
