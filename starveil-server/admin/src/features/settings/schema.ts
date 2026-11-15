@@ -195,16 +195,23 @@ export const SETTING_GROUPS: SettingGroup[] = [
   {
     title: '应用与首页',
     fields: [
-      // 轮播样式/风格/条数这几项都是客户端写死的渲染参数，编排页管不到，
-      // 只能在设置里改；1 = 默认全宽，2–5 对应客户端不同的圆角与间距档位。
-      { key: 'app_banner_style', label: '轮播样式（1-5）', type: 'number', hint: '1 = 默认全宽' },
+      /*
+       * 轮播样式：客户端只解析 app_banner_style（StartupDto.bannerStyle →
+       * StartupConfig.bannerStyleCode），但首页轮播用的是固定 16:9（BANNER_RATIO），
+       * 没有任何一处读这个值——所以现在填 1–5 视觉上没有区别。
+       * 这里保留输入框（后端仍会下发），并在文案里写明"暂未生效"，
+       * 免得运营改完找不到变化。
+       *
+       * banner_style 是插件时代的旧键：客户端连解析都没有，两个键不是一回事。
+       * 已从界面移除，避免两个"轮播风格"并排放着让人以为要成对设置。
+       */
+      { key: 'app_banner_style', label: '轮播样式（1-5 · 暂未生效）', type: 'number', hint: '客户端已下发但首页仍用固定 16:9' },
       { key: 'app_ui_tab_fun', label: '底部功能位（第二栏）', type: 'number', hint: '1 = 专题，其它 = 直播' },
       { key: 'app_config_img', label: '配置页图片' },
       { key: 'app_config_url', label: '配置页链接' },
       // 底栏与首页模块已经搬到「首页装修 · 编排」里改，设置页不再重复放一份：
       // 同一份 JSON 两个入口改，很容易互相覆盖。
-      { key: 'banner_limit', label: '轮播条数上限', type: 'number', hint: '首页最多显示几张' },
-      { key: 'banner_style', label: '轮播风格（1-5）', type: 'number', hint: '圆角与间距档位' },
+      { key: 'banner_limit', label: '轮播条数上限', type: 'number', hint: '客户端暂无该字段，仅随 startup 下发' },
       { key: 'allowed_origins', label: '跨域白名单', type: 'textarea', hint: 'JSON 数组' },
     ],
   },
