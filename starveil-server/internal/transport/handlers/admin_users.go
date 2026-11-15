@@ -112,14 +112,32 @@ func (h *AdminUsers) SetStatus(w http.ResponseWriter, r *http.Request) {
 	transport.OKMsg(w, "已更新", nil)
 }
 
-// canDisable 返回拒绝原因；空字符串表示可以停用。
+// Delete 删除管理员：DELETE /admin/api/adminusers/{id}
+func (h *AdminUsers) Delete(w http.ResponseWriter, r *http.Request, id int) {
+	if id <= 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "非法账号 id")
+		return
+	}
+	if msg := h.canDisable(r, id); msg != "" {
+		// 复用同一套约束：不能删当前登录账号，也不能删到没人能进后台
+		transport.FailMsg(w, apierr.ParamInvalid, msg)
+		return
+	}
+	if err := h.store.DeleteAdminUser(r.Context(), id); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "账号不存在或删除失败")
+		return
+	}
+	transport.OKMsg(w, "已删除，该账号会话已失效", nil)
+}
+
+// canDisable 返回拒绝原因；空字符串表示可以停用或删除。
 //
-// 两条约束：不能停用当前登录的账号（否则自己把自己踢下线），
-// 不能把最后一个启用中的管理员停掉（否则没人能再进后台）。
+// 两条约束：不能动当前登录的账号（否则自己把自己踢下线），
+// 也不能把最后一个启用中的管理员停掉（否则没人能再进后台）。
 func (h *AdminUsers) canDisable(r *http.Request, targetID int) string {
 	self, err := h.store.SessionAdminID(r.Context(), admin.HashToken(sessionToken(r)))
 	if err == nil && self == targetID {
-		return "不能停用当前登录的账号"
+		return "不能删除或停用当前登录的账号"
 	}
 	n, err := h.store.CountAdminUsers(r.Context())
 	if err != nil {

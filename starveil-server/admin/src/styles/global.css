@@ -299,6 +299,12 @@
     font-size: 13px;
   }
 
+  /* 列宽固定：同一列内容变化（active → 停用）不会把右边的列推走。
+     只给需要稳定的列（状态、操作）声明宽度，其余列等分剩余空间。 */
+  .tbl-fixed {
+    table-layout: fixed;
+  }
+
   .tbl thead th {
     position: sticky;
     top: 0;

@@ -106,3 +106,25 @@ func (s *AdminAuthStore) CountAdminUsers(ctx context.Context) (int, error) {
 	}
 	return n, nil
 }
+
+// DeleteAdminUser 删除管理员并吊销其会话。
+func (s *AdminAuthStore) DeleteAdminUser(ctx context.Context, id int) error {
+	tx, err := s.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mysql: 开启事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, "DELETE FROM admin_user WHERE id = ?", id)
+	if err != nil {
+		return fmt.Errorf("mysql: 删除管理员失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE admin_session SET revoked_at = NOW(3) WHERE admin_id = ? AND revoked_at IS NULL", id); err != nil {
+		return fmt.Errorf("mysql: 吊销会话失败: %w", err)
+	}
+	return tx.Commit()
+}

@@ -91,6 +91,21 @@ export function AdminUsersPage() {
     }
   }
 
+  async function remove(row: AdminAccount) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.del(`adminusers/${row.id}`);
+      setNotice(`已删除 ${row.username}，其会话已失效`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '删除失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="workbench with-side">
       <section className="pane">
@@ -110,7 +125,7 @@ export function AdminUsersPage() {
             rows={rows as unknown as Record<string, unknown>[]}
             columns={[
               { key: 'username', label: '账号', strong: true },
-              { key: 'status', label: '状态' },
+              { key: 'status', label: '状态', width: 'w-28', render: (row) => statusBadge(String(row.status)) },
               { key: 'last_login_at', label: '最近登录' },
               { key: 'last_login_ip', label: '来源 IP' },
               { key: 'created_at', label: '创建时间' },
@@ -131,11 +146,19 @@ export function AdminUsersPage() {
                   </button>
                   <button
                     type="button"
-                    className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
+                    className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
                     disabled={busy}
                     onClick={() => void toggle(a)}
                   >
                     {a.status === 'active' ? '停用' : '启用'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
+                    disabled={busy}
+                    onClick={() => void remove(a)}
+                  >
+                    删除
                   </button>
                 </>
               );
@@ -200,10 +223,20 @@ export function AdminUsersPage() {
             >
               重置口令
             </button>
-            <p className="text-xs text-fg3">重置或停用会立即吊销该账号已登录的会话。</p>
+            <p className="text-xs text-fg3">重置、停用或删除都会立即吊销该账号已登录的会话。</p>
           </div>
         </div>
       </section>
     </div>
+  );
+}
+
+/** statusBadge 用固定宽度的徽标，避免 active/disabled 文案长度不同把列挤动。 */
+function statusBadge(status: string) {
+  const active = status === 'active';
+  return (
+    <span className={`badge w-16 justify-center ${active ? 'badge-ok' : 'badge-warn'}`}>
+      {active ? '启用' : '停用'}
+    </span>
   );
 }
