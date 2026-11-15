@@ -25,6 +25,8 @@ export type SettingField = {
   hint?: string;
   /** type=multi 的可选值：不填就没有胶囊，只能当普通文本改 */
   options?: FieldOption[];
+  /** 卡片内的小标题：同一 section 的字段渲染在一起（广告的分位置就靠它） */
+  section?: string;
 };
 
 export type SettingGroup = {
@@ -166,41 +168,51 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
+    /*
+     * 广告：全部放在一张卡片里，用 section 在卡片内分段
+     * （投放设置 / 开屏 / 信息流 / 暂停贴片 / 激励视频 / 横幅），
+     * 拆成七个卡片会把一页拉得很长，也不好对照。
+     */
     title: '广告',
     fields: [
-      { key: 'ad_enabled', label: '广告总开关', type: SWITCH },
-      { key: 'ad_platform', label: '广告平台（noop/tradplus）' },
-      { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea' },
-      { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret' },
-      { key: 'ad_slot_splash', label: '开屏广告位 id' },
-      { key: 'ad_splash_image', label: '开屏图' },
-      { key: 'ad_splash_title', label: '开屏标题' },
-      { key: 'ad_splash_url', label: '开屏跳转' },
-      { key: 'ad_splash_seconds', label: '开屏秒数' },
-      { key: 'ad_slot_feed', label: '信息流广告位 id' },
-      { key: 'ad_feed_image', label: '信息流图' },
-      { key: 'ad_feed_title', label: '信息流标题' },
-      { key: 'ad_feed_subtitle', label: '信息流副标题' },
-      { key: 'ad_feed_url', label: '信息流跳转' },
-      { key: 'ad_feed_seconds', label: '信息流秒数', type: 'number' },
-      { key: 'ad_feed_interval', label: '信息流间隔', type: 'number' },
-      { key: 'ad_slot_pause', label: '暂停贴片广告位 id' },
-      { key: 'ad_pause_image', label: '暂停贴片图' },
-      { key: 'ad_pause_title', label: '暂停贴片标题' },
-      { key: 'ad_pause_url', label: '暂停贴片跳转' },
-      { key: 'ad_pause_seconds', label: '暂停贴片秒数', type: 'number' },
-      { key: 'ad_slot_reward', label: '激励视频广告位 id' },
-      { key: 'ad_reward_video', label: '激励视频地址' },
-      { key: 'ad_reward_image', label: '激励视频封面' },
-      { key: 'ad_reward_title', label: '激励视频标题' },
-      { key: 'ad_reward_url', label: '激励视频跳转' },
-      { key: 'ad_reward_seconds', label: '激励视频秒数', type: 'number' },
-      { key: 'ad_slot_banner', label: '横幅广告位 id' },
-      { key: 'ad_banner_image', label: '横幅图' },
-      { key: 'ad_banner_title', label: '横幅标题' },
-      { key: 'ad_banner_url', label: '横幅跳转' },
-      { key: 'ad_sdk_appid', label: '广告 SDK AppID' },
-      { key: 'ad_startup_html', label: '启动页 HTML', type: 'textarea' },
+      { key: 'ad_enabled', label: '广告总开关', type: 'switch', section: '投放设置' },
+      { key: 'ad_platform', label: '广告平台（noop/tradplus）', section: '投放设置' },
+      { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置' },
+      { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret', section: '投放设置' },
+      { key: 'ad_sdk_appid', label: '广告 SDK AppID', section: '投放设置' },
+      { key: 'ad_startup_html', label: '启动页 HTML', type: 'textarea', section: '投放设置' },
+
+      { key: 'ad_slot_splash', label: '广告位 id', section: '开屏' },
+      { key: 'ad_splash_image', label: '开屏图', section: '开屏' },
+      { key: 'ad_splash_title', label: '标题', section: '开屏' },
+      { key: 'ad_splash_url', label: '跳转地址', section: '开屏' },
+      { key: 'ad_splash_seconds', label: '展示秒数', type: 'number', section: '开屏' },
+
+      { key: 'ad_slot_feed', label: '广告位 id', section: '信息流' },
+      { key: 'ad_feed_image', label: '配图', section: '信息流' },
+      { key: 'ad_feed_title', label: '标题', section: '信息流' },
+      { key: 'ad_feed_subtitle', label: '副标题', section: '信息流' },
+      { key: 'ad_feed_url', label: '跳转地址', section: '信息流' },
+      { key: 'ad_feed_seconds', label: '展示秒数', type: 'number', section: '信息流' },
+      { key: 'ad_feed_interval', label: '插入间隔（条）', type: 'number', section: '信息流' },
+
+      { key: 'ad_slot_pause', label: '广告位 id', section: '暂停贴片' },
+      { key: 'ad_pause_image', label: '贴片图', section: '暂停贴片' },
+      { key: 'ad_pause_title', label: '标题', section: '暂停贴片' },
+      { key: 'ad_pause_url', label: '跳转地址', section: '暂停贴片' },
+      { key: 'ad_pause_seconds', label: '最短展示秒数', type: 'number', section: '暂停贴片' },
+
+      { key: 'ad_slot_reward', label: '广告位 id', section: '激励视频' },
+      { key: 'ad_reward_video', label: '视频地址', section: '激励视频' },
+      { key: 'ad_reward_image', label: '封面图', section: '激励视频' },
+      { key: 'ad_reward_title', label: '标题', section: '激励视频' },
+      { key: 'ad_reward_url', label: '跳转地址', section: '激励视频' },
+      { key: 'ad_reward_seconds', label: '观看秒数', type: 'number', section: '激励视频' },
+
+      { key: 'ad_slot_banner', label: '广告位 id', section: '横幅' },
+      { key: 'ad_banner_image', label: '横幅图', section: '横幅' },
+      { key: 'ad_banner_title', label: '标题', section: '横幅' },
+      { key: 'ad_banner_url', label: '跳转地址', section: '横幅' },
     ],
   },
   {
