@@ -21,6 +21,18 @@ import { SETTING_GROUPS, type SettingField } from './schema';
  */
 const MEMBER_KEYS = new Set(['vip_plans', 'user_levels', 'vip_group_id']);
 
+/**
+ * 付费墙关着时要灰掉的键：这些都是"拦截之后怎么放行"的配置，
+ * 不拦就永远用不上。付费墙开关本身不在集合里。
+ */
+const PAYWALL_KEYS = new Set([
+  'trysee_minutes',
+  'cdn_trysee_minutes',
+  'episode_points',
+  'shortplay_legacy_client_sign',
+  'shortplay_sign_secret',
+]);
+
 type Row = { key: string; value: string };
 
 /** 站点设置：按 schema 分组渲染，只提交被改过的键。 */
@@ -94,6 +106,8 @@ export function SettingsPage() {
    * 只会让人以为保存坏了。这里只锁依赖项，开关本身永远可点。
    */
   const memberOff = (dirty.member_enabled ?? values.member_enabled ?? '1') === '0';
+  // 付费墙关着时，试看/积分这些一律不生效，跟着灰掉
+  const paywallOff = (dirty.paywall_enabled ?? values.paywall_enabled ?? '0') !== '1';
 
   // 分组左导航的选中态：跟随右侧滚动位置，不只是点击那一下
   const [active, setActive] = useState(SETTING_GROUPS[0]?.title ?? '');
@@ -173,7 +187,10 @@ export function SettingsPage() {
                       key={field.key}
                       field={field}
                       value={dirty[field.key] ?? values[field.key] ?? ''}
-                      disabled={memberOff && MEMBER_KEYS.has(field.key)}
+                      disabled={
+                        (memberOff && MEMBER_KEYS.has(field.key)) ||
+                        (paywallOff && PAYWALL_KEYS.has(field.key))
+                      }
                       onChange={(v) => setValue(field, v)}
                     />
                   ))}

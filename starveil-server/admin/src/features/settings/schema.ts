@@ -68,12 +68,23 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
-    title: '付费墙与积分',
+    /*
+     * 付费墙与试看是一件事：付费墙一开，未解锁的集才走下面的流程。
+     *
+     *   解锁前 → 给 trysee_minutes 分钟的试看窗口（0 = 不给看）
+     *          · 没开 CDN：下发完整地址，客户端到点自己停（抓包可绕过）
+     *          · 开了 CDN：按分钟数签地址，到点 CDN 403（抓不到更长的片子）
+     *   试看/拦截后 → 会员、积分兑换、看广告三条出口放行
+     *   付费墙关 → 全部免费，下面这些字段一律不生效
+     */
+    title: '付费墙与试看',
     fields: [
-      { key: 'paywall_enabled', label: '付费墙', type: SWITCH },
-      { key: 'shortplay_legacy_client_sign', label: '短剧客户端自签（历史兼容）', type: SWITCH, hint: '默认关闭，新部署不要开' },
-      { key: 'shortplay_sign_secret', label: '短剧自签密钥', type: 'secret' },
+      { key: 'paywall_enabled', label: '付费墙', type: SWITCH, hint: '关掉 = 全部免费，试看与积分都不参与' },
+      { key: 'trysee_minutes', label: '试看分钟数', type: 'number' },
+      { key: 'cdn_trysee_minutes', label: 'CDN 试看分钟数', type: 'number' },
       { key: 'episode_points', label: '单集所需积分', type: 'number' },
+      { key: 'shortplay_legacy_client_sign', label: '短剧客户端自签（历史兼容）', type: 'switch', hint: '默认关闭，新部署不要开' },
+      { key: 'shortplay_sign_secret', label: '短剧自签密钥', type: 'secret' },
       { key: 'sign_points', label: '签到积分', type: 'number' },
       { key: 'watch_points', label: '观看 30 分钟奖励', type: 'number' },
       { key: 'view_seconds_award_step', label: '观看奖励步长（秒）', type: 'number' },
@@ -84,25 +95,21 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     /*
-     * CDN 与试看。
+     * CDN 签名。只管"播放地址怎么签"，试看与否由「付费墙与试看」那组决定：
+     * 那边定了试看窗口，这边签名时把有效期收窄到窗口长度，CDN 到点 403。
      *
-     * 服务端 internal/service/client_extra.go 的 signedCDN() 会按这些值给播放地址签名：
+     * 服务端 internal/service/client_extra.go 的 signedCDN()：
      *   tencent: txTime + txSecret=md5(key+path+txTime)
      *   self   : t + sign=md5(key+path+t)
-     * 有效期 6 小时；客户端拉流 403（onAuthExpired）会回来重新取地址，
-     * 所以这里改密钥/失效序号后旧地址立即失效、App 下一次播放自动换新地址。
-     *
-     * 试看语义：trysee_minutes 为 0 时用 cdn_trysee_minutes 兜底；
-     * 两者都为 0 且单集需要积分 → 后端不下发地址。只在付费墙开启时生效。
+     * 已解锁/免费按 6 小时；试看地址按 N 分钟 + 30s 起播余量。
+     * 客户端拉流 403（onAuthExpired）会回来重新取地址。
      */
-    title: 'CDN 与试看',
+    title: 'CDN 签名',
     fields: [
       { key: 'cdn_enabled', label: '启用 CDN', type: SWITCH, hint: '关掉则播放地址原样下发，不签名' },
       { key: 'cdn_sign_type', label: '签名模式', hint: 'tencent = 腾讯云；self = 自建 md5' },
       { key: 'cdn_domain', label: 'CDN 域名', hint: '填了就把地址 host 换过去' },
       { key: 'cdn_sign_key', label: '签名密钥', type: 'secret' },
-      { key: 'trysee_minutes', label: '试看分钟数', type: 'number' },
-      { key: 'cdn_trysee_minutes', label: 'CDN 试看分钟数', type: 'number' },
       { key: 'cdn_sign_rev', label: '签名失效序号', type: 'number' },
       { key: 'player_info', label: '播放器配置', type: 'kv', hint: '键值逐行配置' },
     ],
