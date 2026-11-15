@@ -99,7 +99,8 @@
   --sf-control-height: 34px;
   --sf-row-height: 44px;
   --sf-side-width: 380px;
-  --sf-list-width: 480px;
+  /* 列表页以左侧列表为主：560 才放得下"ID/类型/标题/模板/时间/操作"不横滚 */
+  --sf-list-width: 560px;
 
   /* 手机预览宽度：与 iPhone 逻辑宽度接近，改一处即全站一致 */
   --sf-phone-width: 320px;
