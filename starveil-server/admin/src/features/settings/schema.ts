@@ -14,7 +14,17 @@
  * 播放器配置 `{}`、用户等级 `[]`），运营看不懂、改错一个引号整站就起不来。
  * 落库仍是原来的 JSON 字符串，后端零改动。
  */
-export type FieldType = 'switch' | 'number' | 'text' | 'textarea' | 'secret' | 'multi' | 'kv' | 'list';
+export type FieldType =
+  | 'switch'
+  | 'number'
+  | 'text'
+  | 'textarea'
+  | 'secret'
+  | 'multi'
+  | 'kv'
+  | 'list'
+  | 'select'
+  | 'image';
 
 export type FieldOption = { value: string; label: string };
 
@@ -48,7 +58,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     fields: [
       { key: 'site_name', label: '站点名称', hint: 'Web 站标题；App 不读' },
       { key: 'site_url', label: '站点地址', hint: 'Web 站域名，带 https:// 且不带尾斜杠' },
-      { key: 'site_logo', label: '站点 Logo', hint: 'Web 站头部 logo；App 用自己的启动图' },
+      { key: 'site_logo', label: '站点 Logo', type: 'image', hint: 'Web 站头部 logo；App 用自己的启动图' },
       { key: 'site_icp', label: '备案号', hint: 'Web 站页脚' },
       { key: 'site_keywords', label: '关键词', hint: 'Web 站 SEO' },
       { key: 'site_description', label: '站点描述', type: 'textarea', hint: 'Web 站 SEO 描述' },
@@ -176,20 +186,29 @@ export const SETTING_GROUPS: SettingGroup[] = [
     title: '广告',
     fields: [
       { key: 'ad_enabled', label: '广告总开关', type: 'switch', section: '投放设置' },
-      { key: 'ad_platform', label: '广告平台（noop/tradplus）', section: '投放设置' },
+      {
+        key: 'ad_platform',
+        label: '广告平台',
+        type: 'select',
+        section: '投放设置',
+        options: [
+          { value: 'noop', label: 'noop（自建素材，不接 SDK）' },
+          { value: 'tradplus', label: 'TradPlus' },
+        ],
+      },
       { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置' },
       { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret', section: '投放设置' },
       { key: 'ad_sdk_appid', label: '广告 SDK AppID', section: '投放设置' },
       { key: 'ad_startup_html', label: '启动页 HTML', type: 'textarea', section: '投放设置' },
 
-      { key: 'ad_slot_splash', label: '广告位 id', section: '开屏' },
+      { key: 'ad_splash_image', label: '开屏图', type: 'image', section: '开屏' },
       { key: 'ad_splash_image', label: '开屏图', section: '开屏' },
       { key: 'ad_splash_title', label: '标题', section: '开屏' },
       { key: 'ad_splash_url', label: '跳转地址', section: '开屏' },
       { key: 'ad_splash_seconds', label: '展示秒数', type: 'number', section: '开屏' },
 
       { key: 'ad_slot_feed', label: '广告位 id', section: '信息流' },
-      { key: 'ad_feed_image', label: '配图', section: '信息流' },
+      { key: 'ad_feed_image', label: '配图', type: 'image', section: '信息流' },
       { key: 'ad_feed_title', label: '标题', section: '信息流' },
       { key: 'ad_feed_subtitle', label: '副标题', section: '信息流' },
       { key: 'ad_feed_url', label: '跳转地址', section: '信息流' },
@@ -197,7 +216,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'ad_feed_interval', label: '插入间隔（条）', type: 'number', section: '信息流' },
 
       { key: 'ad_slot_pause', label: '广告位 id', section: '暂停贴片' },
-      { key: 'ad_pause_image', label: '贴片图', section: '暂停贴片' },
+      { key: 'ad_pause_image', label: '贴片图', type: 'image', section: '暂停贴片' },
       { key: 'ad_pause_title', label: '标题', section: '暂停贴片' },
       { key: 'ad_pause_url', label: '跳转地址', section: '暂停贴片' },
       { key: 'ad_pause_seconds', label: '最短展示秒数', type: 'number', section: '暂停贴片' },
@@ -205,13 +224,13 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'ad_slot_reward', label: '广告位 id', section: '激励视频' },
       { key: 'ad_reward_video', label: '视频地址', section: '激励视频' },
       { key: 'ad_reward_image', label: '封面图', section: '激励视频' },
-      { key: 'ad_reward_title', label: '标题', section: '激励视频' },
+      { key: 'ad_reward_image', label: '封面图', type: 'image', section: '激励视频' },
       { key: 'ad_reward_url', label: '跳转地址', section: '激励视频' },
       { key: 'ad_reward_seconds', label: '观看秒数', type: 'number', section: '激励视频' },
 
       { key: 'ad_slot_banner', label: '广告位 id', section: '横幅' },
       { key: 'ad_banner_image', label: '横幅图', section: '横幅' },
-      { key: 'ad_banner_title', label: '标题', section: '横幅' },
+      { key: 'ad_banner_image', label: '横幅图', type: 'image', section: '横幅' },
       { key: 'ad_banner_url', label: '跳转地址', section: '横幅' },
     ],
   },

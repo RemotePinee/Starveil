@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { Switch } from '@/components/ui/Switch';
+import { Select } from '@/components/ui/Select';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { PlansEditor } from './PlansEditor';
+import { ImageField } from './ImageField';
 import { JsonArrayEditor, KeyValueEditor, MultiPicker } from './JsonEditors';
 import { SETTING_GROUPS, type SettingField } from './schema';
 
@@ -102,6 +104,9 @@ export function SettingsPage() {
   const memberOff = (dirty.member_enabled ?? values.member_enabled ?? '1') === '0';
   // 付费墙关着时，试看/积分这些一律不生效，跟着灰掉
   const paywallOff = (dirty.paywall_enabled ?? values.paywall_enabled ?? '0') !== '1';
+  // 广告平台选 noop 时，TradPlus 那组配置全部不生效，直接灰掉
+  const adPlatform = dirty.ad_platform ?? values.ad_platform ?? 'noop';
+  const tradplusOff = adPlatform !== 'tradplus';
 
   // 分组左导航的选中态：跟随右侧滚动位置，不只是点击那一下
   const [active, setActive] = useState(SETTING_GROUPS[0]?.title ?? '');
@@ -193,7 +198,8 @@ export function SettingsPage() {
                             value={dirty[field.key] ?? values[field.key] ?? ''}
                             disabled={
                               (memberOff && MEMBER_KEYS.has(field.key)) ||
-                              (paywallOff && PAYWALL_KEYS.has(field.key))
+                              (paywallOff && PAYWALL_KEYS.has(field.key)) ||
+                              (tradplusOff && field.key.startsWith('tradplus_'))
                             }
                             onChange={(v) => setValue(field, v)}
                           />
@@ -262,6 +268,16 @@ function Field({
         />
       ) : field.key === 'vip_plans' ? (
         <PlansEditor value={value} onChange={onChange} />
+      ) : type === 'select' ? (
+        <Select
+          className="flex-1"
+          value={value}
+          ariaLabel={field.label}
+          options={field.options ?? []}
+          onChange={onChange}
+        />
+      ) : type === 'image' ? (
+        <ImageField value={value} onChange={onChange} ariaLabel={field.label} />
       ) : type === 'multi' ? (
         <MultiPicker value={value} options={field.options ?? []} onChange={onChange} />
       ) : type === 'kv' ? (
