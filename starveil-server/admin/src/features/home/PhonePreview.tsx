@@ -33,7 +33,7 @@ export function PhonePreview(props: PhonePreviewProps) {
 
   return (
     <div className="flex h-full max-h-full items-stretch justify-center">
-      <div className="flex aspect-[9/16] max-h-full flex-col overflow-hidden rounded-phone bg-canvas ring-1 ring-line">
+      <div className="flex aspect-[9/16] max-h-full flex-col overflow-hidden rounded-phone bg-canvas">
         <div className="flex items-center justify-between px-4 pt-2 text-micro text-fg3">
           <span>9:41</span>
           <span className="tracking-widest">▮▮▮</span>

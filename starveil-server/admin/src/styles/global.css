@@ -10,6 +10,7 @@
   --color-canvas: var(--sf-canvas);
   --color-tile: var(--sf-tile);
   --color-tile2: var(--sf-tile2);
+  --color-tile3: var(--sf-tile3);
   --color-line: var(--sf-line);
   --color-soft: var(--sf-soft);
 
@@ -176,13 +177,13 @@
     }
   }
 
-  /* 面板：标题栏 + 可滚动主体 + 底部条；滚动只发生在 pane-body，不嵌套 */
+  /* 面板：标题栏 + 可滚动主体 + 底部条；滚动只发生在 pane-body，不嵌套。
+     层次靠底色区分（canvas < tile3 < tile < tile2），不用边框。 */
   .pane {
     min-height: 0;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--sf-line);
     border-radius: var(--sf-radius-card);
     background: var(--sf-tile);
     overflow: hidden;
@@ -193,7 +194,7 @@
     align-items: center;
     gap: var(--sf-space-3);
     padding: var(--sf-space-3) var(--sf-space-4);
-    border-bottom: 1px solid var(--sf-line);
+    background: var(--sf-tile3);
     flex-shrink: 0;
   }
 
@@ -208,7 +209,7 @@
     align-items: center;
     gap: var(--sf-space-3);
     padding: var(--sf-space-2) var(--sf-space-4);
-    border-top: 1px solid var(--sf-line);
+    background: var(--sf-tile3);
     flex-shrink: 0;
   }
 
@@ -217,7 +218,7 @@
     width: 100%;
     height: var(--sf-control-height);
     padding: 0 10px;
-    border: 1px solid var(--sf-line);
+    border: 0;
     border-radius: var(--sf-radius-control);
     background: var(--sf-tile2);
     color: var(--sf-fg);
@@ -231,7 +232,8 @@
   }
 
   .ctl:focus {
-    border-color: var(--sf-lime);
+    /* 不用边框做焦点：底色提亮 + 全局 focus-visible 的外描边 */
+    background: var(--sf-tile);
   }
 
   textarea.ctl {
@@ -301,7 +303,7 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    background: var(--sf-tile);
+    background: var(--sf-tile3);
     padding: 10px 14px;
     text-align: left;
     font-weight: 500;
@@ -309,7 +311,6 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--sf-fg3);
-    border-bottom: 1px solid var(--sf-line);
     white-space: nowrap;
   }
 
@@ -317,7 +318,6 @@
     height: var(--sf-row-height);
     padding: 0 14px;
     color: var(--sf-fg2);
-    border-bottom: 1px solid var(--sf-line);
     max-width: 320px;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -143,18 +143,18 @@ export function DashboardPage() {
 
       {/* 三段堆叠指标 */}
       <Tile className="lg:col-span-3 lg:row-start-1">
-        <div className="flex flex-1 flex-col justify-between divide-y divide-line">
-          <div className="flex flex-1 flex-col justify-center gap-1">
+        <div className="flex flex-1 flex-col justify-between gap-2">
+          <div className="flex flex-1 flex-col justify-center gap-1 rounded-control bg-tile2 px-3 py-2">
             <Kicker>在架影片</Kicker>
             <BigNumber value={String(vodTotal)} unit="部" size="sm" />
             <div className="font-mono text-xs font-semibold text-fg3">{episodes} 集</div>
           </div>
-          <div className="flex flex-1 flex-col justify-center gap-1 pt-3">
+          <div className="flex flex-1 flex-col justify-center gap-1 rounded-control bg-tile2 px-3 py-2">
             <Kicker dot="tomato">待审核</Kicker>
             <BigNumber value={String(pending)} unit="条" size="sm" tone="danger" />
             <div className="font-mono text-xs font-semibold text-fg3">评论与留言待处理</div>
           </div>
-          <div className="flex flex-1 flex-col justify-center gap-1 pt-3">
+          <div className="flex flex-1 flex-col justify-center gap-1 rounded-control bg-tile2 px-3 py-2">
             <Kicker>今日收入</Kicker>
             <BigNumber value={`¥${(stats?.amount_today ?? 0).toFixed(2)}`} size="sm" />
             <div className="font-mono text-xs font-semibold text-fg3">{orderToday} 笔已支付订单</div>

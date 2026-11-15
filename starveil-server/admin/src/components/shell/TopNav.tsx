@@ -121,7 +121,7 @@ export function TopNav() {
               {isOpen ? (
                 <div
                   role="menu"
-                  className="absolute left-0 top-7 z-30 min-w-44 rounded-control border border-line bg-tile p-1 shadow-xl"
+                  className="absolute left-0 top-7 z-30 min-w-44 rounded-control bg-tile2 p-1 shadow-xl"
                 >
                   {group.items.map((item) => (
                     <Link

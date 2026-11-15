@@ -6,17 +6,18 @@
  */
 
 :root {
-  /* 画布与底板 */
-  --sf-canvas: #f1eef5;
+  /* 画布与底板：中性灰阶，靠明度分层而不是边框 */
+  --sf-canvas: #f2f2f3;
   --sf-tile: #ffffff;
-  --sf-tile2: #f6f3fb;
-  --sf-line: rgb(20 19 26 / 10%);
-  --sf-soft: rgb(20 19 26 / 8%);
+  --sf-tile2: #f6f6f7;
+  --sf-tile3: #fbfbfc;
+  --sf-line: rgb(20 20 24 / 10%);
+  --sf-soft: rgb(20 20 24 / 8%);
 
   /* 文字三阶 */
-  --sf-fg: #14131a;
-  --sf-fg2: #5c5966;
-  --sf-fg3: #918d9c;
+  --sf-fg: #17171a;
+  --sf-fg2: #57575c;
+  --sf-fg3: #8b8b91;
 
   /* 强调 */
   --sf-lime: #d8f63c;
@@ -78,15 +79,17 @@
 }
 
 :root[data-theme='dark'] {
-  --sf-canvas: #0d0d12;
-  --sf-tile: #191822;
-  --sf-tile2: #24222f;
-  --sf-line: rgb(236 234 240 / 11%);
-  --sf-soft: rgb(128 128 140 / 18%);
+  /* 中性灰阶：去掉原来的紫调（191822/24222f 偏蓝紫） */
+  --sf-canvas: #0c0c0d;
+  --sf-tile: #151516;
+  --sf-tile2: #1f1f21;
+  --sf-tile3: #1a1a1c;
+  --sf-line: rgb(236 236 240 / 10%);
+  --sf-soft: rgb(128 128 133 / 18%);
 
-  --sf-fg: #eceaf0;
-  --sf-fg2: #9d9aa8;
-  --sf-fg3: #726f7e;
+  --sf-fg: #f2f2f3;
+  --sf-fg2: #a6a6aa;
+  --sf-fg3: #7a7a80;
 
   --sf-lime: #cbf22b;
   --sf-tomato: #f4502c;

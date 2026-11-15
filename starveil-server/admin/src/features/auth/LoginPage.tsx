@@ -38,7 +38,7 @@ export function LoginPage() {
     <div className="grid min-h-screen place-items-center bg-canvas px-4">
       <form
         onSubmit={submit}
-        className="w-full max-w-sm rounded-tile border border-line bg-tile p-7"
+        className="w-full max-w-sm rounded-tile bg-tile p-7"
         aria-label="后台登录"
       >
         <div className="flex items-baseline gap-2">
