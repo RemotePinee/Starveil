@@ -156,3 +156,23 @@ func withListParam(raw string) string {
 	}
 	return raw + "?ac=list"
 }
+
+// ClearBinds 清空某个采集源的全部绑定（苹果 CMS 的 clearbind）。
+func (h *AdminCollect) ClearBinds(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SourceID int `json:"source_id"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.SourceID <= 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少 source_id")
+		return
+	}
+	n, err := h.repo.ClearCollectBinds(r.Context(), in.SourceID)
+	if err != nil {
+		failInternal(w, r, "清空采集绑定失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"deleted": n})
+}

@@ -419,6 +419,7 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/sources":     {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
 		"collect/jobs":        {http.MethodGet: r.collect.ListJobs},
 		"collect/binds":       {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
+		"collect/binds/clear": {http.MethodPost: r.collect.ClearBinds},
 		"collect/types":       {http.MethodGet: r.collect.SourceTypes},
 		"collect/status":      {http.MethodGet: r.collectStatus},
 		"collect/enqueue":     {http.MethodPost: r.collectEnqueue},

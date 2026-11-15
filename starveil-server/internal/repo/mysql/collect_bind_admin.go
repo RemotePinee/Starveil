@@ -23,3 +23,8 @@ func (r *AdminOpsRepo) SaveCollectBind(ctx context.Context, b CollectBindRow) er
 func (r *AdminOpsRepo) DeleteCollectBind(ctx context.Context, sourceID, sourceTypeID int) error {
 	return r.binds().DeleteCollectBind(ctx, sourceID, sourceTypeID)
 }
+
+// ClearCollectBinds 清空某源的全部绑定。
+func (r *AdminOpsRepo) ClearCollectBinds(ctx context.Context, sourceID int) (int64, error) {
+	return r.binds().ClearCollectBinds(ctx, sourceID)
+}

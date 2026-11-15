@@ -27,6 +27,8 @@ export function BindPanel() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // 清空是不可逆操作：第一次点击只改文案，再点一次才真的删
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useAuthGuard(authed);
 
@@ -96,6 +98,28 @@ export function BindPanel() {
     setNotice(`已绑定 ${typeName} → ${catLabel(localID)}`);
   }
 
+  async function clearAll() {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      setNotice('再点一次「确认清空」会删掉这个源的全部绑定');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await api.post<{ deleted: number }>('collect/binds/clear', {
+        source_id: Number(sourceID),
+      });
+      setBinds({});
+      setNotice(`已清空 ${res.deleted} 条绑定`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '清空失败');
+    } finally {
+      setBusy(false);
+      setConfirmClear(false);
+    }
+  }
+
+  /** unbind 解绑单个源分类。 */
   async function unbind(typeID: string) {
     await api.del(`collect/binds/${typeID}?source_id=${sourceID}`);
     setBinds((prev) => {
@@ -135,6 +159,14 @@ export function BindPanel() {
         />
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void loadRemote()}>
           {busy ? '拉取中…' : '拉取源站分类'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={!sourceID || busy}
+          onClick={() => void clearAll()}
+        >
+          {confirmClear ? '确认清空' : '清空绑定'}
         </button>
       </div>
 

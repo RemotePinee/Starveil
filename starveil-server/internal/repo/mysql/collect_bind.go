@@ -79,6 +79,17 @@ func (r *CollectRepo) DeleteCollectBind(ctx context.Context, sourceID, sourceTyp
 	return nil
 }
 
+// ClearCollectBinds 清空某个采集源的全部绑定（对齐苹果 CMS 的 clearbind）。
+// 返回删掉的行数，方便前端提示"清了几条"。
+func (r *CollectRepo) ClearCollectBinds(ctx context.Context, sourceID int) (int64, error) {
+	res, err := r.db.db.ExecContext(ctx, "DELETE FROM collect_bind WHERE source_id = ?", sourceID)
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 清空采集绑定失败: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // BoundCategory 返回源分类对应的本地分类；未绑定返回 0,false。
 func (r *CollectRepo) BoundCategory(ctx context.Context, sourceID, sourceTypeID int) (int, bool, error) {
 	var id int

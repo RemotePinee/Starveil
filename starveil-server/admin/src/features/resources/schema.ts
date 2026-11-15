@@ -266,6 +266,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     fields: [
       { key: 'name', label: '名称' },
       { key: 'api_url', label: '资源站根地址（不带 /api.php）' },
+      { key: 'cjflag', label: '采集站标识（绑定键前缀，可留空）' },
       { key: 'api_type', label: '类型（1 json）', type: 'number' },
       { key: 'api_mid', label: '模式（1 仅列表 / 2 含播放地址）', type: 'number' },
       { key: 'sort', label: '排序', type: 'number' },
