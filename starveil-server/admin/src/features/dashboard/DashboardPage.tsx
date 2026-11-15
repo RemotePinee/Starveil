@@ -22,28 +22,8 @@ const BAR_BG: Record<string, string> = {
   n: 'bg-ink/15',
 };
 
-const STAGES = [
-  { label: '采集', count: 3, width: 62, bad: false },
-  { label: '解析', count: 3, width: 45, bad: false },
-  { label: '封面', count: 2, width: 28, bad: false },
-  { label: '待审', count: 63, width: 86, bad: true },
-];
-
-const POSTERS = [
-  { name: '谷雨', bg: 'var(--sf-poster-1)' },
-  { name: '兰香如故', bg: 'var(--sf-poster-2)' },
-  { name: '黑球', bg: 'var(--sf-poster-3)' },
-  { name: '伟大的长征', bg: 'var(--sf-poster-4)' },
-  { name: '我唯一的爱', bg: 'var(--sf-poster-5)' },
-];
-
-const TODOS: { text: string; strong: string; dot: 'lime' | 'tomato' | 'fg3'; meta: string }[] = [
-  { text: ' 502', strong: '归墟记', dot: 'tomato', meta: '换源' },
-  { text: ' 缺 3 集', strong: '长夜将明', dot: 'lime', meta: '补采' },
-  { text: '分类冲突 12 条', strong: '', dot: 'fg3', meta: '古装' },
-  { text: '提现待复核 17', strong: '', dot: 'fg3', meta: '财务' },
-  { text: '卡密异常 2 笔', strong: '', dot: 'fg3', meta: '订单' },
-];
+type LatestVod = { id: number; name: string; poster?: string };
+type QueueStatus = { enabled: boolean; queued: number; dead: number; last?: { imported?: number } };
 
 /**
  * 运营总览 —— 与昨晚拍板的 Bento v3 稿一一对应。
@@ -54,6 +34,8 @@ const TODOS: { text: string; strong: string; dot: 'lime' | 'tomato' | 'fg3'; met
 export function DashboardPage() {
   const [stats, setStats] = useState<Overview | null>(null);
   const [trend, setTrend] = useState<TrendPoint[]>([]);
+  const [latest, setLatest] = useState<LatestVod[]>([]);
+  const [queue, setQueue] = useState<QueueStatus>({ enabled: false, queued: 0, dead: 0 });
 
   useEffect(() => {
     void api
@@ -66,6 +48,14 @@ export function DashboardPage() {
     void api
       .get<{ list: TrendPoint[] }>('overview/trend?days=14')
       .then((res) => setTrend(res.list ?? []))
+      .catch(() => undefined);
+    void api
+      .get<{ list: LatestVod[] }>('vods/list?limit=5')
+      .then((res) => setLatest(res.list ?? []))
+      .catch(() => undefined);
+    void api
+      .get<QueueStatus>('collect/status')
+      .then(setQueue)
       .catch(() => undefined);
   }, []);
 
@@ -160,14 +150,14 @@ export function DashboardPage() {
             <div className="font-mono text-xs font-semibold text-fg3">{episodes} 集</div>
           </div>
           <div className="flex flex-1 flex-col justify-center gap-1 pt-3">
-            <Kicker dot="tomato">卡住</Kicker>
-            <BigNumber value="31" unit="部" size="sm" tone="danger" />
-            <div className="font-mono text-xs font-semibold text-fg3">缺集 12 · 无源 9 · 502 10</div>
+            <Kicker dot="tomato">待审核</Kicker>
+            <BigNumber value={String(pending)} unit="条" size="sm" tone="danger" />
+            <div className="font-mono text-xs font-semibold text-fg3">评论与留言待处理</div>
           </div>
           <div className="flex flex-1 flex-col justify-center gap-1 pt-3">
-            <Kicker>今日票房</Kicker>
-            <BigNumber value="24,680" size="sm" />
-            <div className="font-mono text-xs font-semibold text-fg3">客单 ¥63.9 · +6.1%</div>
+            <Kicker>今日收入</Kicker>
+            <BigNumber value={`¥${(stats?.amount_today ?? 0).toFixed(2)}`} size="sm" />
+            <div className="font-mono text-xs font-semibold text-fg3">{orderToday} 笔已支付订单</div>
           </div>
         </div>
       </Tile>
@@ -176,18 +166,17 @@ export function DashboardPage() {
       <Tile className="lg:col-span-4 lg:row-start-2">
         <Kicker dot="lime">采集流水线</Kicker>
         <div className="mt-3 grid min-h-0 flex-1 grid-cols-4 gap-3">
-          {STAGES.map((stage) => (
+          {[
+            { label: '排队', count: queue.queued, bad: false },
+            { label: '死信', count: queue.dead, bad: queue.dead > 0 },
+            { label: '上次入库', count: queue.last?.imported ?? 0, bad: false },
+            { label: '待审', count: pending, bad: pending > 0 },
+          ].map((stage) => (
             <div key={stage.label} className="flex flex-col justify-end gap-2">
               <div className={`font-sans text-xl font-bold tracking-tight tabular ${stage.bad ? 'text-tomato' : ''}`}>
                 {stage.count}
               </div>
               <div className="font-sans text-xs font-semibold text-fg2">{stage.label}</div>
-              <div className="h-1 overflow-hidden rounded-pill bg-soft">
-                <b
-                  className={`block h-full ${stage.bad ? 'bg-tomato' : 'bg-lime'}`}
-                  style={{ width: `${stage.width}%` }}
-                />
-              </div>
             </div>
           ))}
         </div>
@@ -197,10 +186,13 @@ export function DashboardPage() {
       <Tile className="lg:col-span-5 lg:row-start-2">
         <Kicker dot="fg3">最近入库</Kicker>
         <div className="mt-3 flex min-h-0 flex-1 gap-2">
-          {POSTERS.map((p) => (
-            <div key={p.name} className="relative min-w-0 flex-1 overflow-hidden rounded-poster" style={{ background: p.bg }}>
+          {(latest.length > 0 ? latest : [{ id: 0, name: '暂无入库' }]).map((v) => (
+            <div key={v.id} className="relative min-w-0 flex-1 overflow-hidden rounded-poster bg-tile2">
+              {v.poster ? (
+                <img src={v.poster} alt="" className="h-full w-full object-cover" />
+              ) : null}
               <span className="absolute inset-x-2 bottom-1 z-10 truncate text-xs font-semibold text-white">
-                {p.name}
+                {v.name}
               </span>
               <div className="absolute inset-0 bg-gradient-to-b from-transparent to-black/70" />
             </div>
@@ -210,20 +202,19 @@ export function DashboardPage() {
 
       {/* 待处理 */}
       <Tile className="lg:col-span-3 lg:row-start-2">
-        <Kicker dot="tomato">待处理 51</Kicker>
+        <Kicker dot="tomato">待处理 {pending + queue.dead}</Kicker>
         <div className="mt-2 flex min-h-0 flex-1 flex-col justify-between">
-          {TODOS.map((todo) => (
-            <div key={todo.meta + todo.text} className="flex items-center gap-2">
-              <span
-                className={`h-1 w-1 shrink-0 rounded-pill ${
-                  todo.dot === 'tomato' ? 'bg-tomato' : todo.dot === 'lime' ? 'bg-lime' : 'bg-fg3'
-                }`}
-              />
-              <span className="min-w-0 truncate text-sm text-fg2">
-                {todo.strong ? <b className="font-semibold text-fg">{todo.strong}</b> : null}
-                {todo.text}
+          {[
+            { text: '待审评论/留言', count: pending, meta: '审核' },
+            { text: '采集死信', count: queue.dead, meta: '采集' },
+            { text: '排队中的采集', count: queue.queued, meta: '队列' },
+          ].map((todo) => (
+            <div key={todo.meta} className="flex items-center gap-2">
+              <span className={`h-1 w-1 shrink-0 rounded-pill ${todo.count > 0 ? 'bg-tomato' : 'bg-fg3'}`} />
+              <span className="min-w-0 truncate text-sm text-fg2">{todo.text}</span>
+              <span className="ml-auto shrink-0 font-mono text-xs font-bold text-fg3">
+                {todo.count} · {todo.meta}
               </span>
-              <span className="ml-auto shrink-0 font-mono text-xs font-bold text-fg3">{todo.meta}</span>
             </div>
           ))}
         </div>
