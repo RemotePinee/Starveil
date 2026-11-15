@@ -28,6 +28,15 @@ const DEFAULT_DOCK: DockTab[] = [
   { id: 'mine', label: '我的', icon: 'user', mode: 'user', visible: true },
 ];
 const ICONS = Object.keys(TAB_ICON_LABELS);
+/** 客户端只认这 5 个栏位 id：增删都在这 5 个里取，最多 5 栏。 */
+const TAB_IDS = ['home', 'second', 'rank', 'member', 'mine'];
+const TAB_ID_LABELS: Record<string, string> = {
+  home: '首页',
+  second: '第二栏',
+  rank: '榜单',
+  member: '会员',
+  mine: '我的',
+};
 const MODES = ['home', 'topic', 'live', 'shortplay', 'rank', 'vip', 'user'];
 const MODE_LABELS: Record<string, string> = {
   home: '首页',
@@ -310,6 +319,15 @@ export function ComposePage() {
                   }}
                   className={`h-2.5 w-2.5 shrink-0 rounded-pill ${t.visible ? 'bg-lime' : 'bg-soft'}`}
                 />
+                <button
+                  type="button"
+                  aria-label={`删除 ${t.label}`}
+                  disabled={dock.length <= 1}
+                  onClick={() => void save({ dock: dock.filter((_, idx) => idx !== i) })}
+                  className="row-act row-act-danger shrink-0 px-1 disabled:opacity-30"
+                >
+                  ×
+                </button>
               </div>
 
               {openDock === t.id ? (
@@ -363,6 +381,34 @@ export function ComposePage() {
               ) : null}
             </div>
           ))}
+
+          {/*
+           * 增删栏位：插件固定 5 个 id（home/second/rank/member/mine），
+           * 客户端只认这 5 个，所以这里最多 5 行；删掉一行等于那一栏不展示。
+           */}
+          <button
+            type="button"
+            disabled={dock.length >= 5}
+            onClick={() => {
+              const unused = TAB_IDS.find((id) => !dock.some((t) => t.id === id));
+              if (!unused) return;
+              void save({
+                dock: [
+                  ...dock,
+                  {
+                    id: unused,
+                    label: TAB_ID_LABELS[unused] ?? '新栏位',
+                    icon: unused === 'second' ? 'topic' : unused,
+                    mode: unused === 'member' ? 'vip' : unused === 'mine' ? 'user' : unused,
+                    visible: true,
+                  },
+                ],
+              });
+            }}
+            className="row-act mt-1 self-start disabled:opacity-40"
+          >
+            {dock.length >= 5 ? '底栏已满 5 栏' : '+ 增加一栏'}
+          </button>
         </div>
       </section>
 

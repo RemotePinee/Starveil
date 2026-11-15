@@ -50,16 +50,22 @@ export const MODULE_LABELS: Record<string, string> = {
 
 export function PhonePreview(props: PhonePreviewProps) {
   return (
-    <div className="flex h-full max-h-full items-stretch justify-center">
-      {/* h-full 是必需的：高度由内容撑开时，里面的 flex-1 就没有上界，overflow 永远不触发滚动 */}
-      <div className="flex h-full w-phone max-h-full flex-col overflow-hidden rounded-phone bg-canvas shadow-phone">
-        <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pt-2">
-          <TopBar />
-          {props.modules.map((m) => (
-            <Section key={m} module={m} {...props} />
-          ))}
+    <div className="flex h-full items-center justify-center">
+      {/*
+       * 真机比例：322 × 19.5/9 ≈ 698。之前让手机撑满容器高度（约 950），
+       * 看起来像被拉长的板子，和真机差得远，所以改成按宽度定高。
+       * 外圈 tile 底色当机身，内层 canvas 当屏幕——不画边框也能分出层次。
+       */}
+      <div className="flex w-phone flex-col overflow-hidden rounded-phone bg-tile p-1.5 shadow-phone">
+        <div className="flex aspect-[9/19.5] w-full flex-col overflow-hidden rounded-phone bg-canvas">
+          <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 pt-2.5">
+            <TopBar />
+            {props.modules.map((m) => (
+              <Section key={m} module={m} {...props} />
+            ))}
+          </div>
+          <Dock icons={props.dockIcons} tabs={props.dockTabs} />
         </div>
-        <Dock icons={props.dockIcons} tabs={props.dockTabs} />
       </div>
     </div>
   );
@@ -214,7 +220,7 @@ function ScrollRow({
                 </span>
               ) : null}
             </div>
-            <div className="mt-1 truncate text-kicker font-semibold text-fg">{v.name}</div>
+            <div className="mt-1 truncate text-mini font-semibold tracking-tight text-fg">{v.name}</div>
             {ranked ? <div className="truncate font-mono text-kicker text-fg3">#{v.id}</div> : null}
           </div>
         ))}
@@ -234,7 +240,7 @@ function PosterGrid({ title, vods, columns }: { title: string; vods: PreviewVod[
             <div className="relative aspect-[66/100] overflow-hidden rounded-card bg-tile2">
               <Cover src={v.pic} id={v.id} />
             </div>
-            <div className="mt-1 truncate text-kicker font-semibold text-fg">{v.name}</div>
+            <div className="mt-1 truncate text-mini font-semibold tracking-tight text-fg">{v.name}</div>
           </div>
         ))}
       </div>
@@ -261,7 +267,7 @@ function ContinueRow({ vods }: { vods: PreviewVod[] }) {
                 <div className="h-full bg-lime" style={{ width: `${percent}%` }} />
               </div>
             </div>
-            <div className="mt-1 truncate text-kicker font-semibold text-fg">{v.name}</div>
+            <div className="mt-1 truncate text-mini font-semibold tracking-tight text-fg">{v.name}</div>
             <div className="truncate font-mono text-kicker text-fg3">看到第 1 集 · {percent}%</div>
           </div>
         ))}
@@ -273,7 +279,7 @@ function ContinueRow({ vods }: { vods: PreviewVod[] }) {
 function SectionTitle({ title, hint }: { title: string; hint?: string }) {
   return (
     <div className="flex items-baseline gap-2 px-0.5">
-      <b className="text-micro font-bold tracking-tight text-fg">{title}</b>
+      <b className="text-mini font-bold tracking-tight text-fg">{title}</b>
       {hint ? <span className="truncate text-kicker text-fg3">{hint}</span> : null}
     </div>
   );

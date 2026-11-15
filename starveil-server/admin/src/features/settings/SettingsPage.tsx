@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { PlansEditor } from './PlansEditor';
 import { SETTING_GROUPS, type SettingField } from './schema';
+
+/**
+ * 会员体系关闭时要灰掉的键：套餐、会员组、付费墙、短剧自签、单集积分、签到/观看奖励。
+ * 开关本身（member_enabled）不在集合里，否则关掉之后再也点不开。
+ */
+const MEMBER_KEYS = new Set([
+  'vip_plans',
+  'user_levels',
+  'vip_group_id',
+  'paywall',
+  'shortplay_self_sign',
+  'shortplay_sign_key',
+  'episode_points',
+  'checkin_points',
+  'watch_reward',
+  'watch_reward_step',
+  'share_reward',
+]);
 
 type Row = { key: string; value: string };
 
@@ -70,6 +89,13 @@ export function SettingsPage() {
 
   useAuthGuard(authed);
 
+  /*
+   * 会员体系关闭时，会员/付费墙相关的项全部灰掉并禁止编辑——
+   * 插件也是这么处理的：关掉会员还让人改套餐价格，改完也不生效，
+   * 只会让人以为保存坏了。这里只锁依赖项，开关本身永远可点。
+   */
+  const memberOff = (dirty.member_enabled ?? values.member_enabled ?? '1') === '0';
+
   return (
     <div className="workbench">
       <section className="pane">
@@ -92,6 +118,7 @@ export function SettingsPage() {
                       key={field.key}
                       field={field}
                       value={dirty[field.key] ?? values[field.key] ?? ''}
+                      disabled={memberOff && MEMBER_KEYS.has(field.key)}
                       onChange={(v) => setValue(field, v)}
                     />
                   ))}
@@ -121,15 +148,21 @@ function Field({
   field,
   value,
   onChange,
+  disabled,
 }: {
   field: SettingField;
   value: string;
   onChange: (v: string) => void;
+  disabled?: boolean;
 }) {
   const type = field.type ?? 'text';
 
   return (
-    <label className="flex items-center gap-3 text-xs text-fg3">
+    <label
+      className={`flex items-center gap-3 text-xs text-fg3 ${
+        disabled ? 'pointer-events-none opacity-40' : ''
+      }`}
+    >
       <span className="w-40 shrink-0 truncate" title={field.hint ?? field.label}>
         {field.label}
       </span>
@@ -150,11 +183,14 @@ function Field({
             }`}
           />
         </button>
+      ) : field.key === 'vip_plans' ? (
+        <PlansEditor value={value} onChange={onChange} />
       ) : type === 'textarea' ? (
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
           rows={2}
+          placeholder={field.hint ?? ''}
           className="min-h-8 flex-1 rounded-control bg-tile2 px-2 py-1 text-sm text-fg outline-none"
         />
       ) : (
