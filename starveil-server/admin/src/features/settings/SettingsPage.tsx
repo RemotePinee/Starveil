@@ -222,13 +222,13 @@ function Field({
         disabled ? 'pointer-events-none opacity-40' : ''
       }`}
     >
-      <span className="w-40 shrink-0 truncate">
-        <Tooltip text={tooltipOf(field)}>
-          <span className="cursor-help border-b border-transparent border-dotted border-b-fg3/50">
-            {field.label}
-          </span>
-        </Tooltip>
-      </span>
+      {/* Tooltip 必须包在裁剪容器外层：span 上的 truncate 会 overflow:hidden，
+          气泡画在里面会被直接裁掉（这就是"悬浮没反应"的原因） */}
+      <Tooltip text={tooltipOf(field)}>
+        <span className="w-40 shrink-0 cursor-help truncate border-b border-dotted border-b-fg3/40 text-xs text-fg3">
+          {field.label}
+        </span>
+      </Tooltip>
 
       {type === 'switch' ? (
         <Switch
