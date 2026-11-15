@@ -206,7 +206,7 @@ export function CollectPage() {
             </label>
 
             {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs text-ink">{error}</p> : null}
-            {notice ? <p className="text-xs text-lime">{notice}</p> : null}
+            {notice ? <p className="text-xs text-success">{notice}</p> : null}
           </div>
         </div>
         <div className="pane-foot">

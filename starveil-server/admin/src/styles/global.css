@@ -19,6 +19,8 @@
   --color-fg3: var(--sf-fg3);
 
   --color-lime: var(--sf-lime);
+  --color-success: var(--sf-success);
+  --color-btn: var(--sf-btn);
   --color-tomato: var(--sf-tomato);
   --color-ink: var(--sf-ink);
 
@@ -275,12 +277,14 @@
   }
 
   .btn-ghost {
-    background: var(--sf-tile2);
+    /* 用独立的一档灰：浅色下 tile2 与白色面板只差 2%，按钮会"融"进去 */
+    background: var(--sf-btn);
     color: var(--sf-fg2);
   }
 
   .btn-ghost:hover {
     color: var(--sf-fg);
+    filter: brightness(0.97);
   }
 
   .btn-danger {

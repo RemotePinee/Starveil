@@ -94,7 +94,7 @@ export function CardsPage() {
           <h2 className="text-sm font-semibold text-fg">卡密</h2>
           <span className="badge">{rows.length}</span>
           {error ? <span className="text-xs text-tomato">{error}</span> : null}
-          {notice ? <span className="text-xs text-lime">{notice}</span> : null}
+          {notice ? <span className="text-xs text-success">{notice}</span> : null}
           <span className="flex-1" />
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             刷新

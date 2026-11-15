@@ -1,12 +1,9 @@
 /**
- * 手机预览：按客户端首页的真实结构与顺序渲染。
+ * 手机预览：按客户端首页的真实结构与顺序渲染，视觉沿用拍板稿（Bento v3）。
  *
- * 对照 `feature/home` 的 `homeSections()`：模块顺序来自后台 `home_modules`，
- * 每块的模样在 `HomeScreen.kt` / `HomeContentSections.kt` 里定义，这里逐项复刻：
- * 16:9 全宽轮播、标题 + 三列海报行（2:3）、TOP 角标热榜、三列猜你喜欢。
- *
- * 关键约束：**整机完整可见，不出现内部滚动条**。机身按 9:16 撑满父高度，
- * 宽高随窗口流动。
+ * 语气与总览一致：kicker 用 mono 大写小字、标题用紧字距的粗体、
+ * 海报没有图时用令牌里的渐变兜底（和总览"最近入库"同一套），
+ * 而不是空白方块。
  */
 export type PreviewVod = { id: number; name: string; pic?: string };
 export type PreviewBanner = { id: number; title: string; pic: string };
@@ -21,12 +18,12 @@ export type PhonePreviewProps = {
   blocks: PreviewBlock[];
   hot: PreviewVod[];
   guess: PreviewVod[];
-  /** 后台 home_modules 的顺序；空数组时用默认顺序 */
   modules: string[];
 };
 
 const DEFAULT_MODULES = ['banner', 'featured', 'links', 'blocks', 'hot', 'guess'];
 const CATEGORIES = ['推荐', '短剧', '电影', '剧集', '动漫'];
+const POSTER_TONES = 5;
 
 export function PhonePreview(props: PhonePreviewProps) {
   const order = props.modules.length > 0 ? props.modules : DEFAULT_MODULES;
@@ -34,7 +31,7 @@ export function PhonePreview(props: PhonePreviewProps) {
   return (
     <div className="flex h-full max-h-full items-stretch justify-center">
       <div className="flex aspect-[9/16] max-h-full flex-col overflow-hidden rounded-phone bg-canvas">
-        <div className="flex items-center justify-between px-4 pt-2 text-micro text-fg3">
+        <div className="flex items-center justify-between px-4 pt-2 font-mono text-micro text-fg3">
           <span>9:41</span>
           <span className="tracking-widest">▮▮▮</span>
         </div>
@@ -68,11 +65,9 @@ export function PhonePreview(props: PhonePreviewProps) {
           {['首页', '剧场', '会员', '我的'].map((tab, i) => (
             <span
               key={tab}
-              className={`flex flex-col items-center gap-0.5 text-micro ${
-                i === 0 ? 'text-lime' : 'text-fg3'
-              }`}
+              className={`flex flex-col items-center gap-0.5 text-micro ${i === 0 ? 'text-lime' : 'text-fg3'}`}
             >
-              {props.dockIcons ? <span aria-hidden className="h-3 w-3 rounded-chip bg-tile2" /> : null}
+              {props.dockIcons ? <span aria-hidden className="h-3 w-3 rounded-tiny bg-tile2" /> : null}
               {tab}
             </span>
           ))}
@@ -82,15 +77,12 @@ export function PhonePreview(props: PhonePreviewProps) {
   );
 }
 
-/** 一个模块的渲染；与客户端 homeModuleSection 的分支一一对应。 */
 function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
   switch (module) {
     case 'banner':
       return props.banners[0] ? <BannerHero banner={props.banners[0]} /> : null;
     case 'featured':
-      return props.featured.length > 0 ? (
-        <Row title="编辑精选" vods={props.featured} action="更多" />
-      ) : null;
+      return props.featured.length > 0 ? <Row title="编辑精选" vods={props.featured} action="更多" /> : null;
     case 'links':
       return props.links.length > 0 ? <Links links={props.links} /> : null;
     case 'blocks':
@@ -110,24 +102,23 @@ function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
   }
 }
 
-/** 16:9 全宽轮播，贴边，圆角 large。 */
 function BannerHero({ banner }: { banner: PreviewBanner }) {
   return (
     <div className="relative aspect-video w-full overflow-hidden rounded-card bg-tile2">
       {banner.pic ? <img src={banner.pic} alt="" className="h-full w-full object-cover" /> : null}
-      <span className="absolute bottom-1.5 left-1.5 rounded-chip bg-lime px-1.5 py-0.5 text-micro font-semibold text-ink">
-        {banner.title || '轮播'}
+      <div className="absolute inset-0 bg-gradient-to-t from-ink/70 to-transparent" />
+      <span className="absolute inset-x-2 bottom-1.5 z-10 truncate text-micro font-semibold text-white">
+        {banner.title || '轮播图'}
       </span>
     </div>
   );
 }
 
-/** 快捷入口：一行胶囊。 */
 function Links({ links }: { links: PreviewLink[] }) {
   return (
     <div className="flex gap-1.5 overflow-hidden">
       {links.slice(0, 4).map((l) => (
-        <span key={l.title} className="truncate rounded-chip bg-tile px-2 py-1 text-micro text-fg2">
+        <span key={l.title} className="truncate rounded-pill bg-tile px-2 py-1 text-micro text-fg2">
           {l.title}
         </span>
       ))}
@@ -135,7 +126,7 @@ function Links({ links }: { links: PreviewLink[] }) {
   );
 }
 
-/** 标题 + 三列海报（2:3）；ranked 时带 TOP 角标，grid 时展示 6 张。 */
+/** 标题 + 三列海报；缺图时用令牌渐变兜底，和总览的海报墙同一套观感。 */
 function Row({
   title,
   vods,
@@ -153,21 +144,27 @@ function Row({
   return (
     <section className="flex shrink-0 flex-col gap-1.5">
       <div className="flex items-baseline gap-2">
-        <h3 className="truncate text-mini font-bold leading-none text-fg">{title}</h3>
+        <h3 className="truncate text-mini font-bold tracking-tight text-fg">{title}</h3>
         {action ? <span className="text-micro text-fg3">{action}</span> : null}
       </div>
       <div className="grid grid-cols-3 gap-1.5">
         {items.map((v, i) => (
           <div key={`${v.id}-${i}`} className="relative">
-            <div className="relative aspect-[2/3] w-full overflow-hidden rounded-poster bg-tile2">
+            <div
+              className="relative aspect-[2/3] w-full overflow-hidden rounded-poster"
+              style={{ background: `var(--sf-poster-${(v.id % POSTER_TONES) + 1})` }}
+            >
               {v.pic ? <img src={v.pic} alt="" className="h-full w-full object-cover" /> : null}
               {ranked ? (
-                <span className="absolute left-1 top-1 rounded-chip bg-lime px-1 text-micro font-bold text-ink">
+                <span className="absolute left-1 top-1 z-10 rounded-pill bg-lime px-1 text-micro font-bold text-ink">
                   {i + 1}
                 </span>
               ) : null}
+              <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
+              <span className="absolute inset-x-1 bottom-1 z-10 truncate text-micro font-semibold text-white">
+                {v.name}
+              </span>
             </div>
-            <p className="mt-0.5 truncate text-micro text-fg2">{v.name}</p>
           </div>
         ))}
       </div>

@@ -34,20 +34,34 @@ func (s *AdminAuthStore) CreateSession(ctx context.Context, in admin.Session) er
 
 // TouchSession 校验会话有效并刷新 last_seen_at。
 //
-// 用一条 UPDATE 同时完成"校验 + 续期观察"：影响行数为 1 说明会话存在、
-// 未过期、未吊销；0 说明令牌无效，不做二次查询。
+// 先读 created_at 再算新的 expires_at，然后条件更新：
+// 比较与截止时间都在 Go 里按同一条时间线算，避免 SQL 里 DATE_ADD 与
+// 应用侧时钟/时区不一致（那会让"续期"反而缩短有效期）。
+//
+// 续期规则：每次操作把 expires_at 推到 now+TTL，但不超过 created_at+MaxLifetime。
+// 只做绝对过期（12 小时后一刀切）会让运营在通宵上架时被踢下线。
 func (s *AdminAuthStore) TouchSession(ctx context.Context, tokenHash string, now time.Time) (bool, error) {
-	res, err := s.db.db.ExecContext(ctx, `UPDATE admin_session
- SET last_seen_at = ?
- WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`, now, tokenHash, now)
+	var createdAt time.Time
+	err := s.db.db.QueryRowContext(ctx,
+		"SELECT created_at FROM admin_session WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?",
+		tokenHash, now).Scan(&createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("mysql: 校验后台会话失败: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("mysql: 读取会话影响行数失败: %w", err)
+
+	renewed := now.Add(admin.SessionTTL)
+	if capAt := createdAt.Add(admin.MaxLifetime); renewed.After(capAt) {
+		renewed = capAt
 	}
-	return n > 0, nil
+	if _, err := s.db.db.ExecContext(ctx,
+		"UPDATE admin_session SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?",
+		now, renewed, tokenHash); err != nil {
+		return false, fmt.Errorf("mysql: 续期后台会话失败: %w", err)
+	}
+	return true, nil
 }
 
 // RevokeSession 吊销会话（幂等：已吊销的再调用不会报错）。

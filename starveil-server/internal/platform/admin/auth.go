@@ -23,8 +23,12 @@ import (
 
 // 令牌与会话策略。
 const (
-	// SessionTTL 是会话绝对有效期：到期必须重新登录。
+	// SessionTTL 是"无操作多久失效"：每次请求都会把 expires_at 往后推到 now+TTL。
+	// 12 小时足够覆盖一个班次；长时间不操作才需要重新登录。
 	SessionTTL = 12 * time.Hour
+	// MaxLifetime 是会话的绝对上限：即使一直在用，超过这个时间也要重新登录。
+	// 防止令牌被长期窃用。
+	MaxLifetime = 30 * 24 * time.Hour
 	// sessionBytes 是令牌熵：32 字节 = 256 位。
 	sessionBytes = 32
 )

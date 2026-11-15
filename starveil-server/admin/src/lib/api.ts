@@ -54,10 +54,29 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     env = null;
   }
-  if (resp.status === 401) throw new AuthError();
+  if (resp.status === 401) {
+    /*
+     * 401 先探一次会话，避免"网络抖一下就把人踢回登录页"。
+     * 探测仍然 401 才是真的掉线；探测成功说明刚才是并发/瞬时问题，
+     * 抛普通错误让页面保留当前内容，用户点重试即可。
+     */
+    const alive = await sessionAlive();
+    if (alive) throw new ApiError(401, '登录状态刚才出现波动，请重试');
+    throw new AuthError();
+  }
   if (!env) throw new ApiError(resp.status, `响应不是 JSON（HTTP ${resp.status}）`);
   if (env.code !== 200) throw new ApiError(env.code, env.msg);
   return env.data;
+}
+
+/** sessionAlive 检查后台会话是否仍然有效（用于区分"真掉线"和瞬时 401）。 */
+async function sessionAlive(): Promise<boolean> {
+  try {
+    const r = await fetch(`${BASE}session`, { credentials: 'include', headers: { Accept: 'application/json' } });
+    return r.ok;
+  } catch {
+    return false;
+  }
 }
 
 export const api = {

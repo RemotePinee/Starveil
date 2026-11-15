@@ -24,6 +24,16 @@
   --sf-tomato: #e5432a;
   --sf-ink: #14131a;
 
+  /*
+   * 语义色：
+   * - success 用于"已保存/已删除/正在编辑"这类提示文字。浅色下 lime 是荧光黄绿，
+   *   压在白底上几乎看不清，所以浅色用深橄榄绿，深色才用亮 lime。
+   * - btn 是幽灵按钮底色：浅色下 tile2 与白色面板只差 2%，按钮会"融"进去，
+   *   单独给一档更实的灰。
+   */
+  --sf-success: #4a6b00;
+  --sf-btn: #ebebee;
+
   /* 圆角：tile 22、card 12（预览里的轮播/卡片）、poster 10、胶囊 999 */
   --sf-radius-phone: 26px;
   --sf-radius-control: 10px;
@@ -94,4 +104,8 @@
   --sf-lime: #cbf22b;
   --sf-tomato: #f4502c;
   --sf-ink: #141318;
+
+  /* 深色下 lime 本身够亮，success 直接复用它；按钮底色比 tile2 稍亮一档 */
+  --sf-success: #cbf22b;
+  --sf-btn: #26262a;
 }

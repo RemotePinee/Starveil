@@ -200,15 +200,18 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 func issueAdminCookies(w http.ResponseWriter, r *http.Request, res admin.LoginResult) string {
 	csrf := admin.HashToken(res.Token + clientIP(r))[:32]
 	secure := isHTTPS(r)
+	// SameSite=Lax 而不是 Strict：后台经常从 Gitea / 书签跳进来，
+	// Strict 下首个请求不带 cookie，会被判成"未登录"再跳一次登录页。
+	// 写操作另有 CSRF 双提交保护，不依赖 Strict。
 	//nolint:gosec // Secure 由 isHTTPS 决定（支持反代终止 TLS），HttpOnly/SameSite 已显式设置
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieSession, Value: res.Token, Path: "/", HttpOnly: true,
-		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
+		Secure: secure, SameSite: http.SameSiteLaxMode, Expires: res.ExpiresAt,
 	})
 	//nolint:gosec // CSRF cookie 必须能被前端读取（双提交），HttpOnly=false 是有意为之
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieCSRF, Value: csrf, Path: "/", HttpOnly: false,
-		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
+		Secure: secure, SameSite: http.SameSiteLaxMode, Expires: res.ExpiresAt,
 	})
 	return csrf
 }

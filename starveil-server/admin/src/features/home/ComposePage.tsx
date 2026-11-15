@@ -205,13 +205,20 @@ export function ComposePage() {
               type="button"
               aria-pressed={tabKey === t.key}
               onClick={() => switchTab(t)}
-              className={`rounded-chip px-2 py-1 text-xs font-semibold ${
-                tabKey === t.key ? 'bg-lime text-ink' : 'text-fg3 hover:bg-tile2'
+              className={`rounded-pill px-2.5 py-1 text-mini font-semibold transition-colors ${
+                tabKey === t.key ? 'bg-lime text-ink' : 'text-fg3 hover:bg-tile2 hover:text-fg2'
               }`}
             >
               {t.label}
             </button>
           ))}
+        </div>
+        <div className="px-4 pt-3">
+          <div className="flex items-center gap-1.5 font-mono text-micro uppercase tracking-[0.2em] text-fg3">
+            <span className="h-1 w-1 rounded-pill bg-current" />
+            {tab.label}
+            <span className="ml-auto">{visible.length}</span>
+          </div>
         </div>
         <div className="pane-body">
           {tab.kind === 'module' ? (
@@ -219,30 +226,28 @@ export function ComposePage() {
               模块顺序与底部菜单在右侧编辑，改动即时作用到客户端预览。
             </p>
           ) : (
-            <ul className="flex flex-col p-2">
+            <ul className="flex flex-col gap-0.5 p-2">
               {visible.length === 0 ? <li className="empty">这个位置还没有内容</li> : null}
               {visible.map((row) => (
                 <li key={String(row.id)}>
                   <div
-                    className={`group flex items-center gap-2 rounded-control px-2 py-2 hover:bg-tile2 ${
+                    className={`group flex items-center gap-2 rounded-control px-2.5 py-2 transition-colors hover:bg-tile2 ${
                       String(form.id) === String(row.id) ? 'bg-tile2' : ''
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setForm(row)}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <div className="truncate text-sm text-fg">{String(row.title || '未命名')}</div>
-                      <div className="mt-0.5 truncate font-mono text-xs text-fg3">
-                        {String(row.status ?? '')} · {String(row.sort ?? 0)}
+                    <button type="button" onClick={() => setForm(row)} className="min-w-0 flex-1 text-left">
+                      <div className="truncate text-sm font-semibold tracking-tight text-fg">
+                        {String(row.title || '未命名')}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-micro uppercase tracking-[0.14em] text-fg3">
+                        {String(row.status ?? 'draft')} · sort {String(row.sort ?? 0)}
                       </div>
                     </button>
                     <button
                       type="button"
                       aria-label={`删除 ${String(row.title ?? '')}`}
                       onClick={() => void remove(row.id)}
-                      className="btn-danger shrink-0 rounded-chip px-2 py-0.5 text-xs opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      className="row-act row-act-danger shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                     >
                       删除
                     </button>
@@ -264,10 +269,15 @@ export function ComposePage() {
       {/* 中：编辑 */}
       <section className="pane">
         <div className="pane-head">
-          <h2 className="text-sm font-semibold text-fg">
-            {tab.kind === 'module' ? tab.label : `${form.id ? '编辑' : '新增'}·${tab.label}`}
-          </h2>
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
+          <div className="flex flex-col gap-1.5">
+            <span className="font-mono text-micro uppercase tracking-[0.2em] text-fg3">
+              {form.id ? 'EDIT' : 'CREATE'}
+            </span>
+            <h2 className="text-base font-bold tracking-tight text-fg">
+              {tab.kind === 'module' ? tab.label : `${tab.label} · ${form.title ? String(form.title) : '未命名'}`}
+            </h2>
+          </div>
+          {error ? <span className="ml-auto text-xs text-tomato">{error}</span> : null}
         </div>
         <div className="pane-body">
           <div className="flex flex-col gap-3 p-4">
@@ -308,7 +318,10 @@ export function ComposePage() {
       {/* 右：客户端预览 */}
       <section className="pane">
         <div className="pane-head">
-          <h2 className="text-sm font-semibold text-fg">客户端预览</h2>
+          <div className="flex flex-col gap-1.5">
+            <span className="font-mono text-micro uppercase tracking-[0.2em] text-fg3">Preview</span>
+            <h2 className="text-base font-bold tracking-tight text-fg">客户端预览</h2>
+          </div>
           <span className="flex-1" />
           <label className="flex items-center gap-2 text-xs text-fg3">
             <input

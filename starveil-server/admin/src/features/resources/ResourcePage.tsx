@@ -122,7 +122,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           <span className="badge">{total}</span>
           {error ? <span className="text-xs text-tomato">{error}</span> : null}
           {notice ? (
-            <span role="status" className="truncate text-xs text-lime">
+            <span role="status" className="truncate text-xs text-success">
               {notice}
             </span>
           ) : null}

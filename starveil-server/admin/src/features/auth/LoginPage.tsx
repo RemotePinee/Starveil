@@ -24,7 +24,9 @@ export function LoginPage() {
     try {
       await login(username.trim(), password);
       localStorage.setItem('sf_last_user', username.trim());
-      const next = search.next && search.next.startsWith('/') ? search.next : '/';
+      // 回跳地址只接受站内路径，且不能回登录页自己（否则登录成功后原地打转）
+      const raw = search.next ?? '';
+      const next = raw.startsWith('/') && !raw.startsWith('/login') ? raw : '/';
       await navigate({ to: next });
     } catch (err) {
       // 直接展示后端文案（"账号或口令错误" / "尝试过于频繁" / "登录服务暂不可用"）
