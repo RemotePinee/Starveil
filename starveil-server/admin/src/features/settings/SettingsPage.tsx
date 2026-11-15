@@ -97,22 +97,48 @@ export function SettingsPage() {
   const memberOff = (dirty.member_enabled ?? values.member_enabled ?? '1') === '0';
 
   return (
-    <div className="workbench">
-      <section className="pane">
+    <div className="grid min-h-0 flex-1 grid-cols-[200px_minmax(0,1fr)] gap-3">
+      {/* 左：分组导航。111 个键平铺一屏太长，用锚点跳转比滚动找更省事 */}
+      <aside className="scroll-stable flex min-h-0 flex-col gap-1 overflow-auto rounded-tile bg-tile p-2.5">
+        <span className="px-2 pb-1.5 font-mono text-kicker uppercase tracking-[0.18em] text-fg3">分组</span>
+        {SETTING_GROUPS.map((group) => (
+          <button
+            key={group.title}
+            type="button"
+            onClick={() => document.getElementById(`g-${group.title}`)?.scrollIntoView({ block: 'start' })}
+            className="flex items-center gap-2 rounded-control px-2 py-2 text-left text-sm font-medium text-fg2 transition-colors hover:bg-tile2 hover:text-fg"
+          >
+            <span className="min-w-0 flex-1 truncate">{group.title}</span>
+            <span className="font-mono text-micro text-fg3">{group.fields.length}</span>
+          </button>
+        ))}
+      </aside>
+
+      <section className="flex min-h-0 flex-col overflow-hidden rounded-tile bg-tile">
         <div className="pane-head">
-          <h2 className="text-sm font-semibold text-fg">站点设置</h2>
-          <span className="badge">{Object.keys(changed).length} 项待保存</span>
+          <div className="flex flex-col gap-1">
+            <span className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">Settings</span>
+            <h2 className="text-base font-bold tracking-tight text-fg">站点设置</h2>
+          </div>
+          <span className="badge ml-2">{Object.keys(changed).length} 项待保存</span>
           {error ? <span className="text-xs text-tomato">{error}</span> : null}
           <span className="flex-1" />
           {saved ? <span className="text-xs text-fg3">{saved}</span> : null}
         </div>
 
-        <div className="pane-body">
-          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="scroll-stable pane-body">
+          <div className="flex flex-col gap-3 p-4">
             {SETTING_GROUPS.map((group) => (
-              <section key={group.title} className="rounded-control bg-tile2/60 p-4">
-                <h3 className="text-sm font-semibold text-fg">{group.title}</h3>
-                <div className="mt-3 flex flex-col gap-3">
+              <section
+                key={group.title}
+                id={`g-${group.title}`}
+                className="scroll-mt-4 rounded-tile bg-tile2 p-4"
+              >
+                <div className="flex items-baseline gap-2">
+                  <h3 className="text-sm font-bold tracking-tight text-fg">{group.title}</h3>
+                  <span className="font-mono text-kicker text-fg3">{group.fields.length}</span>
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-x-8 gap-y-2.5 xl:grid-cols-2">
                   {group.fields.map((field) => (
                     <Field
                       key={field.key}
@@ -191,7 +217,7 @@ function Field({
           onChange={(e) => onChange(e.target.value)}
           rows={2}
           placeholder={field.hint ?? ''}
-          className="min-h-8 flex-1 rounded-control bg-tile2 px-2 py-1 text-sm text-fg outline-none"
+          className="min-h-8 flex-1 rounded-control bg-tile px-2 py-1 text-sm text-fg outline-none"
         />
       ) : (
         <input
@@ -200,7 +226,7 @@ function Field({
           value={value}
           placeholder={type === 'secret' ? '留空表示不修改' : ''}
           onChange={(e) => onChange(e.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-control bg-tile2 px-2 text-sm text-fg outline-none"
+          className="h-8 min-w-0 flex-1 rounded-control bg-tile px-2 text-sm text-fg outline-none"
         />
       )}
     </label>
