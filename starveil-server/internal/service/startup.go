@@ -131,8 +131,6 @@ func startupScalars(get func(string, string) string, num func(string, int) int) 
 		 * 之前新后端完全没有这个对象，运营在后台配了开屏/贴片也不会有任何效果。
 		 */
 		"ads": map[string]any{
-			// 启动图 HTML：description 就是这段 HTML/富媒体片段
-			"startup_adv": adSlot(on, get("ad_startup_html", ""), "", "", 0, 0),
 			"sdk_startup": adSlot(on, get("ad_slot_splash", ""), get("ad_splash_image", ""),
 				get("ad_splash_title", ""), num("ad_splash_seconds", 0), 0),
 			"sdk_informationflow": adSlot(on, get("ad_slot_feed", ""), get("ad_feed_image", ""),

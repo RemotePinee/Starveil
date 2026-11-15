@@ -1,0 +1,11 @@
+-- 0020_drop_ad_startup_html.sql
+--
+-- 下线 `ad_startup_html`（后台叫「启动图 HTML（首启开屏）」）。
+--
+-- 依据：客户端 AdPlacements.kt:72 的注释写得很清楚——
+-- 「老契约的启动图 HTML；当前客户端不执行 HTML，保留字段供后端兼容。」
+-- 全仓 grep 也确认 startupHtml 除了映射进 AdPlacements 之外没有任何渲染调用。
+--
+-- 也就是说这个字段既不是 SDK 广告位，也不是自建开屏（开屏是 sdk_startup 那组
+-- 图片 + 标题 + 跳转），填了不会有任何效果。留着只会让人以为能配 HTML 开屏。
+DELETE FROM `setting` WHERE `key_name` = 'ad_startup_html';
