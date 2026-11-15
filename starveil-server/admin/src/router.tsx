@@ -3,7 +3,6 @@ import { Shell } from '@/components/shell/Shell';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { ComposePage } from '@/features/home/ComposePage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
-import { PlaceholderPage } from '@/features/PlaceholderPage';
 import { ResourcePage } from '@/features/resources/ResourcePage';
 import { CollectPage } from '@/features/collect/CollectPage';
 import { CardsPage } from '@/features/cards/CardsPage';
@@ -78,23 +77,7 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
-type PageDef = { path: string; title: string; description: string; planned: string[] };
-
-/** 待实现页面：路径与顶栏 NAV 一一对应。 */
-const PAGES: PageDef[] = [
-];
-
-const pageRoutes = PAGES.map((page) =>
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: page.path,
-    component: () => (
-      <PlaceholderPage title={page.title} description={page.description} planned={page.planned} />
-    ),
-  }),
-);
-
-const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, cardsRoute, cronRoute, settingsRoute, ...resourceRoutes, ...pageRoutes]);
+const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, cardsRoute, cronRoute, settingsRoute, ...resourceRoutes]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 

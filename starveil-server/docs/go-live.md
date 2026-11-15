@@ -1,0 +1,75 @@
+# 上线检查单
+
+> 用途：把「能不能上」从感觉变成可勾选的清单。每条都能用命令或页面验证。
+> 状态口径：✅ 已具备 · ⚠️ 需要你决策或外部条件 · ❌ 未做
+
+## 一、接口面
+
+| 项 | 状态 | 怎么验 |
+|---|---|---|
+| 客户端 49 条路径全部有实现 | ✅ | `comm -23` 比对 `ApiPaths.kt` 与路由表，结果为空 |
+| 启动配置字段名与 `StartupDto` 一致 | ✅ | `v1.main/startup` 返回 `force_login`/`vip_purchase`/`payments`；`TestStartupMapsToClientContract` |
+| 弹幕走 CMS 接口 `/api.php/danmaku/*` | ✅ | `code==1`，`info.rows` 字段与 `CmsDanmakuRowDto` 对齐 |
+| 支付回调 | ✅（协议层） | 验签 → 金额 → **主动查单** → 幂等 → 发权益；4 个流程测试 |
+| 支付真实商户联调 | ⚠️ | 需要易支付 pid/key，见第四节 |
+
+## 二、数据与迁移
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 表结构与线上 macCMS 对齐 | ✅ | `danmaku` 14 列、`task`/`task_log`、`account_group` 22 列、`card` 双金额 |
+| 迁移可重复执行 | ✅ | `cmd/migrate` 按版本记录，已执行文件不会重跑 |
+| 老数据迁移 | ❌（你已明确暂不做） | `tools/import` 目前只覆盖分类 + 影片 + 剧集 |
+| 快照/缓存失效 | ✅ | 无本地快照，接口直连库 |
+
+## 三、后台
+
+| 页面 | 状态 |
+|---|---|
+| 概览（真实统计 + 入库趋势 + 队列状态） | ✅ |
+| 首页装修（7 页签 + 手机预览） | ✅ |
+| 片库 / 分类 / 专题 / 直播 / 直播分组 | ✅ |
+| 消息推送 / 版本 | ✅ |
+| 弹幕库 / 评论审核 / 留言审核 | ✅ |
+| 订单 / 提现审核 / 卡密（生成·停售·导出）/ 支付渠道 | ✅ |
+| 用户（详情：积分流水/订单/设备）/ 会员组 | ✅ |
+| 采集（选源·入队·历史）/ 采集源 / 定时任务 | ✅ |
+| 设置（12 组 100+ 键） | ✅ |
+
+## 四、需要你提供或拍板
+
+1. **易支付商户号**：`EPAY_PID` / `EPAY_KEY` / `EPAY_API`。
+   拿到后跑一次真实小额下单，确认回调落库、权益到账、`payment_log` 有 `accept` 记录。
+2. **Gitea Actions 开关**：`.gitea/workflows/ci.yml` 已就绪，但 `app.ini [actions] ENABLED=false`
+   是关闭状态。开启方式见 `deploy.md`；不开启则 CI 永远不跑。
+3. **广告 SSV 密钥**：`ad_ssv_secret` 在后台设置页填，广告平台侧回调地址填
+   `https://<域名>/icciu_api.php/v1.ad/ssv`。
+
+## 五、部署动作（按顺序）
+
+```bash
+# 1. 库
+mysql -uroot -p -e "CREATE DATABASE starveil DEFAULT CHARSET utf8mb4;"
+DB_DSN="..." go run ./cmd/migrate
+
+# 2. 配置（环境变量，见 deploy.md 第 2 节）
+#    至少要有 DB_DSN / ADMIN_PASSWORD / EPAY_* / REDIS_ADDR
+
+# 3. 发布
+DEPLOY_HOST=root@your.host DEPLOY_DIR=/srv/starveil ADMIN_PASSWORD='<口令>' ./scripts/deploy.sh
+
+# 4. 自检
+BASE=https://your.domain ADMIN_PASSWORD='<口令>' go run ./tools/smoke   # 25 项
+```
+
+## 六、回滚
+
+- 代码：`git revert <commit>` 后重跑 `scripts/deploy.sh`
+- 数据：迁移只增不改列名（除 0011 的 `danmaku` 重建），回滚代码不会让旧库报错；
+  如需回滚 0011，先 `mysqldump starveil danmaku` 备份再用旧结构重建
+
+## 七、上线后 24 小时要看的三件事
+
+1. `payment_log` 里有没有 `reject:*` —— 出现大量 reject 说明回调配置或商户密钥不对
+2. `collect_job` 的失败率 —— 定时采集是否在正常跑
+3. `admin_audit` 有没有异常登录 —— 后台口令是否泄露
