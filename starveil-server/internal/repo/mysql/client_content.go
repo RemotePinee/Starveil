@@ -156,16 +156,24 @@ func (r *AdminOpsRepo) ClientLives(ctx context.Context, groupID, limit int) ([]L
 }
 
 // MessageItem 是客户端消息。
+//
+// kind 在库里是整数（1 推送 / 2 公告），对外仍回 push/announce：
+// 老客户端按字符串选样式，传输层的语义不能跟着迁移变。
 type MessageItem struct {
-	ID        int    `json:"id"`
-	Title     string `json:"title"`
-	Content   string `json:"content"`
-	Kind      string `json:"kind"`
-	LinkType  string `json:"link_type"`
-	LinkID    int    `json:"link_id"`
-	LinkURL   string `json:"link_url"`
-	CreatedAt string `json:"created_at"`
-	Read      bool   `json:"read"`
+	ID          int    `json:"id"`
+	Kind        string `json:"kind"`
+	Template    string `json:"template"`
+	Title       string `json:"title"`
+	CTA         string `json:"cta"`
+	Content     string `json:"content"`
+	Icon        string `json:"icon"`
+	Badge       string `json:"badge"`
+	Cover       string `json:"cover"`
+	ActionType  string `json:"action_type"`
+	ActionValue string `json:"action_value"`
+	Force       bool   `json:"force"`
+	CreatedAt   string `json:"created_at"`
+	Read        bool   `json:"read"`
 }
 
 // ClientMessages 返回已发布消息（带当前账号已读状态）。
@@ -173,10 +181,11 @@ func (r *AdminOpsRepo) ClientMessages(ctx context.Context, accountID int64, limi
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT m.id, m.title, COALESCE(m.content,''), m.kind,
- m.link_type, m.link_id, m.link_url, m.created_at,
+	rows, err := r.db.db.QueryContext(ctx, `SELECT m.id, m.kind, m.template, m.title, COALESCE(m.cta,''),
+ COALESCE(m.content,''), COALESCE(m.icon,''), COALESCE(m.badge,''), COALESCE(m.cover,''),
+ COALESCE(m.action_type,'none'), COALESCE(m.action_value,''), m.forced, m.created_at,
  EXISTS(SELECT 1 FROM message_read r WHERE r.message_id = m.id AND r.account_id = ?)
-FROM message m WHERE m.published_at IS NOT NULL ORDER BY m.id DESC LIMIT ?`, accountID, limit)
+FROM message m WHERE m.published_at IS NOT NULL ORDER BY m.pinned DESC, m.id DESC LIMIT ?`, accountID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询消息失败: %w", err)
 	}
@@ -184,11 +193,18 @@ FROM message m WHERE m.published_at IS NOT NULL ORDER BY m.id DESC LIMIT ?`, acc
 
 	out := make([]MessageItem, 0, limit)
 	for rows.Next() {
-		var m MessageItem
-		var created interface{ Format(string) string }
-		if err := rows.Scan(&m.ID, &m.Title, &m.Content, &m.Kind, &m.LinkType, &m.LinkID,
-			&m.LinkURL, &created, &m.Read); err != nil {
+		var (
+			m       MessageItem
+			kind    int
+			created interface{ Format(string) string }
+		)
+		if err := rows.Scan(&m.ID, &kind, &m.Template, &m.Title, &m.CTA, &m.Content, &m.Icon,
+			&m.Badge, &m.Cover, &m.ActionType, &m.ActionValue, &m.Force, &created, &m.Read); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描消息失败: %w", err)
+		}
+		m.Kind = "announce"
+		if kind == 1 {
+			m.Kind = "push"
 		}
 		m.CreatedAt = created.Format("2006-01-02 15:04")
 		out = append(out, m)
@@ -206,27 +222,32 @@ func (r *AdminOpsRepo) MarkMessageRead(ctx context.Context, accountID int64, mes
 }
 
 // LatestVersion 返回指定平台的最新已发布版本。
+//
+// 对外字段是 code/name/sha256，库里仍是 build/version；旧键一并返回，
+// 避免还有读 version/build 的调用方在这一版断掉。
 func (r *AdminOpsRepo) LatestVersion(ctx context.Context, platform string) (map[string]any, error) {
 	var (
-		version   string
-		build     int
+		code      int
+		name      string
 		url       string
+		sha256    string
 		changelog string
 		force     bool
 	)
-	err := r.db.db.QueryRowContext(ctx, `SELECT version, build, url, COALESCE(changelog,''), `+"`force`"+`
+	err := r.db.db.QueryRowContext(ctx, `SELECT build, version, url, COALESCE(sha256,''), COALESCE(changelog,''), `+"`force`"+`
 FROM app_version WHERE platform = ? AND status = 'published' ORDER BY build DESC, id DESC LIMIT 1`, platform).
-		Scan(&version, &build, &url, &changelog, &force)
+		Scan(&code, &name, &url, &sha256, &changelog, &force)
 	if err != nil {
 		// 没有版本记录不是错误：客户端按"无更新"处理
 		return map[string]any{
-			"platform": platform, "version": "", "build": 0, "url": "",
-			"changelog": "", "force": false,
+			"code": 0, "name": "", "url": "", "sha256": "", "changelog": "", "force": false,
+			"platform": platform, "version": "", "build": 0,
 		}, nil
 	}
 	return map[string]any{
-		"platform": platform, "version": version, "build": build, "url": url,
+		"code": code, "name": name, "url": url, "sha256": sha256,
 		"changelog": changelog, "force": force,
+		"platform": platform, "version": name, "build": code,
 	}, nil
 }
 

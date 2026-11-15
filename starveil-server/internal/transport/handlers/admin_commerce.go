@@ -77,6 +77,21 @@ func (h *AdminCommerce) DeleteCard(w http.ResponseWriter, r *http.Request, id in
 	transport.OKMsg(w, "已删除", nil)
 }
 
+// VoidCard 作废未使用的卡密：{id}。
+func (h *AdminCommerce) VoidCard(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.VoidCard(r.Context(), in.ID); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已作废", nil)
+}
+
 // ListPayChannels 返回支付渠道。
 func (h *AdminCommerce) ListPayChannels(w http.ResponseWriter, r *http.Request) {
 	list, err := h.svc.PayChannels(r.Context())

@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -147,10 +149,35 @@ func (s *AdminOpsService) DeleteLive(ctx context.Context, id int) error {
 
 // ---- 消息 ----
 
-// validMessageKind 判断消息类型是否合法。
-func validMessageKind(k string) bool {
-	switch k {
-	case "notice", "push", "system":
+// validMessageKind 判断消息类型是否合法（1 推送 / 2 公告）。
+func validMessageKind(k int) bool {
+	return k == 1 || k == 2
+}
+
+// validMessageTemplate 判断弹窗模板：text 纯文字 / notice 公告 / update 更新 / card 整卡。
+func validMessageTemplate(t string) bool {
+	switch t {
+	case "text", "notice", "update", "card":
+		return true
+	default:
+		return false
+	}
+}
+
+// validMessageIcon 判断卡片图标 key；空串表示不带图标。
+func validMessageIcon(icon string) bool {
+	switch icon {
+	case "", "fire", "gift", "crown", "timer", "tool", "lantern", "star", "film", "notice", "gem":
+		return true
+	default:
+		return false
+	}
+}
+
+// validActionType 判断点击行为。
+func validActionType(a string) bool {
+	switch a {
+	case "none", "vod", "type", "url":
 		return true
 	default:
 		return false
@@ -171,11 +198,34 @@ func (s *AdminOpsService) SaveMessage(ctx context.Context, m mysql.MessageRow) (
 	if err := validateTitle(m.Title); err != nil {
 		return 0, err
 	}
-	if m.Kind == "" {
-		m.Kind = "notice"
+	if m.Kind == 0 {
+		// 缺省按公告：公告不要求用户做动作，误发的代价最小
+		m.Kind = 2
 	}
 	if !validMessageKind(m.Kind) {
-		return 0, fmt.Errorf("service: 非法消息类型 %q", m.Kind)
+		return 0, fmt.Errorf("service: 非法消息类型 %d", m.Kind)
+	}
+	if m.Template == "" {
+		m.Template = "text"
+	}
+	if !validMessageTemplate(m.Template) {
+		return 0, fmt.Errorf("service: 非法弹窗模板 %q", m.Template)
+	}
+	if !validMessageIcon(m.Icon) {
+		return 0, fmt.Errorf("service: 非法图标 %q", m.Icon)
+	}
+	if m.ActionType == "" {
+		m.ActionType = "none"
+	}
+	if !validActionType(m.ActionType) {
+		return 0, fmt.Errorf("service: 非法跳转类型 %q", m.ActionType)
+	}
+	if err := normalizeMessageAction(&m); err != nil {
+		return 0, err
+	}
+	// text 模板没有卡片垫底，正文就是唯一内容，空正文等于发出一条空白弹窗
+	if m.Template == "text" && strings.TrimSpace(m.Content) == "" {
+		return 0, fmt.Errorf("service: text 模板必须填写正文")
 	}
 	id, err := s.repo.SaveMessage(ctx, m)
 	if err != nil {
@@ -184,22 +234,31 @@ func (s *AdminOpsService) SaveMessage(ctx context.Context, m mysql.MessageRow) (
 	return id, nil
 }
 
+// normalizeMessageAction 收口 action_value：none 清空，vod/type 必须是正数 id，url 必须是 http(s)。
+func normalizeMessageAction(m *mysql.MessageRow) error {
+	m.ActionValue = strings.TrimSpace(m.ActionValue)
+	switch m.ActionType {
+	case "none":
+		m.ActionValue = ""
+	case "vod", "type":
+		id, err := strconv.Atoi(m.ActionValue)
+		if err != nil || id <= 0 {
+			return fmt.Errorf("service: %s 跳转值必须是正数 id", m.ActionType)
+		}
+	case "url":
+		if !isHTTPURL(m.ActionValue) {
+			return fmt.Errorf("service: url 跳转值必须以 http:// 或 https:// 开头")
+		}
+	}
+	return nil
+}
+
 // DeleteMessage 删除消息。
 func (s *AdminOpsService) DeleteMessage(ctx context.Context, id int) error {
 	if id <= 0 {
 		return fmt.Errorf("service: 非法的消息 id")
 	}
 	return s.repo.DeleteMessage(ctx, id)
-}
-
-// validPlatform 判断平台是否合法。
-func validPlatform(p string) bool {
-	switch p {
-	case "android", "ios":
-		return true
-	default:
-		return false
-	}
 }
 
 // ---- 版本 ----
@@ -215,17 +274,18 @@ func (s *AdminOpsService) Versions(ctx context.Context) ([]mysql.VersionRow, err
 
 // SaveVersion 校验并保存版本。
 func (s *AdminOpsService) SaveVersion(ctx context.Context, v mysql.VersionRow) (int, error) {
-	if !validPlatform(v.Platform) {
-		return 0, fmt.Errorf("service: 非法平台 %q", v.Platform)
+	if v.Code <= 0 {
+		return 0, fmt.Errorf("service: 版本号 code 必须是正整数")
 	}
-	if strings.TrimSpace(v.Version) == "" || v.Build <= 0 {
-		return 0, fmt.Errorf("service: 版本号与 build 必须填写")
+	if strings.TrimSpace(v.Name) == "" {
+		return 0, fmt.Errorf("service: 版本名不能为空")
 	}
-	if v.Gray < 0 || v.Gray > 100 {
-		return 0, fmt.Errorf("service: 灰度比例需在 0-100")
+	if !isHTTPSURL(v.URL) {
+		return 0, fmt.Errorf("service: 下载地址必须是 https 链接")
 	}
-	if err := validateStatus(v.Status); err != nil {
-		return 0, err
+	v.SHA256 = strings.ToLower(strings.TrimSpace(v.SHA256))
+	if !isSHA256Hex(v.SHA256) {
+		return 0, fmt.Errorf("service: sha256 必须是 64 位十六进制串")
 	}
 	id, err := s.repo.SaveVersion(ctx, v)
 	if err != nil {
@@ -240,6 +300,32 @@ func (s *AdminOpsService) DeleteVersion(ctx context.Context, id int) error {
 		return fmt.Errorf("service: 非法的版本 id")
 	}
 	return s.repo.DeleteVersion(ctx, id)
+}
+
+// isHTTPSURL 判断是否为带主机的 https 链接。
+func isHTTPSURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && u.Scheme == "https" && u.Host != ""
+}
+
+// isHTTPURL 判断是否为带主机的 http(s) 链接。
+// 消息跳转允许 http：运营落地页常有未上证书的，与安装包下载强制 https 不同。
+func isHTTPURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// isSHA256Hex 判断是否为 64 位十六进制串（sha256 的十六进制表示定长 64）。
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // 编译期断言。

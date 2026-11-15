@@ -1,4 +1,5 @@
 import type { Field as FieldDef } from '@/features/resources/schema';
+import { Select } from './Select';
 
 /** 表单字段：标签在上、控件统一高度，与表格页共用一套控件样式。 */
 export function FieldControl({
@@ -39,14 +40,13 @@ export function FieldControl({
     <label className="flex flex-col gap-1.5">
       <span className="text-xs text-fg3">{field.label}</span>
       {type === 'select' ? (
-        <select className="ctl" value={text} onChange={(e) => onChange(e.target.value)}>
-          <option value="">—</option>
-          {field.options?.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={text}
+          placeholder="—"
+          options={[{ value: '', label: '—' }, ...(field.options ?? [])]}
+          onChange={onChange}
+          ariaLabel={field.label}
+        />
       ) : type === 'textarea' ? (
         <textarea className="ctl" rows={3} value={text} onChange={(e) => onChange(e.target.value)} />
       ) : (

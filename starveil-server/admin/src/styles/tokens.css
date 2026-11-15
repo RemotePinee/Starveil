@@ -65,6 +65,13 @@
   --sf-duration: 150ms;
   --sf-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
+  /*
+   * 浮层阴影：背景一律去掉了边框，下拉/提示浮起来全靠阴影分层。
+   * 深色下用更黑更散的一档，浅色下用偏灰的一档，否则浅色里会糊成一团。
+   */
+  --sf-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --sf-shadow-phone: 0 28px 70px rgba(0, 0, 0, 0.5);
+
   /* 布局 */
   --sf-shell-pad: 14px;
   --sf-topbar-height: 30px;
@@ -72,6 +79,11 @@
   /* 编排预览：手机宽 322（拍板稿尺寸）、热度榜卡片 74 */
   --sf-preview-phone-width: 322px;
   --sf-hot-card-width: 74px;
+  /* 客户端卡片宽度：编辑精选 62、热度榜 66（按 322 宽手机换算） */
+  --sf-editorial-card-width: 62px;
+  --sf-rank-card-width: 66px;
+  /* 继续观看的宽卡：客户端 CONTINUE_CARD_WIDTH，16:10 */
+  --sf-continue-card-width: 92px;
 
   /* 运营页：控件高度、表格行高、侧栏宽度集中管理，避免各页各写一套 */
   --sf-control-height: 34px;
@@ -113,4 +125,8 @@
   /* 深色下 lime 本身够亮，success 直接复用它；按钮底色比 tile2 稍亮一档 */
   --sf-success: #cbf22b;
   --sf-btn: #26262a;
+
+  /* 深色背景更黑，浮层阴影要更重才看得出层次 */
+  --sf-shadow-pop: 0 12px 32px rgb(0 0 0 / 62%);
+  --sf-shadow-phone: 0 28px 70px rgb(0 0 0 / 58%);
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Select } from '@/components/ui/Select';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 
@@ -176,14 +177,16 @@ export function CollectPage() {
           <div className="flex flex-col gap-3 p-4">
             <label className="flex flex-col gap-1.5">
               <span className="text-xs text-fg3">选择采集源</span>
-              <select className="ctl" value={sourceID} onChange={(e) => setSourceID(e.target.value)}>
-                <option value="">手动填写地址</option>
-                {sources.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}（{s.api_url}）
-                  </option>
-                ))}
-              </select>
+              <Select
+                value={sourceID}
+                placeholder="手动填写地址"
+                options={[
+                  { value: '', label: '手动填写地址' },
+                  ...sources.map((s) => ({ value: String(s.id), label: `${s.name}（${s.api_url}）` })),
+                ]}
+                onChange={setSourceID}
+                ariaLabel="采集源"
+              />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs text-fg3">采集源地址</span>

@@ -50,28 +50,41 @@ type LiveRow struct {
 	Status  string `json:"status"`
 }
 
-// MessageRow 是站内消息。
+// MessageRow 是一条站内消息/公告，字段集与苹果CMS插件的推送页一致。
+//
+// Kind 是语义（1 推送 / 2 公告），Template 是弹窗样式，两者互不影响正文；
+// Forced/pinned 只影响客户端怎么弹、排在哪，不影响是否发布。
 type MessageRow struct {
-	ID       int    `json:"id"`
-	Title    string `json:"title"`
-	Content  string `json:"content"`
-	Kind     string `json:"kind"`
-	LinkType string `json:"link_type"`
-	LinkID   int    `json:"link_id"`
-	LinkURL  string `json:"link_url"`
+	ID          int    `json:"id"`
+	Kind        int    `json:"kind"`     // 1 推送 / 2 公告
+	Template    string `json:"template"` // text/notice/update/card
+	Title       string `json:"title"`
+	CTA         string `json:"cta"` // 主按钮文案，空=客户端按 Kind 取默认值
+	Content     string `json:"content"`
+	Icon        string `json:"icon"`
+	Badge       string `json:"badge"`
+	Cover       string `json:"cover"`
+	ActionType  string `json:"action_type"`  // none/vod/type/url
+	ActionValue string `json:"action_value"` // vod/type 是 id，url 是地址
+	Forced      bool   `json:"forced"`       // 强制弹出，关不掉
+	Pinned      bool   `json:"pinned"`       // 置顶
+	PublishedAt string `json:"published_at"`
+	CreatedAt   string `json:"created_at"`
 }
 
 // VersionRow 是版本下发配置。
+//
+// 库里沿用 version/build 两列，对后台/客户端暴露成 name/code：
+// 老列名在 SQL 里出现一次，语义只在 Go 侧定义，避免两套同义字段。
 type VersionRow struct {
 	ID        int    `json:"id"`
-	Platform  string `json:"platform"`
-	Version   string `json:"version"`
-	Build     int    `json:"build"`
+	Code      int    `json:"code"` // 版本号，对应 app_version.build
+	Name      string `json:"name"` // 版本名，对应 app_version.version
 	URL       string `json:"url"`
-	Changelog string `json:"changelog"`
+	SHA256    string `json:"sha256"`
 	Force     bool   `json:"force"`
-	Gray      int    `json:"gray"`
-	Status    string `json:"status"`
+	Changelog string `json:"changelog"`
+	CreatedAt string `json:"created_at"`
 }
 
 // ---- 专题 ----

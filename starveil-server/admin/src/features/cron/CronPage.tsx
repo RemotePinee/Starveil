@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
+import { Select } from '@/components/ui/Select';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 
@@ -172,17 +173,12 @@ export function CronPage() {
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs text-fg3">动作</span>
-              <select
-                className="ctl"
+              <Select
                 value={form.action}
-                onChange={(e) => setForm({ ...form, action: e.target.value })}
-              >
-                {ACTIONS.map((a) => (
-                  <option key={a.value} value={a.value}>
-                    {a.label}
-                  </option>
-                ))}
-              </select>
+                options={ACTIONS.map((a) => ({ value: a.value, label: a.label }))}
+                onChange={(v) => setForm({ ...form, action: v })}
+                ariaLabel="动作"
+              />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs text-fg3">cron 表达式（分 时 日 月 周）</span>

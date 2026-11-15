@@ -1,0 +1,286 @@
+/**
+ * 首页专区：左侧一行一个专区（行内可加片）+ 右侧编辑面板。
+ *
+ * 接口：GET home/blocks、POST home/blocks、DELETE home/blocks/{id}。
+ * 保存时带完整字段 + vod_ids：服务层按数组顺序重写 home_block_vod
+ * （顺序即客户端展示顺序），所以「加片」也是整块回写。
+ */
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Select } from '@/components/ui/Select';
+import { Toast } from '@/components/ui/Toast';
+import { ApiError, AuthError, api } from '@/lib/api';
+import { useAuthGuard } from '@/lib/auth-guard';
+
+type Block = {
+  id: number; title: string; subtitle: string; layout: string; slot: string;
+  category_id: number; sort: number; status: string; vod_ids: number[] | null;
+};
+
+/** 表单里的数字一律存字符串；vod_ids 存「逗号分隔」的原文，保存时再解析。 */
+type Form = {
+  id: number; title: string; subtitle: string; layout: string; slot: string;
+  category_id: string; sort: string; status: string; vod_ids: string;
+};
+
+const LAYOUTS = [{ value: 'row', label: '横排' }, { value: 'grid2', label: '两列' }, { value: 'grid3', label: '三列' }];
+const SLOTS = [
+  { value: 'home', label: '首页专区' }, { value: 'featured', label: '编辑精选' },
+  { value: 'hot', label: '热度榜' }, { value: 'guess', label: '猜你喜欢' },
+];
+const STATUSES = [{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }, { value: 'offline', label: '已下线' }];
+const STATUS_TEXT: Record<string, string> = { published: '已发布', draft: '草稿', offline: '已下线' };
+
+function intOf(raw: string): number {
+  const n = Number(raw.trim());
+  return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+/** 解析「1,2,3」：丢弃非法片段并按首次出现去重（顺序照填的来）。 */
+function parseIDs(raw: string): number[] {
+  const ids = raw.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0);
+  return [...new Set(ids)];
+}
+
+const BLANK: Form = {
+  id: 0, title: '', subtitle: '', layout: 'row', slot: 'home',
+  category_id: '0', sort: '0', status: 'published', vod_ids: '',
+};
+
+function toForm(b: Block): Form {
+  return {
+    id: b.id, title: b.title, subtitle: b.subtitle, layout: b.layout, slot: b.slot,
+    category_id: String(b.category_id), sort: String(b.sort), status: b.status,
+    vod_ids: (b.vod_ids ?? []).join(','),
+  };
+}
+
+export function BlocksPage() {
+  const [authed, setAuthed] = useState(true);
+  const [rows, setRows] = useState<Block[]>([]);
+  const [form, setForm] = useState<Form>(BLANK);
+  const [adds, setAdds] = useState<Record<number, string>>({});
+  const [confirmID, setConfirmID] = useState(0);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ list: Block[] }>('home/blocks');
+      setRows(res.list ?? []);
+      setAuthed(true);
+      setError('');
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(err instanceof ApiError ? err.message : '专区加载失败');
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+  useAuthGuard(authed);
+
+  function createNew() {
+    setForm(BLANK);
+    setConfirmID(0);
+    setError('');
+    setNotice('新增专区：填好标题后保存');
+  }
+
+  function pick(b: Block) {
+    setForm(toForm(b));
+    setConfirmID(0);
+    setError('');
+    setNotice(`正在编辑「${b.title}」`);
+  }
+
+  function edit<K extends keyof Form>(key: K, value: Form[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  async function save() {
+    if (!form.title.trim()) {
+      setError('标题不能为空');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.post<{ id: number }>('home/blocks', {
+        ...form,
+        title: form.title.trim(), subtitle: form.subtitle.trim(),
+        category_id: intOf(form.category_id), sort: intOf(form.sort), vod_ids: parseIDs(form.vod_ids),
+      });
+      setForm((prev) => ({ ...prev, id: res.id }));
+      setNotice('已保存');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    if (id <= 0) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.del(`home/blocks/${id}`);
+      if (form.id === id) setForm(BLANK);
+      setConfirmID(0);
+      setNotice('已删除');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '删除失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 行内加片：解析输入框，与已有 vod_ids 合并去重后整块回写。 */
+  async function addVods(b: Block) {
+    const extra = parseIDs(adds[b.id] ?? '');
+    if (extra.length === 0) {
+      setError('请填逗号分隔的 vod_id');
+      return;
+    }
+    const current = b.vod_ids ?? [];
+    const merged = [...new Set([...current, ...extra])];
+    if (merged.length === current.length) {
+      setNotice('这些影片已经在该专区里了');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await api.post<{ id: number }>('home/blocks', { ...b, vod_ids: merged });
+      setAdds((prev) => ({ ...prev, [b.id]: '' }));
+      setNotice(`「${b.title}」新增 ${merged.length - current.length} 部影片`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '加片失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="workbench with-side">
+      <section className="pane">
+        <div className="pane-head">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">专区 / blocks</b>
+            <h2 className="truncate text-sm font-semibold tracking-tight text-fg">首页专区</h2>
+          </div>
+          <span className="badge">{rows.length}</span>
+          <span className="flex-1" />
+          {error ? <span className="truncate text-mini text-tomato">{error}</span> : null}
+          <button type="button" className="btn btn-ghost" onClick={createNew}>新增</button>
+        </div>
+
+        <div className="pane-body">
+          <div className="flex flex-col gap-1 p-2">
+            {rows.map((b) => (
+              <div key={b.id} className={`rounded-control px-2.5 py-2 transition-colors hover:bg-tile2 ${
+                form.id === b.id ? 'bg-tile2' : ''}`}>
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-mini font-semibold text-fg">{b.title || '未命名专区'}</span>
+                    <span className="block truncate text-kicker text-fg3">{b.subtitle || '—'}</span>
+                  </span>
+                  <Chip text={b.layout} />
+                  <Chip text={b.slot} />
+                  <span className="shrink-0 font-mono text-kicker text-fg3">{(b.vod_ids ?? []).length} 片</span>
+                  <span className="shrink-0 font-mono text-kicker text-fg3">#{b.sort}</span>
+                  <StatusPill status={b.status} />
+                  <button type="button" className="row-act" onClick={() => pick(b)}>编辑</button>
+                  {confirmID === b.id
+                    ? <button type="button" className="row-act row-act-danger" disabled={busy} onClick={() => void remove(b.id)}>确认删除</button>
+                    : <button type="button" className="row-act row-act-danger" onClick={() => setConfirmID(b.id)}>删除</button>}
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <input className="ctl h-6 max-w-72" placeholder="加片：逗号分隔的 vod_ids" value={adds[b.id] ?? ''}
+                    onChange={(e) => setAdds((prev) => ({ ...prev, [b.id]: e.target.value }))} />
+                  <button type="button" className="row-act" disabled={busy} onClick={() => void addVods(b)}>加入</button>
+                </div>
+              </div>
+            ))}
+            {rows.length === 0 ? <p className="empty">还没有专区</p> : null}
+          </div>
+        </div>
+      </section>
+
+      <section className="pane">
+        <div className="pane-head">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">
+              {form.id > 0 ? `编辑 #${form.id}` : '新增专区'}
+            </b>
+            <h3 className="truncate text-sm font-semibold tracking-tight text-fg">{form.title || '未命名专区'}</h3>
+          </div>
+          <span className="flex-1" />
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
+            {busy ? '保存中…' : '保存'}
+          </button>
+        </div>
+
+        <div className="pane-body">
+          <div className="grid grid-cols-2 gap-3 p-4">
+            <Field label="标题"><input className="ctl" value={form.title} onChange={(e) => edit('title', e.target.value)} /></Field>
+            <Field label="副标题"><input className="ctl" value={form.subtitle} onChange={(e) => edit('subtitle', e.target.value)} /></Field>
+            <Field label="排版" hint="layout"><Select value={form.layout} options={LAYOUTS} onChange={(v) => edit('layout', v)} ariaLabel="排版" /></Field>
+            <Field label="卡片位" hint="slot"><Select value={form.slot} options={SLOTS} onChange={(v) => edit('slot', v)} ariaLabel="卡片位" /></Field>
+            <Field label="分类" hint="0 = 不限">
+              <input className="ctl" inputMode="numeric" value={form.category_id} onChange={(e) => edit('category_id', e.target.value)} />
+            </Field>
+            <Field label="排序" hint="小的在前">
+              <input className="ctl" inputMode="numeric" value={form.sort} onChange={(e) => edit('sort', e.target.value)} />
+            </Field>
+            <Field label="状态"><Select value={form.status} options={STATUSES} onChange={(v) => edit('status', v)} ariaLabel="状态" /></Field>
+            <Field label="影片 id" hint="逗号分隔">
+              <input className="ctl" value={form.vod_ids} onChange={(e) => edit('vod_ids', e.target.value)} />
+            </Field>
+          </div>
+        </div>
+
+        <div className="pane-foot">
+          <span className="text-kicker text-fg3">{parseIDs(form.vod_ids).length} 部影片</span>
+          <span className="flex-1" />
+          {form.id <= 0 ? <span className="text-kicker text-fg3">新增模式：保存后写入 home_block 表</span> : null}
+          {form.id > 0 && (confirmID === form.id
+            ? <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void remove(form.id)}>确认删除</button>
+            : <button type="button" className="row-act row-act-danger" onClick={() => setConfirmID(form.id)}>删除</button>)}
+        </div>
+      </section>
+
+      <Toast text={notice} />
+    </div>
+  );
+}
+
+function Chip({ text }: { text: string }) {
+  return <span className="shrink-0 rounded-chip bg-soft px-1.5 py-0.5 font-mono text-kicker text-fg2">{text}</span>;
+}
+
+/** 表单行：标签在上、控件统一高度，与其它后台页保持一套节奏。 */
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-mini text-fg3">
+        {label}
+        {hint ? <em className="ml-1 not-italic text-kicker text-fg3">{hint}</em> : null}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const tone = status === 'published' ? 'bg-soft text-success'
+    : status === 'offline' ? 'bg-soft text-tomato' : 'bg-tile2 text-fg3';
+  return (
+    <span className={`shrink-0 rounded-chip px-1.5 py-0.5 text-kicker font-semibold ${tone}`}>
+      {STATUS_TEXT[status] ?? '未知'}
+    </span>
+  );
+}

@@ -3,6 +3,9 @@ package mysql
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -109,22 +112,60 @@ func (r *AdminOpsRepo) AdminDeleteCard(ctx context.Context, id int64) error {
 	return nil
 }
 
-// PayChannelRow 是后台支付渠道行（密钥脱敏）。
-type PayChannelRow struct {
-	ID       int    `json:"id"`
-	Code     string `json:"code"`
-	Name     string `json:"name"`
-	Provider string `json:"provider"`
-	Sort     int    `json:"sort"`
-	Status   string `json:"status"`
+// AdminVoidCard 作废未使用的卡密。
+//
+// 作废用 status=disabled 而不是删除：卡号要留在库里可追溯，
+// 兑换端只认 status='unused'，置成 disabled 之后这张卡自然打不开。
+func (r *AdminOpsRepo) AdminVoidCard(ctx context.Context, id int64) error {
+	res, err := r.db.db.ExecContext(ctx,
+		"UPDATE card SET status = 'disabled' WHERE id = ? AND status = 'unused'", id)
+	if err != nil {
+		return fmt.Errorf("mysql: 作废卡密失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("mysql: 只能作废未使用的卡密")
+	}
+	return nil
 }
+
+// PayChannelRow 是后台支付渠道行（config.key 只回掩码）。
+type PayChannelRow struct {
+	ID       int              `json:"id"`
+	Code     string           `json:"code"`
+	Name     string           `json:"name"`
+	Provider string           `json:"provider"`
+	Driver   string           `json:"driver"`
+	Config   PayChannelConfig `json:"config"`
+	// HasKey 表示库里已有密钥，前端据此提示"留空沿用"，避免把掩码存回去。
+	HasKey bool   `json:"has_key"`
+	Sort   int    `json:"sort"`
+	Status string `json:"status"`
+}
+
+// PayChannelConfig 是 pay_channel.config 的固定结构。
+//
+// 苹果CMS 的易支付插件把网关参数放在渠道配置里，后台改完即生效；
+// driver 与行上的 driver 同义，多存一份是为了单看 config 也自洽。
+type PayChannelConfig struct {
+	Driver string `json:"driver"`
+	URL    string `json:"url"`
+	PID    string `json:"pid"`
+	Key    string `json:"key,omitempty"`
+	Type   string `json:"type"`
+}
+
+// payDriverEpay 是当前唯一实现的支付驱动。
+const payDriverEpay = "epay"
+
+// PayKeyMask 是密钥的回显占位：列表只回它，保存时原样回传表示"不改密钥"。
+const PayKeyMask = "******"
 
 // AdminListPayChannels 返回支付渠道。
 //
 //nolint:dupl // 与其它列表 scan 同形，抽泛型会让列映射更难核对
 func (r *AdminOpsRepo) AdminListPayChannels(ctx context.Context) ([]PayChannelRow, error) {
-	rows, err := r.db.db.QueryContext(ctx,
-		"SELECT id, code, name, provider, sort, status FROM pay_channel ORDER BY sort, id")
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, code, name, provider, driver, config, sort, status
+FROM pay_channel ORDER BY sort, id`)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询支付渠道失败: %w", err)
 	}
@@ -133,8 +174,15 @@ func (r *AdminOpsRepo) AdminListPayChannels(ctx context.Context) ([]PayChannelRo
 	out := make([]PayChannelRow, 0, 8)
 	for rows.Next() {
 		var p PayChannelRow
-		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.Provider, &p.Sort, &p.Status); err != nil {
+		var raw []byte
+		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.Provider, &p.Driver, &raw,
+			&p.Sort, &p.Status); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描支付渠道失败: %w", err)
+		}
+		p.Config = decodePayConfig(raw)
+		if p.Config.Key != "" {
+			p.Config.Key = PayKeyMask
+			p.HasKey = true
 		}
 		out = append(out, p)
 	}
@@ -147,21 +195,82 @@ func (r *AdminOpsRepo) AdminSavePayChannel(ctx context.Context, p PayChannelRow)
 	if code == "" {
 		return 0, fmt.Errorf("mysql: 渠道标识不能为空")
 	}
+	driver := strings.TrimSpace(p.Driver)
+	if driver == "" {
+		driver = payDriverEpay
+	}
+	provider := strings.TrimSpace(p.Provider)
+	if provider == "" {
+		provider = driver
+	}
+	cfg, err := r.payConfigForSave(ctx, p.ID, p.Config)
+	if err != nil {
+		return 0, err
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 序列化支付配置失败: %w", err)
+	}
 	if p.ID == 0 {
-		res, err := r.db.db.ExecContext(ctx, `INSERT INTO pay_channel (code, name, provider, sort, status)
- VALUES (?,?,?,?,?)`, code, p.Name, p.Provider, p.Sort, p.Status)
+		res, err := r.db.db.ExecContext(ctx, `INSERT INTO pay_channel
+ (code, name, provider, driver, config, sort, status) VALUES (?,?,?,?,?,?,?)`,
+			code, p.Name, provider, driver, raw, p.Sort, p.Status)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增支付渠道失败: %w", err)
 		}
 		id, _ := res.LastInsertId()
 		return int(id), nil
 	}
-	if _, err := r.db.db.ExecContext(ctx,
-		"UPDATE pay_channel SET code=?, name=?, provider=?, sort=?, status=? WHERE id=?",
-		code, p.Name, p.Provider, p.Sort, p.Status, p.ID); err != nil {
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE pay_channel SET code=?, name=?, provider=?,
+ driver=?, config=?, sort=?, status=? WHERE id=?`,
+		code, p.Name, provider, driver, raw, p.Sort, p.Status, p.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新支付渠道失败: %w", err)
 	}
 	return p.ID, nil
+}
+
+// payConfigForSave 归一化配置，并在"没填密钥"时沿用库里已存的那一份。
+//
+// 列表只回 PayKeyMask，编辑页把它原样交回来；这里必须拦住，
+// 否则保存一次就把真实密钥覆盖成掩码。
+func (r *AdminOpsRepo) payConfigForSave(ctx context.Context, id int, cfg PayChannelConfig) (PayChannelConfig, error) {
+	cfg.Driver = strings.TrimSpace(cfg.Driver)
+	cfg.URL = strings.TrimSpace(cfg.URL)
+	cfg.PID = strings.TrimSpace(cfg.PID)
+	cfg.Type = strings.TrimSpace(cfg.Type)
+	cfg.Key = strings.TrimSpace(cfg.Key)
+	if cfg.Driver == "" {
+		cfg.Driver = payDriverEpay
+	}
+	if cfg.Type == "" {
+		cfg.Type = "alipay"
+	}
+	if id == 0 || (cfg.Key != "" && cfg.Key != PayKeyMask) {
+		return cfg, nil
+	}
+	var raw []byte
+	err := r.db.db.QueryRowContext(ctx, "SELECT config FROM pay_channel WHERE id = ?", id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return cfg, nil // 更新时行可能刚被别处删掉，按"没有旧密钥"处理
+	}
+	if err != nil {
+		return cfg, fmt.Errorf("mysql: 读取支付配置失败: %w", err)
+	}
+	cfg.Key = decodePayConfig(raw).Key
+	return cfg, nil
+}
+
+// decodePayConfig 解析 config 列；解析不了就按空配置处理，
+// 不阻断列表——后台重新保存一次即可修好坏数据。
+func decodePayConfig(raw []byte) PayChannelConfig {
+	var cfg PayChannelConfig
+	if len(raw) == 0 {
+		return cfg
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return PayChannelConfig{}
+	}
+	return cfg
 }
 
 // AdminDeletePayChannel 删除支付渠道。

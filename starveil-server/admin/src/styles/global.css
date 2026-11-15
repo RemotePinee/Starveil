@@ -35,6 +35,7 @@
 
   --text-micro: var(--sf-text-micro);
   --text-mini: var(--sf-text-mini);
+  --text-kicker: var(--sf-text-kicker);
 
   --font-sans: var(--sf-font-sans);
   --font-mono: var(--sf-font-mono);
@@ -42,8 +43,14 @@
   /* 预览尺寸：手机宽度与热榜卡片宽度 */
   --spacing-phone: var(--sf-preview-phone-width);
   --spacing-hotcard: var(--sf-hot-card-width);
+  --spacing-editorialcard: var(--sf-editorial-card-width);
+  --spacing-rankcard: var(--sf-rank-card-width);
+  --spacing-continuecard: var(--sf-continue-card-width);
 
   --ease-sf: var(--sf-ease);
+  /* 浮层阴影：下拉、Toast、手机预览共用 */
+  --shadow-pop: var(--sf-shadow-pop);
+  --shadow-phone: var(--sf-shadow-phone);
 }
 
 @layer base {
@@ -204,10 +211,31 @@
     flex-shrink: 0;
   }
 
+  /*
+   * 滚动条占位固定：内容一变高就冒滚动条，会把整列往左推 6px，
+   * 展开一个底栏行就"抖"一下。stable 让滚动条位置始终预留。
+   */
+  .scroll-stable {
+    scrollbar-gutter: stable;
+  }
+
+  /*
+   * 预览里不要滚动条：手机是一块"屏幕"，露出系统的滚动条就不像手机了。
+   * 仍然可以滚（滚轮/触控板），只是不画滚动条。
+   */
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   .pane-body {
     min-height: 0;
     flex: 1;
     overflow: auto;
+    scrollbar-gutter: stable;
   }
 
   .pane-foot {

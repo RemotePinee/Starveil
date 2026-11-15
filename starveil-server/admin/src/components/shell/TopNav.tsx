@@ -19,13 +19,19 @@ const GROUPS: NavGroup[] = [
     label: '首页装修',
     items: [
       { to: '/home', label: '编排' },
-      { to: '/content', label: '片库' },
-      { to: '/categories', label: '分类' },
+      { to: '/home/banners', label: '轮播' },
+      { to: '/home/links', label: '快捷入口' },
+      { to: '/home/blocks', label: '专区' },
+      { to: '/home/featured', label: '编辑精选' },
+      { to: '/home/hot', label: '热度榜' },
+      { to: '/home/guess', label: '猜你喜欢' },
     ],
   },
   {
     label: '内容',
     items: [
+      { to: '/content', label: '片库' },
+      { to: '/categories', label: '分类' },
       { to: '/topics', label: '专题' },
       { to: '/live', label: '直播' },
       { to: '/livegroups', label: '直播分组' },

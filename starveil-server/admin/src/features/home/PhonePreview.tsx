@@ -1,16 +1,19 @@
 /**
- * 手机预览：严格按客户端首页结构渲染（轮播 → 各模块 → 底栏）。
+ * 手机预览：按客户端首页真实结构渲染，卡片比例与信息层级照抄 feature/home。
  *
- * 视觉参照 80c75fa7 的编排稿：手机 322px 宽、圆角 26px，
- * 顶部 logo + 搜索胶囊 + 筛选、分类 tabs、16:9 轮播（带圆点）、
- * 热度榜横排卡片（TOP 角标 + 片名 + 元信息）、猜你喜欢三列、
- * 底栏按 `bottom_tabs` 的顺序/图标/显隐渲染，关掉图标后只剩文字且字号放大。
+ * 从客户端源码取到的关键数值：
+ * - 轮播：整宽 16:9，标题压在左下、圆点在右下，图上有一层自下而上的渐变；
+ * - 编辑精选：横向滑动，卡片宽高比 0.72，**片名在图片下方**，不压在海报上；
+ * - 热度榜：横向滑动，海报 0.66，左上角名次角标，片名 + 元信息都在海报下方；
+ * - 专区：网格，`grid2` 两列、其它三列，海报 0.66 + 片名在下；
+ * - 猜你喜欢：三列海报网格，片名在下；
+ * - 快捷入口：每行 2 个 16:9 卡片，背景图 + 底部渐变 + 标题压在图上。
  */
 import { TabIcon } from './TabIcon';
 
 export type PreviewVod = { id: number; name: string; pic?: string };
 export type PreviewBanner = { id: number; title: string; pic: string };
-export type PreviewLink = { title: string };
+export type PreviewLink = { title: string; pic?: string };
 export type PreviewBlock = { id: number; title: string; layout: string; vods: PreviewVod[] };
 export type PreviewDock = { label: string; icon: string; visible: boolean };
 
@@ -19,17 +22,20 @@ export type PhonePreviewProps = {
   dockTabs: PreviewDock[];
   banners: PreviewBanner[];
   links: PreviewLink[];
-  featured: PreviewVod[];
+  featured: PreviewGroup;
   blocks: PreviewBlock[];
-  hot: PreviewVod[];
-  guess: PreviewVod[];
+  hot: PreviewGroup;
+  guess: PreviewGroup;
+  continueWatching: PreviewVod[];
   modules: string[];
 };
+
+/** 一个位置的标题 + 影片：标题来自后台配置（留空时用默认文案）。 */
+export type PreviewGroup = { title: string; vods: PreviewVod[] };
 
 const CATEGORIES = ['推荐', '短剧', '电影', '剧集', '动漫'];
 const TONES = 5;
 
-/** 模块顺序与中文名；与客户端 HomeModule 枚举一致。 */
 export const MODULE_LABELS: Record<string, string> = {
   banner: '轮播',
   featured: '编辑精选',
@@ -45,16 +51,14 @@ export const MODULE_LABELS: Record<string, string> = {
 export function PhonePreview(props: PhonePreviewProps) {
   return (
     <div className="flex h-full max-h-full items-stretch justify-center">
-      <div className="flex w-phone max-h-full flex-col overflow-hidden rounded-phone bg-canvas shadow-2xl">
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden px-2.5 pt-2">
+      {/* h-full 是必需的：高度由内容撑开时，里面的 flex-1 就没有上界，overflow 永远不触发滚动 */}
+      <div className="flex h-full w-phone max-h-full flex-col overflow-hidden rounded-phone bg-canvas shadow-phone">
+        <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pt-2">
           <TopBar />
-          <Tabs />
-
           {props.modules.map((m) => (
             <Section key={m} module={m} {...props} />
           ))}
         </div>
-
         <Dock icons={props.dockIcons} tabs={props.dockTabs} />
       </div>
     </div>
@@ -87,143 +91,197 @@ function TopBar() {
   );
 }
 
-function Tabs() {
-  return null;
-}
-
 function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
   switch (module) {
     case 'banner':
       return props.banners[0] ? <BannerHero banner={props.banners[0]} /> : null;
     case 'featured':
-      return props.featured.length > 0 ? <HotRow title="编辑精选" vods={props.featured} /> : null;
+      return props.featured.vods.length > 0 ? (
+        <ScrollRow title={props.featured.title} vods={props.featured.vods} card="editorial" />
+      ) : null;
     case 'links':
-      return props.links.length > 0 ? <Links links={props.links} /> : null;
+      return props.links.length > 0 ? <LinkGrid links={props.links} /> : null;
     case 'blocks':
       return (
         <>
           {props.blocks.map((b) => (
-            <HotRow key={b.id} title={b.title} vods={b.vods} meta />
+            <PosterGrid
+              key={b.id}
+              title={b.title}
+              vods={b.vods}
+              columns={b.layout === 'grid2' ? 2 : 3}
+            />
           ))}
         </>
       );
     case 'hot':
-      return props.hot.length > 0 ? <HotRow title="热度榜" vods={props.hot} ranked meta /> : null;
+      return props.hot.vods.length > 0 ? (
+        <ScrollRow title={props.hot.title} vods={props.hot.vods} card="rank" ranked />
+      ) : null;
     case 'guess':
-      return props.guess.length > 0 ? <Grid3 title="猜你喜欢" vods={props.guess} /> : null;
+      return props.guess.vods.length > 0 ? (
+        <PosterGrid title={props.guess.title} vods={props.guess.vods} columns={3} />
+      ) : null;
     case 'continue':
-      return props.hot.length > 0 ? <HotRow title="继续观看" vods={props.hot.slice(0, 3)} /> : null;
+      return props.continueWatching.length > 0 ? (
+        <ContinueRow vods={props.continueWatching} />
+      ) : null;
     case 'topic':
     case 'live':
-      return props.links.length > 0 ? (
-        <HotRow title={MODULE_LABELS[module] ?? module} vods={props.hot.slice(0, 3)} />
+      return props.hot.vods.length > 0 ? (
+        <ScrollRow title={MODULE_LABELS[module] ?? module} vods={props.hot.vods.slice(0, 3)} card="rank" />
       ) : null;
     default:
       return null;
   }
 }
 
+/** 16:9 整宽轮播：图 + 自下而上渐变，标题左下、圆点右下。 */
 function BannerHero({ banner }: { banner: PreviewBanner }) {
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-poster bg-tile2">
-      {banner.pic ? <img src={banner.pic} alt="" className="h-full w-full object-cover" /> : null}
-      <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/10 to-transparent" />
-      <div className="absolute inset-x-2 bottom-2 z-10">
-        <b className="block truncate text-micro font-bold text-white">{banner.title || '轮播'}</b>
-      </div>
-      <div className="absolute inset-x-0 bottom-1.5 z-10 flex justify-center gap-1">
+    <div className="relative aspect-video w-full overflow-hidden rounded-card bg-tile2">
+      <Cover src={banner.pic} id={banner.id} />
+      <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/15 to-transparent" />
+      <b className="absolute inset-x-2 bottom-2 z-10 truncate text-micro font-bold text-white">
+        {banner.title || '轮播'}
+      </b>
+      <div className="absolute inset-x-2 bottom-1 z-10 flex justify-end gap-1">
         {[0, 1, 2].map((i) => (
-          <i key={i} className={`h-0.5 rounded-pill ${i === 0 ? 'w-2.5 bg-white' : 'w-0.5 bg-white/50'}`} />
+          <i key={i} className={`h-0.5 rounded-pill ${i === 0 ? 'w-2.5 bg-white' : 'w-1 bg-white/50'}`} />
         ))}
       </div>
     </div>
   );
 }
 
-function Links({ links }: { links: PreviewLink[] }) {
+/** 快捷入口：每行 2 个 16:9 卡片，背景图 + 底部渐变 + 标题压在图上。 */
+function LinkGrid({ links }: { links: PreviewLink[] }) {
   return (
-    <div className="flex gap-1.5 overflow-hidden px-0.5">
-      {links.slice(0, 5).map((l) => (
-        <span key={l.title} className="truncate rounded-pill bg-tile px-2 py-1 text-kicker text-fg2">
-          {l.title}
-        </span>
-      ))}
+    <div className="flex flex-col gap-1.5">
+      {/* 客户端 HomeLinksRow 没有区块标题，直接是一行两列卡片 */}
+      <div className="grid grid-cols-2 gap-1.5">
+        {links.slice(0, 4).map((l, i) => (
+          <div
+            key={`${l.title}-${i}`}
+            className="relative aspect-video overflow-hidden rounded-card bg-tile2"
+          >
+            <Cover src={l.pic} id={i} />
+            <div className="absolute inset-0 bg-gradient-to-t from-ink/75 via-ink/10 to-transparent" />
+            <span className="absolute inset-x-1.5 bottom-1 z-10 truncate text-kicker font-semibold text-white">
+              {l.title}
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-/** 横排卡片：热度榜/精选/专区共用。带 ranked 时左上角 TOP 角标。 */
-function HotRow({ title, vods, ranked, meta }: { title: string; vods: PreviewVod[]; ranked?: boolean; meta?: boolean }) {
+/** 横向滑动行：编辑精选（0.72 卡片）/ 热度榜（0.66 海报 + 名次）。 */
+function ScrollRow({
+  title,
+  vods,
+  card,
+  ranked,
+}: {
+  title: string;
+  vods: PreviewVod[];
+  card: 'editorial' | 'rank';
+  ranked?: boolean;
+}) {
   return (
-    <section className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 px-0.5">
-        <b className="text-micro font-bold tracking-tight text-fg">{title}</b>
-      </div>
+    <div className="flex flex-col gap-1.5">
+      <SectionTitle title={title} />
       <div className="flex gap-1.5 overflow-hidden">
         {vods.slice(0, 4).map((v, i) => (
-          <div key={`${v.id}-${i}`} className="w-hotcard shrink-0">
+          <div key={`${v.id}-${i}`} className={card === 'editorial' ? 'w-editorialcard shrink-0' : 'w-rankcard shrink-0'}>
             <div
-              className="relative aspect-[3/4.2] overflow-hidden rounded-poster"
-              style={{ background: `var(--sf-poster-${(v.id % TONES) + 1})` }}
+              className={`relative overflow-hidden rounded-card bg-tile2 ${
+                card === 'editorial' ? 'aspect-[72/100]' : 'aspect-[66/100]'
+              }`}
             >
-              {v.pic ? (
-                <img
-                  src={v.pic}
-                  alt=""
-                  className="h-full w-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-              ) : null}
-              <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
+              <Cover src={v.pic} id={v.id} />
               {ranked ? (
                 <span className="absolute left-1 top-1 z-10 rounded-tiny bg-tomato px-1 text-kicker font-extrabold text-white">
                   {i + 1}
                 </span>
               ) : null}
-              <span className="absolute inset-x-1 bottom-1 z-10 truncate text-kicker font-semibold text-white">
-                {v.name}
-              </span>
             </div>
-            {meta ? <div className="mt-0.5 truncate font-mono text-kicker text-fg3">#{v.id}</div> : null}
+            <div className="mt-1 truncate text-kicker font-semibold text-fg">{v.name}</div>
+            {ranked ? <div className="truncate font-mono text-kicker text-fg3">#{v.id}</div> : null}
           </div>
         ))}
       </div>
-    </section>
+    </div>
   );
 }
 
-/** 三列网格：猜你喜欢。 */
-function Grid3({ title, vods }: { title: string; vods: PreviewVod[] }) {
+/** 海报网格：专区（2/3 列）与猜你喜欢（3 列），片名都在海报下方。 */
+function PosterGrid({ title, vods, columns }: { title: string; vods: PreviewVod[]; columns: number }) {
   return (
-    <section className="flex flex-col gap-1.5">
-      <b className="px-0.5 text-micro font-bold tracking-tight text-fg">{title}</b>
-      <div className="grid grid-cols-3 gap-1.5">
-        {vods.slice(0, 6).map((v, i) => (
-          <div key={`${v.id}-${i}`} className="relative aspect-[3/4.2] overflow-hidden rounded-poster">
-            <div
-              className="absolute inset-0"
-              style={{ background: `var(--sf-poster-${(v.id % TONES) + 1})` }}
-            />
-            {v.pic ? (
-              <img
-                src={v.pic}
-                alt=""
-                className="relative h-full w-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-            ) : null}
-            <div className="absolute inset-0 bg-gradient-to-t from-ink/70 via-transparent to-transparent" />
-            <span className="absolute inset-x-1 bottom-1 z-10 truncate text-kicker font-semibold text-white">
-              {v.name}
-            </span>
+    <div className="flex flex-col gap-1.5">
+      <SectionTitle title={title} />
+      <div className={`grid gap-1.5 ${columns === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+        {vods.slice(0, columns * 2).map((v, i) => (
+          <div key={`${v.id}-${i}`}>
+            <div className="relative aspect-[66/100] overflow-hidden rounded-card bg-tile2">
+              <Cover src={v.pic} id={v.id} />
+            </div>
+            <div className="mt-1 truncate text-kicker font-semibold text-fg">{v.name}</div>
           </div>
         ))}
       </div>
-    </section>
+    </div>
+  );
+}
+
+/**
+ * 继续观看：横滑宽卡（客户端 CONTINUE_RATIO=1.6），海报底部一条进度，
+ * 下面是片名和「看到第 N 集 · xx%」。后台拿不到真实进度，这里按示例进度画。
+ */
+function ContinueRow({ vods }: { vods: PreviewVod[] }) {
+  const percent = 42;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <SectionTitle title="继续观看" />
+      <div className="flex gap-1.5 overflow-hidden">
+        {vods.slice(0, 3).map((v, i) => (
+          <div key={`${v.id}-${i}`} className="w-continuecard shrink-0">
+            <div className="relative aspect-[16/10] overflow-hidden rounded-card bg-tile2">
+              <Cover src={v.pic} id={v.id} />
+              <div className="absolute inset-x-0 bottom-0 z-10 h-0.5 bg-white/20">
+                <div className="h-full bg-lime" style={{ width: `${percent}%` }} />
+              </div>
+            </div>
+            <div className="mt-1 truncate text-kicker font-semibold text-fg">{v.name}</div>
+            <div className="truncate font-mono text-kicker text-fg3">看到第 1 集 · {percent}%</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SectionTitle({ title }: { title: string }) {
+  return <b className="px-0.5 text-micro font-bold tracking-tight text-fg">{title}</b>;
+}
+
+/** 封面：有图用图，加载失败自动收回，露出令牌渐变兜底，避免出现裂图图标。 */
+function Cover({ src, id }: { src?: string; id: number }) {
+  return (
+    <>
+      <div className="absolute inset-0" style={{ background: `var(--sf-poster-${(id % TONES) + 1})` }} />
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          className="relative h-full w-full object-cover"
+          onError={(e) => {
+            e.currentTarget.style.display = 'none';
+          }}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -231,7 +289,7 @@ function Grid3({ title, vods }: { title: string; vods: PreviewVod[] }) {
 function Dock({ icons, tabs }: { icons: boolean; tabs: PreviewDock[] }) {
   const visible = tabs.filter((t) => t.visible);
   return (
-    <div className={`flex items-stretch bg-tile ${icons ? 'pt-2 pb-2' : 'py-1.5'} px-1`}>
+    <div className={`flex items-stretch bg-tile px-1 ${icons ? 'pb-2 pt-2' : 'py-1.5'}`}>
       {visible.map((t, i) => (
         <span
           key={`${t.label}-${i}`}

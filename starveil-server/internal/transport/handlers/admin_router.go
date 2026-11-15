@@ -395,6 +395,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
 		"cards":            {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
 		"cards/status":     {http.MethodPost: r.commerce.SetCardStatus},
+		"cards/void":       {http.MethodPost: r.commerce.VoidCard},
 		"cards/export":     {http.MethodGet: r.commerce.ExportCards},
 		"paychannels":      {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
 	}

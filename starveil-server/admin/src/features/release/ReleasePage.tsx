@@ -1,0 +1,360 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { DataTable } from '@/components/ui/DataTable';
+import { Toast } from '@/components/ui/Toast';
+import { ApiError, AuthError, api } from '@/lib/api';
+import { useAuthGuard } from '@/lib/auth-guard';
+
+/**
+ * 版本下发：一个表单配一条 Android 版本，客户端 v1.main/version 取最新一条。
+ *
+ * 字段与客户端 VersionDto 一一对应：code 比 BuildConfig.VERSION_CODE 大才提示，
+ * sha256 用于安装前校验，force 表示必须更新（弹窗关不掉）。
+ */
+type VersionRow = {
+  id: number;
+  code: number;
+  name: string;
+  url: string;
+  sha256: string;
+  force: boolean;
+  changelog: string;
+  created_at: string;
+};
+
+type VersionForm = {
+  id: number;
+  code: string;
+  name: string;
+  url: string;
+  sha256: string;
+  force: boolean;
+  changelog: string;
+};
+
+const EMPTY: VersionForm = {
+  id: 0,
+  code: '',
+  name: '',
+  url: '',
+  sha256: '',
+  force: false,
+  changelog: '',
+};
+
+function toForm(row: VersionRow): VersionForm {
+  return {
+    id: row.id,
+    code: String(row.code),
+    name: row.name,
+    url: row.url,
+    sha256: row.sha256,
+    force: Boolean(row.force),
+    changelog: row.changelog,
+  };
+}
+
+/** 更新说明按行存：一行一个改动点，客户端按行渲染，空行直接丢掉。 */
+function normalizeChangelog(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join('\n');
+}
+
+/** 版本下发页：表单 + 列表 + 删除。 */
+export function ReleasePage() {
+  const [authed, setAuthed] = useState(true);
+  const [rows, setRows] = useState<VersionRow[]>([]);
+  const [form, setForm] = useState<VersionForm>(EMPTY);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ list: VersionRow[] }>('versions');
+      setRows(res.list ?? []);
+      setAuthed(true);
+      setError('');
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(err instanceof ApiError ? err.message : '加载失败');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // 与服务端同一套规则，这里只是即时提示：https、64 位小写 hex、正整数版本号
+  const codeValue = Number(form.code);
+  const badCode = form.code.trim() === '' || !Number.isInteger(codeValue) || codeValue <= 0;
+  const badURL = !/^https:\/\/.+/i.test(form.url.trim());
+  const badSHA = !/^[0-9a-f]{64}$/.test(form.sha256.trim());
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.post('versions', {
+        id: form.id,
+        code: codeValue,
+        name: form.name.trim(),
+        url: form.url.trim(),
+        sha256: form.sha256.trim(),
+        force: form.force,
+        changelog: normalizeChangelog(form.changelog),
+      });
+      setNotice('已保存并发布');
+      setForm(EMPTY);
+      await load();
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(err instanceof ApiError ? err.message : '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: number) {
+    setNotice('');
+    try {
+      await api.del(`versions/${id}`);
+      if (form.id === id) setForm(EMPTY);
+      await load();
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(err instanceof ApiError ? err.message : '删除失败');
+    }
+  }
+
+  useAuthGuard(authed);
+
+  return (
+    <div className="workbench with-list">
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">版本下发</h2>
+          <span className="badge">{rows.length}</span>
+          {error ? <span className="text-mini text-tomato">{error}</span> : null}
+          <span className="flex-1" />
+          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
+            新增
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            刷新
+          </button>
+        </div>
+        <div className="pane-body">
+          <DataTable
+            idKey="id"
+            rows={rows as unknown as Record<string, unknown>[]}
+            columns={[
+              { key: 'code', label: '版本号', numeric: true, width: 'w-24' },
+              { key: 'name', label: '版本名', strong: true },
+              {
+                key: 'url',
+                label: '下载地址',
+                render: (row) => <span className="text-fg2">{shortURL(String(row.url))}</span>,
+              },
+              {
+                key: 'force',
+                label: '强制更新',
+                width: 'w-24',
+                render: (row) =>
+                  row.force ? (
+                    <span className="badge badge-warn">强制</span>
+                  ) : (
+                    <span className="badge">可选</span>
+                  ),
+              },
+              { key: 'created_at', label: '创建时间' },
+            ]}
+            actions={(row) => {
+              const v = row as unknown as VersionRow;
+              return (
+                <>
+                  <button
+                    type="button"
+                    className="rounded-chip px-2 py-1 text-mini text-fg2 hover:bg-tile2"
+                    onClick={() => setForm(toForm(v))}
+                  >
+                    编辑
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger ml-1 rounded-chip px-2 py-1 text-mini"
+                    disabled={busy}
+                    onClick={() => void remove(v.id)}
+                  >
+                    删除
+                  </button>
+                </>
+              );
+            }}
+          />
+        </div>
+        <div className="pane-foot">
+          <span className="text-micro text-fg3">
+            客户端 GET v1.main/version 会拿到 {'{code,name,url,sha256,force,changelog}'}，取最新一条已发布版本
+          </span>
+        </div>
+      </section>
+
+      <section className="pane">
+        <div className="pane-head">
+          <h3 className="text-sm font-semibold text-fg">
+            {form.id ? `编辑版本 #${form.id}` : '新增版本'}
+          </h3>
+          {form.force ? <span className="badge badge-warn">强制更新</span> : null}
+        </div>
+        <div className="pane-body">
+          <div className="grid grid-cols-2 gap-3 p-4">
+            <Field label="版本号 code" hint="正整数，与客户端 VERSION_CODE 比较；大才提示更新">
+              <input
+                className="ctl"
+                inputMode="numeric"
+                value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value })}
+              />
+              {form.code.trim() !== '' && badCode ? (
+                <span className="text-micro text-tomato">版本号必须是正整数</span>
+              ) : null}
+            </Field>
+            <Field label="版本名 name" hint="展示给用户看的版本，例如 1.4.0">
+              <input
+                className="ctl"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </Field>
+
+            <div className="col-span-2">
+              <Field label="下载地址 url" hint="必须是 https，客户端只接受 https 的安装包">
+                <input
+                  className="ctl"
+                  value={form.url}
+                  onChange={(e) => setForm({ ...form, url: e.target.value })}
+                />
+                {form.url.trim() !== '' && badURL ? (
+                  <span className="text-micro text-tomato">下载地址必须以 https:// 开头</span>
+                ) : null}
+              </Field>
+            </div>
+
+            <div className="col-span-2">
+              <Field
+                label="安装包 sha256"
+                hint="64 位小写十六进制，客户端下载完逐位校验；与服务端不一致就拒绝安装"
+              >
+                <input
+                  className="ctl font-mono text-mini"
+                  value={form.sha256}
+                  onChange={(e) => setForm({ ...form, sha256: e.target.value })}
+                />
+                {form.sha256.trim() !== '' ? (
+                  <span className={`text-micro ${badSHA ? 'text-tomato' : 'text-success'}`}>
+                    {badSHA
+                      ? `当前 ${form.sha256.trim().length} 位，需要 64 位小写 hex`
+                      : '格式正确'}
+                  </span>
+                ) : null}
+              </Field>
+            </div>
+
+            <div className="col-span-2">
+              <Field label="更新说明 changelog" hint="一行一条，客户端按行渲染；空行会被丢掉">
+                <textarea
+                  className="ctl"
+                  rows={6}
+                  value={form.changelog}
+                  onChange={(e) => setForm({ ...form, changelog: e.target.value })}
+                />
+              </Field>
+            </div>
+
+            <Toggle
+              label="强制更新（弹窗关不掉）"
+              on={form.force}
+              onChange={(v) => setForm({ ...form, force: v })}
+            />
+          </div>
+        </div>
+        <div className="pane-foot">
+          <span className="text-micro text-fg3">保存即发布，客户端下次启动检查时生效</span>
+          <span className="flex-1" />
+          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
+            清空
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy || form.name.trim() === '' || badCode || badURL || badSHA}
+            onClick={() => void save()}
+          >
+            {busy ? '保存中…' : '保存并发布'}
+          </button>
+        </div>
+      </section>
+
+      <Toast text={notice} />
+    </div>
+  );
+}
+
+/** shortURL 只留域名与结尾：整条 APK 地址很长，铺在表里会把版本名挤没。 */
+function shortURL(url: string): string {
+  const text = url.trim();
+  if (text === '') return '—';
+  return text.length > 48 ? `…${text.slice(-46)}` : text;
+}
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-mini text-fg3">{label}</span>
+      {children}
+      {hint ? <span className="text-micro text-fg3">{hint}</span> : null}
+    </label>
+  );
+}
+
+function Toggle({
+  label,
+  on,
+  onChange,
+}: {
+  label: string;
+  on: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="col-span-2 flex items-center justify-between">
+      <span className="text-mini text-fg3">{label}</span>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        onClick={() => onChange(!on)}
+        className={`h-5 w-9 shrink-0 rounded-pill transition-colors ${on ? 'bg-lime' : 'bg-tile2'}`}
+      >
+        <span
+          className={`block h-4 w-4 rounded-pill bg-canvas transition-transform ${
+            on ? 'translate-x-4' : 'translate-x-0.5'
+          }`}
+        />
+      </button>
+    </div>
+  );
+}

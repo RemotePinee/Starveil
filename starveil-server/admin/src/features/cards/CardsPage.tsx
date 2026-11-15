@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
+import { Select } from '@/components/ui/Select';
+import { Toast } from '@/components/ui/Toast';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { copyText } from '@/lib/clipboard';
 
 type Card = {
   id: number;
@@ -13,29 +16,48 @@ type Card = {
   card_points: number;
   status: string;
   sale_status: number;
+  used_by: number;
   created_at: string;
 };
 
+/**
+ * 生成表单只给两种卡面。金币在库里仍写 card_type=points：
+ * 兑换端（repo/mysql/commerce.go）只认 vip / points，写 gold 会被当成会员卡天数。
+ */
 const KINDS = [
-  { value: 'points', label: '积分卡' },
   { value: 'vip', label: '会员天数' },
-  { value: 'money', label: '充值金额' },
+  { value: 'gold', label: '金币' },
 ];
 
-/** 卡密：批量生成 + 列表 + 停售/删除。 */
+const TYPE_LABEL: Record<string, string> = {
+  vip: '会员天数',
+  points: '金币',
+  money: '充值金额',
+};
+
+const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'unused', label: '未使用' },
+  { key: 'used', label: '已使用' },
+  { key: 'disabled', label: '已作废' },
+];
+
+/** 卡密：批量生成 + 状态统计 + 列表（复制 / 作废）+ CSV 导出。 */
 export function CardsPage() {
   const [authed, setAuthed] = useState(true);
   const [rows, setRows] = useState<Card[]>([]);
+  const [filter, setFilter] = useState('all');
   const [count, setCount] = useState('10');
-  const [kind, setKind] = useState('points');
-  const [value, setValue] = useState('100');
+  const [kind, setKind] = useState('vip');
+  const [face, setFace] = useState('30');
+  const [voidID, setVoidID] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get<{ list: Card[] }>('cards?limit=100');
+      const res = await api.get<{ list: Card[] }>('cards?limit=200');
       setRows(res.list ?? []);
       setAuthed(true);
       setError('');
@@ -49,20 +71,42 @@ export function CardsPage() {
     void load();
   }, [load]);
 
+  useAuthGuard(authed);
+
+  const counts = useMemo(() => {
+    const base: Record<string, number> = { all: rows.length, unused: 0, used: 0, disabled: 0 };
+    for (const c of rows) base[c.status] = (base[c.status] ?? 0) + 1;
+    return base;
+  }, [rows]);
+
+  const shown = useMemo(
+    () => (filter === 'all' ? rows : rows.filter((c) => c.status === filter)),
+    [rows, filter],
+  );
+
   async function generate() {
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const n = Number(value) || 0;
+      const n = Number(count);
+      const value = Math.floor(Number(face));
+      if (!Number.isInteger(n) || n < 1 || n > 200) {
+        setError('数量需为 1-200 的整数');
+        return;
+      }
+      if (!Number.isInteger(value) || value <= 0) {
+        setError('面值需为大于 0 的整数');
+        return;
+      }
       await api.post('cards', {
-        count: Number(count) || 10,
-        card_type: kind,
-        card_value: kind === 'vip' ? n : 0,
-        card_points: kind === 'points' ? n : 0,
-        card_money: kind === 'money' ? n : 0,
+        count: n,
+        card_type: kind === 'vip' ? 'vip' : 'points',
+        card_value: value,
+        card_points: kind === 'vip' ? 0 : value,
+        card_money: 0,
       });
-      setNotice('已生成');
+      setNotice(`已生成 ${n} 张${kind === 'vip' ? '会员天数卡' : '金币卡'}`);
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '生成失败');
@@ -71,110 +115,192 @@ export function CardsPage() {
     }
   }
 
-  async function toggle(card: Card) {
-    await api.post('cards/status', { id: card.id, sale_status: card.sale_status === 1 ? 0 : 1 });
-    await load();
-  }
-
-  async function remove(id: number) {
+  // 作废两次点击：第一次只把按钮切换成"确认"，避免误点把卡号报废
+  async function voidCard(card: Card) {
+    if (voidID !== card.id) {
+      setVoidID(card.id);
+      setNotice('');
+      return;
+    }
+    setVoidID(0);
     try {
-      await api.del(`cards/${id}`);
+      await api.post('cards/void', { id: card.id });
+      setNotice(`已作废 ${card.card_no}`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(err instanceof ApiError ? err.message : '作废失败');
     }
   }
 
-  useAuthGuard(authed);
+  async function copyNo(card: Card) {
+    const ok = await copyText(card.card_no);
+    setNotice(ok ? `已复制卡号 ${card.card_no}` : '复制失败，请手动选择卡号');
+  }
 
   return (
-    <div className="workbench with-side">
-      <section className="pane">
-        <div className="pane-head">
-          <h2 className="text-sm font-semibold text-fg">卡密</h2>
-          <span className="badge">{rows.length}</span>
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
-          {notice ? <span className="text-xs text-success">{notice}</span> : null}
-          <span className="flex-1" />
-          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
-            刷新
-          </button>
-          <a className="btn btn-ghost" href="/admin/api/cards/export" download>
-            导出
-          </a>
-        </div>
-        <div className="pane-body">
-          <DataTable
-            idKey="id"
-            rows={rows as unknown as Record<string, unknown>[]}
-            columns={[
-              { key: 'card_no', label: '卡号', strong: true },
-              { key: 'card_pwd', label: '密码' },
-              { key: 'card_type', label: '类型' },
-              { key: 'card_points', label: '积分', numeric: true },
-              { key: 'card_money', label: '金额', numeric: true },
-              { key: 'status', label: '状态' },
-            ]}
-            actions={(row) => {
-              const card = row as unknown as Card;
-              return (
-                <>
-                  <button
-                    type="button"
-                    className="rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
-                    onClick={() => void toggle(card)}
-                  >
-                    {card.sale_status === 1 ? '停售' : '启用'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
-                    onClick={() => void remove(card.id)}
-                  >
-                    删除
-                  </button>
-                </>
-              );
-            }}
-          />
-        </div>
-      </section>
-
-      <section className="pane">
-        <div className="pane-head">
-          <h3 className="text-sm font-semibold text-fg">生成卡密</h3>
-        </div>
-        <div className="pane-body">
-          <div className="flex flex-col gap-3 p-4">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs text-fg3">数量</span>
-              <input className="ctl" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value)} />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs text-fg3">类型</span>
-              <select className="ctl" value={kind} onChange={(e) => setKind(e.target.value)}>
-                {KINDS.map((k) => (
-                  <option key={k.value} value={k.value}>
-                    {k.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs text-fg3">
-                {kind === 'vip' ? '天数' : kind === 'money' ? '金额（元）' : '积分'}
-              </span>
-              <input className="ctl" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} />
-            </label>
+    <>
+      <div className="workbench with-side">
+        <section className="pane">
+          <div className="pane-head">
+            <h2 className="text-sm font-semibold text-fg">卡密</h2>
+            <span className="badge">{rows.length}</span>
+            {error ? <span className="text-xs text-tomato">{error}</span> : null}
+            <span className="flex-1" />
+            <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+              刷新
+            </button>
+            <a className="btn btn-ghost" href="/admin/api/cards/export" download>
+              导出 CSV
+            </a>
           </div>
-        </div>
-        <div className="pane-foot">
-          <span className="flex-1" />
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void generate()}>
-            {busy ? '生成中…' : '生成'}
-          </button>
-        </div>
-      </section>
-    </div>
+
+          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+            {FILTERS.map((f) => {
+              const active = filter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  className={[
+                    'flex items-baseline gap-1.5 rounded-chip px-2.5 py-1 text-mini transition-colors',
+                    active ? 'bg-tile2 text-fg' : 'text-fg3 hover:bg-tile2 hover:text-fg2',
+                  ].join(' ')}
+                  onClick={() => setFilter(f.key)}
+                >
+                  <span className="text-sm font-semibold tabular-nums">{counts[f.key] ?? 0}</span>
+                  <span>{f.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pane-body">
+            <DataTable
+              idKey="id"
+              rows={shown as unknown as Record<string, unknown>[]}
+              columns={[
+                { key: 'card_no', label: '卡号', strong: true },
+                {
+                  key: 'card_type',
+                  label: '类型',
+                  width: 'w-24',
+                  render: (row) => TYPE_LABEL[String(row.card_type)] ?? String(row.card_type),
+                },
+                {
+                  key: 'card_value',
+                  label: '面值',
+                  numeric: true,
+                  width: 'w-20',
+                  render: (row) =>
+                    String(row.card_type) === 'vip'
+                      ? `${String(row.card_value)} 天`
+                      : String(row.card_value),
+                },
+                {
+                  key: 'status',
+                  label: '状态',
+                  width: 'w-24',
+                  render: (row) => statusBadge(String(row.status)),
+                },
+                {
+                  key: 'used_by',
+                  label: '使用人',
+                  width: 'w-20',
+                  render: (row) => (Number(row.used_by) > 0 ? `#${String(row.used_by)}` : '—'),
+                },
+                { key: 'created_at', label: '创建时间' },
+              ]}
+              actions={(row) => {
+                const card = row as unknown as Card;
+                const unused = card.status === 'unused';
+                return (
+                  <>
+                    <button type="button" className="row-act" onClick={() => void copyNo(card)}>
+                      复制
+                    </button>
+                    {unused ? (
+                      <button
+                        type="button"
+                        className="row-act row-act-danger ml-1"
+                        onClick={() => void voidCard(card)}
+                      >
+                        {voidID === card.id ? '确认' : '作废'}
+                      </button>
+                    ) : null}
+                  </>
+                );
+              }}
+            />
+          </div>
+        </section>
+
+        <section className="pane">
+          <div className="pane-head">
+            <h3 className="text-sm font-semibold text-fg">生成卡密</h3>
+            <span className="flex-1" />
+            <span className="text-mini text-fg3">单次 1-200 张</span>
+          </div>
+          <div className="pane-body">
+            <div className="flex flex-col gap-3 p-4">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs text-fg3">数量</span>
+                <input
+                  className="ctl"
+                  inputMode="numeric"
+                  value={count}
+                  onChange={(e) => setCount(e.target.value)}
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs text-fg3">类型</span>
+                <Select
+                  value={kind}
+                  options={KINDS}
+                  onChange={setKind}
+                  ariaLabel="卡密类型"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-xs text-fg3">
+                  {kind === 'vip' ? '会员天数' : '金币数量'}
+                </span>
+                <input
+                  className="ctl"
+                  inputMode="numeric"
+                  value={face}
+                  onChange={(e) => setFace(e.target.value)}
+                />
+              </label>
+              <p className="text-mini leading-relaxed text-fg3">
+                面值必须大于 0，生成后不可修改；卡号与口令由服务端随机分配。
+              </p>
+            </div>
+          </div>
+          <div className="pane-foot">
+            <span className="flex-1" />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => void generate()}
+            >
+              {busy ? '生成中…' : '生成'}
+            </button>
+          </div>
+        </section>
+      </div>
+      {notice ? <Toast text={notice} /> : null}
+    </>
   );
+}
+
+/** statusBadge 用固定宽度，状态文案长短不同也不会把列挤动。 */
+function statusBadge(status: string) {
+  if (status === 'unused') {
+    return <span className="badge badge-ok w-16 justify-center">未使用</span>;
+  }
+  if (status === 'disabled') {
+    return <span className="badge badge-warn w-16 justify-center">已作废</span>;
+  }
+  return <span className="badge w-16 justify-center">已使用</span>;
 }

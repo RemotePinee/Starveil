@@ -7,12 +7,16 @@ import (
 
 // 消息推送与版本下发：都带"发布"语义，但字段完全不同，故分两段实现。
 
-// ListMessages 返回全部消息。
+// ListMessages 返回全部消息（置顶在前）。
 //
 //nolint:dupl // 与其它列表 scan 同形，见 collect_admin.go 说明
 func (r *AdminOpsRepo) ListMessages(ctx context.Context) ([]MessageRow, error) {
-	rows, err := r.db.db.QueryContext(ctx,
-		"SELECT id, title, COALESCE(content,''), kind, link_type, link_id, link_url FROM message ORDER BY id DESC")
+	rows, err := r.db.db.QueryContext(ctx, "SELECT id, kind, template, title, COALESCE(cta,''), "+
+		"COALESCE(content,''), COALESCE(icon,''), COALESCE(badge,''), COALESCE(cover,''), "+
+		"COALESCE(action_type,'none'), COALESCE(action_value,''), `forced`, `pinned`, "+
+		"COALESCE(DATE_FORMAT(published_at,'%Y-%m-%d %H:%i'),''), "+
+		"COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
+		"FROM message ORDER BY pinned DESC, id DESC")
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询消息失败: %w", err)
 	}
@@ -21,7 +25,9 @@ func (r *AdminOpsRepo) ListMessages(ctx context.Context) ([]MessageRow, error) {
 	out := make([]MessageRow, 0, 16)
 	for rows.Next() {
 		var m MessageRow
-		if err := rows.Scan(&m.ID, &m.Title, &m.Content, &m.Kind, &m.LinkType, &m.LinkID, &m.LinkURL); err != nil {
+		if err := rows.Scan(&m.ID, &m.Kind, &m.Template, &m.Title, &m.CTA, &m.Content,
+			&m.Icon, &m.Badge, &m.Cover, &m.ActionType, &m.ActionValue,
+			&m.Forced, &m.Pinned, &m.PublishedAt, &m.CreatedAt); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描消息失败: %w", err)
 		}
 		out = append(out, m)
@@ -32,19 +38,22 @@ func (r *AdminOpsRepo) ListMessages(ctx context.Context) ([]MessageRow, error) {
 // SaveMessage 新增或更新消息；新消息立即发布（published_at 取当前时间）。
 func (r *AdminOpsRepo) SaveMessage(ctx context.Context, m MessageRow) (int, error) {
 	if m.ID == 0 {
-		res, err := r.db.db.ExecContext(ctx, `INSERT INTO message
- (title, content, kind, link_type, link_id, link_url, published_at)
- VALUES (?,?,?,?,?,?, CURRENT_TIMESTAMP(3))`,
-			m.Title, m.Content, m.Kind, m.LinkType, m.LinkID, m.LinkURL)
+		res, err := r.db.db.ExecContext(ctx, "INSERT INTO message "+
+			"(kind, template, title, cta, content, icon, badge, cover, action_type, action_value, `forced`, `pinned`, "+
+			"published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, CURRENT_TIMESTAMP(3))",
+			m.Kind, m.Template, m.Title, m.CTA, m.Content, m.Icon, m.Badge, m.Cover,
+			m.ActionType, m.ActionValue, m.Forced, m.Pinned)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增消息失败: %w", err)
 		}
 		id, _ := res.LastInsertId()
 		return int(id), nil
 	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE message SET
- title=?, content=?, kind=?, link_type=?, link_id=?, link_url=? WHERE id=?`,
-		m.Title, m.Content, m.Kind, m.LinkType, m.LinkID, m.LinkURL, m.ID); err != nil {
+	if _, err := r.db.db.ExecContext(ctx, "UPDATE message SET "+
+		"kind=?, template=?, title=?, cta=?, content=?, icon=?, badge=?, cover=?, "+
+		"action_type=?, action_value=?, `forced`=?, `pinned`=? WHERE id=?",
+		m.Kind, m.Template, m.Title, m.CTA, m.Content, m.Icon, m.Badge, m.Cover,
+		m.ActionType, m.ActionValue, m.Forced, m.Pinned, m.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新消息失败: %w", err)
 	}
 	return m.ID, nil
@@ -69,8 +78,9 @@ func (r *AdminOpsRepo) DeleteMessage(ctx context.Context, id int) error {
 
 // ListVersions 返回全部版本配置（新版本在前）。
 func (r *AdminOpsRepo) ListVersions(ctx context.Context) ([]VersionRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, "SELECT id, platform, version, build, url, "+
-		"COALESCE(changelog,''), `force`, `gray`, status FROM app_version ORDER BY build DESC, id DESC")
+	rows, err := r.db.db.QueryContext(ctx, "SELECT id, build, version, url, COALESCE(sha256,''), "+
+		"`force`, COALESCE(changelog,''), COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
+		"FROM app_version ORDER BY build DESC, id DESC")
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询版本失败: %w", err)
 	}
@@ -79,8 +89,8 @@ func (r *AdminOpsRepo) ListVersions(ctx context.Context) ([]VersionRow, error) {
 	out := make([]VersionRow, 0, 8)
 	for rows.Next() {
 		var v VersionRow
-		if err := rows.Scan(&v.ID, &v.Platform, &v.Version, &v.Build, &v.URL,
-			&v.Changelog, &v.Force, &v.Gray, &v.Status); err != nil {
+		if err := rows.Scan(&v.ID, &v.Code, &v.Name, &v.URL, &v.SHA256,
+			&v.Force, &v.Changelog, &v.CreatedAt); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描版本失败: %w", err)
 		}
 		out = append(out, v)
@@ -89,11 +99,15 @@ func (r *AdminOpsRepo) ListVersions(ctx context.Context) ([]VersionRow, error) {
 }
 
 // SaveVersion 新增或更新版本。
+//
+// 后台版本页只发 Android 客户端，platform 在插入时固定为 android；
+// 灰度与发布状态不在页面里配，新版本直接 100% 发布。
 func (r *AdminOpsRepo) SaveVersion(ctx context.Context, v VersionRow) (int, error) {
 	if v.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx, "INSERT INTO app_version "+
-			"(platform, version, build, url, changelog, `force`, `gray`, status) VALUES (?,?,?,?,?,?,?,?)",
-			v.Platform, v.Version, v.Build, v.URL, v.Changelog, v.Force, v.Gray, v.Status)
+			"(platform, version, build, url, sha256, changelog, `force`, `gray`, status) "+
+			"VALUES ('android',?,?,?,?,?,?,100,'published')",
+			v.Name, v.Code, v.URL, v.SHA256, v.Changelog, v.Force)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增版本失败: %w", err)
 		}
@@ -101,8 +115,8 @@ func (r *AdminOpsRepo) SaveVersion(ctx context.Context, v VersionRow) (int, erro
 		return int(id), nil
 	}
 	if _, err := r.db.db.ExecContext(ctx, "UPDATE app_version SET "+
-		"platform=?, version=?, build=?, url=?, changelog=?, `force`=?, `gray`=?, status=? WHERE id=?",
-		v.Platform, v.Version, v.Build, v.URL, v.Changelog, v.Force, v.Gray, v.Status, v.ID); err != nil {
+		"version=?, build=?, url=?, sha256=?, changelog=?, `force`=? WHERE id=?",
+		v.Name, v.Code, v.URL, v.SHA256, v.Changelog, v.Force, v.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新版本失败: %w", err)
 	}
 	return v.ID, nil

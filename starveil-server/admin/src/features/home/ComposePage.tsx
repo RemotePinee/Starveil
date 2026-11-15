@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { Select } from '@/components/ui/Select';
+import { Toast } from '@/components/ui/Toast';
 import { MODULE_LABELS, PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
 import { TAB_ICON_LABELS, TabIcon } from './TabIcon';
 
@@ -53,6 +55,9 @@ export function ComposePage() {
   const [notice, setNotice] = useState('');
   // 底栏哪一行处于展开编辑状态；默认全收起，列表才干净
   const [openDock, setOpenDock] = useState<string | null>(null);
+  // 拖拽排序：dragFrom 是被拖的行，dragOver 是当前悬停的目标行
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dragOver, setDragOver] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   useAuthGuard(authed);
@@ -94,6 +99,12 @@ export function ComposePage() {
   const preview = usePreviewVods(rows);
   const blocksOf = (slot: string) => rows.blocks.filter((b) => b.slot === slot && b.status === 'published');
 
+  /** group 取某个位置的专区，标题用后台配的 title（留空回落到默认文案）。 */
+  const group = (slot: string, fallback: string) => {
+    const block = blocksOf(slot)[0];
+    return { title: String(block?.title ?? '') || fallback, vods: block ? preview([block]) : [] };
+  };
+
   /** 保存三项配置；失败保留原状态并提示。 */
   async function save(next: { modules?: Module[]; dock?: DockTab[]; icons?: boolean }) {
     const m = next.modules ?? modules;
@@ -128,14 +139,12 @@ export function ComposePage() {
     void save({ modules: modules.map((m) => (m.key === key ? { ...m, on: !m.on } : m)) });
   };
 
-  const moveModule = (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= modules.length) return;
+  /** reorder 把 from 位置的行插到 to 位置（拖拽排序用）。 */
+  const reorder = (from: number, to: number) => {
     const next = [...modules];
-    const a = next[index]!;
-    const b = next[target]!;
-    next[index] = b;
-    next[target] = a;
+    const [row] = next.splice(from, 1);
+    if (!row) return;
+    next.splice(to, 0, row);
     void save({ modules: next });
   };
 
@@ -171,7 +180,7 @@ export function ComposePage() {
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)_300px] gap-3">
       {/* 左：模块与底栏 */}
-      <section className="flex min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3">
+      <section className="scroll-stable flex min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3">
         <div className="flex items-baseline gap-2 px-2 pb-2">
           <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">首页模块</b>
           <em className="ml-auto font-mono text-kicker not-italic text-fg3">{enabledModules.length}</em>
@@ -181,19 +190,32 @@ export function ComposePage() {
           {modules.map((m, i) => (
             <div
               key={m.key}
-              className={`group flex items-center gap-1.5 rounded-control px-1.5 py-1 transition-colors hover:bg-tile2 ${
+              draggable
+              onDragStart={(e) => {
+                setDragFrom(i);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(i);
+              }}
+              onDragEnd={() => {
+                setDragFrom(null);
+                setDragOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragFrom !== null && dragFrom !== i) reorder(dragFrom, i);
+                setDragFrom(null);
+                setDragOver(null);
+              }}
+              className={`group flex cursor-grab items-center gap-1.5 rounded-control px-1.5 py-1 transition-colors hover:bg-tile2 ${
                 current === m.key ? 'bg-tile2' : ''
-              } ${m.on ? '' : 'opacity-40'}`}
+              } ${m.on ? '' : 'opacity-40'} ${dragOver === i ? 'bg-tile' : ''}`}
             >
-              <button
-                type="button"
-                aria-label="上移"
-                onClick={() => moveModule(i, -1)}
-                className="row-act px-0.5 text-kicker"
-                disabled={i === 0}
-              >
-                ↑
-              </button>
+              <span aria-hidden className="w-3 text-center text-kicker text-fg3">
+                ⠿
+              </span>
               <span className="w-3.5 font-mono text-kicker text-fg3">{String(i + 1).padStart(2, '0')}</span>
               <button type="button" onClick={() => setCurrent(m.key)} className="min-w-0 flex-1 text-left">
                 <span className="truncate text-mini font-semibold text-fg">{MODULE_LABELS[m.key]}</span>
@@ -282,42 +304,37 @@ export function ComposePage() {
                       aria-label="按钮名称"
                     />
                   </label>
-                  <label className="flex items-center gap-2 text-kicker text-fg3">
+                  <div className="flex items-center gap-2 text-kicker text-fg3">
                     图标
-                    <select
+                    <Select
+                      className="flex-1"
                       value={t.icon}
-                      onChange={(e) => {
+                      ariaLabel="图标"
+                      options={ICONS.map((k) => ({
+                        value: k,
+                        label: TAB_ICON_LABELS[k as keyof typeof TAB_ICON_LABELS],
+                      }))}
+                      onChange={(v) => {
                         const next = [...dock];
-                        next[i] = { ...t, icon: e.target.value };
+                        next[i] = { ...t, icon: v };
                         void save({ dock: next });
                       }}
-                      className="ctl h-6 flex-1 text-mini"
-                    >
-                      {ICONS.map((k) => (
-                        <option key={k} value={k}>
-                          {TAB_ICON_LABELS[k as keyof typeof TAB_ICON_LABELS]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex items-center gap-2 text-kicker text-fg3">
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 text-kicker text-fg3">
                     去向
-                    <select
+                    <Select
+                      className="flex-1"
                       value={t.mode}
-                      onChange={(e) => {
+                      ariaLabel="去向"
+                      options={MODES.map((k) => ({ value: k, label: MODE_LABELS[k] ?? k }))}
+                      onChange={(v) => {
                         const next = [...dock];
-                        next[i] = { ...t, mode: e.target.value };
+                        next[i] = { ...t, mode: v };
                         void save({ dock: next });
                       }}
-                      className="ctl h-6 flex-1 text-mini"
-                    >
-                      {MODES.map((k) => (
-                        <option key={k} value={k}>
-                          {MODE_LABELS[k]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -325,8 +342,8 @@ export function ComposePage() {
         </div>
       </section>
 
-      {/* 中：客户端预览。放在 tile 面板里，手机的 canvas 才不会和页面 canvas 融在一起 */}
-      <section className="flex min-h-0 items-center justify-center rounded-tile bg-tile2 px-4 py-3">
+      {/* 中：客户端预览。直接坐在页面底上，靠投影分层，不要再套一大块背板 */}
+      <section className="flex min-h-0 items-center justify-center py-2">
         <PhonePreview
           dockIcons={dockIcons}
           dockTabs={dock.map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]}
@@ -335,15 +352,16 @@ export function ComposePage() {
             .filter((b) => b.status === 'published')
             .map((b) => ({ id: Number(b.id), title: String(b.title ?? ''), pic: String(b.pic ?? '') }))}
           links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
-          featured={preview(blocksOf('featured'))}
+          featured={group('featured', '编辑精选')}
           blocks={blocksOf('home').map((b) => ({
             id: Number(b.id),
             title: String(b.title ?? ''),
             layout: String(b.layout ?? 'row'),
             vods: preview([b]),
           }))}
-          hot={preview(blocksOf('hot'))}
-          guess={preview(blocksOf('guess'))}
+          hot={group('hot', '热度榜')}
+          guess={group('guess', '猜你喜欢')}
+          continueWatching={preview(blocksOf('continue'))}
         />
       </section>
 
@@ -365,7 +383,7 @@ export function ComposePage() {
           当前模块 · {MODULE_LABELS[current]}
         </div>
         {error ? <p className="rounded-control bg-tomato px-2 py-1 text-kicker text-ink">{error}</p> : null}
-        {notice ? <p className="px-0.5 text-kicker text-success">{notice}</p> : null}
+        {notice ? <Toast text={notice} /> : null}
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
           {results.length === 0 ? <p className="empty">搜一下片名，回车</p> : null}
           {results.map((v) => (

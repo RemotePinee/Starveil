@@ -29,7 +29,7 @@ type AdminHomeRepo interface {
 // validTargetType 是快捷入口允许的目标类型，与客户端跳转分支一一对应。
 func validTargetType(t string) bool {
 	switch t {
-	case "url", "vod", "topic", "live":
+	case "url", "vod", "topic", "live", "second":
 		return true
 	default:
 		return false
@@ -152,7 +152,7 @@ func (s *AdminHomeService) SaveLink(ctx context.Context, l mysql.LinkRow) (int, 
 	if l.TargetType == "url" && strings.TrimSpace(l.URL) == "" {
 		return 0, fmt.Errorf("service: 目标类型为 url 时必须填地址")
 	}
-	if l.TargetType != "url" && l.TargetID <= 0 {
+	if l.TargetType != "url" && l.TargetType != "second" && l.TargetID <= 0 {
 		return 0, fmt.Errorf("service: 目标类型 %q 必须填目标 id", l.TargetType)
 	}
 	id, err := s.repo.UpsertLink(ctx, l)
