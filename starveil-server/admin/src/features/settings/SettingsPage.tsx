@@ -11,19 +11,15 @@ import { SETTING_GROUPS, type SettingField } from './schema';
  * 会员体系关闭时要灰掉的键：套餐、会员组、付费墙、短剧自签、单集积分、签到/观看奖励。
  * 开关本身（member_enabled）不在集合里，否则关掉之后再也点不开。
  */
-const MEMBER_KEYS = new Set([
-  'vip_plans',
-  'user_levels',
-  'vip_group_id',
-  'paywall',
-  'shortplay_self_sign',
-  'shortplay_sign_key',
-  'episode_points',
-  'checkin_points',
-  'watch_reward',
-  'watch_reward_step',
-  'share_reward',
-]);
+/**
+ * 会员体系关闭时要灰掉的键：只有"会员本身"那三项。
+ *
+ * 付费墙与积分**不能跟着灰**：客户端 TrySeeCopy 写得很清楚，解锁有三种出口——
+ * 开通会员 / 积分兑换 / 看广告（core/model/TrySeeRules.kt:88）。
+ * 关掉会员只是少了一条出口，积分解锁、广告解锁照常工作，
+ * 所以 episode_points / sign_points / watch_points / paywall 等必须保持可编辑。
+ */
+const MEMBER_KEYS = new Set(['vip_plans', 'user_levels', 'vip_group_id']);
 
 type Row = { key: string; value: string };
 
