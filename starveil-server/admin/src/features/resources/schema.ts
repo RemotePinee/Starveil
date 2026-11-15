@@ -31,6 +31,11 @@ export type ResourceConfig = {
   exportPath?: string;
   /** 详情接口（GET，带 ?id=），配置后行内出现「详情」 */
   detailPath?: string;
+  /**
+   * 层级字段名（如 parent_id）。配置后列表按父子顺序排列，
+   * 子项缩进并在前面显示 └，父级列显示父级名称而不是 id。
+   */
+  treeKey?: string;
 };
 
 const STATUS: Field = {
@@ -297,6 +302,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     title: '分类',
     endpoint: 'categories',
     idKey: 'id',
+    treeKey: 'parent_id',
     columns: [
       { key: 'id', label: 'ID' },
       { key: 'name', label: '名称' },

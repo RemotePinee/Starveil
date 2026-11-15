@@ -231,9 +231,16 @@
     color: var(--sf-fg3);
   }
 
+  /*
+   * 焦点态：底色保持 tile2（原来改成 tile 会和面板同色，看起来"融进去了"），
+   * 改用一圈内描边标出焦点，形状不变、不影响布局。
+   */
   .ctl:focus {
-    /* 不用边框做焦点：底色提亮 + 全局 focus-visible 的外描边 */
-    background: var(--sf-tile);
+    box-shadow: inset 0 0 0 2px var(--sf-lime);
+  }
+
+  .ctl:focus::placeholder {
+    color: transparent;
   }
 
   textarea.ctl {
@@ -299,11 +306,8 @@
     font-size: 13px;
   }
 
-  /* 列宽固定：同一列内容变化（active → 停用）不会把右边的列推走。
-     只给需要稳定的列（状态、操作）声明宽度，其余列等分剩余空间。 */
-  .tbl-fixed {
-    table-layout: fixed;
-  }
+  /* 列宽按内容排：数值列自然收窄，表头与数值才对得上。
+     容易抖的列（状态/操作）用 min-width 兜住，内容变化时不再推动其它列。 */
 
   .tbl thead th {
     position: sticky;

@@ -31,14 +31,16 @@ export function DataTable<T extends Record<string, unknown>>({
   loading?: boolean;
   actions?: (row: T) => React.ReactNode;
 }) {
-  const hasFixed = columns.some((c) => c.width) || Boolean(actions);
   return (
     <div className="overflow-x-auto">
-      <table className={`tbl${hasFixed ? ' tbl-fixed' : ''}`}>
+      <table className="tbl">
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c.key} className={[c.numeric ? 'num' : '', c.width ?? ''].join(' ').trim() || undefined}>
+              <th
+                key={c.key}
+                className={[c.numeric ? 'num' : '', columnWidth(c)].join(' ').trim() || undefined}
+              >
                 {c.label}
               </th>
             ))}
@@ -65,7 +67,7 @@ export function DataTable<T extends Record<string, unknown>>({
                   <td
                     key={c.key}
                     className={
-                      [c.numeric ? 'num' : c.strong ? 'strong' : '', c.width ?? ''].join(' ').trim() || undefined
+                      [c.numeric ? 'num' : c.strong ? 'strong' : '', columnWidth(c)].join(' ').trim() || undefined
                     }
                   >
                     {c.render ? c.render(row) : format(row[c.key])}
@@ -85,4 +87,18 @@ function format(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
   if (typeof v === 'boolean') return v ? '是' : '否';
   return String(v);
+}
+
+/**
+ * columnWidth 决定列的固定宽度。
+ *
+ * 表格是 auto 布局并撑满容器，多出来的宽度会被平摊到"没有声明宽度"的列上，
+ * 所以 id / status 这类短列必须显式给宽度，否则会被拉得很宽、
+ * 右对齐的数字离表头很远，看起来像前面多了一列空白。
+ */
+function columnWidth<T extends Record<string, unknown>>(c: Column<T>): string {
+  if (c.width) return c.width;
+  if (c.key === 'id') return 'w-16';
+  if (c.key === 'status') return 'w-28';
+  return '';
 }

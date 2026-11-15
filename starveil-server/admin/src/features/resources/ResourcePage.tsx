@@ -7,6 +7,9 @@ import { RESOURCES, type ResourceConfig } from './schema';
 
 type Row = Record<string, unknown>;
 
+/** 新建时的空表单；"加子类"会在此基础上带上 parent_id。 */
+const EMPTY_FORM: Row = {};
+
 /** 通用资源页：左侧表格 + 右侧编辑面板，全部走真接口。 */
 export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   const cfg = RESOURCES[name] as ResourceConfig;
@@ -88,6 +91,10 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
 
   useAuthGuard(authed);
 
+  // 层级列表：父在前、子紧随其后并标注深度（分类树）
+  const ordered = useTree(rows, cfg.treeKey);
+  const nameByID = new Map(ordered.map((n) => [String(n.row[cfg.idKey]), String(n.row.name ?? '')]));
+
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
@@ -119,14 +126,28 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
         <div className="pane-body">
           <DataTable
             idKey={cfg.idKey}
-            rows={rows}
+            rows={ordered.map((n) => ({ ...n.row, __depth: n.depth })) as Record<string, unknown>[]}
             loading={loading}
-            columns={cfg.columns.map((c) => ({
-              key: c.key,
-              label: c.label,
-              numeric: isNumericColumn(c.key),
-              strong: isStrongColumn(c.key),
-            }))}
+            columns={cfg.columns.map((c) => {
+              const base = {
+                key: c.key,
+                label: c.label,
+                numeric: isNumericColumn(c.key),
+                strong: isStrongColumn(c.key),
+              };
+              // 只有真正需要自定义渲染的列才挂 render：
+              // 挂了 render 却返回 undefined 会把默认格式化短路掉，单元格变空白。
+              if (cfg.treeKey && c.key === 'name') {
+                return { ...base, render: (row: Record<string, unknown>) => renderTreeName(row) };
+              }
+              if (cfg.treeKey && c.key === cfg.treeKey) {
+                return {
+                  ...base,
+                  render: (row: Record<string, unknown>) => nameByID.get(String(row[c.key])) ?? '—',
+                };
+              }
+              return base;
+            })}
             actions={(row) => (
               <>
                 {cfg.detailPath ? (
@@ -140,6 +161,15 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                 ) : null}
                 {editable ? (
                   <>
+                    {cfg.treeKey && Number(row.__depth ?? 0) === 0 ? (
+                      <button
+                        type="button"
+                        className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
+                        onClick={() => setForm({ ...EMPTY_FORM, [cfg.treeKey as string]: row[cfg.idKey] })}
+                      >
+                        加子类
+                      </button>
+                    ) : null}
                       <button
                         type="button"
                         className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
@@ -237,6 +267,54 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
         </section>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * useTree 把扁平列表排成"父 → 子"的顺序，并记下每行的层级深度。
+ *
+ * 只看一层父子（分类树实际就两级：顶级 + 子分类）。找不到父级的行当顶级处理，
+ * 避免脏数据让整棵树消失。
+ */
+function useTree(rows: Row[], treeKey?: string): { row: Row; depth: number }[] {
+  if (!treeKey) return rows.map((row) => ({ row, depth: 0 }));
+
+  const byParent = new Map<string, Row[]>();
+  for (const row of rows) {
+    const parent = String(row[treeKey] ?? 0);
+    const list = byParent.get(parent) ?? [];
+    list.push(row);
+    byParent.set(parent, list);
+  }
+
+  const known = new Set(rows.map((r) => String(r.id ?? r[treeKey])));
+  const out: { row: Row; depth: number }[] = [];
+
+  const roots = rows.filter((r) => {
+    const parent = String(r[treeKey] ?? 0);
+    return parent === '0' || parent === '' || !known.has(parent);
+  });
+  for (const root of roots) {
+    out.push({ row: root, depth: 0 });
+    for (const child of byParent.get(String(root.id)) ?? []) {
+      out.push({ row: child, depth: 1 });
+    }
+  }
+  return out;
+}
+
+/** renderTreeName 名称列：子分类缩进并加一个 └ 前缀。 */
+function renderTreeName(row: Row) {
+  const depth = Number(row.__depth ?? 0);
+  const name = String(row.name ?? '');
+  if (depth === 0) return name;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span aria-hidden className="text-fg3">
+        └
+      </span>
+      <span className="pl-1">{name}</span>
+    </span>
   );
 }
 
