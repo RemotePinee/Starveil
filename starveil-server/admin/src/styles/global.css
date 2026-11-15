@@ -385,6 +385,39 @@
     font-size: 13px;
   }
 
+  /*
+   * 表头/表体拆成两张表：表体自己滚，滚动条从表头下方开始，
+   * 不再压在表头那一行上。列宽由 JS 测量表头后写给表体 colgroup。
+   */
+  .tbl-split {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .tbl-head {
+    flex: 0 0 auto;
+    overflow: hidden;
+  }
+
+  .tbl-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .tbl-fixed {
+    table-layout: fixed;
+  }
+
+  /* 页面里放了拆表时，外层 pane-body 不再滚动，交给表体自己滚 */
+  .pane-body:has(.tbl-split) {
+    display: flex;
+    overflow: hidden;
+    padding: 0;
+  }
+
   /* 列宽按内容排：数值列自然收窄，表头与数值才对得上。
      容易抖的列（状态/操作）用 min-width 兜住，内容变化时不再推动其它列。 */
 
