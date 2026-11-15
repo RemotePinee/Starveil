@@ -216,3 +216,65 @@ func (r *AdminOpsRepo) TrySee(ctx context.Context, vodID int) (int, bool, error)
 	}
 	return seconds, seconds > 0, nil
 }
+
+// DanmakuRow 是 CMS 弹幕接口的一行（字段名与 mac_danmaku 一致）。
+type DanmakuRow struct {
+	ID       int     `json:"danmaku_id"`
+	Time     float64 `json:"danmaku_time"`
+	Type     int     `json:"danmaku_type"`
+	Color    string  `json:"danmaku_color"`
+	Text     string  `json:"danmaku_text"`
+	UserName string  `json:"user_name"`
+	SendTime int64   `json:"danmaku_send_time"`
+}
+
+// ListDanmakuBySource 按影片/线路/集取弹幕（CMS 接口用）。
+func (r *AdminOpsRepo) ListDanmakuBySource(
+	ctx context.Context, vodID, sid, nid, limit int,
+) ([]DanmakuRow, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT danmaku_id, danmaku_time, danmaku_type,
+ COALESCE(danmaku_color,'#FFFFFF'), danmaku_text, user_name, danmaku_send_time
+FROM danmaku WHERE vod_id = ? AND vod_sid = ? AND vod_nid = ? AND danmaku_status = 1
+ORDER BY danmaku_time LIMIT ?`, vodID, sid, nid, limit)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询弹幕失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]DanmakuRow, 0, limit)
+	for rows.Next() {
+		var d DanmakuRow
+		if err := rows.Scan(&d.ID, &d.Time, &d.Type, &d.Color, &d.Text, &d.UserName, &d.SendTime); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描弹幕失败: %w", err)
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// DanmakuInsert 是 CMS 发送弹幕的参数。
+type DanmakuInsert struct {
+	VodID  int
+	VodSid int
+	VodNid int
+	Time   float64
+	Type   int
+	Color  string
+	Text   string
+}
+
+// AddDanmakuFull 按 CMS 字段写弹幕。
+func (r *AdminOpsRepo) AddDanmakuFull(ctx context.Context, in DanmakuInsert) error {
+	color := in.Color
+	if len(color) != 7 || color[0] != '#' {
+		color = "#FFFFFF"
+	}
+	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO danmaku
+ (vod_id, vod_sid, vod_nid, user_id, danmaku_time, danmaku_type, danmaku_color, danmaku_text,
+  danmaku_send_time, danmaku_status)
+ VALUES (?,?,?, 0, ?,?,?,?, ?, 1)`,
+		in.VodID, in.VodSid, in.VodNid, in.Time, in.Type, color, in.Text, time.Now().Unix()); err != nil {
+		return fmt.Errorf("mysql: 写弹幕失败: %w", err)
+	}
+	return nil
+}

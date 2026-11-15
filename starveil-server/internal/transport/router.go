@@ -18,7 +18,8 @@ const AdminPrefix = "/admin/api/"
 //
 // adminHandler 为空表示未配置后台口令，此时 /admin/api/ 整块不挂载——
 // 宁可 404，也不要留一个"能进但没数据"的后台。
-func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness, adminHandler http.Handler) *http.ServeMux {
+func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness, adminHandler http.Handler,
+	cms http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	if adminHandler != nil {
@@ -46,6 +47,11 @@ func NewRouter(logger *slog.Logger, dispatcher *Dispatcher, ready Readiness, adm
 	if dispatcher != nil {
 		// 前缀必须与客户端写死的入口一致，见 APIPrefix。
 		mux.Handle(APIPrefix, dispatcher)
+
+		// 苹果CMS 内置弹幕接口：客户端走 /api.php/danmaku/*，成功码是 code==1
+		if cms != nil {
+			mux.Handle("/api.php/", cms)
+		}
 
 		// 用户上传（头像等）走静态目录；目录不存在时由服务端在首次上传时创建
 		uploads := http.FileServer(http.Dir("data/uploads"))

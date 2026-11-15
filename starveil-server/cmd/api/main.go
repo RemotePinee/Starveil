@@ -138,8 +138,13 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *coll
 		adminHandler = h
 	}
 
+	var cmsDanmaku http.Handler
+	if db != nil {
+		cmsDanmaku = handlers.NewCmsDanmaku(mysql.NewAdminOpsRepo(db))
+	}
+
 	handler := transport.Chain(
-		transport.NewRouter(logger, dispatcher, ready, adminHandler),
+		transport.NewRouter(logger, dispatcher, ready, adminHandler, cmsDanmaku),
 		transport.RequestID,
 		transport.AccessLog(logger),
 		transport.Recover(logger),
