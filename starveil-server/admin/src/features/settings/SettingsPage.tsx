@@ -108,6 +108,9 @@ export function SettingsPage() {
   const adPlatform = dirty.ad_platform ?? values.ad_platform ?? 'noop';
   const tradplusOff = adPlatform !== 'tradplus';
 
+  /** depVal 取当前生效值（含未保存的改动），给依赖判断用。 */
+  const depVal = (key: string) => dirty[key] ?? values[key] ?? '';
+
   // 分组左导航的选中态：跟随右侧滚动位置，不只是点击那一下
   const [active, setActive] = useState(SETTING_GROUPS[0]?.title ?? '');
   useEffect(() => {
@@ -199,7 +202,8 @@ export function SettingsPage() {
                             disabled={
                               (memberOff && MEMBER_KEYS.has(field.key)) ||
                               (paywallOff && PAYWALL_KEYS.has(field.key)) ||
-                              (tradplusOff && field.key.startsWith('tradplus_'))
+                              (tradplusOff && field.key.startsWith('tradplus_')) ||
+                              depDisabled(field.key, depVal)
                             }
                             onChange={(v) => setValue(field, v)}
                           />
@@ -243,7 +247,9 @@ function Field({
   const type = field.type ?? 'text';
 
   return (
-    <label
+    /* 用 div 不用 label：label 包住整个控件后，点行内任意位置都会激活开关/聚焦输入，
+       运营误触率很高。这里只有控件本身可交互。 */
+    <div
       className={`flex items-center gap-3 text-xs text-fg3 ${
         disabled ? 'pointer-events-none opacity-40' : ''
       }`}
@@ -302,7 +308,7 @@ function Field({
           className="h-(--sf-control-height) min-w-0 flex-1 rounded-control bg-tile2 px-2 text-sm text-fg outline-none"
         />
       )}
-    </label>
+    </div>
   );
 }
 
@@ -320,6 +326,34 @@ function Field({
  */
 function tooltipOf(field: SettingField): string {
   return field.hint ?? '';
+}
+
+/**
+ * depDisabled 判断某个字段是否该跟着它的"总开关"一起灰掉。
+ *
+ * 规则都来自实际行为：主开关关着时，下面这些值填了也不生效，
+ * 留着可编辑只会让人以为改坏了。
+ */
+function depDisabled(key: string, val: (key: string) => string): boolean {
+  // CDN 关：签名模式/域名/密钥/失效序号都不参与下发
+  if (key.startsWith('cdn_') && key !== 'cdn_enabled' && val('cdn_enabled') !== '1') return true;
+  // 设备恢复关：盐留着也没用
+  if (key === 'device_recovery_salt' && val('device_recovery') !== '1') return true;
+  // 注册不需要短信验证：短信网关、有效期、每日上限都不参与
+  if (
+    (key === 'sms_http_url' || key === 'sms_ttl_seconds' || key === 'sms_daily_limit') &&
+    val('register_require_sms') !== '1'
+  ) {
+    return true;
+  }
+  // 广告平台选 noop：SDK 相关的 SSV 密钥、启动页 HTML、SDK AppID 都不用
+  if (
+    (key === 'ad_ssv_secret' || key === 'ad_startup_html' || key === 'ad_sdk_appid') &&
+    val('ad_platform') !== 'tradplus'
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** sectionsOf 按 section 把字段分组，保持出现顺序；没有 section 的归到空标题组。 */

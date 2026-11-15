@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
+import { ImageField } from '@/features/settings/ImageField';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 
@@ -253,7 +254,8 @@ export function PushPage() {
           {form.forced ? <span className="badge badge-warn">强制弹出</span> : null}
         </div>
         <div className="pane-body">
-          <div className="grid grid-cols-2 gap-3 p-4">
+          {/* 编辑区不铺满：字段本来就少，拉太宽会让两列拉得很散，右侧留白更难看 */}
+          <div className="grid max-w-4xl grid-cols-2 gap-3 p-4">
             <Field label="类型">
               <Select
                 value={form.kind}
@@ -302,15 +304,21 @@ export function PushPage() {
               />
             </Field>
 
-            <div className="col-span-2">
-              <Field label="封面 cover" hint="卡片模板的背景图，需要完整 URL；留空退回纯文字排版">
-                <input
-                  className="ctl"
-                  value={form.cover}
-                  onChange={(e) => setForm({ ...form, cover: e.target.value })}
-                />
-              </Field>
-            </div>
+            {/*
+              * 封面只有「卡片模板」用得上：text/notice/update 客户端画的是
+              * 纯文字弹窗，填了也不显示，所以跟着模板出现。
+              */}
+            {form.template === 'card' ? (
+              <div className="col-span-2">
+                <Field label="封面 cover" hint="卡片模板的背景图；留空退回纯文字排版">
+                  <ImageField
+                    value={form.cover}
+                    onChange={(v) => setForm({ ...form, cover: v })}
+                    ariaLabel="封面"
+                  />
+                </Field>
+              </div>
+            ) : null}
 
             <div className="col-span-2">
               <Field label="正文 content">

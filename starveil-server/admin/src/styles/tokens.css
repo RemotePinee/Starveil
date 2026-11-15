@@ -99,7 +99,7 @@
   --sf-control-height: 34px;
   --sf-row-height: 44px;
   --sf-side-width: 380px;
-  --sf-list-width: 300px;
+  --sf-list-width: 480px;
 
   /* 手机预览宽度：与 iPhone 逻辑宽度接近，改一处即全站一致 */
   --sf-phone-width: 320px;
