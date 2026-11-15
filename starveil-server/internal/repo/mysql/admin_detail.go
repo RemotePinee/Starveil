@@ -1,0 +1,180 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+)
+
+// 后台详情类查询：用户详情（积分流水/订单/设备）、片库详情。
+
+// PointsLedgerRow 是积分流水行。
+type PointsLedgerRow struct {
+	Delta   float64 `json:"delta"`
+	Reason  string  `json:"reason"`
+	Ref     string  `json:"ref"`
+	Balance float64 `json:"balance"`
+	At      string  `json:"created_at"`
+}
+
+// DeviceRow 是设备登录记录。
+type DeviceRow struct {
+	Token    string `json:"device_token"`
+	Name     string `json:"device_name"`
+	LastSeen string `json:"last_seen_at"`
+}
+
+// UserDetail 是用户详情聚合。
+type UserDetail struct {
+	ID        int64             `json:"id"`
+	Username  string            `json:"username"`
+	Nickname  string            `json:"nickname"`
+	Phone     string            `json:"phone"`
+	GroupID   int               `json:"group_id"`
+	Points    float64           `json:"points"`
+	Status    string            `json:"status"`
+	ExpiresAt string            `json:"expires_at"`
+	CreatedAt string            `json:"created_at"`
+	Ledger    []PointsLedgerRow `json:"ledger"`
+	Orders    []OrderRow        `json:"orders"`
+	Devices   []DeviceRow       `json:"devices"`
+}
+
+// AdminUserDetail 一次取齐用户详情。
+func (r *AdminOpsRepo) AdminUserDetail(ctx context.Context, id int64) (UserDetail, error) {
+	var (
+		d       UserDetail
+		expires sql.NullTime
+		created interface{ Format(string) string }
+	)
+	err := r.db.db.QueryRowContext(ctx, `SELECT id, username, nickname, phone, group_id, points,
+ status, expires_at, created_at FROM account WHERE id = ? AND deleted_at IS NULL`, id).
+		Scan(&d.ID, &d.Username, &d.Nickname, &d.Phone, &d.GroupID, &d.Points, &d.Status, &expires, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UserDetail{}, ErrNotFound
+	}
+	if err != nil {
+		return UserDetail{}, fmt.Errorf("mysql: 查询用户详情失败: %w", err)
+	}
+	if expires.Valid {
+		d.ExpiresAt = expires.Time.Format("2006-01-02 15:04")
+	}
+	d.CreatedAt = created.Format("2006-01-02 15:04")
+
+	if d.Ledger, err = r.pointsLedger(ctx, id); err != nil {
+		return UserDetail{}, err
+	}
+	if d.Orders, err = r.userOrders(ctx, id); err != nil {
+		return UserDetail{}, err
+	}
+	if d.Devices, err = r.userDevices(ctx, id); err != nil {
+		return UserDetail{}, err
+	}
+	return d, nil
+}
+
+func (r *AdminOpsRepo) pointsLedger(ctx context.Context, id int64) ([]PointsLedgerRow, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT delta, reason, ref, balance, created_at
+FROM points_ledger WHERE account_id = ? ORDER BY id DESC LIMIT 20`, id)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询积分流水失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]PointsLedgerRow, 0, 20)
+	for rows.Next() {
+		var p PointsLedgerRow
+		var at interface{ Format(string) string }
+		if err := rows.Scan(&p.Delta, &p.Reason, &p.Ref, &p.Balance, &at); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描积分流水失败: %w", err)
+		}
+		p.At = at.Format("2006-01-02 15:04")
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (r *AdminOpsRepo) userOrders(ctx context.Context, id int64) ([]OrderRow, error) {
+	rows, err := r.db.db.QueryContext(ctx, "SELECT id, order_no, account_id, amount, payment, status, "+
+		"plan, group_id, created_at FROM `order` WHERE account_id = ? ORDER BY id DESC LIMIT 10", id)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询用户订单失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]OrderRow, 0, 10)
+	for rows.Next() {
+		var o OrderRow
+		var at interface{ Format(string) string }
+		if err := rows.Scan(&o.ID, &o.OrderNo, &o.AccountID, &o.Amount, &o.Payment, &o.Status,
+			&o.Plan, &o.GroupID, &at); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描用户订单失败: %w", err)
+		}
+		o.CreatedAt = at.Format("2006-01-02 15:04")
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+func (r *AdminOpsRepo) userDevices(ctx context.Context, id int64) ([]DeviceRow, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT device_token, device_name,
+ COALESCE(DATE_FORMAT(last_seen_at,'%Y-%m-%d %H:%i'),'') FROM device WHERE account_id = ? LIMIT 10`, id)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询设备失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]DeviceRow, 0, 10)
+	for rows.Next() {
+		var d DeviceRow
+		if err := rows.Scan(&d.Token, &d.Name, &d.LastSeen); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描设备失败: %w", err)
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// VodDetail 是片库详情。
+type VodDetail struct {
+	ID         int     `json:"id"`
+	Name       string  `json:"name"`
+	CategoryID int     `json:"category_id"`
+	Status     string  `json:"status"`
+	Poster     string  `json:"poster"`
+	Remarks    string  `json:"remarks"`
+	Year       string  `json:"year"`
+	Area       string  `json:"area"`
+	Score      float64 `json:"score"`
+	Hits       int     `json:"hits"`
+	Episodes   int     `json:"episodes"`
+	Content    string  `json:"content"`
+}
+
+// AdminVodDetail 取单片详情。
+func (r *AdminOpsRepo) AdminVodDetail(ctx context.Context, id int) (VodDetail, error) {
+	var v VodDetail
+	err := r.db.db.QueryRowContext(ctx, `SELECT v.id, v.name, v.category_id, v.status, v.poster,
+ v.remarks, v.year, v.area, v.score, v.hits, v.content,
+ (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id)
+FROM vod v WHERE v.id = ? AND v.deleted_at IS NULL`, id).
+		Scan(&v.ID, &v.Name, &v.CategoryID, &v.Status, &v.Poster, &v.Remarks, &v.Year,
+			&v.Area, &v.Score, &v.Hits, &v.Content, &v.Episodes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return VodDetail{}, ErrNotFound
+	}
+	if err != nil {
+		return VodDetail{}, fmt.Errorf("mysql: 查询片库详情失败: %w", err)
+	}
+	return v, nil
+}
+
+// AdminUpdateVod 改影片分类/状态（片库详情抽屉用）。
+func (r *AdminOpsRepo) AdminUpdateVod(ctx context.Context, id, categoryID int, status string) error {
+	if _, err := r.db.db.ExecContext(ctx,
+		"UPDATE vod SET category_id = ?, status = ? WHERE id = ?", categoryID, status, id); err != nil {
+		return fmt.Errorf("mysql: 更新影片失败: %w", err)
+	}
+	return nil
+}

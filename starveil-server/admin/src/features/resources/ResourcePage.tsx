@@ -19,6 +19,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
 
   const pageSize = 20;
   const editable = !cfg.readonly;
@@ -76,6 +77,15 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     }
   }
 
+  async function openDetail(id: string) {
+    if (!cfg.detailPath) return;
+    try {
+      setDetail(await api.get<Record<string, unknown>>(`${cfg.detailPath}?id=${id}`));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '详情加载失败');
+    }
+  }
+
   if (!authed) return <LoginPage onSuccess={() => void load()} />;
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -117,13 +127,22 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
               numeric: isNumericColumn(c.key),
               strong: isStrongColumn(c.key),
             }))}
-            actions={
-              editable
-                ? (row) => (
-                    <>
+            actions={(row) => (
+              <>
+                {cfg.detailPath ? (
+                  <button
+                    type="button"
+                    className="rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
+                    onClick={() => void openDetail(String(row[cfg.idKey]))}
+                  >
+                    详情
+                  </button>
+                ) : null}
+                {editable ? (
+                  <>
                       <button
                         type="button"
-                        className="rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
+                        className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
                         onClick={() => setForm(row)}
                       >
                         编辑
@@ -135,10 +154,10 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                       >
                         删除
                       </button>
-                    </>
-                  )
-                : undefined
-            }
+                  </>
+                ) : null}
+              </>
+            )}
           />
         </div>
 
@@ -166,6 +185,28 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           </div>
         ) : null}
       </section>
+
+      {detail ? (
+        <section className="pane">
+          <div className="pane-head">
+            <h3 className="text-sm font-semibold text-fg">详情</h3>
+            <span className="flex-1" />
+            <button type="button" className="btn btn-ghost" onClick={() => setDetail(null)}>
+              关闭
+            </button>
+          </div>
+          <div className="pane-body">
+            <dl className="flex flex-col gap-2 p-4 text-sm">
+              {Object.entries(detail).map(([k, v]) => (
+                <div key={k} className="flex gap-2">
+                  <dt className="w-28 shrink-0 text-xs text-fg3">{k}</dt>
+                  <dd className="min-w-0 break-words text-fg2">{renderValue(v)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+      ) : null}
 
       {editable ? (
         <section className="pane">
@@ -222,4 +263,21 @@ function toBody(cfg: ResourceConfig, form: Row): Row {
     }
   }
   return body;
+}
+
+/** renderValue 把详情里的嵌套值渲染成一行文本。 */
+function renderValue(v: unknown): string {
+  if (v === null || v === undefined || v === '') return '—';
+  if (Array.isArray(v)) {
+    if (v.length === 0) return '—';
+    return v
+      .map((item) =>
+        typeof item === 'object' && item !== null
+          ? Object.values(item as Record<string, unknown>).join(' / ')
+          : String(item),
+      )
+      .join(' / ');
+  }
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
 }

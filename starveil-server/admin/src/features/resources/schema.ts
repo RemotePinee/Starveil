@@ -27,6 +27,10 @@ export type ResourceConfig = {
   fields: Field[];
   /** 列表是否分页（用 page/limit 参数） */
   paged?: boolean;
+  /** 直接下载的 CSV 地址（相对 /admin/api/） */
+  exportPath?: string;
+  /** 详情接口（GET，带 ?id=），配置后行内出现「详情」 */
+  detailPath?: string;
 };
 
 const STATUS: Field = {
@@ -47,6 +51,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     idKey: 'id',
     readonly: true,
     paged: true,
+    detailPath: 'vods/detail',
     columns: [
       { key: 'id', label: 'ID' },
       { key: 'name', label: '片名' },
@@ -175,6 +180,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     idKey: 'id',
     readonly: true,
     paged: true,
+    exportPath: 'orders/export',
     columns: [
       { key: 'order_no', label: '单号' },
       { key: 'username', label: '用户' },
@@ -191,6 +197,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     idKey: 'id',
     readonly: true,
     paged: true,
+    exportPath: 'withdraws/export',
     columns: [
       { key: 'id', label: 'ID' },
       { key: 'username', label: '用户' },
@@ -372,6 +379,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     endpoint: 'users',
     idKey: 'id',
     paged: true,
+    detailPath: 'users/detail',
     columns: [
       { key: 'id', label: 'ID' },
       { key: 'username', label: '用户名' },

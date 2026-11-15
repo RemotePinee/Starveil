@@ -18,6 +18,9 @@ type AdminManageRepo interface {
 	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string) error
 	AdminListWithdraws(ctx context.Context, status string, page, limit int) ([]mysql.AdminWithdrawRow, int, error)
 	AdminOverview(ctx context.Context) (mysql.AdminOverviewRow, error)
+	AdminUserDetail(ctx context.Context, id int64) (mysql.UserDetail, error)
+	AdminVodDetail(ctx context.Context, id int) (mysql.VodDetail, error)
+	AdminUpdateVod(ctx context.Context, id, categoryID int, status string) error
 }
 
 // AdminManageService 承载后台管理查询与审核。
@@ -119,4 +122,42 @@ func (s *AdminManageService) Overview(ctx context.Context) (mysql.AdminOverviewR
 		return mysql.AdminOverviewRow{}, fmt.Errorf("service: 总览统计失败: %w", err)
 	}
 	return row, nil
+}
+
+// UserDetail 用户详情（含积分流水/订单/设备）。
+func (s *AdminManageService) UserDetail(ctx context.Context, id int64) (mysql.UserDetail, error) {
+	if id <= 0 {
+		return mysql.UserDetail{}, fmt.Errorf("service: 非法用户 id")
+	}
+	d, err := s.repo.AdminUserDetail(ctx, id)
+	if err != nil {
+		return mysql.UserDetail{}, fmt.Errorf("service: 用户详情失败: %w", err)
+	}
+	return d, nil
+}
+
+// VodDetail 片库详情。
+func (s *AdminManageService) VodDetail(ctx context.Context, id int) (mysql.VodDetail, error) {
+	if id <= 0 {
+		return mysql.VodDetail{}, fmt.Errorf("service: 非法影片 id")
+	}
+	v, err := s.repo.AdminVodDetail(ctx, id)
+	if err != nil {
+		return mysql.VodDetail{}, fmt.Errorf("service: 片库详情失败: %w", err)
+	}
+	return v, nil
+}
+
+// UpdateVod 改分类与状态。
+func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, status string) error {
+	if id <= 0 {
+		return fmt.Errorf("service: 非法影片 id")
+	}
+	if err := validateStatus(status); err != nil {
+		return err
+	}
+	if err := s.repo.AdminUpdateVod(ctx, id, categoryID, status); err != nil {
+		return fmt.Errorf("service: 更新影片失败: %w", err)
+	}
+	return nil
 }

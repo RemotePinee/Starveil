@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
@@ -111,4 +112,71 @@ func (h *AdminManage) Overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, row)
+}
+
+// UserDetail 用户详情：GET /admin/api/users/detail?id=
+func (h *AdminManage) UserDetail(w http.ResponseWriter, r *http.Request) {
+	d, err := h.svc.UserDetail(r.Context(), int64(atoi(r.URL.Query().Get("id"))))
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, d)
+}
+
+// VodDetail 片库详情：GET /admin/api/vods/detail?id=
+func (h *AdminManage) VodDetail(w http.ResponseWriter, r *http.Request) {
+	v, err := h.svc.VodDetail(r.Context(), atoi(r.URL.Query().Get("id")))
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, v)
+}
+
+// UpdateVod 改影片分类/状态：POST {id, category_id, status}
+func (h *AdminManage) UpdateVod(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID         int    `json:"id"`
+		CategoryID int    `json:"category_id"`
+		Status     string `json:"status"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.UpdateVod(r.Context(), in.ID, in.CategoryID, in.Status); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已更新", nil)
+}
+
+// ExportOrders 导出订单 CSV。
+func (h *AdminManage) ExportOrders(w http.ResponseWriter, r *http.Request) {
+	list, _, err := h.svc.Orders(r.Context(), r.URL.Query().Get("status"), 1, 1000)
+	if err != nil {
+		failInternal(w, r, "导出订单失败", err)
+		return
+	}
+	rows := make([][]string, 0, len(list))
+	for _, o := range list {
+		rows = append(rows, []string{o.OrderNo, o.Username, fmt.Sprintf("%.2f", o.Amount),
+			o.Payment, o.Status, o.Plan, o.CreatedAt})
+	}
+	writeCSV(w, "orders", []string{"单号", "用户", "金额", "渠道", "状态", "套餐", "时间"}, rows)
+}
+
+// ExportWithdraws 导出提现 CSV。
+func (h *AdminManage) ExportWithdraws(w http.ResponseWriter, r *http.Request) {
+	list, _, err := h.svc.Withdraws(r.Context(), r.URL.Query().Get("status"), 1, 1000)
+	if err != nil {
+		failInternal(w, r, "导出提现失败", err)
+		return
+	}
+	rows := make([][]string, 0, len(list))
+	for _, d := range list {
+		rows = append(rows, []string{fmt.Sprintf("%d", d.ID), d.Username, fmt.Sprintf("%.2f", d.Amount),
+			d.Method, d.Realname, d.AccountInfo, d.Status, d.CreatedAt})
+	}
+	writeCSV(w, "withdraws", []string{"ID", "用户", "金额", "方式", "姓名", "账号", "状态", "时间"}, rows)
 }
