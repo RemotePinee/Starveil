@@ -68,7 +68,7 @@ export function PhonePreview(props: PhonePreviewProps) {
 function TopBar() {
   return (
     <>
-      <div className="flex items-center gap-1.5 px-0.5">
+      <div className="flex shrink-0 items-center gap-1.5 px-0.5">
         <span className="grid h-4 w-4 place-items-center rounded-tiny bg-lime text-kicker font-extrabold text-ink">
           S
         </span>
@@ -80,7 +80,7 @@ function TopBar() {
           筛选
         </span>
       </div>
-      <div className="flex items-center gap-2.5 overflow-hidden px-0.5">
+      <div className="flex shrink-0 items-center gap-2.5 overflow-hidden px-0.5">
         {CATEGORIES.map((c, i) => (
           <span key={c} className={i === 0 ? 'text-micro font-bold text-fg' : 'text-kicker text-fg3'}>
             {c}
@@ -143,7 +143,7 @@ function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
 /** 16:9 整宽轮播：图 + 自下而上渐变，标题左下、圆点右下。 */
 function BannerHero({ banner }: { banner: PreviewBanner }) {
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-card bg-tile2">
+    <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-card bg-tile2">
       <Cover src={banner.pic} id={banner.id} />
       <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/15 to-transparent" />
       <b className="absolute inset-x-2 bottom-2 z-10 truncate text-micro font-bold text-white">
@@ -161,7 +161,7 @@ function BannerHero({ banner }: { banner: PreviewBanner }) {
 /** 快捷入口：每行 2 个 16:9 卡片，背景图 + 底部渐变 + 标题压在图上。 */
 function LinkGrid({ links }: { links: PreviewLink[] }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex shrink-0 flex-col gap-1.5">
       {/* 客户端 HomeLinksRow 没有区块标题，直接是一行两列卡片 */}
       <div className="grid grid-cols-2 gap-1.5">
         {links.slice(0, 4).map((l, i) => (
@@ -197,7 +197,7 @@ function ScrollRow({
 }) {
   const items = vods.length > 0 ? vods.slice(0, 4) : PLACEHOLDERS;
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex shrink-0 flex-col gap-1.5">
       <SectionTitle title={title} hint={hint} />
       <div className="flex gap-1.5 overflow-hidden">
         {items.map((v, i) => (
@@ -226,7 +226,7 @@ function ScrollRow({
 /** 海报网格：专区（2/3 列）与猜你喜欢（3 列），片名都在海报下方。 */
 function PosterGrid({ title, vods, columns }: { title: string; vods: PreviewVod[]; columns: number }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex shrink-0 flex-col gap-1.5">
       <SectionTitle title={title} />
       <div className={`grid gap-1.5 ${columns === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
         {vods.slice(0, columns * 2).map((v, i) => (
@@ -250,7 +250,7 @@ function ContinueRow({ vods }: { vods: PreviewVod[] }) {
   const percent = 42;
   const items = vods.length > 0 ? vods.slice(0, 3) : PLACEHOLDERS.slice(0, 3);
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex shrink-0 flex-col gap-1.5">
       <SectionTitle title="继续观看" hint={vods.length === 0 ? '客户端按用户进度显示' : undefined} />
       <div className="flex gap-1.5 overflow-hidden">
         {items.map((v, i) => (
