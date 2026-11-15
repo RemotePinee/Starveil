@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
+import { ImageField } from '@/features/settings/ImageField';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 
@@ -101,6 +102,36 @@ export function BannersPage() {
 
   function edit<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  /**
+   * fillFromVod 按影片 id 回填海报与标题。
+   *
+   * 插件里这栏的说明就是「填了走详情（名称/海报自动取）」，
+   * 所以填了 vod_id 不该再逼运营另外找图：海报/标题留空时自动补，
+   * 已经填过的不覆盖，免得把手选的图冲掉。
+   */
+  async function fillFromVod() {
+    const id = intOf(form.vod_id);
+    if (!id) return;
+    try {
+      const res = await api.get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
+        `vods?ids=${id}&limit=1`,
+      );
+      const vod = (res.list ?? [])[0];
+      if (!vod) {
+        setError(`片库里没有 id=${id} 的影片`);
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        pic: prev.pic.trim() || (vod.vod_pic ?? ''),
+        title: prev.title.trim() || vod.vod_name,
+      }));
+      setNotice(`已按影片 #${id} 填入海报与标题`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '取影片失败');
+    }
   }
 
   async function save() {
@@ -222,13 +253,24 @@ export function BannersPage() {
               <input className="ctl" value={form.subtitle} onChange={(e) => edit('subtitle', e.target.value)} />
             </Field>
             <Field label="封面图" hint="pic">
-              <input className="ctl" value={form.pic} onChange={(e) => edit('pic', e.target.value)} />
+              <ImageField value={form.pic} onChange={(v) => edit('pic', v)} ariaLabel="封面图" />
             </Field>
             <Field label="排序" hint="小的在前">
               <input className="ctl" inputMode="numeric" value={form.sort} onChange={(e) => edit('sort', e.target.value)} />
             </Field>
-            <Field label="跳转影片" hint="vod_id">
-              <input className="ctl" inputMode="numeric" value={form.vod_id} onChange={(e) => edit('vod_id', e.target.value)} />
+            <Field label="跳转影片" hint="vod_id · 填完自动取海报">
+              <div className="flex items-center gap-2">
+                <input
+                  className="ctl flex-1"
+                  inputMode="numeric"
+                  value={form.vod_id}
+                  onChange={(e) => edit('vod_id', e.target.value)}
+                  onBlur={() => void fillFromVod()}
+                />
+                <button type="button" className="row-act shrink-0" onClick={() => void fillFromVod()}>
+                  取海报
+                </button>
+              </div>
             </Field>
             <Field label="跳转地址" hint="url">
               <input className="ctl" value={form.url} onChange={(e) => edit('url', e.target.value)} />

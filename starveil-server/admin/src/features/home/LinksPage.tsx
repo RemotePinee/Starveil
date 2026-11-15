@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
+import { ImageField } from '@/features/settings/ImageField';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 
@@ -91,6 +92,34 @@ export function LinksPage() {
 
   function edit<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  /**
+   * fillFromVod 当跳转类型是 vod 时，按目标 id 回填背景图与标题。
+   * 与插件一致：「填了影片 id，名称/海报自动取」，已填的内容不覆盖。
+   */
+  async function fillFromVod() {
+    if (form.target_type !== 'vod') return;
+    const id = intOf(form.target_id);
+    if (!id) return;
+    try {
+      const res = await api.get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
+        `vods?ids=${id}&limit=1`,
+      );
+      const vod = (res.list ?? [])[0];
+      if (!vod) {
+        setError(`片库里没有 id=${id} 的影片`);
+        return;
+      }
+      setForm((prev) => ({
+        ...prev,
+        bg: prev.bg.trim() || (vod.vod_pic ?? ''),
+        title: prev.title.trim() || vod.vod_name,
+      }));
+      setNotice(`已按影片 #${id} 填入背景图`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '取影片失败');
+    }
   }
 
   async function save() {
@@ -213,7 +242,7 @@ export function LinksPage() {
               <input className="ctl" value={form.subtitle} onChange={(e) => edit('subtitle', e.target.value)} />
             </Field>
             <Field label="背景图" hint="bg">
-              <input className="ctl" value={form.bg} onChange={(e) => edit('bg', e.target.value)} />
+              <ImageField value={form.bg} onChange={(v) => edit('bg', v)} ariaLabel="背景图" />
             </Field>
             <Field label="跳转地址" hint="target_type = url 时必填">
               <input className="ctl" value={form.url} onChange={(e) => edit('url', e.target.value)} />
@@ -221,13 +250,19 @@ export function LinksPage() {
             <Field label="目标类型" hint="target_type">
               <Select value={form.target_type} options={TARGETS} onChange={(v) => edit('target_type', v)} ariaLabel="目标类型" />
             </Field>
-            <Field label="目标 id" hint="target_id">
-              <input
-                className="ctl"
-                inputMode="numeric"
-                value={form.target_id}
-                onChange={(e) => edit('target_id', e.target.value)}
-              />
+            <Field label="目标 id" hint="target_type = vod 时自动取海报">
+              <div className="flex items-center gap-2">
+                <input
+                  className="ctl flex-1"
+                  inputMode="numeric"
+                  value={form.target_id}
+                  onChange={(e) => edit('target_id', e.target.value)}
+                  onBlur={() => void fillFromVod()}
+                />
+                <button type="button" className="row-act shrink-0" onClick={() => void fillFromVod()}>
+                  取海报
+                </button>
+              </div>
             </Field>
             <Field label="排序" hint="小的在前">
               <input className="ctl" inputMode="numeric" value={form.sort} onChange={(e) => edit('sort', e.target.value)} />
