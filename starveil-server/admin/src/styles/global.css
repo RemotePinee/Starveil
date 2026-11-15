@@ -354,6 +354,46 @@
     white-space: nowrap;
   }
 
+  /*
+   * 行内操作按钮：默认低调，hover 底色浮现，按下时底色再亮一档。
+   *
+   * 刻意不做 transform: scale——按钮在表格行里缩放会让文字像素重排，
+   * 快速连点时看着像在抖；只改颜色，几何完全不动。
+   */
+  .row-act {
+    border-radius: 999px;
+    padding: 4px 8px;
+    font-size: 12px;
+    color: var(--sf-fg2);
+    transition:
+      background-color 120ms var(--sf-ease),
+      color 120ms var(--sf-ease);
+  }
+
+  .row-act:hover {
+    background: var(--sf-tile2);
+    color: var(--sf-fg);
+  }
+
+  .row-act:active {
+    background: var(--sf-tile);
+    color: var(--sf-fg);
+  }
+
+  .row-act:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .row-act-danger {
+    color: var(--sf-tomato);
+  }
+
+  .row-act-danger:hover {
+    background: var(--sf-tomato);
+    color: var(--sf-ink);
+  }
+
   /* 空状态：紧凑，不撑满整屏 */
   .empty {
     padding: 48px 16px;

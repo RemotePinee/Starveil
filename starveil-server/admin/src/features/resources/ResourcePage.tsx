@@ -23,6 +23,11 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
+  // 行内操作反馈：当前选中行、待确认删除的行、正在删除的行、成功提示
+  const [selectedID, setSelectedID] = useState<string | null>(null);
+  const [confirmID, setConfirmID] = useState<string | null>(null);
+  const [busyID, setBusyID] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
 
   const pageSize = 20;
   const editable = !cfg.readonly;
@@ -57,9 +62,12 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   async function save() {
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       await api.post(cfg.endpoint, toBody(cfg, form));
       setForm({});
+      setSelectedID(null);
+      setNotice('已保存');
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '保存失败');
@@ -69,14 +77,23 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   }
 
   async function remove(id: unknown) {
-    setBusy(true);
+    const key = String(id);
+    setBusyID(key);
+    setError('');
+    setNotice('');
     try {
-      await api.del(`${cfg.endpoint}/${String(id)}`);
+      await api.del(`${cfg.endpoint}/${key}`);
+      setNotice('已删除');
+      setConfirmID(null);
+      if (selectedID === key) {
+        setForm({});
+        setSelectedID(null);
+      }
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '删除失败');
     } finally {
-      setBusy(false);
+      setBusyID(null);
     }
   }
 
@@ -104,6 +121,11 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           <h2 className="text-sm font-semibold text-fg">{cfg.title}</h2>
           <span className="badge">{total}</span>
           {error ? <span className="text-xs text-tomato">{error}</span> : null}
+          {notice ? (
+            <span role="status" className="truncate text-xs text-lime">
+              {notice}
+            </span>
+          ) : null}
           <span className="flex-1" />
           {cfg.paged ? (
             <input
@@ -153,7 +175,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                 {cfg.detailPath ? (
                   <button
                     type="button"
-                    className="rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
+                    className="row-act"
                     onClick={() => void openDetail(String(row[cfg.idKey]))}
                   >
                     详情
@@ -164,26 +186,50 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                     {cfg.treeKey && Number(row.__depth ?? 0) === 0 ? (
                       <button
                         type="button"
-                        className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
-                        onClick={() => setForm({ ...EMPTY_FORM, [cfg.treeKey as string]: row[cfg.idKey] })}
+                        className="row-act ml-1"
+                        onClick={() => {
+                          setForm({ ...EMPTY_FORM, [cfg.treeKey as string]: row[cfg.idKey] });
+                          setSelectedID(null);
+                          setNotice(`正在为「${String(row.name ?? '')}」新建子类`);
+                        }}
                       >
                         加子类
                       </button>
                     ) : null}
+                    <button
+                      type="button"
+                      aria-pressed={selectedID === String(row[cfg.idKey])}
+                      className="row-act ml-1 aria-pressed:bg-tile2 aria-pressed:text-fg"
+                      onClick={() => {
+                        setForm(row);
+                        setSelectedID(String(row[cfg.idKey]));
+                        setNotice(`正在编辑「${String(row.name ?? '')}」`);
+                      }}
+                    >
+                      编辑
+                    </button>
+                    {confirmID === String(row[cfg.idKey]) ? (
                       <button
                         type="button"
-                        className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
-                        onClick={() => setForm(row)}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
+                        className="ml-1 rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
+                        disabled={busyID === String(row[cfg.idKey])}
                         onClick={() => void remove(row[cfg.idKey])}
+                        onBlur={() => setConfirmID(null)}
+                      >
+                        {busyID === String(row[cfg.idKey]) ? '删除中…' : '确认删除'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="row-act row-act-danger ml-1"
+                        onClick={() => {
+                          setConfirmID(String(row[cfg.idKey]));
+                          setNotice('再点一次「确认删除」才会删除');
+                        }}
                       >
                         删除
                       </button>
+                    )}
                   </>
                 ) : null}
               </>
@@ -242,6 +288,11 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
         <section className="pane">
           <div className="pane-head">
             <h3 className="text-sm font-semibold text-fg">{form[cfg.idKey] ? '编辑' : '新增'}</h3>
+            {selectedID ? (
+              <span className="truncate text-xs text-fg3">
+                当前：{String(form.name ?? form.title ?? `#${selectedID}`)}
+              </span>
+            ) : null}
           </div>
           <div className="pane-body">
             <div className="flex flex-col gap-3 p-4">
