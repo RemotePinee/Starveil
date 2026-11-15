@@ -89,10 +89,25 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'cdn_sign_type', label: 'CDN 签名模式（tencent/self）' },
       { key: 'cdn_domain', label: 'CDN 域名' },
       { key: 'cdn_sign_key', label: 'CDN 签名密钥', type: 'secret' },
-      { key: 'cdn_trysee_minutes', label: 'CDN 试看分钟数', type: 'number' },
+      {
+        key: 'cdn_trysee_minutes',
+        label: 'CDN 试看分钟数',
+        type: 'number',
+        hint: '独立试看为 0 时才用它',
+      },
       { key: 'cdn_sign_rev', label: 'CDN 签名失效序号', type: 'number', hint: '地址泄露时 +1 立刻失效' },
-      { key: 'trysee_status', label: '独立试看开关', type: SWITCH },
-      { key: 'trysee_minutes', label: '独立试看分钟数', type: 'number' },
+      /*
+       * 独立试看：服务端 client_extra.go 的 withTrySee() 先读 trysee_minutes，
+       * 为 0 才回落到 cdn_trysee_minutes —— 与 cdn_enabled 无关，
+       * 所以不开 CDN 时填这里的分钟数照样生效。
+       * 原来的 trysee_status（独立试看开关）服务端从未读取，属于死键，已从界面移除。
+       */
+      {
+        key: 'trysee_minutes',
+        label: '独立试看分钟数',
+        type: 'number',
+        hint: '不开 CDN 也生效；填 0 回落到 CDN 试看',
+      },
       { key: 'player_info', label: '播放器配置', type: 'kv', hint: '键值逐行配置' },
     ],
   },

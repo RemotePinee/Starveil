@@ -225,7 +225,11 @@ function Field({
       {/* Tooltip 必须包在裁剪容器外层：span 上的 truncate 会 overflow:hidden，
           气泡画在里面会被直接裁掉（这就是"悬浮没反应"的原因） */}
       <Tooltip text={tooltipOf(field)}>
-        <span className="w-40 shrink-0 cursor-help truncate border-b border-dotted border-b-fg3/40 text-xs text-fg3">
+        <span
+          className={`w-40 shrink-0 truncate text-xs text-fg3 ${
+            tooltipOf(field) ? 'cursor-help border-b border-dotted border-b-fg3/40' : ''
+          }`}
+        >
           {field.label}
         </span>
       </Tooltip>
@@ -273,9 +277,109 @@ function Field({
  * 所以统一挂悬浮：hint 在前（行为说明），CLIENT_HINTS 在后（客户端落点）。
  */
 function tooltipOf(field: SettingField): string {
-  const parts = [field.hint, CLIENT_HINTS[field.key]].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : field.label;
+  // 没写解读就不出气泡：把标签原样再显示一遍等于没提示，反而碍事
+  const parts = [field.hint, CLIENT_HINTS[field.key], SERVER_HINTS[field.key]].filter(Boolean);
+  return parts.join(' · ');
 }
+
+/**
+ * 其余字段的落点说明。约定：
+ * - `客户端：` 该值在 App 的哪个页面/位置生效
+ * - `服务端：` 只影响后端行为，App 看不到
+ * 一句话说完，不重复字段名——气泡是补充，不是复读。
+ */
+const SERVER_HINTS: Record<string, string> = {
+  site_icp: '客户端：关于页底部备案号',
+  site_keywords: '客户端：分享卡片的站点标签',
+  site_description: '客户端：分享卡片描述',
+  shortplay_type_id: '客户端：剧场页短剧列表取哪个分类',
+  shortplay_search_type_id: '客户端：短剧搜索限定在这个分类',
+  shortplay_tab_type_ids: '客户端：剧场顶部 tab 的分类 id 列表',
+  ui_home_data: '客户端：首页卡片列数（2 或 3）',
+  app_force_login: '客户端：未登录时直接弹登录，不进首页',
+  app_detail_autoplay: '客户端：进详情页是否自动起播',
+  paywall_enabled: '客户端：播放页是否按集收费',
+  shortplay_legacy_client_sign: '客户端：短剧旧签名开关，仅兼容用',
+  shortplay_sign_secret: '服务端：短剧地址签名密钥，App 不落库',
+  sign_points: '客户端：「我的 · 签到」每次给多少积分',
+  watch_points: '客户端：观看奖励发放的积分总量',
+  view_seconds_award_step: '客户端：看多久记一次观看奖励',
+  share_points: '客户端：分享成功后奖励多少积分',
+  gold_per_yuan: '服务端：金币与人民币换算，提现退款按它算',
+  withdraw_min_yuan: '客户端：提现页最低金额校验',
+  cdn_enabled: '客户端：播放地址是否走 CDN 签名',
+  cdn_sign_type: '服务端：CDN 签名算法（腾讯云等）',
+  cdn_domain: '客户端：播放地址使用的 CDN 域名',
+  cdn_sign_key: '服务端：CDN 签名密钥，不回显',
+  cdn_trysee_minutes: '客户端：CDN 试看时长（分钟）',
+  cdn_sign_rev: '服务端：签名版本号',
+  trysee_status: '客户端：试看功能总开关',
+  trysee_minutes: '客户端：试看分钟数',
+  login_default: '客户端：登录页默认选中的方式',
+  sms_http_url: '服务端：短信网关地址，App 不感知',
+  sms_daily_limit: '服务端：同一号码每日短信上限',
+  session_secret: '服务端：会话签名密钥，改了全员重登',
+  share_url: '客户端：分享出去落地页地址',
+  pay_tip_msg: '客户端：支付页顶部提示文案',
+  pay_tip_url: '客户端：支付页提示里的跳转地址',
+  agreement_url: '客户端：注册页用户协议链接',
+  privacy_url: '客户端：注册页隐私政策链接',
+  detail_comment: '客户端：详情页是否显示评论区',
+  detail_recommend: '客户端：详情页是否显示相关推荐',
+  detail_score: '客户端：详情页是否显示评分',
+  search_hot: '客户端：搜索页热词（逗号分隔）',
+  ad_enabled: '客户端：广告总开关',
+  ad_platform: '客户端：走自建广告还是 TradPlus',
+  ad_consent_text: '客户端：首次启动的隐私同意文案',
+  ad_ssv_secret: '服务端：广告 SSV 回调校验密钥',
+  ad_slot_splash: '客户端：开屏广告位 id',
+  ad_splash_image: '客户端：开屏图（没有视频时用）',
+  ad_splash_title: '客户端：开屏广告标题',
+  ad_splash_url: '客户端：点开屏跳转的地址',
+  ad_splash_seconds: '客户端：开屏倒计时秒数',
+  ad_slot_feed: '客户端：信息流广告位 id',
+  ad_feed_image: '客户端：信息流广告图',
+  ad_feed_title: '客户端：信息流广告标题',
+  ad_feed_subtitle: '客户端：信息流广告副标题',
+  ad_feed_url: '客户端：信息流广告跳转地址',
+  ad_feed_seconds: '客户端：信息流广告展示秒数',
+  ad_feed_interval: '客户端：每几条内容插一条广告',
+  ad_slot_pause: '客户端：暂停广告位 id',
+  ad_pause_image: '客户端：暂停时盖在画面上的图',
+  ad_pause_title: '客户端：暂停广告标题',
+  ad_pause_url: '客户端：暂停广告跳转地址',
+  ad_pause_seconds: '客户端：暂停广告最短展示秒数',
+  ad_slot_reward: '客户端：激励视频广告位 id',
+  ad_reward_video: '客户端：激励视频地址',
+  ad_reward_image: '客户端：激励视频封面',
+  ad_reward_title: '客户端：激励弹窗标题',
+  ad_reward_url: '客户端：激励完成后的跳转地址',
+  ad_reward_seconds: '客户端：看多久算完成激励',
+  ad_slot_banner: '客户端：横幅广告位 id',
+  ad_banner_image: '客户端：横幅图',
+  ad_banner_title: '客户端：横幅标题',
+  ad_banner_url: '客户端：横幅点击跳转',
+  ad_sdk_appid: '客户端：广告 SDK 的 app id',
+  ad_startup_html: '客户端：启动页注入的 HTML',
+  tradplus_app_id: '客户端：TradPlus 应用 id',
+  tradplus_splash: '客户端：TradPlus 开屏位 id',
+  tradplus_feed: '客户端：TradPlus 信息流位 id',
+  tradplus_pause: '客户端：TradPlus 暂停位 id',
+  tradplus_banner: '客户端：TradPlus 横幅位 id',
+  tradplus_reward: '客户端：TradPlus 激励位 id',
+  collect_user_agent: '服务端：采集请求 UA',
+  collect_concurrency: '服务端：采集并发数',
+  collect_interval_minutes: '服务端：采集任务间隔（分钟）',
+  collect_timeout_seconds: '服务端：单次采集超时（秒）',
+  pay_enabled: '客户端：支付总开关，关掉后只显示提示',
+  pay_notify_base: '服务端：支付回调根地址，易支付后台填它',
+  pay_order_ttl_minutes: '服务端：订单多少分钟后自动关单',
+  vip_plans: '客户端：会员中心可买的套餐列表',
+  user_levels: '客户端：会员等级展示顺序',
+  player_info: '客户端：播放解析额外参数（一般不用改）',
+  device_recovery_salt: '服务端：设备找回盐，改了旧设备锚全部失效',
+  cdn_sign_key2: '服务端：备用 CDN 密钥',
+};
 
 /** 客户端落点：按字段写清楚它出现在哪个页面/哪个位置。 */
 const CLIENT_HINTS: Record<string, string> = {

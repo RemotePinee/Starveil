@@ -1,0 +1,11 @@
+-- 0018_drop_trysee_status.sql
+--
+-- 下线 `trysee_status`（后台叫「独立试看开关」）。
+--
+-- 依据：服务端 internal/service/client_extra.go 的 withTrySee() 只看
+-- `trysee_minutes`（为 0 时回落 `cdn_trysee_minutes`），从未读取 trysee_status；
+-- 客户端也不读这个键。也就是说这个开关无论开还是关，试看行为完全一样。
+--
+-- 保留 trysee_minutes / cdn_trysee_minutes：前者不开 CDN 也生效，
+-- 只有它填 0 时才用后面的 CDN 试看分钟数。
+DELETE FROM `setting` WHERE `key_name` = 'trysee_status';
