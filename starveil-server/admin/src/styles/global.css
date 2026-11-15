@@ -180,6 +180,9 @@
    */
   .split-handle {
     position: relative;
+    /* 撑满整行高度：手柄比栏矮的话，上下两端就是拖不动的死区 */
+    align-self: stretch;
+    height: auto;
     width: 100%;
     cursor: col-resize;
     background: transparent;
@@ -200,9 +203,59 @@
     transition: opacity var(--sf-duration) var(--sf-ease);
   }
 
+  /* 横向分隔条（上下调高度）：热区横跨整宽，指示条跟着鼠标 x 走 */
+  .split-handle.is-row {
+    width: 100%;
+    height: var(--sf-split-w);
+    cursor: row-resize;
+  }
+
+  .split-handle.is-row::after {
+    left: var(--split-x, 0);
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 3px;
+  }
+
   .split-handle:hover::after,
   .split-handle.is-dragging::after {
     opacity: 1;
+  }
+
+  /*
+   * react-resizable-panels 的分隔条：11px 宽的透明带，hover/拖动时中间显出
+   * 一小段 lime 竖条。库会在元素上写 data-resize-handle-state。
+   */
+  .split-sep {
+    position: relative;
+    width: var(--sf-split-w);
+    flex: 0 0 var(--sf-split-w);
+    background: transparent;
+    cursor: col-resize;
+  }
+
+  .split-sep::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 3px;
+    height: 44px;
+    border-radius: 999px;
+    background: var(--sf-lime);
+    transform: translate(-50%, -50%);
+    opacity: 0;
+    transition: opacity var(--sf-duration) var(--sf-ease);
+  }
+
+  .split-sep[data-resize-handle-state='hover']::after,
+  .split-sep[data-resize-handle-state='drag']::after {
+    opacity: 1;
+  }
+
+  .split-sep[data-resize-handle-state='drag'] {
+    background: color-mix(in srgb, var(--sf-lime) 12%, transparent);
   }
 
   /* 编排页：≥1200 固定三栏（列表 / 编辑 / 预览），不给右侧留空白 */
@@ -383,6 +436,58 @@
     border-collapse: separate;
     border-spacing: 0;
     font-size: 13px;
+  }
+
+  /*
+   * 表头固定、表体独立滚动。
+   *
+   * 表头与表体是两张表：表体自己滚，滚动条从表头下方开始，不会盖住表头。
+   * 两张表共用同一份 colgroup + table-layout: fixed，列宽是算出来的定值，
+   * 不靠 JS 测量，所以首帧就是最终位置，不会出现"切进来先歪一下再对齐"。
+   */
+  .tbl-split {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .tbl-head {
+    flex: 0 0 auto;
+    overflow: hidden;
+    /* 让位宽度由组件按"表体是否真的出现滚动条"写在 style 上，这里不写死 */
+    background: var(--sf-tile3);
+  }
+
+  .tbl-body {
+    flex: 1;
+    min-height: 0;
+    /* auto：内容不溢出就不出现滚动条，也不占位；
+       溢出时表头让位宽度由组件测量后补上（style paddingRight） */
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .tbl-body::-webkit-scrollbar {
+    width: var(--sf-scrollbar-w);
+  }
+
+  .tbl-body::-webkit-scrollbar-thumb {
+    background: var(--sf-fg3);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  .tbl-fixed {
+    table-layout: fixed;
+  }
+
+  /* 页面里放了拆表时，外层 pane-body 不再滚动，交给表体自己滚 */
+  .pane-body:has(.tbl-split) {
+    display: flex;
+    overflow: hidden;
+    padding: 0;
   }
 
   /* 列宽按内容排：数值列自然收窄，表头与数值才对得上。
