@@ -100,6 +100,8 @@ func firstID(ids []int) int {
 
 // startupScalars 组装标量配置（与列表、支付渠道分开，避免单函数过长）。
 func startupScalars(get func(string, string) string, num func(string, int) int) map[string]any {
+	// 广告总开关：关掉后所有广告位 status=0，客户端一律不展示
+	on := num("ad_enabled", 1) == 1
 	return map[string]any{
 		"code": "0", "name": get("site_name", ""), "status": "1",
 		"app_theme_ui":            get("app_theme_ui", "1"),
@@ -121,9 +123,50 @@ func startupScalars(get func(string, string) string, num func(string, int) int) 
 		"device_recovery":         get("device_recovery", "1"),
 		"agreement_url":           get("agreement_url", ""),
 		"privacy_url":             get("privacy_url", ""),
-		"bottom_tab_icons":        num("bottom_tab_icons", 1),
-		"shortplay_types":         []any{},
-		"shortplay_tabs":          []any{},
-		"shortplay_categories":    []any{},
+		"ad_consent_text":         get("ad_consent_text", ""),
+		/*
+		 * ads：自建广告位。客户端 StartupAdsDto 用 `status == 1 &&
+		 * (description 或 image 非空)` 判定是否展示，所以位 id 可以留空、
+		 * 只填图片或 HTML 也能生效。
+		 * 之前新后端完全没有这个对象，运营在后台配了开屏/贴片也不会有任何效果。
+		 */
+		"ads": map[string]any{
+			// 启动图 HTML：description 就是这段 HTML/富媒体片段
+			"startup_adv": adSlot(on, get("ad_startup_html", ""), "", "", 0, 0),
+			"sdk_startup": adSlot(on, get("ad_slot_splash", ""), get("ad_splash_image", ""),
+				get("ad_splash_title", ""), num("ad_splash_seconds", 0), 0),
+			"sdk_informationflow": adSlot(on, get("ad_slot_feed", ""), get("ad_feed_image", ""),
+				get("ad_feed_title", ""), num("ad_feed_seconds", 0), num("ad_feed_interval", 0)),
+			"player_pause": adSlot(on, get("ad_slot_pause", ""), get("ad_pause_image", ""),
+				get("ad_pause_title", ""), num("ad_pause_seconds", 0), 0),
+			"sdk_banner": adSlot(on, get("ad_slot_banner", ""), get("ad_banner_image", ""),
+				get("ad_banner_title", ""), 0, 0),
+			"sdk_excitation": adSlot(on, get("ad_slot_reward", ""), get("ad_reward_image", ""),
+				get("ad_reward_title", ""), num("ad_reward_seconds", 0), 0),
+			"ad_platform": get("ad_platform", "noop"),
+		},
+		"bottom_tab_icons":     num("bottom_tab_icons", 1),
+		"shortplay_types":      []any{},
+		"shortplay_tabs":       []any{},
+		"shortplay_categories": []any{},
+	}
+}
+
+// adSlot 组装一个客户端 AdSlotDto。
+//
+// status 跟广告总开关走；description/image 任一非空客户端才真的展示，
+// 所以这里不做"填了才下发"的裁剪——留空交给客户端判定更直观。
+func adSlot(enabled bool, id, image, title string, seconds, interval int) map[string]any {
+	status := 0
+	if enabled {
+		status = 1
+	}
+	return map[string]any{
+		"status":      status,
+		"description": id,
+		"image":       image,
+		"title":       title,
+		"seconds":     seconds,
+		"interval":    interval,
 	}
 }

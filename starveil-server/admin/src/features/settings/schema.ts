@@ -196,10 +196,16 @@ export const SETTING_GROUPS: SettingGroup[] = [
           { value: 'tradplus', label: 'TradPlus' },
         ],
       },
-      { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置' },
+      { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置', hint: '首启隐私弹窗正文；留空用客户端内置默认文案' },
       { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret', section: '投放设置' },
       { key: 'ad_sdk_appid', label: '广告 SDK AppID', section: '投放设置' },
-      { key: 'ad_startup_html', label: '启动页 HTML', type: 'textarea', section: '投放设置' },
+      {
+        key: 'ad_startup_html',
+        label: '启动图 HTML（首启开屏）',
+        type: 'textarea',
+        section: '投放设置',
+        hint: '一段 HTML/富媒体片段，客户端首启时盖在启动页上；留空则不展示',
+      },
 
       { key: 'ad_splash_image', label: '开屏图', type: 'image', section: '开屏' },
       { key: 'ad_splash_image', label: '开屏图', section: '开屏' },
