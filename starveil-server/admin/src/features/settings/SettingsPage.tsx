@@ -254,7 +254,7 @@ function Field({
           value={value}
           placeholder={type === 'secret' ? '留空表示不修改' : ''}
           onChange={(e) => onChange(e.target.value)}
-          className="h-8 min-w-0 flex-1 rounded-control bg-tile px-2 text-sm text-fg outline-none"
+          className="h-(--sf-control-height) min-w-0 flex-1 rounded-control bg-tile px-2 text-sm text-fg outline-none"
         />
       )}
     </label>

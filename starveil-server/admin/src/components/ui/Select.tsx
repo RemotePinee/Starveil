@@ -16,9 +16,11 @@ export type SelectProps = {
   ariaLabel?: string;
   className?: string;
   placeholder?: string;
+  /** 紧凑模式：28px，用于编排页那种密集列表；默认与输入框同高 34px */
+  compact?: boolean;
 };
 
-export function Select({ value, options, onChange, ariaLabel, className, placeholder }: SelectProps) {
+export function Select({ value, options, onChange, ariaLabel, className, placeholder, compact }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
@@ -58,7 +60,9 @@ export function Select({ value, options, onChange, ariaLabel, className, placeho
             setOpen(true);
           }
         }}
-        className="flex h-7 w-full items-center gap-1.5 rounded-control bg-tile2 px-2.5 text-mini text-fg transition-colors hover:bg-tile"
+        className={`flex w-full items-center gap-1.5 rounded-control bg-tile2 px-2.5 text-mini text-fg transition-colors hover:bg-soft ${
+          compact ? 'h-7' : 'h-(--sf-control-height)'
+        }`}
       >
         <span className={`min-w-0 flex-1 truncate text-left ${current ? '' : 'text-fg3'}`}>
           {current?.label ?? placeholder ?? '请选择'}
@@ -87,7 +91,9 @@ export function Select({ value, options, onChange, ariaLabel, className, placeho
             }
           }}
           ref={(el) => el?.focus()}
-          className="absolute left-0 right-0 top-8 z-40 max-h-56 overflow-auto rounded-control bg-tile2 p-1 shadow-pop"
+          className={`absolute left-0 right-0 z-40 max-h-56 overflow-auto rounded-control bg-tile2 p-1 shadow-pop ${
+            compact ? 'top-8' : 'top-9'
+          }`}
         >
           {options.map((o, i) => (
             <li key={o.value}>

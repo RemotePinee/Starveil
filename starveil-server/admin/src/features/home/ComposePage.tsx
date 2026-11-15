@@ -441,6 +441,7 @@ export function ComposePage() {
                     图标
                     <Select
                       className="flex-1"
+                      compact
                       value={t.icon}
                       ariaLabel="图标"
                       options={ICONS.map((k) => ({
@@ -458,6 +459,7 @@ export function ComposePage() {
                     去向
                     <Select
                       className="flex-1"
+                      compact
                       value={t.mode}
                       ariaLabel="去向"
                       options={MODES.map((k) => ({ value: k, label: MODE_LABELS[k] ?? k }))}

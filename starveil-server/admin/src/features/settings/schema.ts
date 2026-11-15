@@ -195,15 +195,16 @@ export const SETTING_GROUPS: SettingGroup[] = [
   {
     title: '应用与首页',
     fields: [
-      { key: 'app_banner_style', label: '轮播样式', type: 'number' },
-      { key: 'app_ui_tab_fun', label: '底部功能位', type: 'number' },
+      // 轮播样式/风格/条数这几项都是客户端写死的渲染参数，编排页管不到，
+      // 只能在设置里改；1 = 默认全宽，2–5 对应客户端不同的圆角与间距档位。
+      { key: 'app_banner_style', label: '轮播样式（1-5）', type: 'number', hint: '1 = 默认全宽' },
+      { key: 'app_ui_tab_fun', label: '底部功能位（第二栏）', type: 'number', hint: '1 = 专题，其它 = 直播' },
       { key: 'app_config_img', label: '配置页图片' },
       { key: 'app_config_url', label: '配置页链接' },
-      { key: 'bottom_tab_icons', label: 'dock 显示图标', type: SWITCH, hint: '关闭后 dock 变矮、只剩文字' },
-      { key: 'bottom_tabs', label: 'dock 配置', type: 'textarea', hint: 'JSON 数组' },
-      { key: 'banner_limit', label: '轮播条数上限', type: 'number' },
-      { key: 'banner_style', label: '轮播风格', type: 'number' },
-      { key: 'home_modules', label: '首页模块顺序', type: 'textarea', hint: 'JSON 数组' },
+      // 底栏与首页模块已经搬到「首页装修 · 编排」里改，设置页不再重复放一份：
+      // 同一份 JSON 两个入口改，很容易互相覆盖。
+      { key: 'banner_limit', label: '轮播条数上限', type: 'number', hint: '首页最多显示几张' },
+      { key: 'banner_style', label: '轮播风格（1-5）', type: 'number', hint: '圆角与间距档位' },
       { key: 'allowed_origins', label: '跨域白名单', type: 'textarea', hint: 'JSON 数组' },
     ],
   },
