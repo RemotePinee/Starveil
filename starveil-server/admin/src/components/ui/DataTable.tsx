@@ -43,16 +43,56 @@ export function DataTable<T extends Record<string, unknown>>({
   const [scrollX, setScrollX] = useState(0);
   const [gutter, setGutter] = useState(0);
 
-  /** 测量：表头列宽 + 表体滚动条宽度（有才留，没有就是 0）。 */
+  /**
+   * 测量：表头列宽 + 表体滚动条宽度（有才留，没有就是 0）。
+   *
+   * 表体是 fixed 布局，列宽完全由 colgroup 决定；如果只按表头量，
+   * 「操作」这种按钮很多的列会被 header 的"操作"两个字压窄，
+   * 按钮就被 ellipsis 吃掉。所以量完表头还要再看表体单元格的
+   * scrollWidth，取两者较大值，最多收敛三轮。
+   */
   useEffect(() => {
+    let pass = 0;
+
     const measure = () => {
-      const head = headRef.current;
-      const body = bodyWrapRef.current;
-      if (!head || !body) return;
-      const ths = Array.from(head.querySelectorAll('thead th'));
-      setWidths(ths.map((th) => Math.round(th.getBoundingClientRect().width)));
-      setGutter(body.offsetWidth - body.clientWidth);
+      pass = 0;
+      apply();
     };
+
+    const apply = () => {
+      const head = headRef.current;
+      const bodyWrap = bodyWrapRef.current;
+      if (!head || !bodyWrap) return;
+
+      const ths = Array.from(head.querySelectorAll('thead th'));
+      const next = ths.map((th) => Math.round(th.getBoundingClientRect().width));
+
+      /*
+       * 只有"真数据行"才参与测量：空态/加载态那一行是 colSpan 的单个 td，
+       * 它的 scrollWidth 等于整表宽度，会把第一列撑到满屏、其余列被挤没。
+       */
+      const firstRow = bodyRef.current?.querySelector('tbody tr');
+      if (firstRow) {
+        const cells = Array.from(firstRow.querySelectorAll('td'));
+        const spanCell = cells.find((td) => td.colSpan > 1);
+        if (!spanCell && cells.length === next.length) {
+          cells.forEach((td, i) => {
+            // +1 容忍亚像素误差，避免来回抖动
+            if (td.scrollWidth > (next[i] ?? 0) + 1) next[i] = td.scrollWidth;
+          });
+        }
+      }
+
+      setWidths(next);
+      setGutter(bodyWrap.offsetWidth - bodyWrap.clientWidth);
+
+      if (pass < 2) {
+        pass += 1;
+        // 让浏览器先按新列宽排一次，再决定是否还需要加宽
+        requestAnimationFrame(apply);
+      }
+    };
+
     measure();
     const ro = new ResizeObserver(measure);
     if (headWrapRef.current) ro.observe(headWrapRef.current);
@@ -70,7 +110,19 @@ export function DataTable<T extends Record<string, unknown>>({
     <div className="tbl-split">
       {/* 表头：不滚动；右边留出表体滚动条的宽度，两张表右缘才对得上 */}
       <div className="tbl-head" ref={headWrapRef} style={{ paddingRight: gutter }}>
-        <table className="tbl" ref={headRef} style={{ transform: `translateX(${-scrollX}px)` }}>
+        <table
+          className="tbl"
+          ref={headRef}
+          style={{ transform: `translateX(${-scrollX}px)` }}
+        >
+          {/* 表头也吃同一份列宽：否则表体按内容加宽后，两张表就对不齐了 */}
+          {widths.length > 0 ? (
+            <colgroup>
+              {widths.map((w, i) => (
+                <col key={i} style={{ width: w }} />
+              ))}
+            </colgroup>
+          ) : null}
           <thead>
             <tr>
               {columns.map((c) => (
@@ -81,7 +133,7 @@ export function DataTable<T extends Record<string, unknown>>({
                   {c.label}
                 </th>
               ))}
-              {actions ? <th className="actions w-32">操作</th> : null}
+              {actions ? <th className="actions">操作</th> : null}
             </tr>
           </thead>
         </table>
@@ -119,11 +171,9 @@ export function DataTable<T extends Record<string, unknown>>({
                   {columns.map((c) => (
                     <td
                       key={c.key}
-                      className={
-                        [c.numeric ? 'num' : c.strong ? 'strong' : '', columnWidth(c)]
-                          .join(' ')
-                          .trim() || undefined
-                      }
+                      className={[c.numeric ? 'num' : c.strong ? 'strong' : '']
+                        .join(' ')
+                        .trim() || undefined}
                     >
                       {c.render ? c.render(row) : format(row[c.key])}
                     </td>
