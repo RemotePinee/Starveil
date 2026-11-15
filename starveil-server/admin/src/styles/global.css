@@ -403,16 +403,6 @@
     white-space: nowrap;
   }
 
-  /*
-   * 最后一列让出滚动条宽度：细滚动条是覆盖式的（8px），
-   * 不让开的话「操作」按钮会被压在滚动条下面。
-   * 表头同步加同样的右边距，保证列右缘对齐。
-   */
-  .tbl thead th:last-child,
-  .tbl tbody td:last-child {
-    padding-right: calc(14px + var(--sf-scrollbar-w));
-  }
-
   .tbl tbody td {
     height: var(--sf-row-height);
     padding: 0 14px;
