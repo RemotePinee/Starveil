@@ -25,13 +25,7 @@ const MEMBER_KEYS = new Set(['vip_plans', 'user_levels', 'vip_group_id']);
  * 付费墙关着时要灰掉的键：这些都是"拦截之后怎么放行"的配置，
  * 不拦就永远用不上。付费墙开关本身不在集合里。
  */
-const PAYWALL_KEYS = new Set([
-  'trysee_minutes',
-  'cdn_trysee_minutes',
-  'episode_points',
-  'shortplay_legacy_client_sign',
-  'shortplay_sign_secret',
-]);
+const PAYWALL_KEYS = new Set(['trysee_minutes', 'cdn_trysee_minutes', 'episode_points']);
 
 type Row = { key: string; value: string };
 
@@ -309,8 +303,6 @@ const SERVER_HINTS: Record<string, string> = {
   app_force_login: '客户端：未登录时直接弹登录，不进首页',
   app_detail_autoplay: '客户端：进详情页是否自动起播',
   paywall_enabled: '客户端：播放页是否按集收费',
-  shortplay_legacy_client_sign: '客户端：短剧旧签名开关，仅兼容用',
-  shortplay_sign_secret: '服务端：短剧地址签名密钥，App 不落库',
   sign_points: '客户端：「我的 · 签到」每次给多少积分',
   watch_points: '客户端：观看奖励发放的积分总量',
   view_seconds_award_step: '客户端：看多久记一次观看奖励',

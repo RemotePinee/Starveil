@@ -89,8 +89,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'trysee_minutes', label: '试看分钟数', type: 'number' },
       { key: 'cdn_trysee_minutes', label: 'CDN 试看分钟数', type: 'number' },
       { key: 'episode_points', label: '单集所需积分', type: 'number' },
-      { key: 'shortplay_legacy_client_sign', label: '短剧客户端自签（历史兼容）', type: 'switch', hint: '默认关闭，新部署不要开' },
-      { key: 'shortplay_sign_secret', label: '短剧自签密钥', type: 'secret' },
       { key: 'sign_points', label: '签到积分', type: 'number' },
       { key: 'watch_points', label: '观看 30 分钟奖励', type: 'number' },
       { key: 'view_seconds_award_step', label: '观看奖励步长（秒）', type: 'number' },
