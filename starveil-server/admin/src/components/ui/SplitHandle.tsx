@@ -22,6 +22,19 @@ export function SplitHandle({ target }: { target: Target }) {
   const [dragging, setDragging] = useState(false);
   const startX = useRef(0);
   const startWidth = useRef(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  /**
+   * followPointer 把高亮小条移到鼠标所在的纵向位置。
+   * 直接用 CSS 变量写到元素上，避免为了移动一条 3px 的线触发 React 重渲染。
+   */
+  const followPointer = (clientY: number) => {
+    const el = boxRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const y = Math.max(0, Math.min(rect.height - 44, clientY - rect.top - 22));
+    el.style.setProperty('--split-y', `${y}px`);
+  };
 
   // 恢复上次拖到的宽度：不同页面共用同一组变量，保持一致
   useEffect(() => {
@@ -38,6 +51,7 @@ export function SplitHandle({ target }: { target: Target }) {
       const delta = (e.clientX - startX.current) * (target === 'side' ? -1 : 1);
       const next = Math.min(spec.max, Math.max(spec.min, startWidth.current + delta));
       document.documentElement.style.setProperty(spec.varName, `${next}px`);
+      followPointer(e.clientY);
     };
     const onUp = () => {
       setDragging(false);
@@ -57,13 +71,17 @@ export function SplitHandle({ target }: { target: Target }) {
 
   return (
     <div
+      ref={boxRef}
       role="separator"
       aria-orientation="vertical"
       aria-label="拖动调整宽度"
+      onMouseMove={(e) => followPointer(e.clientY)}
+      onPointerMove={(e) => followPointer(e.clientY)}
       onPointerDown={(e) => {
         startX.current = e.clientX;
         const raw = getComputedStyle(document.documentElement).getPropertyValue(spec.varName);
         startWidth.current = parseInt(raw, 10) || (target === 'list' ? 560 : 380);
+        followPointer(e.clientY);
         setDragging(true);
       }}
       onDoubleClick={() => {

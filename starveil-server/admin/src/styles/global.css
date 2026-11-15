@@ -161,33 +161,48 @@
   }
 
   @media (min-width: 1280px) {
+    /* 两栏之间只留分隔条这一列：grid 的 gap 置 0，否则 11+8+11 会把间距撑成两倍 */
     .workbench.with-side {
       grid-template-columns: minmax(0, 1fr) var(--sf-split-w) var(--sf-side-width);
+      column-gap: 0;
     }
 
     .workbench.with-list {
       grid-template-columns: var(--sf-list-width) var(--sf-split-w) minmax(0, 1fr);
+      column-gap: 0;
     }
 
   }
 
   /*
-   * 拖拽分隔条：两栏之间留一条 8px 的窄带，平时不可见，
-   * hover/拖动时显出一条 lime 细线。双击恢复默认宽度。
+   * 拖拽分隔条：整列都是热区（好点中），但只在鼠标附近画一小段竖条，
+   * 不做整条通顶的绿线——那种太抢眼。
    */
   .split-handle {
+    position: relative;
     width: 100%;
-    min-height: var(--sf-space-6);
     cursor: col-resize;
-    border-radius: 999px;
     background: transparent;
-    transition: background var(--sf-duration) var(--sf-ease);
     touch-action: none;
   }
 
-  .split-handle:hover,
-  .split-handle.is-dragging {
-    background: color-mix(in srgb, var(--sf-lime) 55%, transparent);
+  .split-handle::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    top: var(--split-y, 0);
+    width: 3px;
+    height: 44px;
+    border-radius: 999px;
+    background: var(--sf-lime);
+    opacity: 0;
+    transition: opacity var(--sf-duration) var(--sf-ease);
+  }
+
+  .split-handle:hover::after,
+  .split-handle.is-dragging::after {
+    opacity: 1;
   }
 
   /* 编排页：≥1200 固定三栏（列表 / 编辑 / 预览），不给右侧留空白 */
