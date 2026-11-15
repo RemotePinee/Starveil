@@ -90,6 +90,7 @@ func (f *Fetcher) FetchPage(ctx context.Context, base string, page int) (sourceR
 // ConvertedVod 是转换成新库模型的影片。
 type ConvertedVod struct {
 	Name         string
+	SourceTypeID int
 	CategoryName string
 	Poster       string
 	Remarks      string
@@ -120,6 +121,7 @@ func Convert(item SourceItem) (ConvertedVod, time.Time, error) {
 	}
 	return ConvertedVod{
 		Name:         name,
+		SourceTypeID: item.TypeID,
 		CategoryName: strings.TrimSpace(item.TypeName),
 		Poster:       item.VodPic,
 		Remarks:      item.VodRemarks,

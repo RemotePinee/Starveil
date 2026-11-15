@@ -162,6 +162,7 @@ func (w *Worker) run(ctx context.Context, job Job) (int, error) {
 		pages = 1
 	}
 	imported := 0
+	skipped := 0
 	for page := 1; page <= pages; page++ {
 		resp, err := w.fetcher.FetchPage(ctx, job.SourceURL, page)
 		if err != nil {
@@ -172,7 +173,12 @@ func (w *Worker) run(ctx context.Context, job Job) (int, error) {
 			if cerr != nil {
 				continue // 单条脏数据跳过，不整批失败
 			}
-			if err := w.save(ctx, converted); err != nil {
+			// 分类未绑定：按苹果 CMS 的做法拒收这一条，而不是猜个分类塞进去
+			if err := w.save(ctx, job.SourceID, converted); err != nil {
+				if errors.Is(err, errUnbound) {
+					skipped++
+					continue
+				}
 				return imported, err
 			}
 			imported++
@@ -181,14 +187,26 @@ func (w *Worker) run(ctx context.Context, job Job) (int, error) {
 			break
 		}
 	}
+	if skipped > 0 {
+		w.log.Warn("采集跳过未绑定分类的条目", "source_id", job.SourceID, "skipped", skipped)
+	}
 	return imported, nil
 }
 
+// errUnbound 表示源分类没有绑定本地分类：按苹果 CMS 的做法整条跳过。
+var errUnbound = errors.New("collect: 分类未绑定")
+
 // save 写一条影片与它的剧集。
-func (w *Worker) save(ctx context.Context, v ConvertedVod) error {
-	categoryID, err := w.repo.CategoryID(ctx, v.CategoryName)
+//
+// 分类只认显式绑定（collect_bind）：苹果 CMS 也是 `bind["cjflag_tid"]`，
+// 查不到就判为未绑定直接拒收；按 type_name 猜会让运营看到"采进来了但分类是错的"。
+func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) error {
+	categoryID, ok, err := w.repo.BoundCategory(ctx, sourceID, v.SourceTypeID)
 	if err != nil {
 		return err
+	}
+	if !ok {
+		return errUnbound
 	}
 	vodID, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
 		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Remarks: v.Remarks,
