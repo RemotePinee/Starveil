@@ -265,11 +265,15 @@
     display: none;
   }
 
+  /*
+   * 只有内容真溢出时才出滚动条：去掉 scrollbar-gutter: stable。
+   * 之前空列表也留一条 8px 的空白，看起来像"永远有一条滚动条"。
+   * 需要稳定占位的场景（设置页展开底栏行）用 .scroll-stable 单独加。
+   */
   .pane-body {
     min-height: 0;
     flex: 1;
     overflow: auto;
-    scrollbar-gutter: stable;
   }
 
   .pane-foot {
