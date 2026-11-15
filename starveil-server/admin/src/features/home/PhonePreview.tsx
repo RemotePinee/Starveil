@@ -123,14 +123,18 @@ function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
         <PosterGrid title={props.guess.title} vods={props.guess.vods} columns={3} />
       ) : null;
     case 'continue':
-      return props.continueWatching.length > 0 ? (
-        <ContinueRow vods={props.continueWatching} />
-      ) : null;
+      // 客户端按用户进度出内容，后台拿不到；没有数据时也画占位，否则看不出这个模块存在
+      return <ContinueRow vods={props.continueWatching} />;
     case 'topic':
     case 'live':
-      return props.hot.vods.length > 0 ? (
-        <ScrollRow title={MODULE_LABELS[module] ?? module} vods={props.hot.vods.slice(0, 3)} card="rank" />
-      ) : null;
+      return (
+        <ScrollRow
+          title={MODULE_LABELS[module] ?? module}
+          vods={props.hot.vods.slice(0, 3)}
+          card="rank"
+          hint={props.hot.vods.length === 0 ? '客户端按接口返回渲染' : undefined}
+        />
+      );
     default:
       return null;
   }
@@ -183,17 +187,20 @@ function ScrollRow({
   vods,
   card,
   ranked,
+  hint,
 }: {
   title: string;
   vods: PreviewVod[];
   card: 'editorial' | 'rank';
   ranked?: boolean;
+  hint?: string;
 }) {
+  const items = vods.length > 0 ? vods.slice(0, 4) : PLACEHOLDERS;
   return (
     <div className="flex flex-col gap-1.5">
-      <SectionTitle title={title} />
+      <SectionTitle title={title} hint={hint} />
       <div className="flex gap-1.5 overflow-hidden">
-        {vods.slice(0, 4).map((v, i) => (
+        {items.map((v, i) => (
           <div key={`${v.id}-${i}`} className={card === 'editorial' ? 'w-editorialcard shrink-0' : 'w-rankcard shrink-0'}>
             <div
               className={`relative overflow-hidden rounded-card bg-tile2 ${
@@ -241,11 +248,12 @@ function PosterGrid({ title, vods, columns }: { title: string; vods: PreviewVod[
  */
 function ContinueRow({ vods }: { vods: PreviewVod[] }) {
   const percent = 42;
+  const items = vods.length > 0 ? vods.slice(0, 3) : PLACEHOLDERS.slice(0, 3);
   return (
     <div className="flex flex-col gap-1.5">
-      <SectionTitle title="继续观看" />
+      <SectionTitle title="继续观看" hint={vods.length === 0 ? '客户端按用户进度显示' : undefined} />
       <div className="flex gap-1.5 overflow-hidden">
-        {vods.slice(0, 3).map((v, i) => (
+        {items.map((v, i) => (
           <div key={`${v.id}-${i}`} className="w-continuecard shrink-0">
             <div className="relative aspect-[16/10] overflow-hidden rounded-card bg-tile2">
               <Cover src={v.pic} id={v.id} />
@@ -262,9 +270,21 @@ function ContinueRow({ vods }: { vods: PreviewVod[] }) {
   );
 }
 
-function SectionTitle({ title }: { title: string }) {
-  return <b className="px-0.5 text-micro font-bold tracking-tight text-fg">{title}</b>;
+function SectionTitle({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="flex items-baseline gap-2 px-0.5">
+      <b className="text-micro font-bold tracking-tight text-fg">{title}</b>
+      {hint ? <span className="truncate text-kicker text-fg3">{hint}</span> : null}
+    </div>
+  );
 }
+
+/** 没有数据时的占位卡：只画底色和片名占位，让模块块头可见。 */
+const PLACEHOLDERS: PreviewVod[] = [
+  { id: 1, name: '—' },
+  { id: 2, name: '—' },
+  { id: 3, name: '—' },
+];
 
 /** 封面：有图用图，加载失败自动收回，露出令牌渐变兜底，避免出现裂图图标。 */
 function Cover({ src, id }: { src?: string; id: number }) {

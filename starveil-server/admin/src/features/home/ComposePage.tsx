@@ -158,6 +158,30 @@ export function ComposePage() {
   }
 
   /** 把片子加入当前模块：只对 featured / hot / guess / 专区（blocks）生效。 */
+  /**
+   * saveBlockTitle 保存某个位置的区块标题。
+   *
+   * 客户端读的是 `block.title`（留空回落到默认文案），所以改标题=改这一行；
+   * 该位置还没有 block 时用最小字段新建一条，否则运营改完看不到效果。
+   */
+  async function saveBlockTitle(slot: string, title: string, subtitle: string) {
+    const block = rows.blocks.find((b) => b.slot === slot);
+    const body: Row = {
+      id: Number(block?.id ?? 0),
+      title,
+      subtitle,
+      layout: String(block?.layout ?? 'row'),
+      slot,
+      category_id: Number(block?.category_id ?? 0),
+      sort: Number(block?.sort ?? 0),
+      status: String(block?.status ?? 'published'),
+      vod_ids: Array.isArray(block?.vod_ids) ? block.vod_ids : [],
+    };
+    await api.post('home/blocks', body);
+    setNotice('标题已保存');
+    await load();
+  }
+
   async function addVod(vod: PreviewVod) {
     const slot = current === 'blocks' ? 'home' : current;
     const block = rows.blocks.find((b) => b.slot === slot) ?? rows.blocks[0];
@@ -382,6 +406,13 @@ export function ComposePage() {
         <div className="px-0.5 pb-2 pt-2.5 font-mono text-kicker uppercase tracking-[0.14em] text-fg3">
           当前模块 · {MODULE_LABELS[current]}
         </div>
+
+        <ModuleTitleField
+          module={current}
+          block={rows.blocks.find((b) => b.slot === (current === 'blocks' ? 'home' : current))}
+          onSave={saveBlockTitle}
+        />
+
         {error ? <p className="rounded-control bg-tomato px-2 py-1 text-kicker text-ink">{error}</p> : null}
         {notice ? <Toast text={notice} /> : null}
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
@@ -468,5 +499,73 @@ function usePreviewVods(rows: { blocks: Row[] }) {
       return vodIDs.map((id) => cache[Number(id)] ?? { id: Number(id), name: `#${id}` });
     },
     [cache],
+  );
+}
+
+/**
+ * ModuleTitleField：在「当前模块」里直接改区块标题。
+ *
+ * 客户端展示的标题来自 `block.title`（留空回落到内置文案），
+ * 所以这里改完保存的是同一个字段；轮播 / 快捷入口 / 继续观看 / 专题 / 直播
+ * 的标题是客户端写死的，只给出说明，不放输入框骗人。
+ */
+function ModuleTitleField({
+  module,
+  block,
+  onSave,
+}: {
+  module: string;
+  block?: Row;
+  onSave: (slot: string, title: string, subtitle: string) => Promise<void>;
+}) {
+  const editable = ['featured', 'hot', 'guess', 'blocks'].includes(module);
+  const slot = module === 'blocks' ? 'home' : module;
+  const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // 切模块时把该区块现有的标题填进来
+  useEffect(() => {
+    setTitle(String(block?.title ?? ''));
+    setSubtitle(String(block?.subtitle ?? ''));
+  }, [module, block?.id, block?.title, block?.subtitle]);
+
+  if (!editable) {
+    return (
+      <p className="px-0.5 pb-2 text-kicker text-fg3">这个模块的标题由客户端固定，不在后台配置</p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5 pb-2">
+      <label className="flex items-center gap-2 text-kicker text-fg3">
+        标题
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="留空用默认文案"
+          className="ctl h-7 flex-1 text-mini"
+        />
+      </label>
+      <label className="flex items-center gap-2 text-kicker text-fg3">
+        副标题
+        <input
+          value={subtitle}
+          onChange={(e) => setSubtitle(e.target.value)}
+          className="ctl h-7 flex-1 text-mini"
+        />
+      </label>
+      <button
+        type="button"
+        className="btn btn-lime h-7 text-mini"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void onSave(slot, title, subtitle).finally(() => setBusy(false));
+        }}
+      >
+        {busy ? '保存中…' : '保存标题'}
+      </button>
+    </div>
   );
 }

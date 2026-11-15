@@ -52,11 +52,13 @@
   --sf-space-5: 18px;
 
   /* 字体：正文无衬线，数字与标签用等宽 */
-  /* 预览里的极小字号：客户端是按 sp 排的，这里按 9:16 缩比固定 */
-  --sf-text-micro: 9px;
-  --sf-text-mini: 11px;
-  /* kicker：拍板稿里 8px mono + 0.2em 字距的小标签 */
-  --sf-text-kicker: 8px;
+  /*
+   * 三档小字号。kicker 原本按拍板稿取 8px，但后台很多标签也用它，
+   * 8px 在 100% 缩放下看不清，统一抬一档：kicker 10、micro 10、mini 12。
+   */
+  --sf-text-micro: 10px;
+  --sf-text-mini: 12px;
+  --sf-text-kicker: 10px;
 
   --sf-font-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
