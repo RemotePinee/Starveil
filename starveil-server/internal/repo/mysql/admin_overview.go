@@ -38,3 +38,40 @@ func (r *AdminOpsRepo) AdminOverview(ctx context.Context) (AdminOverviewRow, err
 	}
 	return out, nil
 }
+
+// TrendPoint 是单日入库趋势。
+type TrendPoint struct {
+	Day      string `json:"day"`
+	Vods     int    `json:"vods"`
+	Episodes int    `json:"episodes"`
+}
+
+// AdminTrend 返回最近 N 天每日入库量（概览柱状图用）。
+func (r *AdminOpsRepo) AdminTrend(ctx context.Context, days int) ([]TrendPoint, error) {
+	if days <= 0 || days > 60 {
+		days = 14
+	}
+	rows, err := r.db.db.QueryContext(ctx, `SELECT DATE_FORMAT(d.day,'%m-%d') AS label,
+ COALESCE((SELECT COUNT(*) FROM vod v WHERE DATE(v.created_at) = d.day AND v.deleted_at IS NULL), 0),
+ COALESCE((SELECT COUNT(*) FROM vod_episode e WHERE DATE(e.created_at) = d.day), 0)
+FROM (
+  SELECT DATE_SUB(CURDATE(), INTERVAL seq DAY) AS day
+  FROM (SELECT 0 seq UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
+        UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13) t
+) d ORDER BY d.day`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询入库趋势失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]TrendPoint, 0, days)
+	for rows.Next() {
+		var p TrendPoint
+		if err := rows.Scan(&p.Day, &p.Vods, &p.Episodes); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描入库趋势失败: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

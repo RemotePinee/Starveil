@@ -180,3 +180,13 @@ func (h *AdminManage) ExportWithdraws(w http.ResponseWriter, r *http.Request) {
 	}
 	writeCSV(w, "withdraws", []string{"ID", "用户", "金额", "方式", "姓名", "账号", "状态", "时间"}, rows)
 }
+
+// Trend 入库趋势：GET /admin/api/overview/trend?days=14
+func (h *AdminManage) Trend(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Trend(r.Context(), atoi(r.URL.Query().Get("days")))
+	if err != nil {
+		failInternal(w, r, "入库趋势查询失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}

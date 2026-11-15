@@ -13,11 +13,8 @@ type Overview = {
   pending_review: number;
 };
 
-/** 30 根柱子的高度：前半实心、中间番茄、其余淡色，与拍板稿的分布一致。 */
-const BARS = Array.from({ length: 30 }, (_, i) => ({
-  h: 18 + Math.abs(Math.sin(i * 0.55)) * 74,
-  kind: i < 23 ? 'f' : i < 27 ? 'm' : 'n',
-}));
+/** 柱子来自 /overview/trend（最近 14 天每日剧集入库），无数据时给一条基线。 */
+type TrendPoint = { day: string; vods: number; episodes: number };
 
 const BAR_BG: Record<string, string> = {
   f: 'bg-ink/85',
@@ -56,6 +53,7 @@ const TODOS: { text: string; strong: string; dot: 'lime' | 'tomato' | 'fg3'; met
  */
 export function DashboardPage() {
   const [stats, setStats] = useState<Overview | null>(null);
+  const [trend, setTrend] = useState<TrendPoint[]>([]);
 
   useEffect(() => {
     void api
@@ -65,7 +63,19 @@ export function DashboardPage() {
         // 未登录由外壳统一处理；其它错误保持 0，不弹窗打断浏览
         if (err instanceof AuthError || err instanceof ApiError) return;
       });
+    void api
+      .get<{ list: TrendPoint[] }>('overview/trend?days=14')
+      .then((res) => setTrend(res.list ?? []))
+      .catch(() => undefined);
   }, []);
+
+  const peak = Math.max(1, ...trend.map((t) => t.episodes));
+  const bars = (trend.length > 0 ? trend : [{ day: '—', vods: 0, episodes: 0 }]).map((t, i, all) => ({
+    day: t.day,
+    episodes: t.episodes,
+    h: Math.max(6, Math.round((t.episodes / peak) * 92)),
+    kind: i >= all.length - 2 ? 'm' : 'f',
+  }));
 
   const vodToday = stats?.vod_today ?? 0;
   const pending = stats?.pending_review ?? 0;
@@ -84,9 +94,10 @@ export function DashboardPage() {
         </div>
 
         <div className="mt-4 flex min-h-0 flex-1 items-end gap-1">
-          {BARS.map((bar, i) => (
+          {bars.map((bar, i) => (
             <i
               key={i}
+              title={`${bar.day}：${bar.episodes} 集`}
               className={`min-h-1 flex-1 rounded-sm ${BAR_BG[bar.kind]}`}
               style={{ height: `${bar.h}%` }}
             />

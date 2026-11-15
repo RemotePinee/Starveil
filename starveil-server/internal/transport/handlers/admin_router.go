@@ -340,6 +340,7 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
 		"users/detail":     {http.MethodGet: r.manage.UserDetail},
 		"overview":         {http.MethodGet: r.manage.Overview},
+		"overview/trend":   {http.MethodGet: r.manage.Trend},
 		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
 		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
 		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},

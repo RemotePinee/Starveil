@@ -18,6 +18,7 @@ type AdminManageRepo interface {
 	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string) error
 	AdminListWithdraws(ctx context.Context, status string, page, limit int) ([]mysql.AdminWithdrawRow, int, error)
 	AdminOverview(ctx context.Context) (mysql.AdminOverviewRow, error)
+	AdminTrend(ctx context.Context, days int) ([]mysql.TrendPoint, error)
 	AdminUserDetail(ctx context.Context, id int64) (mysql.UserDetail, error)
 	AdminVodDetail(ctx context.Context, id int) (mysql.VodDetail, error)
 	AdminUpdateVod(ctx context.Context, id, categoryID int, status string) error
@@ -160,4 +161,13 @@ func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, 
 		return fmt.Errorf("service: 更新影片失败: %w", err)
 	}
 	return nil
+}
+
+// Trend 返回最近 N 天入库趋势。
+func (s *AdminManageService) Trend(ctx context.Context, days int) ([]mysql.TrendPoint, error) {
+	out, err := s.repo.AdminTrend(ctx, days)
+	if err != nil {
+		return nil, fmt.Errorf("service: 入库趋势失败: %w", err)
+	}
+	return out, nil
 }
