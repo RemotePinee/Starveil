@@ -239,6 +239,25 @@ export function ComposePage() {
     await load();
   }
 
+  /** removeVod 从当前模块里摘掉一部片，顺序保持其余不变。 */
+  async function removeVod(vodID: number) {
+    const slot = current === 'blocks' ? 'home' : current;
+    const block = rows.blocks.find((b) => b.slot === slot);
+    if (!block) return;
+    const ids = (Array.isArray(block.vod_ids) ? (block.vod_ids as number[]) : []).filter(
+      (id) => Number(id) !== vodID,
+    );
+    await api.post('home/blocks', { ...block, vod_ids: ids });
+    setNotice('已移除，配置页同步更新');
+    await load();
+  }
+
+  /** 当前模块已配置的影片（专区取第一个 home 区块）。 */
+  const configuredVods: PreviewVod[] =
+    current === 'banner' || current === 'links'
+      ? []
+      : preview(blocksOf(current === 'blocks' ? 'home' : current));
+
   const enabledModules = modules.filter((m) => m.on).map((m) => m.key);
 
   return (
@@ -487,6 +506,49 @@ export function ComposePage() {
 
       {/* 右：片库选片 */}
       <section className="flex min-h-0 flex-col rounded-tile bg-tile p-3">
+        <div className="px-0.5 pb-2 pt-2.5 font-mono text-kicker uppercase tracking-[0.14em] text-fg3">
+          当前模块 · {MODULE_LABELS[current]}
+        </div>
+
+        <ModuleTitleField
+          module={current}
+          block={rows.blocks.find((b) => b.slot === (current === 'blocks' ? 'home' : current))}
+          onSave={saveBlockTitle}
+        />
+
+        {/*
+         * 已配置内容：读的是同一张 home_block / vod_ids，
+         * 所以这里删一部，/home/featured、/home/hot 那些页面立刻同步（都读同一行）。
+         */}
+        <div className="flex flex-col gap-1 pb-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-mini font-semibold text-fg2">已配置</span>
+            <span className="font-mono text-kicker text-fg3">{configuredVods.length}</span>
+            <span className="ml-auto text-kicker text-fg3">删除即时同步到配置页</span>
+          </div>
+          {configuredVods.length === 0 ? (
+            <p className="text-kicker text-fg3">这个模块还没有配置影片</p>
+          ) : (
+            <div className="flex max-h-40 flex-col gap-0.5 overflow-auto">
+              {configuredVods.map((v, i) => (
+                <div key={`${v.id}-${i}`} className="flex items-center gap-2 rounded-control px-1 py-1 hover:bg-tile2">
+                  <span className="w-4 shrink-0 text-center font-mono text-kicker text-fg3">{i + 1}</span>
+                  <span className="min-w-0 flex-1 truncate text-mini text-fg">{v.name}</span>
+                  <span className="shrink-0 font-mono text-kicker text-fg3">#{v.id}</span>
+                  <button
+                    type="button"
+                    aria-label={`移除 ${v.name}`}
+                    onClick={() => void removeVod(v.id)}
+                    className="row-act row-act-danger shrink-0 px-1"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <div className="flex h-7 items-center gap-1.5 rounded-pill bg-tile2 px-2.5 text-mini text-fg3">
           <span aria-hidden>⌕</span>
           <input
@@ -499,15 +561,6 @@ export function ComposePage() {
             className="min-w-0 flex-1 bg-transparent text-fg outline-none"
           />
         </div>
-        <div className="px-0.5 pb-2 pt-2.5 font-mono text-kicker uppercase tracking-[0.14em] text-fg3">
-          当前模块 · {MODULE_LABELS[current]}
-        </div>
-
-        <ModuleTitleField
-          module={current}
-          block={rows.blocks.find((b) => b.slot === (current === 'blocks' ? 'home' : current))}
-          onSave={saveBlockTitle}
-        />
 
         {error ? <p className="rounded-control bg-tomato px-2 py-1 text-kicker text-ink">{error}</p> : null}
         {notice ? <Toast text={notice} /> : null}
