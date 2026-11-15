@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -43,6 +44,58 @@ var allowedImageExt = map[string]bool{
 	".jpeg": true,
 	".png":  true,
 	".gif":  true,
+}
+
+// UploadedFile 是图库里的一个条目。
+type UploadedFile struct {
+	URL   string `json:"url"`
+	Size  int64  `json:"size"`
+	Month string `json:"month"`
+	Time  string `json:"time"`
+}
+
+// ListUploads 返回已上传的图片，供后台"从已上传里选"使用。
+//
+// 只列一层 data/uploads/YYYYMM/：目录结构是我们自己写的，
+// 不做递归，避免有人塞了别的东西进来被当成素材展示。
+func (r *AdminRouter) ListUploads(w http.ResponseWriter, _ *http.Request) {
+	root := filepath.Join("data", "uploads")
+	months, err := os.ReadDir(root)
+	if err != nil && !os.IsNotExist(err) {
+		transport.Fail(w, apierr.Internal)
+		return
+	}
+	out := make([]UploadedFile, 0, 64)
+	for _, m := range months {
+		if !m.IsDir() {
+			continue
+		}
+		files, err := os.ReadDir(filepath.Join(root, m.Name()))
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			if f.IsDir() || !allowedImageExt[strings.ToLower(filepath.Ext(f.Name()))] {
+				continue
+			}
+			info, err := f.Info()
+			if err != nil {
+				continue
+			}
+			out = append(out, UploadedFile{
+				URL:   "/uploads/" + m.Name() + "/" + f.Name(),
+				Size:  info.Size(),
+				Month: m.Name(),
+				Time:  info.ModTime().Format("2006-01-02 15:04"),
+			})
+		}
+	}
+	// 新的排前面：目录名是 YYYYMM，文件名前缀是时分秒
+	sort.Slice(out, func(i, j int) bool { return out[i].URL > out[j].URL })
+	if len(out) > 300 {
+		out = out[:300]
+	}
+	transport.OK(w, map[string]any{"list": out})
 }
 
 // AdminUpload 处理后台的图片上传。

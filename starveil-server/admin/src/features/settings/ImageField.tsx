@@ -1,11 +1,16 @@
 /**
  * ImageField：图片字段编辑器。
  *
- * 之前设置页只有"填 URL"这一条路，运营得先把图传到别处。
- * 现在给两件事：直接选本地图片上传（服务端会等比压缩、剥 EXIF），
- * 或者继续粘外链——两者最终都写回同一个字符串字段。
+ * 三条路都通向同一个字符串字段：
+ *   1. 直接粘贴外链
+ *   2. 选本地图片上传（服务端等比压缩 1600、JPEG q82、剥 EXIF）
+ *   3. 从「已上传」图库里挑一张（MediaPicker）
+ *
+ * 布局固定为 [输入框][选择][上传][缩略图]：输入框贴最左，和其他字段左缘对齐；
+ * 缩略图放最右，不让图片字段比其他字段窄一截。
  */
 import { useRef, useState } from 'react';
+import { MediaPicker } from '@/components/ui/MediaPicker';
 
 export function ImageField({
   value,
@@ -17,6 +22,7 @@ export function ImageField({
   ariaLabel?: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -46,33 +52,36 @@ export function ImageField({
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
+      <input
+        value={value}
+        aria-label={ariaLabel}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="图片地址，或右侧选择/上传"
+        className="ctl min-w-0 flex-1"
+      />
+      <button type="button" onClick={() => setPicking(true)} className="row-act shrink-0">
+        选择
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => fileRef.current?.click()}
+        className="btn btn-ghost h-(--sf-control-height) shrink-0 px-3 text-mini"
+      >
+        {busy ? '上传中…' : '上传'}
+      </button>
       {value ? (
         <img
           src={value}
           alt=""
-          className="h-8 w-8 shrink-0 rounded-tiny bg-tile2 object-cover"
+          className="h-(--sf-control-height) w-(--sf-control-height) shrink-0 rounded-tiny bg-tile2 object-cover"
           onError={(e) => {
             e.currentTarget.style.visibility = 'hidden';
           }}
         />
       ) : (
-        <span className="h-8 w-8 shrink-0 rounded-tiny bg-tile2" />
+        <span className="h-(--sf-control-height) w-(--sf-control-height) shrink-0 rounded-tiny bg-tile2" />
       )}
-      <input
-        value={value}
-        aria-label={ariaLabel}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="图片地址，或点右侧上传"
-        className="h-(--sf-control-height) min-w-0 flex-1 rounded-control bg-tile px-2 text-sm text-fg outline-none"
-      />
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => fileRef.current?.click()}
-        className="row-act shrink-0"
-      >
-        {busy ? '上传中…' : '上传'}
-      </button>
       <input
         ref={fileRef}
         type="file"
@@ -84,6 +93,7 @@ export function ImageField({
         }}
       />
       {error ? <span className="shrink-0 text-kicker text-tomato">{error}</span> : null}
+      <MediaPicker open={picking} onClose={() => setPicking(false)} onPick={onChange} />
     </div>
   );
 }

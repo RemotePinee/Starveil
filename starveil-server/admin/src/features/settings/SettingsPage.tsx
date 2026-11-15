@@ -174,7 +174,7 @@ export function SettingsPage() {
               <section
                 key={group.title}
                 id={`g-${group.title}`}
-                className="scroll-mt-4 rounded-tile bg-tile2 p-4"
+                className="scroll-mt-4 rounded-tile bg-tile p-4"
               >
                 <div className="flex items-baseline gap-2">
                   <h3 className="text-sm font-bold tracking-tight text-fg">{group.title}</h3>
@@ -290,7 +290,7 @@ function Field({
           onChange={(e) => onChange(e.target.value)}
           rows={2}
           placeholder={field.hint ?? ''}
-          className="min-h-8 flex-1 rounded-control bg-tile px-2 py-1 text-sm text-fg outline-none"
+          className="min-h-8 flex-1 rounded-control bg-tile2 px-2 py-1 text-sm text-fg outline-none"
         />
       ) : (
         <input
@@ -299,7 +299,7 @@ function Field({
           value={value}
           placeholder={type === 'secret' ? '留空表示不修改' : ''}
           onChange={(e) => onChange(e.target.value)}
-          className="h-(--sf-control-height) min-w-0 flex-1 rounded-control bg-tile px-2 text-sm text-fg outline-none"
+          className="h-(--sf-control-height) min-w-0 flex-1 rounded-control bg-tile2 px-2 text-sm text-fg outline-none"
         />
       )}
     </label>

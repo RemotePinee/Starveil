@@ -16,7 +16,7 @@ type Banner = {
   id: number; title: string; subtitle: string; pic: string; vod_id: number;
   url: string; style: string; category_id: number; sort: number; status: string;
 };
-type Category = { id: number; name: string };
+type Category = { id: number; name: string; parent_id?: number };
 
 /** 表单里的数字一律存字符串：清空输入框时不会被 0 顶回去。 */
 type Form = {
@@ -87,9 +87,14 @@ export function BannersPage() {
 
   // 服务端不按分类过滤（后台要看到含草稿的全部行），筛选放在前端
   const visible = cat === '' ? rows : rows.filter((b) => String(b.category_id) === cat);
+  /*
+   * 只列父分类：App 的分类 tab 用的是顶级分类（mac_vod 的 type_pid = 0），
+   * 子分类不会单独成页，配在子分类上的轮播客户端永远取不到。
+   */
+  const parentCats = cats.filter((c) => !c.parent_id);
   const catOptions = [
     { value: '0', label: '首页' },
-    ...cats.map((c) => ({ value: String(c.id), label: c.name })),
+    ...parentCats.map((c) => ({ value: String(c.id), label: c.name })),
   ];
   const filterOptions = [{ value: '', label: '全部分类' }, ...catOptions];
 

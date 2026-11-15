@@ -97,7 +97,7 @@ export function KeyValueEditor({ value, onChange }: { value: string; onChange: (
             value={v}
             aria-label={k}
             onChange={(e) => emit({ ...obj, [k]: e.target.value })}
-            className="h-7 min-w-0 flex-1 rounded-control bg-tile px-2 text-mini text-fg outline-none"
+            className="h-7 min-w-0 flex-1 rounded-control bg-tile2 px-2 text-mini text-fg outline-none"
           />
           <button
             type="button"
@@ -144,7 +144,7 @@ export function JsonArrayEditor({ value, onChange }: { value: string; onChange: 
             value={item}
             aria-label={`第 ${i + 1} 项`}
             onChange={(e) => onChange(JSON.stringify(rows.map((x, idx) => (idx === i ? e.target.value : x))))}
-            className="h-7 min-w-0 flex-1 rounded-control bg-tile px-2 text-mini text-fg outline-none"
+            className="h-7 min-w-0 flex-1 rounded-control bg-tile2 px-2 text-mini text-fg outline-none"
           />
           <button
             type="button"

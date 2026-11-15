@@ -373,6 +373,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"home/links":       {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
 		"settings":         {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
 		"upload":           {http.MethodPost: r.Upload},
+		"uploads":          {http.MethodGet: r.ListUploads},
 		"vods":             {http.MethodGet: r.vod.Search},
 		"vods/list":        {http.MethodGet: r.manage.ListVods},
 		"vods/detail":      {http.MethodGet: r.manage.VodDetail},
