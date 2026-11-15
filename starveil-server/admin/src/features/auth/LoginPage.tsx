@@ -12,7 +12,7 @@ import { login } from '@/lib/api';
 export function LoginPage() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { next?: string; reason?: string };
-  const [username, setUsername] = useState('admin');
+  const [username, setUsername] = useState(() => localStorage.getItem('sf_last_user') ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,9 +23,11 @@ export function LoginPage() {
     setError('');
     try {
       await login(username.trim(), password);
+      localStorage.setItem('sf_last_user', username.trim());
       const next = search.next && search.next.startsWith('/') ? search.next : '/';
       await navigate({ to: next });
     } catch (err) {
+      // 直接展示后端文案（"账号或口令错误" / "尝试过于频繁" / "登录服务暂不可用"）
       setError(err instanceof Error ? err.message : '登录失败');
     } finally {
       setBusy(false);
@@ -54,7 +56,8 @@ export function LoginPage() {
           <input
             id="username"
             autoComplete="username"
-            autoFocus
+            autoFocus={username === ''}
+            placeholder="管理员账号"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             className="ctl"

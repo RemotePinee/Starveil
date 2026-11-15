@@ -190,8 +190,9 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 	// 而不是 Background，否则关闭服务后 goroutine 还在跑。
 	go runner.Run(ctx)
 	cronHandler := handlers.NewAdminCron(opsRepo, runner)
+	adminUsers := handlers.NewAdminUsers(authStore)
 	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage,
-		handlers.NewAdminCollect(queue, opsRepo), catalog, commerce, cronHandler), nil
+		handlers.NewAdminCollect(queue, opsRepo), catalog, commerce, cronHandler, adminUsers), nil
 }
 
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。

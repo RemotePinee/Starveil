@@ -58,6 +58,7 @@ const GROUPS: NavGroup[] = [
       { to: '/sources', label: '采集源' },
       { to: '/cron', label: '定时任务' },
       { to: '/release', label: '版本' },
+      { to: '/adminusers', label: '管理员' },
       { to: '/settings', label: '设置' },
     ],
   },

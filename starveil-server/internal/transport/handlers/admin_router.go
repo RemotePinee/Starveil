@@ -25,28 +25,30 @@ type AdminHandler func(w http.ResponseWriter, r *http.Request)
 
 // AdminRouter 负责后台路由、鉴权、CSRF 与审计。
 type AdminRouter struct {
-	auth     *admin.Auth
-	log      *slog.Logger
-	home     *AdminHome
-	vod      *AdminVod
-	ops      *AdminOps
-	manage   *AdminManage
-	collect  *AdminCollect
-	catalog  *AdminCatalog
-	commerce *AdminCommerce
-	cron     *AdminCron
-	deleters map[string]func(http.ResponseWriter, *http.Request, int)
-	table    map[string]map[string]AdminHandler
+	auth       *admin.Auth
+	log        *slog.Logger
+	home       *AdminHome
+	vod        *AdminVod
+	ops        *AdminOps
+	manage     *AdminManage
+	collect    *AdminCollect
+	catalog    *AdminCatalog
+	commerce   *AdminCommerce
+	cron       *AdminCron
+	adminUsers *AdminUsers
+	deleters   map[string]func(http.ResponseWriter, *http.Request, int)
+	table      map[string]map[string]AdminHandler
 }
 
 // NewAdminRouter 装配后台路由。
 func NewAdminRouter(
 	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps,
 	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog,
-	commerce *AdminCommerce, cronHandler *AdminCron,
+	commerce *AdminCommerce, cronHandler *AdminCron, adminUsers *AdminUsers,
 ) *AdminRouter {
 	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage,
-		collect: collectHandler, catalog: catalog, commerce: commerce, cron: cronHandler}
+		collect: collectHandler, catalog: catalog, commerce: commerce, cron: cronHandler,
+		adminUsers: adminUsers}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r
@@ -167,27 +169,23 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.auth.Login(r.Context(), in.Username, in.Password, clientIP(r), r.UserAgent())
 	if err != nil {
-		if errors.Is(err, admin.ErrTooManyAttempts) {
-			transport.Fail(w, apierr.TooManyRequests)
-			return
+		switch {
+		case errors.Is(err, admin.ErrTooManyAttempts):
+			transport.FailMsg(w, apierr.TooManyRequests, "尝试过于频繁，请 15 分钟后再试")
+		case errors.Is(err, admin.ErrUnauthorized):
+			a.log.Warn("admin login rejected",
+				slog.String("ip", clientIP(r)), slog.String("user", in.Username))
+			// 不区分"账号不存在"与"口令错误"，但文案要让人知道是这两个之一
+			transport.FailMsg(w, apierr.Unauthorized, "账号或口令错误")
+		default:
+			// 数据库/存储故障不能伪装成口令错误，否则运营会一直重试
+			a.log.Error("admin login failed", "err", err.Error())
+			transport.FailMsg(w, apierr.Internal, "登录服务暂不可用，请稍后重试")
 		}
-		a.log.Warn("admin login rejected", slog.String("ip", clientIP(r)))
-		transport.Fail(w, apierr.Unauthorized)
 		return
 	}
 
-	csrf := admin.HashToken(res.Token + clientIP(r))[:32]
-	secure := isHTTPS(r)
-	//nolint:gosec // Secure 由 isHTTPS 决定（含反代终止 TLS），HttpOnly/SameSite 已显式设置
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieSession, Value: res.Token, Path: "/", HttpOnly: true,
-		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
-	})
-	//nolint:gosec // CSRF cookie 必须可被前端读取（双提交），因此 HttpOnly=false 是有意为之
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieCSRF, Value: csrf, Path: "/", HttpOnly: false,
-		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
-	})
+	csrf := issueAdminCookies(w, r, res)
 	transport.OK(w, map[string]any{
 		"token":      res.Token,
 		"csrf":       csrf,
@@ -195,6 +193,27 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// issueAdminCookies 下发会话与 CSRF cookie，返回 CSRF 值。
+//
+// 会话 cookie 必须 HttpOnly（脚本读不到），CSRF cookie 必须可读（双提交要取出来），
+// 两者都用 SameSite=Strict：后台没有跨站场景。
+func issueAdminCookies(w http.ResponseWriter, r *http.Request, res admin.LoginResult) string {
+	csrf := admin.HashToken(res.Token + clientIP(r))[:32]
+	secure := isHTTPS(r)
+	//nolint:gosec // Secure 由 isHTTPS 决定（支持反代终止 TLS），HttpOnly/SameSite 已显式设置
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieSession, Value: res.Token, Path: "/", HttpOnly: true,
+		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
+	})
+	//nolint:gosec // CSRF cookie 必须能被前端读取（双提交），HttpOnly=false 是有意为之
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieCSRF, Value: csrf, Path: "/", HttpOnly: false,
+		Secure: secure, SameSite: http.SameSiteStrictMode, Expires: res.ExpiresAt,
+	})
+	return csrf
+}
+
+// logout 吊销会话并清 cookie。
 func (a *AdminRouter) logout(w http.ResponseWriter, r *http.Request) {
 	if raw := sessionToken(r); raw != "" {
 		if err := a.auth.Logout(r.Context(), raw); err != nil {
@@ -331,7 +350,19 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 }
 
 // buildTable 资源名 + 方法 → 处理器。
+//
+// 拆成两张表再合并：单函数塞四十多条会因为超长被闸门拦下，
+// 按"内容/交易"与"系统/采集"分组也更接近后台菜单的划分。
 func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	table := buildContentTable(r)
+	for name, handlers := range buildSystemTable(r) {
+		table[name] = handlers
+	}
+	return table
+}
+
+// buildContentTable 首页装修 / 内容 / 交易 / 用户相关的路由。
+func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
 		"home/banners":     {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
 		"home/blocks":      {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
@@ -353,24 +384,33 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"withdraws/review": {http.MethodPost: r.manage.ReviewWithdraw},
 		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
 		"users/detail":     {http.MethodGet: r.manage.UserDetail},
-		"session":          {http.MethodGet: r.sessionInfo},
-		"overview":         {http.MethodGet: r.manage.Overview},
-		"overview/trend":   {http.MethodGet: r.manage.Trend},
 		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
 		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
 		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
 		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
+		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
 		"cards":            {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
 		"cards/status":     {http.MethodPost: r.commerce.SetCardStatus},
 		"cards/export":     {http.MethodGet: r.commerce.ExportCards},
-		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
-		"cron":             {http.MethodGet: r.cron.List, http.MethodPost: r.cron.Save},
-		"cron/run":         {http.MethodPost: r.cron.RunNow},
 		"paychannels":      {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
-		"collect/sources":  {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
-		"collect/jobs":     {http.MethodGet: r.collect.ListJobs},
-		"collect/status":   {http.MethodGet: r.collectStatus},
-		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
+	}
+}
+
+// buildSystemTable 概览 / 采集 / 定时任务 / 管理员相关的路由。
+func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	return map[string]map[string]AdminHandler{
+		"session":             {http.MethodGet: r.sessionInfo},
+		"overview":            {http.MethodGet: r.manage.Overview},
+		"overview/trend":      {http.MethodGet: r.manage.Trend},
+		"cron":                {http.MethodGet: r.cron.List, http.MethodPost: r.cron.Save},
+		"cron/run":            {http.MethodPost: r.cron.RunNow},
+		"adminusers":          {http.MethodGet: r.adminUsers.List, http.MethodPost: r.adminUsers.Create},
+		"adminusers/password": {http.MethodPost: r.adminUsers.ResetPassword},
+		"adminusers/status":   {http.MethodPost: r.adminUsers.SetStatus},
+		"collect/sources":     {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
+		"collect/jobs":        {http.MethodGet: r.collect.ListJobs},
+		"collect/status":      {http.MethodGet: r.collectStatus},
+		"collect/enqueue":     {http.MethodPost: r.collectEnqueue},
 	}
 }
 

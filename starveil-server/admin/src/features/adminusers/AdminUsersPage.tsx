@@ -1,0 +1,209 @@
+import { useCallback, useEffect, useState } from 'react';
+import { DataTable } from '@/components/ui/DataTable';
+import { ApiError, AuthError, api } from '@/lib/api';
+import { useAuthGuard } from '@/lib/auth-guard';
+
+type AdminAccount = {
+  id: number;
+  username: string;
+  status: string;
+  last_login_at: string;
+  last_login_ip: string;
+  created_at: string;
+};
+
+/** 后台管理员账号：新增 / 改密 / 启停。 */
+export function AdminUsersPage() {
+  const [authed, setAuthed] = useState(true);
+  const [rows, setRows] = useState<AdminAccount[]>([]);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [resetID, setResetID] = useState('');
+  const [resetPwd, setResetPwd] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useAuthGuard(authed);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get<{ list: AdminAccount[] }>('adminusers');
+      setRows(res.list ?? []);
+      setAuthed(true);
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(err instanceof ApiError ? err.message : '加载失败');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function create() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.post('adminusers', { username: username.trim(), password });
+      setUsername('');
+      setPassword('');
+      setNotice('已创建');
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '创建失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetPassword() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.post('adminusers/password', { id: Number(resetID), password: resetPwd });
+      setResetID('');
+      setResetPwd('');
+      setNotice('口令已重置，该账号需重新登录');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '重置失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(row: AdminAccount) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.post('adminusers/status', {
+        id: row.id,
+        status: row.status === 'active' ? 'disabled' : 'active',
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '更新失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="workbench with-side">
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">管理员</h2>
+          <span className="badge">{rows.length}</span>
+          {error ? <span className="text-xs text-tomato">{error}</span> : null}
+          {notice ? <span className="text-xs text-lime">{notice}</span> : null}
+          <span className="flex-1" />
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            刷新
+          </button>
+        </div>
+        <div className="pane-body">
+          <DataTable
+            idKey="id"
+            rows={rows as unknown as Record<string, unknown>[]}
+            columns={[
+              { key: 'username', label: '账号', strong: true },
+              { key: 'status', label: '状态' },
+              { key: 'last_login_at', label: '最近登录' },
+              { key: 'last_login_ip', label: '来源 IP' },
+              { key: 'created_at', label: '创建时间' },
+            ]}
+            actions={(row) => {
+              const a = row as unknown as AdminAccount;
+              return (
+                <>
+                  <button
+                    type="button"
+                    className="rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
+                    onClick={() => {
+                      setResetID(String(a.id));
+                      setResetPwd('');
+                    }}
+                  >
+                    改密
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
+                    disabled={busy}
+                    onClick={() => void toggle(a)}
+                  >
+                    {a.status === 'active' ? '停用' : '启用'}
+                  </button>
+                </>
+              );
+            }}
+          />
+        </div>
+      </section>
+
+      <section className="pane">
+        <div className="pane-head">
+          <h3 className="text-sm font-semibold text-fg">新建 / 改密</h3>
+        </div>
+        <div className="pane-body">
+          <div className="flex flex-col gap-3 p-4">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">新账号名</span>
+              <input className="ctl" value={username} onChange={(e) => setUsername(e.target.value)} />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">初始口令（至少 8 位）</span>
+              <input
+                className="ctl"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || username.trim() === '' || password.length < 8}
+              onClick={() => void create()}
+            >
+              创建账号
+            </button>
+
+            <div className="my-1 h-px bg-line" />
+
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">重置哪个账号（id）</span>
+              <input
+                className="ctl"
+                inputMode="numeric"
+                value={resetID}
+                onChange={(e) => setResetID(e.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs text-fg3">新口令（至少 8 位）</span>
+              <input
+                className="ctl"
+                type="password"
+                value={resetPwd}
+                onChange={(e) => setResetPwd(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || resetID === '' || resetPwd.length < 8}
+              onClick={() => void resetPassword()}
+            >
+              重置口令
+            </button>
+            <p className="text-xs text-fg3">重置或停用会立即吊销该账号已登录的会话。</p>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

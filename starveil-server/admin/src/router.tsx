@@ -8,6 +8,7 @@ import { CollectPage } from '@/features/collect/CollectPage';
 import { CardsPage } from '@/features/cards/CardsPage';
 import { CronPage } from '@/features/cron/CronPage';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { AdminUsersPage } from '@/features/adminusers/AdminUsersPage';
 import { RESOURCES } from '@/features/resources/schema';
 
 const rootRoute = createRootRoute({ component: Shell });
@@ -85,6 +86,12 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const adminUsersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/adminusers',
+  component: AdminUsersPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   indexRoute,
@@ -92,6 +99,7 @@ const routeTree = rootRoute.addChildren([
   collectRoute,
   cardsRoute,
   cronRoute,
+  adminUsersRoute,
   settingsRoute,
   ...resourceRoutes,
 ]);
