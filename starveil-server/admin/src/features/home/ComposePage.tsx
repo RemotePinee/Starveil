@@ -51,6 +51,8 @@ export function ComposePage() {
   const [keyword, setKeyword] = useState('');
   const [results, setResults] = useState<PreviewVod[]>([]);
   const [notice, setNotice] = useState('');
+  // 底栏哪一行处于展开编辑状态；默认全收起，列表才干净
+  const [openDock, setOpenDock] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useAuthGuard(authed);
@@ -229,8 +231,12 @@ export function ComposePage() {
 
         <div className="flex flex-col gap-1 px-1">
           {dock.map((t, i) => (
-            <div key={t.id} className="flex flex-col gap-1 rounded-control px-1.5 py-1.5 hover:bg-tile2">
-              <div className="flex items-center gap-1.5">
+            <div key={t.id} className="rounded-control">
+              <div
+                className={`flex items-center gap-2 rounded-control px-1.5 py-1.5 transition-colors hover:bg-tile2 ${
+                  openDock === t.id ? 'bg-tile2' : ''
+                }`}
+              >
                 <span
                   className={`grid h-4 w-4 shrink-0 place-items-center rounded-tiny ${
                     t.visible ? 'bg-lime text-ink' : 'bg-tile2 text-fg3'
@@ -238,17 +244,15 @@ export function ComposePage() {
                 >
                   <TabIcon icon={t.icon} className="h-3 w-3" />
                 </span>
-                <input
-                  value={t.label}
-                  onChange={(e) => {
-                    const next = [...dock];
-                    next[i] = { ...t, label: e.target.value };
-                    setDock(next);
-                  }}
-                  onBlur={() => void save({})}
-                  className="min-w-0 flex-1 bg-transparent text-mini font-semibold text-fg outline-none"
-                  aria-label="按钮名称"
-                />
+                <button
+                  type="button"
+                  onClick={() => setOpenDock(openDock === t.id ? null : t.id)}
+                  className="flex min-w-0 flex-1 items-baseline gap-1.5 text-left"
+                  aria-expanded={openDock === t.id}
+                >
+                  <span className="truncate text-mini font-semibold text-fg">{t.label}</span>
+                  <span className="shrink-0 text-kicker text-fg3">→ {MODE_LABELS[t.mode] ?? t.mode}</span>
+                </button>
                 <button
                   type="button"
                   aria-label={t.visible ? '隐藏该栏' : '显示该栏'}
@@ -258,52 +262,71 @@ export function ComposePage() {
                     next[i] = { ...t, visible: !t.visible };
                     void save({ dock: next });
                   }}
-                  className={`shrink-0 rounded-tiny px-1 text-kicker ${t.visible ? 'text-success' : 'text-fg3'}`}
-                >
-                  {t.visible ? '●' : '○'}
-                </button>
+                  className={`h-2.5 w-2.5 shrink-0 rounded-pill ${t.visible ? 'bg-lime' : 'bg-soft'}`}
+                />
               </div>
-              <div className="flex items-center gap-1 pl-5">
-                <select
-                  value={t.icon}
-                  onChange={(e) => {
-                    const next = [...dock];
-                    next[i] = { ...t, icon: e.target.value };
-                    void save({ dock: next });
-                  }}
-                  className="min-w-0 flex-1 rounded-tiny bg-tile2 px-1 py-0.5 text-kicker text-fg2 outline-none"
-                  aria-label="图标"
-                >
-                  {ICONS.map((k) => (
-                    <option key={k} value={k}>
-                      {TAB_ICON_LABELS[k as keyof typeof TAB_ICON_LABELS]}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={t.mode}
-                  onChange={(e) => {
-                    const next = [...dock];
-                    next[i] = { ...t, mode: e.target.value };
-                    void save({ dock: next });
-                  }}
-                  className="min-w-0 flex-1 rounded-tiny bg-tile2 px-1 py-0.5 text-kicker text-fg2 outline-none"
-                  aria-label="去向"
-                >
-                  {MODES.map((k) => (
-                    <option key={k} value={k}>
-                      {MODE_LABELS[k]}
-                    </option>
-                  ))}
-                </select>
-              </div>
+
+              {openDock === t.id ? (
+                <div className="flex flex-col gap-1 px-1.5 pb-2 pt-1">
+                  <label className="flex items-center gap-2 text-kicker text-fg3">
+                    名称
+                    <input
+                      value={t.label}
+                      onChange={(e) => {
+                        const next = [...dock];
+                        next[i] = { ...t, label: e.target.value };
+                        setDock(next);
+                      }}
+                      onBlur={() => void save({})}
+                      className="ctl h-6 flex-1 text-mini"
+                      aria-label="按钮名称"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-kicker text-fg3">
+                    图标
+                    <select
+                      value={t.icon}
+                      onChange={(e) => {
+                        const next = [...dock];
+                        next[i] = { ...t, icon: e.target.value };
+                        void save({ dock: next });
+                      }}
+                      className="ctl h-6 flex-1 text-mini"
+                    >
+                      {ICONS.map((k) => (
+                        <option key={k} value={k}>
+                          {TAB_ICON_LABELS[k as keyof typeof TAB_ICON_LABELS]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2 text-kicker text-fg3">
+                    去向
+                    <select
+                      value={t.mode}
+                      onChange={(e) => {
+                        const next = [...dock];
+                        next[i] = { ...t, mode: e.target.value };
+                        void save({ dock: next });
+                      }}
+                      className="ctl h-6 flex-1 text-mini"
+                    >
+                      {MODES.map((k) => (
+                        <option key={k} value={k}>
+                          {MODE_LABELS[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              ) : null}
             </div>
           ))}
         </div>
       </section>
 
-      {/* 中：客户端预览 */}
-      <section className="flex min-h-0 items-center justify-center">
+      {/* 中：客户端预览。放在 tile 面板里，手机的 canvas 才不会和页面 canvas 融在一起 */}
+      <section className="flex min-h-0 items-center justify-center rounded-tile bg-tile2 px-4 py-3">
         <PhonePreview
           dockIcons={dockIcons}
           dockTabs={dock.map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]}
