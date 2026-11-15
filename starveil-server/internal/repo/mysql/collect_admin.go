@@ -16,6 +16,7 @@ type CollectSourceRow struct {
 	APIURL  string `json:"api_url"`
 	APIType int    `json:"api_type"`
 	APIMid  int    `json:"api_mid"`
+	Cjflag  string `json:"cjflag"`
 	Sort    int    `json:"sort"`
 	Status  string `json:"status"`
 }
@@ -24,7 +25,7 @@ type CollectSourceRow struct {
 //
 //nolint:dupl // 与其它列表 scan 同形，抽泛型会让列映射更难核对
 func (r *AdminOpsRepo) ListCollectSources(ctx context.Context) ([]CollectSourceRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, name, api_url, api_type, api_mid, sort, status
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, name, api_url, api_type, api_mid, cjflag, sort, status
 FROM collect_source ORDER BY sort, id`)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询采集源失败: %w", err)
@@ -34,7 +35,7 @@ FROM collect_source ORDER BY sort, id`)
 	out := make([]CollectSourceRow, 0, 8)
 	for rows.Next() {
 		var s CollectSourceRow
-		if err := rows.Scan(&s.ID, &s.Name, &s.APIURL, &s.APIType, &s.APIMid, &s.Sort, &s.Status); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.APIURL, &s.APIType, &s.APIMid, &s.Cjflag, &s.Sort, &s.Status); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描采集源失败: %w", err)
 		}
 		out = append(out, s)
@@ -46,8 +47,8 @@ FROM collect_source ORDER BY sort, id`)
 func (r *AdminOpsRepo) SaveCollectSource(ctx context.Context, s CollectSourceRow) (int, error) {
 	if s.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx, `INSERT INTO collect_source
- (name, api_url, api_type, api_mid, sort, status) VALUES (?,?,?,?,?,?)`,
-			s.Name, s.APIURL, s.APIType, s.APIMid, s.Sort, s.Status)
+ (name, api_url, api_type, api_mid, cjflag, sort, status) VALUES (?,?,?,?,?,?,?)`,
+			s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增采集源失败: %w", err)
 		}
@@ -55,8 +56,8 @@ func (r *AdminOpsRepo) SaveCollectSource(ctx context.Context, s CollectSourceRow
 		return int(id), nil
 	}
 	if _, err := r.db.db.ExecContext(ctx, `UPDATE collect_source SET name=?, api_url=?,
- api_type=?, api_mid=?, sort=?, status=? WHERE id=?`,
-		s.Name, s.APIURL, s.APIType, s.APIMid, s.Sort, s.Status, s.ID); err != nil {
+ api_type=?, api_mid=?, cjflag=?, sort=?, status=? WHERE id=?`,
+		s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status, s.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新采集源失败: %w", err)
 	}
 	return s.ID, nil

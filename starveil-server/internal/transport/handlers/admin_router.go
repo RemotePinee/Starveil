@@ -350,6 +350,8 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 		"cards": r.commerce.DeleteCard, "paychannels": r.commerce.DeletePayChannel,
 		"cron": r.cron.Delete, "gbook": r.catalog.DeleteGbook,
 		"adminusers": r.adminUsers.Delete,
+		// 解绑：DELETE collect/binds/{源分类id}?source_id=N
+		"collect/binds": r.collect.DeleteBind,
 	}
 }
 
@@ -416,6 +418,8 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"adminusers/status":   {http.MethodPost: r.adminUsers.SetStatus},
 		"collect/sources":     {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
 		"collect/jobs":        {http.MethodGet: r.collect.ListJobs},
+		"collect/binds":       {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
+		"collect/types":       {http.MethodGet: r.collect.SourceTypes},
 		"collect/status":      {http.MethodGet: r.collectStatus},
 		"collect/enqueue":     {http.MethodPost: r.collectEnqueue},
 	}

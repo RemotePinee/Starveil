@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { BindPanel } from './BindPanel';
 
 type LastJob = {
   id?: string;
@@ -87,7 +88,9 @@ export function CollectPage() {
   useAuthGuard(authed);
 
   return (
-    <div className="workbench with-side">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {/* 上半：队列 + 新建采集；下半：分类绑定（对齐苹果 CMS 的 bind.php） */}
+      <div className="workbench with-side min-h-0 flex-1">
       <section className="pane">
         <div className="pane-head">
           <h2 className="text-sm font-semibold text-fg">采集队列</h2>
@@ -224,6 +227,8 @@ export function CollectPage() {
           </button>
         </div>
       </section>
+      </div>
+      <BindPanel />
     </div>
   );
 }
