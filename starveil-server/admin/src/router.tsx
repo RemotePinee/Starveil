@@ -7,9 +7,17 @@ import { ResourcePage } from '@/features/resources/ResourcePage';
 import { CollectPage } from '@/features/collect/CollectPage';
 import { CardsPage } from '@/features/cards/CardsPage';
 import { CronPage } from '@/features/cron/CronPage';
+import { LoginPage } from '@/features/auth/LoginPage';
 import { RESOURCES } from '@/features/resources/schema';
 
 const rootRoute = createRootRoute({ component: Shell });
+
+// 独立登录页：不套后台外壳（Shell 里对 /login 直接渲染 Outlet）
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: LoginPage,
+});
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -77,7 +85,16 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, homeRoute, collectRoute, cardsRoute, cronRoute, settingsRoute, ...resourceRoutes]);
+const routeTree = rootRoute.addChildren([
+  loginRoute,
+  indexRoute,
+  homeRoute,
+  collectRoute,
+  cardsRoute,
+  cronRoute,
+  settingsRoute,
+  ...resourceRoutes,
+]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 

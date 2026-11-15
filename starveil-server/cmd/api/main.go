@@ -54,7 +54,7 @@ func run() error {
 		defer func() { _ = db.Close() }()
 	}
 
-	srv, err := newServer(cfg, logger, db, newCollectQueue(ctx, cfg, logger, db))
+	srv, err := newServer(ctx, cfg, logger, db, newCollectQueue(ctx, cfg, logger, db))
 	if err != nil {
 		return err
 	}
@@ -122,7 +122,8 @@ func openDB(ctx context.Context, cfg config.Config, logger *slog.Logger) (*mysql
 }
 
 // newServer 装配 handler 与超时；不在这里做任何 IO。
-func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *collect.Queue) (*http.Server, error) {
+func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, db *mysql.DB,
+	queue *collect.Queue) (*http.Server, error) {
 	dispatcher := transport.NewDispatcher()
 	var ready transport.Readiness
 	var adminHandler http.Handler
@@ -131,7 +132,7 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *coll
 		newClientHandlers(dispatcher, cfg, db)
 	}
 	if db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(cfg, logger, db, queue)
+		h, err := newAdminHandler(ctx, cfg, logger, db, queue)
 		if err != nil {
 			return nil, err
 		}
@@ -164,10 +165,17 @@ func newServer(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *coll
 }
 
 // newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
-func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue *collect.Queue) (http.Handler, error) {
-	auth, err := admin.NewAuth(cfg.AdminPassword, mysql.NewAdminAuthStore(db))
-	if err != nil {
+func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger, db *mysql.DB,
+	queue *collect.Queue) (http.Handler, error) {
+	authStore := mysql.NewAdminAuthStore(db)
+	auth := admin.NewAuth(authStore)
+	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
+	// 已存在账号则不动，避免每次重启把口令改回环境变量里的值。
+	if created, err := auth.Seed(ctx, cfg.AdminUsername, cfg.AdminPassword); err != nil {
 		return nil, err
+	} else if created {
+		logger.Warn("已用环境变量创建初始管理员，请尽快登录后台修改口令",
+			slog.String("username", cfg.AdminUsername))
 	}
 	opsRepo := mysql.NewAdminOpsRepo(db)
 	home := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(db)))
@@ -177,9 +185,10 @@ func newAdminHandler(cfg config.Config, logger *slog.Logger, db *mysql.DB, queue
 	catalog := handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo))
 	commerce := handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo))
 	// 调度器与后台共用同一个 Redis 队列；未配 Redis 时只跑不需要队列的任务（会话清理）
-	authStore := mysql.NewAdminAuthStore(db)
 	runner := schedule.New(opsRepo, authStore, queue, logger)
-	go runner.Run(context.Background())
+	// 调度器与进程同寿命：用调用方传入的 ctx（服务退出时一起取消），
+	// 而不是 Background，否则关闭服务后 goroutine 还在跑。
+	go runner.Run(ctx)
 	cronHandler := handlers.NewAdminCron(opsRepo, runner)
 	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage,
 		handlers.NewAdminCollect(queue, opsRepo), catalog, commerce, cronHandler), nil

@@ -10,7 +10,6 @@ package admin
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -18,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/account"
 )
 
 // 令牌与会话策略。
@@ -58,33 +59,66 @@ type Store interface {
 
 	// Audit 记录一次后台写操作（动作 / 目标 / 结果 / 来源）。
 	Audit(ctx context.Context, action, target, result, ip, userAgent string) error
+
+	// AdminByUsername 按用户名取后台账号（含口令哈希与状态）。
+	AdminByUsername(ctx context.Context, username string) (AdminUser, error)
+	// SeedAdmin 在没有任何管理员时创建第一个账号（引导用）。
+	SeedAdmin(ctx context.Context, username, passwordHash string) (bool, error)
+	// TouchAdminLogin 记录账号最近登录时间与 IP。
+	TouchAdminLogin(ctx context.Context, id int, ip string, at time.Time) error
+	// SessionAdminID 取会话所属管理员 id（审计归属）。
+	SessionAdminID(ctx context.Context, tokenHash string) (int, error)
 }
+
+// AdminUser 是后台账号。
+type AdminUser struct {
+	ID           int
+	Username     string
+	PasswordHash string
+	Status       string
+}
+
+// ErrNoAdminSeeded 表示库里没有任何管理员，且没有提供引导口令。
+var ErrNoAdminSeeded = errors.New("admin: 尚无管理员账号")
 
 // Session 是落库的一行会话。
 type Session struct {
 	TokenHash string
+	AdminID   int
 	IP        string
 	UserAgent string
 	ExpiresAt time.Time
 }
 
 // Auth 是后台鉴权器。
+//
+// 账号在库里（admin_user），不再用环境变量里的单一口令做校验；
+// 环境变量只用于首次引导建号，见 Seed。
 type Auth struct {
-	passwordHash [32]byte
-	store        Store
-	now          func() time.Time
+	store Store
+	now   func() time.Time
 }
 
-// NewAuth 构造鉴权器。password 来自环境变量，不接受空值。
-func NewAuth(password string, store Store) (*Auth, error) {
-	if len(password) < 8 {
-		return nil, fmt.Errorf("admin: 后台口令至少 8 位")
+// NewAuth 构造鉴权器。
+func NewAuth(store Store) *Auth {
+	return &Auth{store: store, now: time.Now}
+}
+
+// Seed 在没有任何管理员时用给定口令创建第一个账号。
+//
+// 已经存在账号时直接返回 (false, nil)，不会覆盖——避免每次重启把口令改回去。
+func (a *Auth) Seed(ctx context.Context, username, password string) (bool, error) {
+	if password == "" {
+		return false, nil
 	}
-	return &Auth{
-		passwordHash: sha256.Sum256([]byte(password)),
-		store:        store,
-		now:          time.Now,
-	}, nil
+	if len(password) < 8 {
+		return false, fmt.Errorf("admin: 初始口令至少 8 位")
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return false, fmt.Errorf("admin: 生成口令哈希失败: %w", err)
+	}
+	return a.store.SeedAdmin(ctx, username, hash)
 }
 
 // LoginResult 是登录成功后返回给前端的信息。
@@ -95,8 +129,8 @@ type LoginResult struct {
 	ExpiresAt time.Time
 }
 
-// Login 校验口令 → 频控 → 建会话。
-func (a *Auth) Login(ctx context.Context, password, ip, userAgent string) (LoginResult, error) {
+// Login 校验账号口令 → 频控 → 建会话。
+func (a *Auth) Login(ctx context.Context, username, password, ip, userAgent string) (LoginResult, error) {
 	now := a.now()
 	failures, err := a.store.CountFailures(ctx, ip, now.Add(-FailWindow))
 	if err != nil {
@@ -108,11 +142,18 @@ func (a *Auth) Login(ctx context.Context, password, ip, userAgent string) (Login
 		return LoginResult{}, ErrTooManyAttempts
 	}
 
-	if !a.verifyPassword(password) {
+	user, err := a.store.AdminByUsername(ctx, username)
+	if err != nil {
+		// 账号不存在与口令错误对外表现一致，避免枚举用户名
+		_ = a.store.RecordAttempt(ctx, ip, false, now)
+		return LoginResult{}, ErrUnauthorized
+	}
+	if user.Status != "active" || !verifyHash(password, user.PasswordHash) {
 		_ = a.store.RecordAttempt(ctx, ip, false, now)
 		return LoginResult{}, ErrUnauthorized
 	}
 	_ = a.store.RecordAttempt(ctx, ip, true, now)
+	_ = a.store.TouchAdminLogin(ctx, user.ID, ip, now)
 
 	raw, err := newToken()
 	if err != nil {
@@ -121,6 +162,7 @@ func (a *Auth) Login(ctx context.Context, password, ip, userAgent string) (Login
 	expires := now.Add(SessionTTL)
 	if err := a.store.CreateSession(ctx, Session{
 		TokenHash: HashToken(raw),
+		AdminID:   user.ID,
 		IP:        ip,
 		UserAgent: truncate(userAgent, 255),
 		ExpiresAt: expires,
@@ -158,12 +200,6 @@ func (a *Auth) Audit(ctx context.Context, action, target, result, ip, userAgent 
 	return a.store.Audit(ctx, action, target, result, ip, userAgent)
 }
 
-// verifyPassword 恒定时间比较口令摘要。
-func (a *Auth) verifyPassword(password string) bool {
-	got := sha256.Sum256([]byte(password))
-	return hmac.Equal(got[:], a.passwordHash[:])
-}
-
 // HashToken 返回令牌的 SHA-256 十六进制，落库只存它。
 func HashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
@@ -183,4 +219,12 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+// hashPassword / verifyHash 复用客户端账号那套 PBKDF2 实现，避免两份口令算法漂移。
+func hashPassword(password string) (string, error) { return account.HashPassword(password) }
+
+func verifyHash(password, stored string) bool {
+	ok, _, err := account.VerifyPassword(password, stored)
+	return err == nil && ok
 }

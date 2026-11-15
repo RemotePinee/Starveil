@@ -69,9 +69,9 @@ export const api = {
   del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };
 
-/** 登录：成功后服务端下发 HttpOnly 会话 cookie 与可读的 CSRF cookie。 */
-export async function login(password: string): Promise<void> {
-  await api.post<{ token: string }>('login', { password });
+/** 登录：账号 + 口令；成功后服务端下发 HttpOnly 会话 cookie 与可读的 CSRF cookie。 */
+export async function login(username: string, password: string): Promise<void> {
+  await api.post<{ token: string }>('login', { username, password });
 }
 
 export async function logout(): Promise<void> {

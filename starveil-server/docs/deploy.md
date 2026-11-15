@@ -18,7 +18,8 @@
 ```bash
 # 必填
 DB_DSN="user:pass@tcp(127.0.0.1:3306)/starveil?parseTime=true&loc=Asia%2FShanghai&charset=utf8mb4"
-ADMIN_PASSWORD="<后台口令，生产必须设置，否则后台整块 404>"
+ADMIN_USERNAME="admin"        # 首次引导创建的管理员账号名
+ADMIN_PASSWORD="<初始口令，至少 8 位；只在库里没有账号时用于建号>"
 ADDR="127.0.0.1:8080"          # 交给 Nginx 反代，不要直接暴露公网
 ENV="prod"
 

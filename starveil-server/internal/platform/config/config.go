@@ -54,6 +54,8 @@ type Config struct {
 	// AdminPassword 是后台登录口令；为空表示不启用后台接口。
 	// 生产环境必须设置，否则后台整块不可用（而不是"空密码可登录"）。
 	AdminPassword string
+	// AdminUsername 是首次引导创建的管理员账号名。
+	AdminUsername string
 
 	// 易支付商户参数。密钥只从环境变量读，不落库、不进日志。
 	EpayPID       string
@@ -78,6 +80,7 @@ func Load() (Config, error) {
 		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20),
 		LogLevel:          getenv("LOG_LEVEL", "info"),
 		AdminPassword:     getenv("ADMIN_PASSWORD", ""),
+		AdminUsername:     getenv("ADMIN_USERNAME", "admin"),
 		EpayPID:           getenv("EPAY_PID", ""),
 		EpayKey:           getenv("EPAY_KEY", ""),
 		EpayAPI:           getenv("EPAY_API", ""),

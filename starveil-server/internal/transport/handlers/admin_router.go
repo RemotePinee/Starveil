@@ -154,13 +154,18 @@ func (a *AdminRouter) handleDelete(w http.ResponseWriter, r *http.Request, resou
 
 func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
+		Username string `json:"username"`
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "请求体不是合法 JSON")
 		return
 	}
-	res, err := a.auth.Login(r.Context(), in.Password, clientIP(r), r.UserAgent())
+	if in.Username == "" || in.Password == "" {
+		transport.FailMsg(w, apierr.ParamInvalid, "账号与口令都要填")
+		return
+	}
+	res, err := a.auth.Login(r.Context(), in.Username, in.Password, clientIP(r), r.UserAgent())
 	if err != nil {
 		if errors.Is(err, admin.ErrTooManyAttempts) {
 			transport.Fail(w, apierr.TooManyRequests)

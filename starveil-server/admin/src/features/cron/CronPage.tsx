@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { LoginPage } from '@/features/auth/LoginPage';
 import { DataTable } from '@/components/ui/DataTable';
 import { ApiError, AuthError, api } from '@/lib/api';
+import { useAuthGuard } from '@/lib/auth-guard';
 
 type CronRow = {
   id: number;
@@ -95,7 +95,7 @@ export function CronPage() {
     }
   }
 
-  if (!authed) return <LoginPage onSuccess={() => void load()} reason="会话已失效，请重新登录" />;
+  useAuthGuard(authed);
 
   return (
     <div className="workbench with-side">

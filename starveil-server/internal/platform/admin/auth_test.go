@@ -14,6 +14,7 @@ type fakeStore struct {
 	failures map[string]int
 	attempts int
 	audits   []string
+	users    map[string]AdminUser
 }
 
 func newFakeStore() *fakeStore {
@@ -21,6 +22,7 @@ func newFakeStore() *fakeStore {
 		sessions: map[string]Session{},
 		revoked:  map[string]bool{},
 		failures: map[string]int{},
+		users:    map[string]AdminUser{},
 	}
 }
 
@@ -62,24 +64,25 @@ func (f *fakeStore) Audit(_ context.Context, action, target, result, _, _ string
 func newTestAuth(t *testing.T) (*Auth, *fakeStore) {
 	t.Helper()
 	store := newFakeStore()
-	auth, err := NewAuth("s3cret-pass", store)
-	if err != nil {
-		t.Fatalf("构造鉴权器失败: %v", err)
+	auth := NewAuth(store)
+	if _, err := auth.Seed(context.Background(), "admin", "s3cret-pass"); err != nil {
+		t.Fatalf("引导管理员失败: %v", err)
 	}
 	fixed := time.Unix(1_700_000_000, 0)
 	auth.now = func() time.Time { return fixed }
 	return auth, store
 }
 
-func TestNewAuthRejectsShortPassword(t *testing.T) {
-	if _, err := NewAuth("short", newFakeStore()); err == nil {
-		t.Fatal("少于 8 位的口令必须拒绝构造")
+func TestSeedRejectsShortPassword(t *testing.T) {
+	auth := NewAuth(newFakeStore())
+	if _, err := auth.Seed(context.Background(), "admin", "short"); err == nil {
+		t.Fatal("少于 8 位的口令必须拒绝")
 	}
 }
 
 func TestLoginWrongPasswordRecordsFailure(t *testing.T) {
 	auth, store := newTestAuth(t)
-	if _, err := auth.Login(context.Background(), "wrong-pass", "1.1.1.1", "ua"); !errors.Is(err, ErrUnauthorized) {
+	if _, err := auth.Login(context.Background(), "admin", "wrong-pass", "1.1.1.1", "ua"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("错误口令应返回 ErrUnauthorized，实际 %v", err)
 	}
 	if store.failures["1.1.1.1"] != 1 {
@@ -89,7 +92,7 @@ func TestLoginWrongPasswordRecordsFailure(t *testing.T) {
 
 func TestLoginStoresOnlyHash(t *testing.T) {
 	auth, store := newTestAuth(t)
-	res, err := auth.Login(context.Background(), "s3cret-pass", "1.1.1.1", "ua")
+	res, err := auth.Login(context.Background(), "admin", "s3cret-pass", "1.1.1.1", "ua")
 	if err != nil {
 		t.Fatalf("正确口令应签发令牌: %v", err)
 	}
@@ -106,7 +109,7 @@ func TestLoginStoresOnlyHash(t *testing.T) {
 
 func TestAuthorizeAfterLogoutFails(t *testing.T) {
 	auth, _ := newTestAuth(t)
-	res, _ := auth.Login(context.Background(), "s3cret-pass", "1.1.1.1", "ua")
+	res, _ := auth.Login(context.Background(), "admin", "s3cret-pass", "1.1.1.1", "ua")
 
 	if err := auth.Authorize(context.Background(), res.Token); err != nil {
 		t.Fatalf("登录后应可访问: %v", err)
@@ -121,7 +124,7 @@ func TestAuthorizeAfterLogoutFails(t *testing.T) {
 
 func TestAuthorizeRejectsExpiredSession(t *testing.T) {
 	auth, _ := newTestAuth(t)
-	res, _ := auth.Login(context.Background(), "s3cret-pass", "1.1.1.1", "ua")
+	res, _ := auth.Login(context.Background(), "admin", "s3cret-pass", "1.1.1.1", "ua")
 
 	// 时间前进超过会话有效期
 	auth.now = func() time.Time { return time.Unix(1_700_000_000, 0).Add(SessionTTL + time.Minute) }
@@ -133,13 +136,13 @@ func TestAuthorizeRejectsExpiredSession(t *testing.T) {
 func TestLoginRateLimitedAfterFailures(t *testing.T) {
 	auth, _ := newTestAuth(t)
 	for i := 0; i < MaxFailures; i++ {
-		_, _ = auth.Login(context.Background(), "wrong-pass", "2.2.2.2", "ua")
+		_, _ = auth.Login(context.Background(), "admin", "wrong-pass", "2.2.2.2", "ua")
 	}
-	if _, err := auth.Login(context.Background(), "s3cret-pass", "2.2.2.2", "ua"); !errors.Is(err, ErrTooManyAttempts) {
+	if _, err := auth.Login(context.Background(), "admin", "s3cret-pass", "2.2.2.2", "ua"); !errors.Is(err, ErrTooManyAttempts) {
 		t.Fatalf("超过阈值必须返回 ErrTooManyAttempts，实际 %v", err)
 	}
 	// 其他 IP 不受影响
-	if _, err := auth.Login(context.Background(), "s3cret-pass", "3.3.3.3", "ua"); err != nil {
+	if _, err := auth.Login(context.Background(), "admin", "s3cret-pass", "3.3.3.3", "ua"); err != nil {
 		t.Fatalf("其他 IP 不应被牵连: %v", err)
 	}
 }
@@ -153,4 +156,35 @@ func TestTokenHashIsStable(t *testing.T) {
 	if a == HashToken("abd") {
 		t.Fatal("不同令牌不能产生相同哈希")
 	}
+}
+
+// AdminByUsername 供 Login 使用。
+func (f *fakeStore) AdminByUsername(_ context.Context, username string) (AdminUser, error) {
+	u, ok := f.users[username]
+	if !ok {
+		return AdminUser{}, ErrUnauthorized
+	}
+	return u, nil
+}
+
+// SeedAdmin 记录引导账号。
+func (f *fakeStore) SeedAdmin(_ context.Context, username, hash string) (bool, error) {
+	if len(f.users) > 0 {
+		return false, nil
+	}
+	f.users[username] = AdminUser{ID: 1, Username: username, PasswordHash: hash, Status: "active"}
+	return true, nil
+}
+
+// TouchAdminLogin 记录登录时间（测试不关心）。
+func (f *fakeStore) TouchAdminLogin(_ context.Context, _ int, _ string, _ time.Time) error {
+	return nil
+}
+
+// SessionAdminID 返回会话归属。
+func (f *fakeStore) SessionAdminID(_ context.Context, hash string) (int, error) {
+	if s, ok := f.sessions[hash]; ok {
+		return s.AdminID, nil
+	}
+	return 0, nil
 }

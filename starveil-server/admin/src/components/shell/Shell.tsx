@@ -1,14 +1,20 @@
-import { Outlet } from '@tanstack/react-router';
+import { Outlet, useRouterState } from '@tanstack/react-router';
 import { FooterStrip } from './FooterStrip';
 import { TopNav } from './TopNav';
 
 /**
- * 应用外壳：`.app` 纵向三段——顶栏、bento 区（页面自己渲染）、底部状态条。
+ * 应用外壳：`.app` 纵向三段——顶栏、内容区、底部状态条。
  *
- * 整屏不滚动，滚动发生在需要滚动的网格内部；这与拍板稿的布局一致，
- * 也让 1.55fr / 1fr 的行高比在任何屏高下都成立。
+ * 登录页是独立页面（/login），不套外壳：否则会出现"登录框下面还挂着导航和
+ * 状态条"的割裂感，也会让未登录时仍然命中后台接口。
  */
 export function Shell() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  if (pathname === '/login') {
+    return <Outlet />;
+  }
+
   return (
     <div className="app">
       <TopNav />

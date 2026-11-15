@@ -2,6 +2,8 @@ package mysql
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,8 +24,8 @@ func NewAdminAuthStore(db *DB) *AdminAuthStore { return &AdminAuthStore{db: db} 
 // CreateSession 落一行会话（只存令牌哈希）。
 func (s *AdminAuthStore) CreateSession(ctx context.Context, in admin.Session) error {
 	_, err := s.db.db.ExecContext(ctx, `INSERT INTO admin_session
- (token_hash, ip, user_agent, expires_at) VALUES (?, INET6_ATON(?), ?, ?)`,
-		in.TokenHash, in.IP, in.UserAgent, in.ExpiresAt)
+ (token_hash, admin_id, ip, user_agent, expires_at) VALUES (?, ?, INET6_ATON(?), ?, ?)`,
+		in.TokenHash, in.AdminID, in.IP, in.UserAgent, in.ExpiresAt)
 	if err != nil {
 		return fmt.Errorf("mysql: 建后台会话失败: %w", err)
 	}
@@ -105,4 +107,58 @@ func (s *AdminAuthStore) Audit(ctx context.Context, action, target, result, ip, 
 		return fmt.Errorf("mysql: 写审计失败: %w", err)
 	}
 	return nil
+}
+
+// AdminByUsername 按用户名取后台账号。
+func (s *AdminAuthStore) AdminByUsername(ctx context.Context, username string) (admin.AdminUser, error) {
+	var u admin.AdminUser
+	err := s.db.db.QueryRowContext(ctx,
+		"SELECT id, username, password_hash, status FROM admin_user WHERE username = ?", username).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return admin.AdminUser{}, admin.ErrUnauthorized
+	}
+	if err != nil {
+		return admin.AdminUser{}, fmt.Errorf("mysql: 查询管理员失败: %w", err)
+	}
+	return u, nil
+}
+
+// SeedAdmin 表里没有任何管理员时创建第一个账号。
+func (s *AdminAuthStore) SeedAdmin(ctx context.Context, username, passwordHash string) (bool, error) {
+	var n int
+	if err := s.db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM admin_user").Scan(&n); err != nil {
+		return false, fmt.Errorf("mysql: 统计管理员失败: %w", err)
+	}
+	if n > 0 {
+		return false, nil
+	}
+	if _, err := s.db.db.ExecContext(ctx,
+		"INSERT INTO admin_user (username, password_hash) VALUES (?, ?)", username, passwordHash); err != nil {
+		return false, fmt.Errorf("mysql: 创建管理员失败: %w", err)
+	}
+	return true, nil
+}
+
+// TouchAdminLogin 记录最近登录时间与 IP。
+func (s *AdminAuthStore) TouchAdminLogin(ctx context.Context, id int, ip string, at time.Time) error {
+	if _, err := s.db.db.ExecContext(ctx,
+		"UPDATE admin_user SET last_login_at = ?, last_login_ip = ? WHERE id = ?", at, ip, id); err != nil {
+		return fmt.Errorf("mysql: 更新登录信息失败: %w", err)
+	}
+	return nil
+}
+
+// SessionAdminID 返回会话所属管理员 id（0 表示老会话）。
+func (s *AdminAuthStore) SessionAdminID(ctx context.Context, tokenHash string) (int, error) {
+	var id int
+	err := s.db.db.QueryRowContext(ctx,
+		"SELECT admin_id FROM admin_session WHERE token_hash = ?", tokenHash).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 查询会话归属失败: %w", err)
+	}
+	return id, nil
 }

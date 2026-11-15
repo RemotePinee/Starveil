@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { LoginPage } from '@/features/auth/LoginPage';
 import { FieldControl } from '@/components/ui/FieldControl';
 import { PhonePreview, type PreviewVod } from './PhonePreview';
 import { ApiError, AuthError, api } from '@/lib/api';
+import { useAuthGuard } from '@/lib/auth-guard';
 import type { Field } from '@/features/resources/schema';
 
 type Kind = 'banners' | 'blocks' | 'links';
@@ -192,7 +192,7 @@ export function ComposePage() {
     }
   }
 
-  if (!authed) return <LoginPage onSuccess={() => void load()} reason="会话已失效，请重新登录" />;
+  useAuthGuard(authed);
 
   return (
     <div className="workbench with-list-side">
