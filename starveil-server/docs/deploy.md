@@ -136,6 +136,37 @@ BASE=https://your.domain ADMIN_PASSWORD="<口令>" go run ./tools/smoke
 
 `tools/smoke` 会注册一个 `smoke_xxxxxx` 账号；生产环境可加 `SMOKE_SKIP_WRITE=1` 只跑只读项。
 
+## 6.5 一键部署与 CI
+
+### 一键部署
+
+```bash
+DEPLOY_HOST=root@your.host DEPLOY_DIR=/srv/starveil ADMIN_PASSWORD='<后台口令>'   ./scripts/deploy.sh
+```
+
+脚本做的事：本地 `go build` + `npm run gate && npm run build` → scp 后端二进制 →
+tar 推送 `admin/dist` → `systemctl restart` → 请求 `/livez` → 跑 `tools/smoke`。
+任何一步失败立即非 0 退出，不会留下"重启了但起不来"的中间态。
+
+### CI
+
+仓库里有两套等价配置：
+
+- `.github/workflows/go.yml`（GitHub Actions）
+- `.gitea/workflows/ci.yml`（Gitea Actions）
+
+Gitea 默认**关闭** Actions，需要管理员在服务器上改 `app.ini`：
+
+```ini
+[actions]
+ENABLED = true
+```
+
+重启 Gitea 后，在仓库设置里就能看到 Actions；推送到 `main` 会自动跑
+`go run ./tools/gate`、`golangci-lint`、后台 `npm run gate` 三个任务。
+
+本地等价命令：`make verify`（gate + lint + admin-gate）。
+
 ## 7. 支付回调
 
 1. 易支付后台把异步通知地址填成 `EPAY_NOTIFY_URL`；
