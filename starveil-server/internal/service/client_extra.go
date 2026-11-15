@@ -41,16 +41,24 @@ func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, si
 		return PlayInfo{}, fmt.Errorf("service: 读取播放地址失败: %w", err)
 	}
 
-	info := PlayInfo{URL: s.signedCDN(ctx, url), Episode: nid}
+	info := PlayInfo{Episode: nid}
 	open, err := s.canPlay(ctx, accountID, vodID, nid)
 	if err != nil {
 		return PlayInfo{}, err
 	}
 	if open {
+		// 已解锁/免费：按常规 6 小时签发
+		info.URL = s.signedCDN(ctx, url, 0)
 		info.AlreadyOpen = true
 		return info, nil
 	}
-	return s.withTrySee(ctx, info), nil
+	// 未解锁：先定试看窗口，再按窗口长度签地址——
+	// CDN 到点直接 403，等于服务端替客户端兜底，抓包也拿不到更长的片子。
+	info = s.withTrySee(ctx, info)
+	if info.TrySeeSecs > 0 {
+		info.URL = s.signedCDN(ctx, url, info.TrySeeSecs/60)
+	}
+	return info, nil
 }
 
 // canPlay 判断当前账号能否直接播放：付费墙关闭 / 已解锁 / 会员。
@@ -84,7 +92,10 @@ func (s *AccountService) canPlay(ctx context.Context, accountID int64, vodID, ni
 //
 // cdn_enabled 关着、没配密钥、或地址不是 http(s) 时原样返回——
 // 直链（解析站地址）不该被签名改写，否则播放器反而拉不动。
-func (s *AccountService) signedCDN(ctx context.Context, raw string) string {
+// trialMinutes > 0 表示这是"试看地址"：有效期收紧到该分钟数（+30s 播放起播余量），
+// CDN 到点直接 403 —— 这才是抓包也绕不过的试看；
+// trialMinutes == 0 时按常规 6 小时签发（已解锁/免费）。
+func (s *AccountService) signedCDN(ctx context.Context, raw string, trialMinutes int) string {
 	if raw == "" || settingOr(ctx, s, "cdn_enabled") == 0 {
 		return raw
 	}
@@ -103,7 +114,11 @@ func (s *AccountService) signedCDN(ctx context.Context, raw string) string {
 		}
 	}
 
-	expire := s.now().Add(6 * time.Hour).Unix()
+	ttl := 6 * time.Hour
+	if trialMinutes > 0 {
+		ttl = time.Duration(trialMinutes)*time.Minute + 30*time.Second
+	}
+	expire := s.now().Add(ttl).Unix()
 	path := u.EscapedPath()
 	q := u.Query()
 	if settingOrString(ctx, s, "cdn_sign_type") == "self" {
