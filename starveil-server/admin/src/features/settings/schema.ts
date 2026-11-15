@@ -36,14 +36,20 @@ const SWITCH = 'switch' as const;
 
 export const SETTING_GROUPS: SettingGroup[] = [
   {
-    title: '站点',
+    /*
+     * 站点信息：这些是苹果 CMS 时代 Web 站（C 端网页）的字段，
+     * App 一个都不读（客户端标题/logo 都在 App 包内）。
+     * 现在 Web 站还没做，字段先保留并把归属写清楚，
+     * 免得把「站点名称」当成 App 名字去改。
+     */
+    title: '站点信息（Web）',
     fields: [
-      { key: 'site_name', label: '站点名称' },
-      { key: 'site_url', label: '站点地址', hint: '带 https://，不带尾斜杠' },
-      { key: 'site_logo', label: '站点 Logo' },
-      { key: 'site_icp', label: '备案号' },
-      { key: 'site_keywords', label: '关键词' },
-      { key: 'site_description', label: '站点描述', type: 'textarea' },
+      { key: 'site_name', label: '站点名称', hint: 'Web 站标题；App 不读' },
+      { key: 'site_url', label: '站点地址', hint: 'Web 站域名，带 https:// 且不带尾斜杠' },
+      { key: 'site_logo', label: '站点 Logo', hint: 'Web 站头部 logo；App 用自己的启动图' },
+      { key: 'site_icp', label: '备案号', hint: 'Web 站页脚' },
+      { key: 'site_keywords', label: '关键词', hint: 'Web 站 SEO' },
+      { key: 'site_description', label: '站点描述', type: 'textarea', hint: 'Web 站 SEO 描述' },
     ],
   },
   {

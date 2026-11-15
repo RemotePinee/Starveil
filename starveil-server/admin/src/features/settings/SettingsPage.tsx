@@ -302,9 +302,6 @@ function tooltipOf(field: SettingField): string {
  * 一句话说完，不重复字段名——气泡是补充，不是复读。
  */
 const SERVER_HINTS: Record<string, string> = {
-  site_icp: '客户端：关于页底部备案号',
-  site_keywords: '客户端：分享卡片的站点标签',
-  site_description: '客户端：分享卡片描述',
   shortplay_type_id: '客户端：剧场页短剧列表取哪个分类',
   shortplay_search_type_id: '客户端：短剧搜索限定在这个分类',
   shortplay_tab_type_ids: '客户端：剧场顶部 tab 的分类 id 列表',
@@ -395,9 +392,6 @@ const SERVER_HINTS: Record<string, string> = {
 
 /** 客户端落点：按字段写清楚它出现在哪个页面/哪个位置。 */
 const CLIENT_HINTS: Record<string, string> = {
-  site_name: '客户端：启动页与「我的」顶部的站点名',
-  site_url: '客户端：分享链接与 H5 回跳用的站点地址',
-  site_logo: '客户端：启动页 logo 与关于页',
   app_theme_ui: '客户端：整体皮肤档位（1–5），影响配色与圆角',
   vip_group_id: '客户端：会员中心判定哪些用户算会员',
   member_enabled: '客户端：关掉后会员页与底栏会员入口一起消失',
