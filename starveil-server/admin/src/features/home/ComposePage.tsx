@@ -53,6 +53,8 @@ export function ComposePage() {
   const [modules, setModules] = useState<Module[]>([]);
   const [dock, setDock] = useState<DockTab[]>(DEFAULT_DOCK);
   const [dockIcons, setDockIcons] = useState(true);
+  // 会员体系关掉后：底栏会员行整行锁定（图标/去向/名称钉住），预览里也不再出现
+  const [memberOff, setMemberOff] = useState(false);
   const [rows, setRows] = useState<{ banners: Row[]; blocks: Row[]; links: Row[] }>({
     banners: [],
     blocks: [],
@@ -92,6 +94,7 @@ export function ComposePage() {
       setModules(ordered.map((k) => ({ key: k, on: enabled.includes(k) })));
       setDock(parseDock(map.bottom_tabs));
       setDockIcons(map.bottom_tab_icons !== '0');
+      setMemberOff(map.member_enabled === '0');
       setRows({ banners: banners.list ?? [], blocks: blocks.list ?? [], links: links.list ?? [] });
       setAuthed(true);
       setError('');
@@ -114,11 +117,39 @@ export function ComposePage() {
     return { title: String(block?.title ?? '') || fallback, vods: block ? preview([block]) : [] };
   };
 
-  /** 保存三项配置；失败保留原状态并提示。 */
+  /**
+   * save 保存三项配置。
+   *
+   * 底栏规则对齐插件 HomePage::tabsAction / syncMembershipTabs：
+   * - 会员体系关闭时，会员行整行锁定并强制不显示，不占 5 个名额；
+   * - 会员体系开着时，可见栏位最多 5 个，超了就把排在最后的非会员栏挤掉，
+   *   并明确提示被挤掉的是哪一栏（静默丢弃会让人以为保存没生效）。
+   */
   async function save(next: { modules?: Module[]; dock?: DockTab[]; icons?: boolean }) {
     const m = next.modules ?? modules;
-    const d = next.dock ?? dock;
     const ic = next.icons ?? dockIcons;
+    const locked = memberOff ? ['member'] : [];
+
+    let d = (next.dock ?? dock).map((t) =>
+      locked.includes(t.id) ? { ...t, visible: false, icon: 'vip', mode: 'vip' } : t,
+    );
+
+    if (!memberOff) {
+      const member = d.find((t) => t.id === 'member');
+      if (member) d = d.map((t) => (t.id === 'member' ? { ...t, visible: true } : t));
+      // 会员必须显示，其余按顺序取到 5 个为止
+      let kept = 0;
+      const dropped: string[] = [];
+      d = d.map((t) => {
+        if (!t.visible) return t;
+        kept += 1;
+        if (kept <= 5) return t;
+        dropped.push(t.label);
+        return { ...t, visible: false };
+      });
+      if (dropped.length > 0) setNotice(`会员入口已恢复，挤掉了「${dropped[0]}」`);
+    }
+
     const payload = {
       home_modules: JSON.stringify(m.filter((x) => x.on).map((x) => x.key)),
       bottom_tabs: JSON.stringify(
@@ -138,7 +169,7 @@ export function ComposePage() {
     setDockIcons(ic);
     try {
       await api.put('settings', { items: payload });
-      setNotice('已保存');
+      if (!notice) setNotice('已保存');
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '保存失败');
     }
@@ -284,45 +315,86 @@ export function ComposePage() {
           </button>
         </div>
 
+        {/* 栏位标题行：左边说明，右边计数 + 一个安静的「+」，不再单独占一行按钮 */}
+        <div className="flex items-center gap-2 px-2 pb-1">
+          <span className="font-mono text-kicker uppercase tracking-[0.18em] text-fg3">Dock</span>
+          <span className="ml-auto font-mono text-kicker text-fg3">
+            {dock.filter((t) => !(memberOff && t.id === 'member')).length}/5
+          </span>
+          <button
+            type="button"
+            aria-label="增加栏位"
+            disabled={dock.filter((t) => !(memberOff && t.id === 'member')).length >= 5}
+            onClick={() => {
+              const unused = TAB_IDS.find((id) => !dock.some((t) => t.id === id));
+              if (!unused) return;
+              void save({
+                dock: [
+                  ...dock,
+                  {
+                    id: unused,
+                    label: TAB_ID_LABELS[unused] ?? '新栏位',
+                    icon: unused === 'second' ? 'topic' : unused,
+                    mode: unused === 'member' ? 'vip' : unused === 'mine' ? 'user' : unused,
+                    visible: true,
+                  },
+                ],
+              });
+            }}
+            className="grid h-5 w-5 shrink-0 place-items-center rounded-pill bg-tile2 text-mini text-fg2 transition-colors hover:bg-tile hover:text-fg disabled:opacity-30"
+          >
+            +
+          </button>
+        </div>
+
         <div className="flex flex-col gap-1 px-1">
-          {dock.map((t, i) => (
-            <div key={t.id} className="rounded-control">
+          {dock.map((t, i) => {
+            // 会员体系关闭时，会员行整行锁定（跟插件一样：改名称/图标/去向都不生效）
+            const locked = memberOff && t.id === 'member';
+            return (
+            <div key={t.id} className={`rounded-control ${locked ? 'opacity-40' : ''}`}>
               <div
-                className={`flex items-center gap-2 rounded-control px-1.5 py-1.5 transition-colors hover:bg-tile2 ${
-                  openDock === t.id ? 'bg-tile2' : ''
-                }`}
+                className={`flex items-center gap-2 rounded-control px-1.5 py-1.5 transition-colors ${
+                  locked ? '' : 'hover:bg-tile2'
+                } ${openDock === t.id && !locked ? 'bg-tile2' : ''}`}
               >
                 <span
                   className={`grid h-4 w-4 shrink-0 place-items-center rounded-tiny ${
-                    t.visible ? 'bg-lime text-ink' : 'bg-tile2 text-fg3'
+                    t.visible && !locked ? 'bg-lime text-ink' : 'bg-tile2 text-fg3'
                   }`}
                 >
                   <TabIcon icon={t.icon} className="h-3 w-3" />
                 </span>
                 <button
                   type="button"
+                  disabled={locked}
                   onClick={() => setOpenDock(openDock === t.id ? null : t.id)}
                   className="flex min-w-0 flex-1 items-baseline gap-1.5 text-left"
                   aria-expanded={openDock === t.id}
                 >
                   <span className="truncate text-mini font-semibold text-fg">{t.label}</span>
-                  <span className="shrink-0 text-kicker text-fg3">→ {MODE_LABELS[t.mode] ?? t.mode}</span>
+                  <span className="shrink-0 text-kicker text-fg3">
+                    {locked ? '会员体系已关闭' : `→ ${MODE_LABELS[t.mode] ?? t.mode}`}
+                  </span>
                 </button>
                 <button
                   type="button"
                   aria-label={t.visible ? '隐藏该栏' : '显示该栏'}
-                  aria-pressed={t.visible}
+                  aria-pressed={t.visible && !locked}
+                  disabled={locked}
                   onClick={() => {
                     const next = [...dock];
                     next[i] = { ...t, visible: !t.visible };
                     void save({ dock: next });
                   }}
-                  className={`h-2.5 w-2.5 shrink-0 rounded-pill ${t.visible ? 'bg-lime' : 'bg-soft'}`}
+                  className={`h-2.5 w-2.5 shrink-0 rounded-pill ${
+                    t.visible && !locked ? 'bg-lime' : 'bg-soft'
+                  }`}
                 />
                 <button
                   type="button"
                   aria-label={`删除 ${t.label}`}
-                  disabled={dock.length <= 1}
+                  disabled={locked || dock.length <= 1}
                   onClick={() => void save({ dock: dock.filter((_, idx) => idx !== i) })}
                   className="row-act row-act-danger shrink-0 px-1 disabled:opacity-30"
                 >
@@ -330,7 +402,7 @@ export function ComposePage() {
                 </button>
               </div>
 
-              {openDock === t.id ? (
+              {openDock === t.id && !locked ? (
                 <div className="flex flex-col gap-1 px-1.5 pb-2 pt-1">
                   <label className="flex items-center gap-2 text-kicker text-fg3">
                     名称
@@ -380,35 +452,8 @@ export function ComposePage() {
                 </div>
               ) : null}
             </div>
-          ))}
-
-          {/*
-           * 增删栏位：插件固定 5 个 id（home/second/rank/member/mine），
-           * 客户端只认这 5 个，所以这里最多 5 行；删掉一行等于那一栏不展示。
-           */}
-          <button
-            type="button"
-            disabled={dock.length >= 5}
-            onClick={() => {
-              const unused = TAB_IDS.find((id) => !dock.some((t) => t.id === id));
-              if (!unused) return;
-              void save({
-                dock: [
-                  ...dock,
-                  {
-                    id: unused,
-                    label: TAB_ID_LABELS[unused] ?? '新栏位',
-                    icon: unused === 'second' ? 'topic' : unused,
-                    mode: unused === 'member' ? 'vip' : unused === 'mine' ? 'user' : unused,
-                    visible: true,
-                  },
-                ],
-              });
-            }}
-            className="row-act mt-1 self-start disabled:opacity-40"
-          >
-            {dock.length >= 5 ? '底栏已满 5 栏' : '+ 增加一栏'}
-          </button>
+            );
+          })}
         </div>
       </section>
 
@@ -416,7 +461,12 @@ export function ComposePage() {
       <section className="flex min-h-0 items-center justify-center py-2">
         <PhonePreview
           dockIcons={dockIcons}
-          dockTabs={dock.map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]}
+          dockTabs={
+            dock
+              // 会员体系关闭时，客户端不画会员入口，预览也不该画（不然对不上真机）
+              .filter((t) => !(memberOff && t.id === 'member'))
+              .map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]
+          }
           modules={enabledModules}
           banners={rows.banners
             .filter((b) => b.status === 'published')
