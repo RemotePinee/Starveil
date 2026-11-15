@@ -346,12 +346,20 @@ function depDisabled(key: string, val: (key: string) => string): boolean {
   ) {
     return true;
   }
-  // 广告平台选 noop：SDK 相关的 SSV 密钥、启动页 HTML、SDK AppID 都不用
-  if (
-    (key === 'ad_ssv_secret' || key === 'ad_startup_html' || key === 'ad_sdk_appid') &&
-    val('ad_platform') !== 'tradplus'
-  ) {
-    return true;
+  /*
+   * 广告平台选 noop（自建素材）：SDK 相关的一切都不参与——
+   * 广告位 id（ad_slot_*）、SSV 密钥、启动页 HTML、SDK AppID。
+   * 图片/标题/跳转/时长这些自建素材仍然要填，不能一起灰。
+   */
+  if (val('ad_platform') !== 'tradplus') {
+    if (
+      key === 'ad_ssv_secret' ||
+      key === 'ad_startup_html' ||
+      key === 'ad_sdk_appid' ||
+      key.startsWith('ad_slot_')
+    ) {
+      return true;
+    }
   }
   return false;
 }

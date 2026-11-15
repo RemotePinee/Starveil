@@ -44,7 +44,7 @@ export function ImageField({
       <button
         type="button"
         onClick={() => setPicking(true)}
-        className="row-act shrink-0"
+        className="btn btn-ghost h-(--sf-control-height) shrink-0 px-3 text-mini"
         aria-label="选择图片"
       >
         选图
