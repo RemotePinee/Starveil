@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { Switch } from '@/components/ui/Switch';
 import { PlansEditor } from './PlansEditor';
 import { SETTING_GROUPS, type SettingField } from './schema';
 
@@ -96,18 +97,48 @@ export function SettingsPage() {
    */
   const memberOff = (dirty.member_enabled ?? values.member_enabled ?? '1') === '0';
 
+  // 分组左导航的选中态：跟随右侧滚动位置，不只是点击那一下
+  const [active, setActive] = useState(SETTING_GROUPS[0]?.title ?? '');
+  useEffect(() => {
+    const scroller = document.getElementById('settings-scroll');
+    if (!scroller) return;
+    const onScroll = () => {
+      const top = scroller.scrollTop + 16;
+      let current = SETTING_GROUPS[0]?.title ?? '';
+      for (const g of SETTING_GROUPS) {
+        const el = document.getElementById(`g-${g.title}`);
+        if (el && el.offsetTop <= top) current = g.title;
+      }
+      setActive(current);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[200px_minmax(0,1fr)] gap-3">
       {/* 左：分组导航。111 个键平铺一屏太长，用锚点跳转比滚动找更省事 */}
       <aside className="scroll-stable flex min-h-0 flex-col gap-1 overflow-auto rounded-tile bg-tile p-2.5">
-        <span className="px-2 pb-1.5 font-mono text-kicker uppercase tracking-[0.18em] text-fg3">分组</span>
+        <span className="px-2 pb-2 text-sm font-bold tracking-tight text-fg">设置分组</span>
         {SETTING_GROUPS.map((group) => (
           <button
             key={group.title}
             type="button"
-            onClick={() => document.getElementById(`g-${group.title}`)?.scrollIntoView({ block: 'start' })}
-            className="flex items-center gap-2 rounded-control px-2 py-2 text-left text-sm font-medium text-fg2 transition-colors hover:bg-tile2 hover:text-fg"
+            aria-current={active === group.title}
+            onClick={() => {
+              setActive(group.title);
+              document.getElementById(`g-${group.title}`)?.scrollIntoView({ block: 'start' });
+            }}
+            className={`flex items-center gap-2 rounded-control px-2 py-2 text-left text-sm transition-colors ${
+              active === group.title
+                ? 'bg-tile2 font-semibold text-fg'
+                : 'font-medium text-fg2 hover:bg-tile2 hover:text-fg'
+            }`}
           >
+            <span
+              aria-hidden
+              className={`h-3 w-0.5 shrink-0 rounded-pill ${active === group.title ? 'bg-lime' : 'bg-transparent'}`}
+            />
             <span className="min-w-0 flex-1 truncate">{group.title}</span>
             <span className="font-mono text-micro text-fg3">{group.fields.length}</span>
           </button>
@@ -126,7 +157,7 @@ export function SettingsPage() {
           {saved ? <span className="text-xs text-fg3">{saved}</span> : null}
         </div>
 
-        <div className="scroll-stable pane-body">
+        <div id="settings-scroll" className="scroll-stable pane-body">
           <div className="flex flex-col gap-3 p-4">
             {SETTING_GROUPS.map((group) => (
               <section
@@ -194,21 +225,11 @@ function Field({
       </span>
 
       {type === 'switch' ? (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={value === '1'}
-          onClick={() => onChange(value === '1' ? '0' : '1')}
-          className={`h-5 w-9 shrink-0 rounded-pill transition-colors ${
-            value === '1' ? 'bg-lime' : 'bg-tile2'
-          }`}
-        >
-          <span
-            className={`block h-4 w-4 rounded-pill bg-canvas transition-transform ${
-              value === '1' ? 'translate-x-4' : 'translate-x-0.5'
-            }`}
-          />
-        </button>
+        <Switch
+          checked={value === '1'}
+          label={field.label}
+          onChange={(next) => onChange(next ? '1' : '0')}
+        />
       ) : field.key === 'vip_plans' ? (
         <PlansEditor value={value} onChange={onChange} />
       ) : type === 'textarea' ? (
