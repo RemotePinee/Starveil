@@ -86,7 +86,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     }
   }
 
-  if (!authed) return <LoginPage onSuccess={() => void load()} />;
+  if (!authed) return <LoginPage onSuccess={() => void load()} reason="会话已失效，请重新登录" />;
 
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 

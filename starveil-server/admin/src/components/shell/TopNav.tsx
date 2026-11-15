@@ -1,11 +1,16 @@
-import { Link } from '@tanstack/react-router';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useRouterState } from '@tanstack/react-router';
 import { ThemeToggle } from './ThemeToggle';
 
 /**
  * 顶栏：品牌字标 + 分组导航 + 右侧操作。
  *
- * 分组与插件后台一级菜单一致（首页装修 / 内容 / 交易 / 用户 / 系统），
- * 用原生 <details> 做下拉：键盘可达、无需 JS 状态。
+ * 下拉用受控状态而不是 <details>：原生 details 点外部不会收起，
+ * 只有再点一次标题才关，这在运营后台很别扭。这里统一处理：
+ *   - 点外部关闭
+ *   - 选中任意菜单项后关闭
+ *   - 路由变化后关闭
+ *   - Esc 关闭
  */
 type NavGroup = { label: string; items: { to: string; label: string }[] };
 
@@ -59,6 +64,32 @@ const GROUPS: NavGroup[] = [
 ];
 
 export function TopNav() {
+  const [open, setOpen] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+
+  // 路由变了就收起
+  useEffect(() => {
+    setOpen(null);
+  }, [pathname]);
+
+  // 点外部 / Esc 收起
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) setOpen(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
   return (
     <header className="flex h-(--sf-topbar-height) shrink-0 items-center gap-4">
       <div className="flex items-baseline gap-2">
@@ -66,35 +97,54 @@ export function TopNav() {
         <span className="font-mono text-xs font-bold tracking-[0.22em] text-fg3">OPS</span>
       </div>
 
-      <nav className="ml-2 flex items-center gap-4" aria-label="主导航">
+      <nav ref={navRef} className="ml-2 flex items-center gap-4" aria-label="主导航">
         <Link to="/" activeOptions={{ exact: true }} className="text-sm font-semibold text-fg3 hover:text-fg2">
           概览
         </Link>
 
-        {GROUPS.map((group) => (
-          <details key={group.label} className="group relative">
-            <summary className="cursor-pointer list-none text-sm font-semibold text-fg3 hover:text-fg2 group-open:text-fg">
-              {group.label}
-            </summary>
-            <div className="absolute left-0 top-7 z-20 min-w-40 rounded-control bg-tile p-1 shadow-lg">
-              {group.items.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className="block truncate rounded-chip px-2 py-1.5 text-sm text-fg2 hover:bg-tile2 hover:text-fg"
+        {GROUPS.map((group) => {
+          const isOpen = open === group.label;
+          return (
+            <div key={group.label} className="relative">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                aria-haspopup="menu"
+                onClick={() => setOpen(isOpen ? null : group.label)}
+                className={`text-sm font-semibold transition-colors ${
+                  isOpen ? 'text-fg' : 'text-fg3 hover:text-fg2'
+                }`}
+              >
+                {group.label}
+              </button>
+              {isOpen ? (
+                <div
+                  role="menu"
+                  className="absolute left-0 top-7 z-30 min-w-44 rounded-control border border-line bg-tile p-1 shadow-xl"
                 >
-                  {item.label}
-                </Link>
-              ))}
+                  {group.items.map((item) => (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      role="menuitem"
+                      onClick={() => setOpen(null)}
+                      className="block truncate rounded-chip px-2.5 py-1.5 text-sm text-fg2 hover:bg-tile2 hover:text-fg"
+                      activeProps={{ className: 'text-fg bg-tile2' }}
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              ) : null}
             </div>
-          </details>
-        ))}
+          );
+        })}
       </nav>
 
       <div className="flex-1" />
 
       <ThemeToggle />
-      <Link to="/collect" className="h-7 rounded-full bg-lime px-3 text-sm font-bold leading-7 text-ink">
+      <Link to="/collect" className="h-7 rounded-pill bg-lime px-3 text-sm font-bold leading-7 text-ink">
         采集
       </Link>
     </header>

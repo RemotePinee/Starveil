@@ -21,10 +21,17 @@
   --color-tomato: var(--sf-tomato);
   --color-ink: var(--sf-ink);
 
+  --radius-phone: var(--sf-radius-phone);
+  --radius-control: var(--sf-radius-control);
+  --radius-tiny: var(--sf-radius-tiny);
+  --radius-chip: var(--sf-radius-chip);
   --radius-tile: var(--sf-radius-tile);
   --radius-card: var(--sf-radius-card);
   --radius-poster: var(--sf-radius-poster);
   --radius-pill: var(--sf-radius-pill);
+
+  --text-micro: var(--sf-text-micro);
+  --text-mini: var(--sf-text-mini);
 
   --font-sans: var(--sf-font-sans);
   --font-mono: var(--sf-font-mono);
@@ -175,6 +182,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    border: 1px solid var(--sf-line);
     border-radius: var(--sf-radius-card);
     background: var(--sf-tile);
     overflow: hidden;
@@ -209,8 +217,8 @@
     width: 100%;
     height: var(--sf-control-height);
     padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: 10px;
+    border: 1px solid var(--sf-line);
+    border-radius: var(--sf-radius-control);
     background: var(--sf-tile2);
     color: var(--sf-fg);
     font-size: 13px;

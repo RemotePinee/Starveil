@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { login } from '@/lib/api';
 
 /** 登录页：单口令，成功后由调用方重新拉数据。 */
-export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
+export function LoginPage({ onSuccess, reason }: { onSuccess: () => void; reason?: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,9 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
           <span className="font-mono text-xs font-bold tracking-[0.22em] text-fg3">OPS</span>
         </div>
         <p className="mt-1 text-sm text-fg2">输入后台口令继续</p>
+        {reason ? (
+          <p className="mt-2 rounded-control bg-tile2 px-2 py-1 text-xs text-tomato">{reason}</p>
+        ) : null}
 
         <label className="mt-5 block text-sm text-fg2" htmlFor="password">
           口令

@@ -83,7 +83,7 @@ export function CollectPage() {
     }
   }
 
-  if (!authed) return <LoginPage onSuccess={() => void load()} />;
+  if (!authed) return <LoginPage onSuccess={() => void load()} reason="会话已失效，请重新登录" />;
 
   return (
     <div className="workbench with-side">

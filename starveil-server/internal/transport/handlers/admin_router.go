@@ -210,11 +210,20 @@ func (a *AdminRouter) logout(w http.ResponseWriter, r *http.Request) {
 
 // authorize 校验令牌；失败时已写响应。
 func (a *AdminRouter) authorize(w http.ResponseWriter, r *http.Request) bool {
-	if err := a.auth.Authorize(r.Context(), sessionToken(r)); err != nil {
+	err := a.auth.Authorize(r.Context(), sessionToken(r))
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, admin.ErrUnauthorized):
 		transport.Fail(w, apierr.Unauthorized)
 		return false
+	default:
+		// 存储故障（数据库抖动/连接池耗尽）不能当成"没登录"，
+		// 否则运营正在编辑的内容一刷新就被踢回登录页。
+		a.log.Error("后台会话校验失败", "err", err.Error(), "path", r.URL.Path)
+		transport.Fail(w, apierr.Internal)
+		return false
 	}
-	return true
 }
 
 // sessionToken 优先取 HttpOnly cookie，其次取 Bearer（给脚本用）。
@@ -339,6 +348,7 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"withdraws/review": {http.MethodPost: r.manage.ReviewWithdraw},
 		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
 		"users/detail":     {http.MethodGet: r.manage.UserDetail},
+		"session":          {http.MethodGet: r.sessionInfo},
 		"overview":         {http.MethodGet: r.manage.Overview},
 		"overview/trend":   {http.MethodGet: r.manage.Trend},
 		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
@@ -357,4 +367,13 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/status":   {http.MethodGet: r.collectStatus},
 		"collect/enqueue":  {http.MethodPost: r.collectEnqueue},
 	}
+}
+
+// sessionInfo 返回当前会话是否有效及过期时间（前端据此区分"掉线"与"存储故障"）。
+func (a *AdminRouter) sessionInfo(w http.ResponseWriter, r *http.Request) {
+	if err := a.auth.Authorize(r.Context(), sessionToken(r)); err != nil {
+		transport.Fail(w, apierr.Unauthorized)
+		return
+	}
+	transport.OK(w, map[string]any{"ok": true})
 }

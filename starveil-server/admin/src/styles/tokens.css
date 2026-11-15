@@ -10,7 +10,7 @@
   --sf-canvas: #f1eef5;
   --sf-tile: #ffffff;
   --sf-tile2: #f6f3fb;
-  --sf-line: rgb(20 19 26 / 7%);
+  --sf-line: rgb(20 19 26 / 10%);
   --sf-soft: rgb(20 19 26 / 8%);
 
   /* 文字三阶 */
@@ -24,6 +24,10 @@
   --sf-ink: #14131a;
 
   /* 圆角：tile 22、card 12（预览里的轮播/卡片）、poster 10、胶囊 999 */
+  --sf-radius-phone: 26px;
+  --sf-radius-control: 10px;
+  --sf-radius-tiny: 4px;
+  --sf-radius-chip: 999px;
   --sf-radius-tile: 22px;
   --sf-radius-card: 12px;
   --sf-radius-poster: 10px;
@@ -37,6 +41,10 @@
   --sf-space-5: 18px;
 
   /* 字体：正文无衬线，数字与标签用等宽 */
+  /* 预览里的极小字号：客户端是按 sp 排的，这里按 9:16 缩比固定 */
+  --sf-text-micro: 9px;
+  --sf-text-mini: 11px;
+
   --sf-font-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
@@ -70,15 +78,15 @@
 }
 
 :root[data-theme='dark'] {
-  --sf-canvas: #101015;
-  --sf-tile: #18171f;
-  --sf-tile2: #201f29;
-  --sf-line: rgb(236 234 240 / 7%);
-  --sf-soft: rgb(128 128 140 / 16%);
+  --sf-canvas: #0d0d12;
+  --sf-tile: #191822;
+  --sf-tile2: #24222f;
+  --sf-line: rgb(236 234 240 / 11%);
+  --sf-soft: rgb(128 128 140 / 18%);
 
   --sf-fg: #eceaf0;
   --sf-fg2: #9d9aa8;
-  --sf-fg3: #5d5a68;
+  --sf-fg3: #726f7e;
 
   --sf-lime: #cbf22b;
   --sf-tomato: #f4502c;

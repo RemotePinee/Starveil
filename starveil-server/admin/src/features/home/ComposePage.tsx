@@ -95,6 +95,7 @@ export function ComposePage() {
   const [rows, setRows] = useState<Record<Kind, Row[]>>({ banners: [], blocks: [], links: [] });
   const [form, setForm] = useState<Row>(EMPTY.banners);
   const [module, setModule] = useState<Row>({});
+  const [moduleOrder, setModuleOrder] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -117,6 +118,7 @@ export function ComposePage() {
         bottom_tabs: map.bottom_tabs ?? '[]',
         bottom_tab_icons: map.bottom_tab_icons === '1',
       });
+      setModuleOrder(parseModules(map.home_modules));
       setAuthed(true);
       setError('');
     } catch (err) {
@@ -139,6 +141,14 @@ export function ComposePage() {
   const preview = usePreviewVods(rows);
   const blocksOf = (slot: string) =>
     rows.blocks.filter((b) => b.slot === slot && b.status === 'published');
+
+  // 首页专区（slot=home）逐块渲染，与客户端 HomeBlockSection 对应
+  const previewBlocks = blocksOf('home').map((b) => ({
+    id: Number(b.id),
+    title: String(b.title ?? ''),
+    layout: String(b.layout ?? 'row'),
+    vods: preview([b]),
+  }));
 
   function switchTab(next: Tab) {
     setTabKey(next.key);
@@ -182,7 +192,7 @@ export function ComposePage() {
     }
   }
 
-  if (!authed) return <LoginPage onSuccess={() => void load()} />;
+  if (!authed) return <LoginPage onSuccess={() => void load()} reason="会话已失效，请重新登录" />;
 
   return (
     <div className="workbench with-list-side">
@@ -310,15 +320,18 @@ export function ComposePage() {
             dock 图标
           </label>
         </div>
-        <div className="pane-body flex justify-center p-3">
+        <div className="pane-body flex justify-center overflow-hidden p-3">
           <PhonePreview
             dockIcons={Boolean(module.bottom_tab_icons)}
+            modules={moduleOrder}
             banners={rows.banners
               .filter((b) => b.status === 'published')
               .map((b) => ({ id: Number(b.id), title: String(b.title ?? ''), pic: String(b.pic ?? '') }))}
+            links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
+            featured={preview(blocksOf('featured'))}
+            blocks={previewBlocks}
             hot={preview(blocksOf('hot'))}
             guess={preview(blocksOf('guess'))}
-            links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
           />
         </div>
       </section>
@@ -375,4 +388,14 @@ function usePreviewVods(rows: Record<Kind, Row[]>) {
     },
     [cache],
   );
+}
+
+/** parseModules 解析后台 home_modules（JSON 数组），失败返回空数组走默认顺序。 */
+function parseModules(raw: unknown): string[] {
+  try {
+    const v = JSON.parse(String(raw ?? '[]'));
+    return Array.isArray(v) ? v.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
 }
