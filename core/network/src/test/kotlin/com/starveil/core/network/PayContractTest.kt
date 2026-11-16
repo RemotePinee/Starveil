@@ -55,7 +55,7 @@ class PayContractTest {
         assertEquals("/icciu_api.php/v1.user/groups", pathOf(request))
         // 价目表是"组 -> 四个时长价"，不是套餐数组；取键 "3" 的 VIP 会员组
         assertEquals(4, plans.size)
-        assertEquals(listOf(1, 7, 30, 360), plans.map { it.priceYuan })
+        assertEquals(listOf(1.0, 7.0, 30.0, 360.0), plans.map { it.priceYuan })
         assertEquals(listOf(1, 2, 3, 4), plans.map { it.id })
         assertEquals(PayPeriod.MONTH, plans[2].period)
         assertEquals(3, plans[2].groupId)

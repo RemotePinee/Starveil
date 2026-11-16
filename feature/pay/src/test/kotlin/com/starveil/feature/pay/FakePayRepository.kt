@@ -102,9 +102,9 @@ class FakeStartupRepository(
         AppResult.Success(startupConfig(payments))
 }
 
-fun weekPlan() = PayPlan(id = 1, groupId = 3, period = PayPeriod.WEEK, priceYuan = 7, points = 70)
+fun weekPlan() = PayPlan(id = 1, groupId = 3, period = PayPeriod.WEEK, priceYuan = 7.0, points = 70)
 
-fun monthPlan() = PayPlan(id = 2, groupId = 3, period = PayPeriod.MONTH, priceYuan = 30, points = 300)
+fun monthPlan() = PayPlan(id = 2, groupId = 3, period = PayPeriod.MONTH, priceYuan = 30.0, points = 300)
 
 /** 已支付订单的默认夹具，字段与线上 `OrderBean` 同形（`order_status=1` 即已支付）。 */
 fun paidOrderStatus() = PayOrderStatus(

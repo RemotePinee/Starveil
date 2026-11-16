@@ -103,13 +103,13 @@ private val CONTRACT_DOMAINS = listOf(
 )
 
 /** 把 v1.main.hot 拆成 (v1.main, hot)；裸域接口（v1.vod）用域名最后一段当 key。 */
-private fun splitFixture(name: String): Pair<String, String> {
-    for (d in CONTRACT_DOMAINS) {
-        if (name == d) return d to d.substringAfterLast('.')
-        if (name.startsWith("$d.")) return d to name.removePrefix("$d.")
-    }
-    return name to name
-}
+private fun splitFixture(name: String): Pair<String, String> =
+    CONTRACT_DOMAINS.firstOrNull { name == it || name.startsWith("$it.") }
+        ?.let { domain ->
+            val action = name.removePrefix(domain).removePrefix(".")
+            domain to action.ifEmpty { domain.substringAfterLast('.') }
+        }
+        ?: (name to name)
 
 /**
  * 读一个接口的快照。

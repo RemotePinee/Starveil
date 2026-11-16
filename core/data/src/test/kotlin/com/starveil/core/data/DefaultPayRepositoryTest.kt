@@ -31,7 +31,7 @@ class DefaultPayRepositoryTest {
         val plans = (repository.plans() as AppResult.Success).value
 
         assertEquals(listOf(2, 3, 4), plans.map { it.id })
-        assertEquals(listOf(7, 30, 360), plans.map { it.priceYuan })
+        assertEquals(listOf(7.0, 30.0, 360.0), plans.map { it.priceYuan })
         assertTrue(plans.all { it.groupId == 3 })
     }
 
