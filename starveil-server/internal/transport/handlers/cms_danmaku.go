@@ -62,9 +62,20 @@ func (h *CmsDanmaku) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // accountID 让作者看到自己刚发的待审弹幕（未登录为 0，只剩过审的）。
 func (h *CmsDanmaku) list(w http.ResponseWriter, r *http.Request) {
 	vodID := atoi(r.FormValue("vod_id"))
-	nid := atoi(r.FormValue("nid"))
-	if vodID <= 0 || nid <= 0 {
-		writeCmsJSON(w, 0, "参数不完整", nil)
+	// nid 用 0 起下标（PlayerViewModel 的 episodeIndex 原值），所以 0 是合法集号。
+	// 之前写的是 nid <= 0，导致每部剧第一集两条链路都不可用。
+	nidRaw := r.FormValue("nid")
+	nid := atoi(nidRaw)
+	if vodID <= 0 {
+		writeCmsJSON(w, 0, "缺少参数 vod_id（影片 id）", nil)
+		return
+	}
+	if nidRaw == "" {
+		writeCmsJSON(w, 0, "缺少参数 nid（集下标，从 0 开始）", nil)
+		return
+	}
+	if nid < 0 {
+		writeCmsJSON(w, 0, "参数 nid 不能为负（集下标从 0 开始）", nil)
 		return
 	}
 	accountID, _ := h.accounts.currentAccountOrZero(r)
@@ -80,10 +91,12 @@ func (h *CmsDanmaku) list(w http.ResponseWriter, r *http.Request) {
 		failInternal(w, r, "读取弹幕失败", err)
 		return
 	}
-	// CMS 形状是 info:{total, rows}，客户端 CmsDanmakuInfoDto 只认 rows；
-	// 同时回一份 list 是因为项目里其它列表统一叫 list（与 LatestVersion
-	// 同时回旧键的做法一致），换用通用解析的调用方不用再分叉。
-	writeCmsJSON(w, 1, "ok", map[string]any{"total": total, "rows": rows, "list": rows})
+	/*
+	 * 只回 rows：曾经同时回一份 list（同一个切片），
+	 * 响应体直接翻倍，而项目里没有任何解析方读 list。
+	 * total 保留——客户端要判断还有没有下一页就得靠它。
+	 */
+	writeCmsJSON(w, 1, "ok", map[string]any{"total": total, "rows": rows})
 }
 
 // danmakuPageLimit 归一化每页条数：缺省与越界都按 100。
@@ -107,7 +120,12 @@ func (h *CmsDanmaku) send(w http.ResponseWriter, r *http.Request) {
 	// 匿名不收：弹幕会带 user_id 落库，运营要能追到人，也让刷屏有成本。
 	accountID, ok := h.accounts.currentAccountOrZero(r)
 	if !ok {
-		writeCmsJSON(w, 0, "请先登录", nil)
+		/*
+		 * 401 而不是 200+code:0：客户端靠 HTTP 状态触发登录流程，
+		 * code 0 会被归成业务错误，用户只看到一行「请先登录」却弹不出登录页。
+		 * 响应体仍是 CMS 形状，兼容层不需要为此拆两套解析。
+		 */
+		writeCmsUnauthorized(w)
 		return
 	}
 	if !h.allowSend(r, accountID) {
@@ -116,10 +134,24 @@ func (h *CmsDanmaku) send(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	vodID := atoi(r.PostFormValue("vod_id"))
-	nid := atoi(r.PostFormValue("nid"))
+	nidRaw := r.PostFormValue("nid")
+	nid := atoi(nidRaw)
 	text := strings.TrimSpace(r.PostFormValue("text"))
-	if vodID <= 0 || nid <= 0 || text == "" {
-		writeCmsJSON(w, 0, "参数不完整", nil)
+	if vodID <= 0 {
+		writeCmsJSON(w, 0, "缺少参数 vod_id（影片 id）", nil)
+		return
+	}
+	if nidRaw == "" {
+		writeCmsJSON(w, 0, "缺少参数 nid（集下标，从 0 开始）", nil)
+		return
+	}
+	// 0 是合法集号：客户端用 0 起下标，第一集就是 0。
+	if nid < 0 {
+		writeCmsJSON(w, 0, "参数 nid 不能为负（集下标从 0 开始）", nil)
+		return
+	}
+	if text == "" {
+		writeCmsJSON(w, 0, "缺少参数 text（弹幕内容）", nil)
 		return
 	}
 	at, _ := strconv.ParseFloat(r.PostFormValue("time"), 64)
@@ -132,6 +164,9 @@ func (h *CmsDanmaku) send(w http.ResponseWriter, r *http.Request) {
 		Type:   atoi(r.PostFormValue("type")),
 		Color:  r.PostFormValue("color"),
 		Text:   text,
+		// 客户端可选的幂等键；不发就按不去重处理（老客户端行为不变）
+		ClientMsgID: strings.TrimSpace(r.PostFormValue("client_msg_id")),
+		IP:          clientIP(r),
 	}, clientIP(r))
 	if err != nil {
 		sendFail(w, r, err)
@@ -165,7 +200,17 @@ func (h *CmsDanmaku) allowSend(r *http.Request, accountID int64) bool {
 }
 
 // writeCmsJSON 输出 CMS 风格响应（code 1=成功）。
+/*
+ * writeCmsJSON 写 CMS 兼容响应。
+ *
+ * 三个细节都是必须的：
+ *   - Content-Type：不设时 Go 会嗅探成 text/plain，部分代理与播放器按 MIME 处理会出问题；
+ *   - Cache-Control: no-store：响应里可能带调用者自己的待审弹幕，绝不能进中间层缓存；
+ *   - code 只有 0/1：这是 macCMS 的契约，客户端按 1 判成功。
+ */
 func writeCmsJSON(w http.ResponseWriter, code int, msg string, info any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	body := map[string]any{"code": code, "msg": msg}
 	if info != nil {
 		body["info"] = info
@@ -175,6 +220,18 @@ func writeCmsJSON(w http.ResponseWriter, code int, msg string, info any) {
 
 // sendFail 把"发得太快"回成 CMS 形状的可读文案，其余错误仍按内部错误处理。
 //
+
+// writeCmsUnauthorized 回 401 但保持 CMS 响应体形状。
+//
+// 客户端看到 HTTP 401 会走登录流程；只用 code:0 时它被当成普通业务失败，
+// 用户只看到一句「请先登录」却没有任何可操作的入口。
+func writeCmsUnauthorized(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "请先登录"})
+}
+
 // code 只能是 0（CMS 契约只有 1/0），但文案照旧给全句：客户端把 msg
 // 直接弹给用户，写成"ok"或通用错误都会让"10 秒冷却"变成未知失败。
 func sendFail(w http.ResponseWriter, r *http.Request, err error) {

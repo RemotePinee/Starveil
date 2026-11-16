@@ -32,16 +32,41 @@ interface DanmuRepository {
     ): AppResult<Unit>
 }
 
+private const val MAX_PAGES = 50
+
 class DefaultDanmuRepository(private val api: CmsDanmakuApi) : DanmuRepository {
 
+    /*
+     * 一次拉整集。
+     *
+     * 服务端每页上限 100，超出的部分以前会静默丢掉（客户端写 limit=2000 但
+     * 后端钳到 100 且不翻页），热门集第 101 条之后永远看不到。
+     * 现在按 info.total 循环取完，最多 MAX_PAGES 页，防止脏数据把请求打成死循环。
+     */
     override suspend fun list(target: DanmuTarget): AppResult<List<Danmu>> =
         guard {
-            val response = api.list(vodId = target.vodId, sid = target.sid, nid = target.nid)
-            if (response.code != SUCCESS_CODE) {
-                AppResult.Failure(AppError.Business(response.code, response.msg))
-            } else {
-                AppResult.Success(response.info?.rows.orEmpty().map { it.toDomain() })
+            val out = mutableListOf<Danmu>()
+            var page = 1
+            while (page <= MAX_PAGES) {
+                val response = api.list(
+                    vodId = target.vodId,
+                    sid = target.sid,
+                    nid = target.nid,
+                    limit = CmsDanmakuApi.PAGE_LIMIT,
+                    page = page,
+                )
+                if (response.code != SUCCESS_CODE) {
+                    return@guard AppResult.Failure(AppError.Business(response.code, response.msg))
+                }
+                val info = response.info
+                val rows = info?.rows.orEmpty()
+                out += rows.map { it.toDomain() }
+                // 没有总数或已经取满：到此为止
+                val total = info?.total ?: 0
+                if (rows.size < CmsDanmakuApi.PAGE_LIMIT || out.size >= total) break
+                page++
             }
+            AppResult.Success(out)
         }
 
     override suspend fun send(

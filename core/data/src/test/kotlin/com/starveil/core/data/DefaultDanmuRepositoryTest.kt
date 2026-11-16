@@ -105,9 +105,19 @@ private class FakeCmsDanmakuApi(
     var sendFields: Map<String, String>? = null
         private set
 
-    override suspend fun list(vodId: Int, sid: Int, nid: Int, limit: Int): CmsDanmakuListDto {
+    /** 仓库层翻页时请求过的页码；单页场景只会出现 1。 */
+    val requestedPages = mutableListOf<Int>()
+
+    override suspend fun list(
+        vodId: Int,
+        sid: Int,
+        nid: Int,
+        limit: Int,
+        page: Int,
+    ): CmsDanmakuListDto {
         failure?.let { throw it }
         listArgs = Triple(vodId, sid, nid)
+        requestedPages += page
         return listResponse
     }
 

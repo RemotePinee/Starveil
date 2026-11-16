@@ -31,6 +31,15 @@ type DanmakuPending struct {
 	Type   int
 	Color  string
 	Text   string
+	/*
+	 * ClientMsgID 是客户端生成的幂等键（UUID）。
+	 *
+	 * 弱网下 OkHttp 会重放 POST、用户也会连点，没有它同一条弹幕会入库多次。
+	 * 空串表示老客户端不发，此时按「不去重」处理。
+	 */
+	ClientMsgID string
+	// IP 是发送方地址，IPv4/IPv6 都能装；空串表示取不到（不阻断写入）。
+	IP string
 }
 
 // AddDanmakuPending 写入一条待审弹幕。
@@ -44,13 +53,31 @@ func (r *AdminOpsRepo) AddDanmakuPending(ctx context.Context, in DanmakuPending)
 	if len(color) != 7 || color[0] != '#' {
 		color = "#FFFFFF"
 	}
+	/*
+	 * user_name 用子查询回填，而不是让调用方传。
+	 *
+	 * 这一列之前完全没写：INSERT 的列清单里没有它，列默认是空串，
+	 * 于是 App 发的弹幕在后台审核列表里全是「无名氏」，运营没法追人。
+	 * 取一次账号名做快照：改用户名之后历史弹幕保留当时的名字——
+	 * 审计要的是「发的时候是谁」，不是「现在叫什么」。
+	 */
+	/*
+	 * ON DUPLICATE KEY UPDATE 让重复提交变成无操作。
+	 *
+	 * 唯一键是 (user_id, dedupe_key)，dedupe_key 在 client_msg_id 为空或匿名时
+	 * 取 NULL（见 0042），所以不发幂等键的客户端行为不变。
+	 * 更新成自身而不是 IGNORE：IGNORE 会把其它约束错误也一起吞掉。
+	 */
 	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO danmaku
- (vod_id, vod_sid, vod_nid, user_id, danmaku_time, danmaku_type, danmaku_color, danmaku_text,
-  danmaku_send_time, danmaku_status)
- VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		in.VodID, in.VodSid, in.VodNid, in.UserID, in.Time, in.Type, color, in.Text,
+ (vod_id, vod_sid, vod_nid, user_id, user_name, danmaku_time, danmaku_type, danmaku_color,
+  danmaku_text, client_msg_id, danmaku_ip, danmaku_send_time, danmaku_status)
+ VALUES (?,?,?,?, COALESCE((SELECT username FROM account WHERE id = ?), ''),
+         ?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE danmaku_id = danmaku_id`,
+		in.VodID, in.VodSid, in.VodNid, in.UserID, in.UserID,
+		in.Time, in.Type, color, in.Text, in.ClientMsgID, in.IP,
 		time.Now().Unix(), DanmakuStatusPending); err != nil {
 		return fmt.Errorf("mysql: 写弹幕失败: %w", err)
 	}
+
 	return nil
 }
