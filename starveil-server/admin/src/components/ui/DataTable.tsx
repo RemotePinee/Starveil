@@ -6,6 +6,10 @@ import { useEffect, useRef, useState } from 'react';
  * 表头与表体是两张表：表体自己滚，滚动条从表头下方开始，不会盖住表头。
  * 两张表用同一份 colgroup + table-layout: fixed，列宽是定值，
  * 不依赖 JS 测量，首帧就是最终位置。
+ *
+ * 排序只在前端对当前页数据做（列表接口都没有 order 参数，不为排序改后端），
+ * 三态循环：升 → 降 → 取消。列头是可点的 <button>，<th> 上带 aria-sort，
+ * 排序状态变化时读屏能播报出来。
  */
 export type Column<T> = {
   key: string;
@@ -16,8 +20,13 @@ export type Column<T> = {
   strong?: boolean;
   /** 固定列宽（Tailwind 宽度类，如 w-24） */
   width?: string;
+  /** 列头是否可点排序；默认 true，明确不该排的列写 false */
+  sortable?: boolean;
   render?: (row: T) => React.ReactNode;
 };
+
+type SortDir = 'asc' | 'desc';
+type Sort = { key: string; dir: SortDir } | null;
 
 /** Tailwind 宽度类 → 像素；认不出的忽略（该列平分剩余）。 */
 const WIDTH_PX: Record<string, number> = {
@@ -44,6 +53,52 @@ function defaultWidth(key: string): number | undefined {
 }
 
 const ACTIONS_WIDTH = 240;
+/** 选择列宽：checkbox 14 + 表头 padding 28，落在列里不挤 */
+const SELECT_WIDTH = 44;
+
+
+/** 列头内容：可排序时包一层 button，箭头只是装饰（状态在 th 的 aria-sort 上）。 */
+function SortHeader<T>({ column, sort, onSort }: { column: Column<T>; sort: Sort; onSort: (key: string) => void }) {
+  const dir = sort?.key === column.key ? sort.dir : null;
+  const glyph = dir === 'asc' ? '↑' : dir === 'desc' ? '↓' : '';
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(column.key)}
+      className="inline-flex cursor-pointer items-center gap-1 text-inherit hover:text-fg focus-visible:text-fg focus-visible:underline"
+    >
+      {column.label}
+      {glyph ? (
+        <span aria-hidden className="text-kicker text-lime">
+          {glyph}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** aria-sort 的取值：不可排序列不报（undefined），可排但当前没按它排报 none。 */
+function ariaSortOf<T>(sort: Sort, column: Column<T>): 'ascending' | 'descending' | 'none' | undefined {
+  if (column.sortable === false) return undefined;
+  if (sort?.key !== column.key) return 'none';
+  return sort.dir === 'asc' ? 'ascending' : 'descending';
+}
+
+/** 没传标题时用列名拼一句：读屏报「数据表：ID、片名、状态」比空表名有用。 */
+function captionOf<T>(columns: Column<T>[]): string {
+  const names = columns.map((c) => c.label).join('、');
+  return names ? `数据表：${names}` : '数据表';
+}
+
+/**
+ * 选择列：父组件持有选择状态（批量操作条要读它），
+ * 表格只负责画 checkbox 与「全选本页」。
+ */
+export type DataTableSelection = {
+  /** 已选中的主键（字符串化，与 row[idKey] 对齐） */
+  selected: ReadonlySet<string>;
+  onChange: (next: Set<string>) => void;
+};
 
 export function DataTable<T extends Record<string, unknown>>({
   columns,
@@ -52,6 +107,8 @@ export function DataTable<T extends Record<string, unknown>>({
   empty = '暂无数据',
   actions,
   loading,
+  caption,
+  selectable,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -59,9 +116,19 @@ export function DataTable<T extends Record<string, unknown>>({
   empty?: string;
   loading?: boolean;
   actions?: (row: T) => React.ReactNode;
+  /** 表格标题，只给读屏（caption 用 sr-only 藏起来） */
+  caption?: string;
+  /** 配置后首列出现 checkbox，表头是全选当前页；选择状态由父组件持有 */
+  selectable?: DataTableSelection;
 }) {
-  const colCount = columns.length + (actions ? 1 : 0);
+  const colCount = columns.length + (actions ? 1 : 0) + (selectable ? 1 : 0);
+
   const widths = columns.map((c) => pxOf(c.width) ?? defaultWidth(c.key));
+  const [sort, setSort] = useState<Sort>(null);
+
+  // rows 是 react-query 的缓存数组，排序前先复制，别把其它页的顺序排乱
+  const shown = sort ? sortRows(rows, sort) : rows;
+  const keys = rowKeys(shown, columns, idKey);
 
   /*
    * 表体滚动条只在真的溢出时才出现，所以表头的让位宽度也得跟着变：
@@ -81,8 +148,55 @@ export function DataTable<T extends Record<string, unknown>>({
     return () => ro.disconnect();
   }, [rows, columns, actions]);
 
+  /*
+   * 选择按主键（idKey）算：批量接口只认 id，拼出来的行 key 提交不出去。
+   * 没有主键的行不给勾——勾了也发不出去，反而让人以为能改。
+   */
+  const pickIds = shown.map((row) => {
+    const id = row[idKey];
+    return id === null || id === undefined || id === '' ? '' : String(id);
+  });
+  const pickable = pickIds.filter((id) => id !== '');
+  const pickedSet = selectable?.selected;
+  const allPicked = pickable.length > 0 && pickable.every((id) => pickedSet?.has(id) ?? false);
+  const somePicked = !allPicked && pickable.some((id) => pickedSet?.has(id) ?? false);
+  const allRef = useRef<HTMLInputElement>(null);
+
+  // 半选只存在于 DOM 属性上（受控 checkbox 没有 indeterminate 这个 prop）
+  useEffect(() => {
+    if (allRef.current) allRef.current.indeterminate = somePicked;
+  }, [somePicked]);
+
+  const isPicked = (id: string) => id !== '' && (pickedSet?.has(id) ?? false);
+
+  const toggleOne = (id: string) => {
+    if (!selectable || id === '') return;
+    const next = new Set(selectable.selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selectable.onChange(next);
+  };
+
+  const togglePage = () => {
+    if (!selectable) return;
+    const next = new Set(selectable.selected);
+    for (const id of pickable) {
+      if (allPicked) next.delete(id);
+      else next.add(id);
+    }
+    selectable.onChange(next);
+  };
+
+  const toggleSort = (key: string) => {
+    setSort((cur) => {
+      if (cur?.key !== key) return { key, dir: 'asc' };
+      return cur.dir === 'asc' ? { key, dir: 'desc' } : null;
+    });
+  };
+
   const colgroup = (
     <colgroup>
+      {selectable ? <col style={{ width: SELECT_WIDTH }} /> : null}
       {widths.map((w, i) => (
         <col key={i} style={w ? { width: w } : undefined} />
       ))}
@@ -97,12 +211,30 @@ export function DataTable<T extends Record<string, unknown>>({
           {colgroup}
           <thead>
             <tr>
+              {selectable ? (
+                <th scope="col">
+                  <input
+                    ref={allRef}
+                    type="checkbox"
+                    aria-label="全选本页"
+                    checked={allPicked}
+                    disabled={pickable.length === 0}
+                    onChange={togglePage}
+                    className="h-3.5 w-3.5 cursor-pointer accent-lime disabled:cursor-not-allowed"
+                  />
+                </th>
+              ) : null}
               {columns.map((c) => (
-                <th key={c.key} className={c.numeric ? 'num' : undefined}>
-                  {c.label}
+                <th
+                  key={c.key}
+                  scope="col"
+                  className={c.numeric ? 'num' : undefined}
+                  aria-sort={ariaSortOf(sort, c)}
+                >
+                  {c.sortable === false ? c.label : <SortHeader column={c} sort={sort} onSort={toggleSort} />}
                 </th>
               ))}
-              {actions ? <th className="actions">操作</th> : null}
+              {actions ? <th scope="col" className="actions">操作</th> : null}
             </tr>
           </thead>
         </table>
@@ -110,6 +242,7 @@ export function DataTable<T extends Record<string, unknown>>({
 
       <div className="tbl-body" ref={bodyRef}>
         <table className="tbl tbl-fixed">
+          <caption className="sr-only">{caption ?? captionOf(columns)}</caption>
           {colgroup}
           <tbody>
             {loading ? (
@@ -125,8 +258,20 @@ export function DataTable<T extends Record<string, unknown>>({
                 </td>
               </tr>
             ) : (
-              rows.map((row) => (
-                <tr key={String(row[idKey])}>
+              shown.map((row, i) => (
+                <tr key={keys[i] ?? i}>
+                  {selectable ? (
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`选择第 ${i + 1} 行`}
+                        checked={isPicked(pickIds[i] ?? '')}
+                        disabled={!pickIds[i]}
+                        onChange={() => toggleOne(pickIds[i] ?? '')}
+                        className="h-3.5 w-3.5 cursor-pointer accent-lime disabled:cursor-not-allowed"
+                      />
+                    </td>
+                  ) : null}
                   {columns.map((c) => (
                     <td
                       key={c.key}
@@ -144,6 +289,42 @@ export function DataTable<T extends Record<string, unknown>>({
       </div>
     </div>
   );
+}
+
+/** 只改显示顺序：空值沉底，两边都是数字按数值比，否则按中文本地化字符串比。 */
+function sortRows<T extends Record<string, unknown>>(rows: T[], sort: NonNullable<Sort>): T[] {
+  const factor = sort.dir === 'asc' ? 1 : -1;
+  return rows.slice().sort((a, b) => factor * compareValues(a[sort.key], b[sort.key]));
+}
+
+function compareValues(a: unknown, b: unknown): number {
+  const vacantA = a === null || a === undefined || a === '';
+  const vacantB = b === null || b === undefined || b === '';
+  if (vacantA || vacantB) return vacantA === vacantB ? 0 : vacantA ? 1 : -1;
+  const na = Number(a);
+  const nb = Number(b);
+  if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return String(a).localeCompare(String(b), 'zh-Hans-CN');
+}
+
+/**
+ * rowKeys 给每行算一个 key。
+ *
+ * 优先用主键；没有主键的资源（弹幕这类，后端下发字段里没有稳定 id）
+ * 用整行可见字段拼，同内容的行再加出现序号——不会撞 key，排序翻页也不会整表重建。
+ */
+function rowKeys<T extends Record<string, unknown>>(rows: T[], columns: Column<T>[], idKey: string): string[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const primary = row[idKey];
+    const base =
+      primary === null || primary === undefined || primary === ''
+        ? columns.map((c) => String(row[c.key] ?? '')).join('|')
+        : String(primary);
+    const dup = seen.get(base) ?? 0;
+    seen.set(base, dup + 1);
+    return dup === 0 ? base : `${base}#${dup}`;
+  });
 }
 
 function format(v: unknown): string {

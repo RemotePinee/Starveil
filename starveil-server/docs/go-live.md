@@ -52,14 +52,15 @@
 mysql -uroot -p -e "CREATE DATABASE starveil DEFAULT CHARSET utf8mb4;"
 DB_DSN="..." go run ./cmd/migrate
 
-# 2. 配置（环境变量，见 deploy.md 第 2 节）
-#    至少要有 DB_DSN / ADMIN_PASSWORD / EPAY_* / REDIS_ADDR
+# 2. 配置（见 deploy.md 第 3 节：.env + chmod 600）
+#    至少要有 DB_DSN / ADMIN_PASSWORD / EPAY_*，Redis 可选
 
-# 3. 发布
-DEPLOY_HOST=root@your.host DEPLOY_DIR=/srv/starveil ADMIN_PASSWORD='<口令>' ./scripts/deploy.sh
+# 3. 发布（迁移由脚本在重启前自动执行；冒烟默认只读）
+DEPLOY_HOST=root@your.host ./scripts/deploy.sh
 
 # 4. 自检
-BASE=https://your.domain ADMIN_PASSWORD='<口令>' go run ./tools/smoke   # 25 项
+BASE=https://your.domain ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \
+  SMOKE_SKIP_WRITE=1 go run ./tools/smoke
 ```
 
 ## 六、回滚

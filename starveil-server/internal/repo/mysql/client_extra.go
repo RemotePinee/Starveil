@@ -46,6 +46,9 @@ func (r *AccountRepo) AddUnlock(ctx context.Context, accountID int64, vodID, epi
 }
 
 // UnlockWithPoints 扣积分并解锁（同事务）。
+//
+// 顺序必须是"先插解锁记录，再扣分"：旧实现先扣分再 INSERT IGNORE，冲突时积分已经扣掉、
+// 解锁记录被静默丢弃，同一集会被重复付费。现在 RowsAffected=0 即已解锁，直接返回不扣分。
 func (r *AccountRepo) UnlockWithPoints(
 	ctx context.Context, accountID int64, vodID, episodeNo, cost int,
 ) (bool, float64, error) {
@@ -55,26 +58,37 @@ func (r *AccountRepo) UnlockWithPoints(
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var points float64
-	if err := tx.QueryRowContext(ctx,
-		"SELECT points FROM account WHERE id = ? FOR UPDATE", accountID).Scan(&points); err != nil {
-		return false, 0, fmt.Errorf("mysql: 读取积分失败: %w", err)
+	res, err := tx.ExecContext(ctx, `INSERT IGNORE INTO shortplay_unlock
+ (account_id, vod_id, episode_no, source) VALUES (?,?,?, 'points')`, accountID, vodID, episodeNo)
+	if err != nil {
+		return false, 0, fmt.Errorf("mysql: 写解锁记录失败: %w", err)
 	}
-	if points < float64(cost) {
-		return false, points, nil
+	if n, _ := res.RowsAffected(); n == 0 {
+		return unlockedBalance(ctx, tx, accountID)
 	}
-	balance, err := addPointsTx(ctx, tx, accountID, -float64(cost), "unlock", "")
+	balance, err := addPointsTx(ctx, tx, pointsDelta{
+		accountID: accountID, delta: -float64(cost), reason: "unlock",
+	})
+	if errors.Is(err, ErrInsufficientPoints) {
+		// 事务不提交：刚插入的解锁记录随 Rollback 一起撤销，用户不会"扣分没解锁"。
+		return unlockedBalance(ctx, tx, accountID)
+	}
 	if err != nil {
 		return false, 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO shortplay_unlock
- (account_id, vod_id, episode_no, source) VALUES (?,?,?, 'points')`, accountID, vodID, episodeNo); err != nil {
-		return false, 0, fmt.Errorf("mysql: 写解锁记录失败: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return false, 0, fmt.Errorf("mysql: 提交解锁失败: %w", err)
 	}
 	return true, balance, nil
+}
+
+// unlockedBalance 返回 (false, 当前余额)：已解锁与余额不足都要把余额带回客户端。
+func unlockedBalance(ctx context.Context, tx *sql.Tx, accountID int64) (bool, float64, error) {
+	balance, err := balanceTx(ctx, tx, accountID)
+	if err != nil {
+		return false, 0, err
+	}
+	return false, balance, nil
 }
 
 // SsvSeen 判断广告平台回调是否已处理过（幂等键 = trans_id）。
@@ -95,10 +109,16 @@ func (r *AdminOpsRepo) RecordSsv(ctx context.Context, transID string, accountID 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, `INSERT INTO payment_log
+	// 唯一键 uk_out_result(out_trade_no, result) 是 SSV 的幂等键：
+	// 冲突说明同一个 trans_id 已经处理过，直接返回，不再解锁一次。
+	res, err := tx.ExecContext(ctx, `INSERT IGNORE INTO payment_log
  (out_trade_no, trade_no, raw, verify_ok, query_ok, result) VALUES (?, '', '{}', 1, 1, 'ssv:accept')`,
-		transID); err != nil {
+		transID)
+	if err != nil {
 		return fmt.Errorf("mysql: 写 SSV 记录失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
 	}
 	if accountID > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT IGNORE INTO shortplay_unlock

@@ -1,0 +1,121 @@
+package dto
+
+// 影片域：列表 / 详情 / 分类 / 榜单 / 播放进度。
+// 对齐客户端 VodDto、VodTypeDto、RankDto、ProgressDto。
+
+// VodItem 同时用于列表条目、详情、榜单条目与专题内嵌影片。
+//
+// 客户端 VodDto 的 `vod_score` 声明为 String?，而仓库里是 float64：
+// 这里按字符串出（"8.5"），转成数字会让客户端拿到 null。
+type VodItem struct {
+	ID             int          `json:"vod_id"`
+	Name           string       `json:"vod_name"`
+	Poster         string       `json:"vod_pic"`
+	Remarks        string       `json:"vod_remarks"`
+	Year           string       `json:"vod_year"`
+	Area           string       `json:"vod_area"`
+	Score          string       `json:"vod_score"`
+	Blurb          string       `json:"vod_blurb"`
+	TypeID         int          `json:"type_id"`
+	TypeName       string       `json:"type_name"`
+	TypeParentName string       `json:"type_parent_name"`
+	PlayList       []PlaySource `json:"vod_play_list"`
+}
+
+// PlaySource 是一个播放源。
+type PlaySource struct {
+	SID        int        `json:"sid"`
+	From       string     `json:"from"`
+	URLCount   int        `json:"url_count"`
+	URLs       []PlayURL  `json:"urls"`
+	PlayerInfo PlayerInfo `json:"player_info"`
+}
+
+// PlayURL 是单集；`nid` 是后端主键，播放页与购买接口都按它定位。
+type PlayURL struct {
+	NID  int    `json:"nid"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// PlayerInfo 是播放器配置，客户端只透传给解析器，不做语义解释。
+type PlayerInfo struct {
+	Parse2       string `json:"parse2"`
+	Features     string `json:"features"`
+	IsSetHead    string `json:"issethead"`
+	Headers      string `json:"headers"`
+	Hongguo      string `json:"hongguo"`
+	HongguoMatch string `json:"hongguo_match"`
+}
+
+// VodTypeListResp —— GET /icciu_api.php/v1.vod/types
+type VodTypeListResp struct {
+	List []VodType `json:"list"`
+}
+
+// VodType 是分类节点。
+//
+// `type_pid` 客户端用来拼父分类名；`extend` 是四维筛选维度，后端没有配置表，
+// 出 null —— 客户端三种情况（缺省 / {} / null）都降级成空列表。
+type VodType struct {
+	TypeID   int            `json:"type_id"`
+	TypeName string         `json:"type_name"`
+	TypePID  int            `json:"type_pid"`
+	Extend   *VodTypeExtend `json:"extend"`
+}
+
+// VodTypeExtend 是分类的可选筛选值。
+type VodTypeExtend struct {
+	Area  []string `json:"area"`
+	Year  []string `json:"year"`
+	Class []string `json:"class"`
+	Lang  []string `json:"lang"`
+}
+
+// RankBoardResp —— GET /icciu_api.php/v1.vod/vodphb
+//
+// 只有 list，没有 total：客户端靠"本次返回条数"判断还有没有下一页，
+// 补一个恒为 0 的 total 反而会让它误判到底了。
+type RankBoardResp struct {
+	List []VodItem `json:"list"`
+}
+
+// RankCatalogResp —— GET /icciu_api.php/v1.vod/vodPhbAll
+//
+// `zhui` 与 `list` 都是「分类 -> 影片」两层结构。客户端会丢掉
+// `vod_type_id == 0` 或名字为空的分组（标签画不出来），所以分组必须带真实分类。
+type RankCatalogResp struct {
+	Zhui []RankGroup `json:"zhui"`
+	List []RankGroup `json:"list"`
+}
+
+// RankGroup 是榜单里的一组分类影片。
+//
+// 字段名用 `vod_type_*`（客户端 @SerialName 的原值，也是最初契约）；
+// 客户端另外用 @JsonNames 兼容 `type_*`，服务端只出这一套。
+type RankGroup struct {
+	TypeID    int       `json:"vod_type_id"`
+	TypeName  string    `json:"vod_type_name"`
+	TypeImage string    `json:"vod_type_img"`
+	Vods      []VodItem `json:"vod_list"`
+}
+
+// VideoProgressResp —— GET /icciu_api.php/v1.vod/videoProgress
+//
+// `progress_sec` 是当前播放位置（秒），不是累计时长；`updated_at` 是秒级时间戳。
+type VideoProgressResp struct {
+	VodID        int    `json:"vod_id"`
+	VodName      string `json:"vod_name"`
+	VodPic       string `json:"vod_pic"`
+	TypeName     string `json:"type_name"`
+	VodClass     string `json:"vod_class"`
+	SourceIndex  int    `json:"source_index"`
+	EpisodeIndex int    `json:"episode_index"`
+	ProgressSec  int    `json:"progress_sec"`
+	UpdatedAt    int64  `json:"updated_at"`
+}
+
+// VideoProgressListResp —— GET /icciu_api.php/v1.user/videoProgressList
+type VideoProgressListResp struct {
+	List []VideoProgressResp `json:"list"`
+}

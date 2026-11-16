@@ -10,13 +10,17 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src --deny=correctness",
     "test": "vitest run",
-    "gate": "npm run typecheck && npm run lint && node scripts/check-tokens.mjs"
+    "gate": "npm run typecheck && npm run lint && node scripts/check-tokens.mjs && npm test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",
     "@tanstack/react-router": "^1.90.0",
+    "clsx": "^2.1.1",
+    "cobe": "^2.0.1",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "recharts": "^3.10.1",
+    "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",

@@ -8,6 +8,7 @@ import (
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
 // Home 是首页运营域的 HTTP 处理器。
@@ -38,8 +39,19 @@ func (h *Home) startup(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	// 客户端 StartupDto 是扁平对象，直接把键值映射作为 data 下发。
-	transport.OK(w, startup)
+	// 客户端 StartupDto 是扁平对象；service 给的是 map[string]any，
+	// 这里收成契约类型，避免 any 里的 int/string 混型流到线上。
+	out := toStartupDTO(startup)
+	// 激励视频片源不在 StartupPayload 的广告位表里：它有两个来源（后台上传 / 外链），
+	// 判定口径必须与 v1.ad/session 共用一份（adRewardVideoFrom），所以从原始配置里按
+	// 同一组键读。多一次 setting 读取换来"片源只有一处定义"；读失败只影响这一个字段，
+	// 不拖垮整个启动配置（客户端会回落到自有广告素材）。
+	if out.Ads != nil {
+		if cfg, cerr := h.svc.Startup(r.Context()); cerr == nil {
+			out.Ads.RewardVideoURL = adRewardVideoFrom(cfg.Settings[adVideoUploadKey], cfg.Settings[adVideoURLKey])
+		}
+	}
+	transport.OK(w, out)
 }
 
 func (h *Home) banner(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +62,7 @@ func (h *Home) banner(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	transport.OK(w, bannerListDTO{List: toBannerDTOs(banners)})
+	transport.OK(w, dto.BannerListResp{List: toBannerDTOs(banners)})
 }
 
 func (h *Home) category(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +73,7 @@ func (h *Home) category(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	transport.OK(w, blockListDTO{List: toBlockDTOs(blocks)})
+	transport.OK(w, dto.BlockListResp{List: toBlockDTOs(blocks)})
 }
 
 func (h *Home) links(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +83,7 @@ func (h *Home) links(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	transport.OK(w, linkListDTO{List: toLinkDTOs(links)})
+	transport.OK(w, dto.LinkListResp{List: toLinkDTOs(links)})
 }
 
 // spotlight 生成某个固定卡片位的 handler。

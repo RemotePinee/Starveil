@@ -1,68 +1,17 @@
 package handlers
 
-import "github.com/RemotePinee/starveil-server/internal/domain/home"
+import (
+	"github.com/RemotePinee/starveil-server/internal/domain/home"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
+)
 
-// 首页相关 DTO。
-//
-// 字段名来自客户端 core/network/dto/HomeContentDto.kt 与 StartupDto.kt，
+// 首页 DTO 映射。字段名来自客户端 HomeContentDto.kt / StartupDto.kt，
 // 一律 snake_case，逐字段显式声明，不依赖命名策略。
 
-// bannerDTO 对应 HomeBannerDto。
-type bannerDTO struct {
-	ID       int    `json:"id"`
-	Title    string `json:"title"`
-	Subtitle string `json:"subtitle"`
-	Pic      string `json:"pic"`
-	VodID    int    `json:"vod_id"`
-	URL      string `json:"url"`
-	Style    string `json:"style"`
-}
-
-// bannerListDTO 对应 HomeBannerListDto。
-type bannerListDTO struct {
-	List []bannerDTO `json:"list"`
-}
-
-// blockDTO 对应 HomeBlockDto。
-type blockDTO struct {
-	ID       int          `json:"id"`
-	Title    string       `json:"title"`
-	Subtitle string       `json:"subtitle"`
-	Layout   string       `json:"layout"`
-	Vods     []vodItemDTO `json:"vods"`
-}
-
-// blockListDTO 对应 HomeBlockListDto。
-type blockListDTO struct {
-	List []blockDTO `json:"list"`
-}
-
-// linkDTO 对应 HomeLinkDto。
-type linkDTO struct {
-	Title      string `json:"title"`
-	Subtitle   string `json:"subtitle"`
-	Bg         string `json:"bg"`
-	TargetType string `json:"target_type"`
-	TargetID   int    `json:"target_id"`
-	URL        string `json:"url"`
-}
-
-// linkListDTO 对应 HomeLinkListDto。
-type linkListDTO struct {
-	List []linkDTO `json:"list"`
-}
-
-// spotlightDTO 对应 HomeSpotlightDto。
-type spotlightDTO struct {
-	Title    string       `json:"title"`
-	Subtitle string       `json:"subtitle"`
-	Vods     []vodItemDTO `json:"vods"`
-}
-
-func toBannerDTOs(in []home.Banner) []bannerDTO {
-	out := make([]bannerDTO, 0, len(in))
+func toBannerDTOs(in []home.Banner) []dto.BannerResp {
+	out := make([]dto.BannerResp, 0, len(in))
 	for _, b := range in {
-		out = append(out, bannerDTO{
+		out = append(out, dto.BannerResp{
 			ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Pic: b.Pic,
 			VodID: b.VodID, URL: b.URL, Style: b.Style,
 		})
@@ -70,10 +19,10 @@ func toBannerDTOs(in []home.Banner) []bannerDTO {
 	return out
 }
 
-func toBlockDTOs(in []home.Block) []blockDTO {
-	out := make([]blockDTO, 0, len(in))
+func toBlockDTOs(in []home.Block) []dto.BlockResp {
+	out := make([]dto.BlockResp, 0, len(in))
 	for _, b := range in {
-		out = append(out, blockDTO{
+		out = append(out, dto.BlockResp{
 			ID: b.ID, Title: b.Title, Subtitle: b.Subtitle, Layout: b.Layout,
 			Vods: toItemsDTO(b.Vods),
 		})
@@ -81,10 +30,10 @@ func toBlockDTOs(in []home.Block) []blockDTO {
 	return out
 }
 
-func toLinkDTOs(in []home.Link) []linkDTO {
-	out := make([]linkDTO, 0, len(in))
+func toLinkDTOs(in []home.Link) []dto.LinkResp {
+	out := make([]dto.LinkResp, 0, len(in))
 	for _, l := range in {
-		out = append(out, linkDTO{
+		out = append(out, dto.LinkResp{
 			Title: l.Title, Subtitle: l.Subtitle, Bg: l.Bg,
 			TargetType: l.TargetType, TargetID: l.TargetID, URL: l.URL,
 		})
@@ -92,6 +41,6 @@ func toLinkDTOs(in []home.Link) []linkDTO {
 	return out
 }
 
-func toSpotlightDTO(s home.Spotlight) spotlightDTO {
-	return spotlightDTO{Title: s.Title, Subtitle: s.Subtitle, Vods: toItemsDTO(s.Vods)}
+func toSpotlightDTO(s home.Spotlight) dto.SpotlightResp {
+	return dto.SpotlightResp{Title: s.Title, Subtitle: s.Subtitle, Vods: toItemsDTO(s.Vods)}
 }

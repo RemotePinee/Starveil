@@ -20,16 +20,19 @@ type AdminCatalogRepo interface {
 	AdminSaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error)
 	AdminDeleteGroup(ctx context.Context, id int) error
 
-	AdminListDanmaku(ctx context.Context, vodID, status int) ([]mysql.DanmakuAdminRow, error)
-	AdminSetDanmakuStatus(ctx context.Context, id, status int) error
+	AdminListDanmaku(ctx context.Context, vodID, status, page, limit int) ([]mysql.DanmakuAdminRow, int, error)
+	AdminSetDanmakuStatus(ctx context.Context, id int64, status int) (int, error)
+	AdminSetDanmakuStatusBatch(ctx context.Context, ids []int64, status int) (int, error)
 	AdminDeleteDanmaku(ctx context.Context, id int) error
 
-	AdminListComments(ctx context.Context, status string, limit int) ([]mysql.CommentAdminRow, error)
-	AdminSetCommentStatus(ctx context.Context, id int64, status string) error
+	AdminListComments(ctx context.Context, status string, page, limit int) ([]mysql.CommentAdminRow, int, error)
+	AdminSetCommentStatus(ctx context.Context, id int64, status string) (int, error)
+	AdminSetCommentStatusBatch(ctx context.Context, ids []int64, status string) (int, error)
 	AdminDeleteComment(ctx context.Context, id int64) error
 
-	AdminListGbook(ctx context.Context, status string, limit int) ([]mysql.GbookAdminRow, error)
-	AdminSetGbookStatus(ctx context.Context, id int64, status string) error
+	AdminListGbook(ctx context.Context, status string, page, limit int) ([]mysql.GbookAdminRow, int, error)
+	AdminSetGbookStatus(ctx context.Context, id int64, status string) (int, error)
+	AdminSetGbookStatusBatch(ctx context.Context, ids []int64, status string) (int, error)
 	AdminDeleteGbook(ctx context.Context, id int64) error
 }
 
@@ -110,21 +113,89 @@ func (s *AdminCatalogService) DeleteGroup(ctx context.Context, id int) error {
 	return nil
 }
 
-// Danmaku 返回弹幕审核列表。
-func (s *AdminCatalogService) Danmaku(ctx context.Context, vodID, status int) ([]mysql.DanmakuAdminRow, error) {
-	out, err := s.repo.AdminListDanmaku(ctx, vodID, status)
+// Danmaku 分页返回弹幕审核列表。
+func (s *AdminCatalogService) Danmaku(
+	ctx context.Context, vodID, status, page, limit int,
+) ([]mysql.DanmakuAdminRow, int, error) {
+	page, limit = reviewPage(page, limit)
+	out, total, err := s.repo.AdminListDanmaku(ctx, vodID, status, page, limit)
 	if err != nil {
-		return nil, fmt.Errorf("service: 弹幕列表失败: %w", err)
+		return nil, 0, fmt.Errorf("service: 弹幕列表失败: %w", err)
+	}
+	return out, total, nil
+}
+
+// reviewPage 归一化审核队列的分页参数。
+//
+// limit 上限 100：审核队列是「一条条看、一条条点通过」的场景，一页再多也只是
+// 白拉流量；page 从 1 开始，越界（0/负数）按第一页。
+func reviewPage(page, limit int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	return page, limit
+}
+
+// reviewBatchLimit 是一次批量审核最多几条。
+//
+// 上限的理由不是性能而是误操作：整页全选（50 条）是正常操作，
+// 传五千个 id 通常意味着调用方把筛选结果当成了 id 列表。
+const reviewBatchLimit = 500
+
+// validReviewStatus 是评论与留言共用的状态白名单（ENUM 只有这三个值）。
+func validReviewStatus(status string) bool {
+	switch status {
+	case "published", "pending", "rejected":
+		return true
+	default:
+		return false
+	}
+}
+
+// reviewIDs 清洗批量审核的 id：丢掉 0 / 负数、去重、限条数。
+//
+// 去重是必要的：重复 id 会让返回的 applied 与调用方以为的条数对不上，
+// 而"没改动的行"本来就不该算进改动行数。
+func reviewIDs(ids []int64) ([]int64, error) {
+	seen := make(map[int64]struct{}, len(ids))
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("service: 缺少要审核的 id")
+	}
+	if len(out) > reviewBatchLimit {
+		return nil, fmt.Errorf("service: 一次最多审核 %d 条", reviewBatchLimit)
 	}
 	return out, nil
 }
 
-// SetDanmakuStatus 审核弹幕。
-func (s *AdminCatalogService) SetDanmakuStatus(ctx context.Context, id, status int) error {
-	if id <= 0 || (status != 0 && status != 1) {
-		return fmt.Errorf("service: 非法弹幕参数")
+// SetDanmakuStatus 审核单条弹幕，返回实际改动行数。
+func (s *AdminCatalogService) SetDanmakuStatus(ctx context.Context, id int64, status int) (int, error) {
+	return s.SetDanmakuStatusBatch(ctx, []int64{id}, status)
+}
+
+// SetDanmakuStatusBatch 批量审核弹幕（1 通过 / 0 屏蔽），返回实际改动行数。
+func (s *AdminCatalogService) SetDanmakuStatusBatch(ctx context.Context, ids []int64, status int) (int, error) {
+	if status != mysql.DanmakuStatusPending && status != mysql.DanmakuStatusPublished {
+		return 0, fmt.Errorf("service: 非法弹幕状态 %d", status)
 	}
-	return s.repo.AdminSetDanmakuStatus(ctx, id, status)
+	clean, err := reviewIDs(ids)
+	if err != nil {
+		return 0, err
+	}
+	return s.repo.AdminSetDanmakuStatusBatch(ctx, clean, status)
 }
 
 // DeleteDanmaku 删除弹幕。
@@ -135,29 +206,33 @@ func (s *AdminCatalogService) DeleteDanmaku(ctx context.Context, id int) error {
 	return s.repo.AdminDeleteDanmaku(ctx, id)
 }
 
-// Comments 返回评论审核列表。
-func (s *AdminCatalogService) Comments(ctx context.Context, status string, limit int) ([]mysql.CommentAdminRow, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 100
-	}
-	out, err := s.repo.AdminListComments(ctx, status, limit)
+// Comments 分页返回评论审核列表。
+func (s *AdminCatalogService) Comments(
+	ctx context.Context, status string, page, limit int,
+) ([]mysql.CommentAdminRow, int, error) {
+	page, limit = reviewPage(page, limit)
+	out, total, err := s.repo.AdminListComments(ctx, status, page, limit)
 	if err != nil {
-		return nil, fmt.Errorf("service: 评论列表失败: %w", err)
+		return nil, 0, fmt.Errorf("service: 评论列表失败: %w", err)
 	}
-	return out, nil
+	return out, total, nil
 }
 
-// SetCommentStatus 审核评论。
-func (s *AdminCatalogService) SetCommentStatus(ctx context.Context, id int64, status string) error {
-	switch status {
-	case "published", "pending", "rejected":
-	default:
-		return fmt.Errorf("service: 非法评论状态 %q", status)
+// SetCommentStatus 审核单条评论，返回实际改动行数。
+func (s *AdminCatalogService) SetCommentStatus(ctx context.Context, id int64, status string) (int, error) {
+	return s.SetCommentStatusBatch(ctx, []int64{id}, status)
+}
+
+// SetCommentStatusBatch 批量审核评论，返回实际改动行数。
+func (s *AdminCatalogService) SetCommentStatusBatch(ctx context.Context, ids []int64, status string) (int, error) {
+	if !validReviewStatus(status) {
+		return 0, fmt.Errorf("service: 非法评论状态 %q", status)
 	}
-	if id <= 0 {
-		return fmt.Errorf("service: 非法评论 id")
+	clean, err := reviewIDs(ids)
+	if err != nil {
+		return 0, err
 	}
-	return s.repo.AdminSetCommentStatus(ctx, id, status)
+	return s.repo.AdminSetCommentStatusBatch(ctx, clean, status)
 }
 
 // DeleteComment 删除评论。
@@ -168,26 +243,33 @@ func (s *AdminCatalogService) DeleteComment(ctx context.Context, id int64) error
 	return s.repo.AdminDeleteComment(ctx, id)
 }
 
-// Gbook 留言审核列表。
-func (s *AdminCatalogService) Gbook(ctx context.Context, status string, limit int) ([]mysql.GbookAdminRow, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 100
-	}
-	out, err := s.repo.AdminListGbook(ctx, status, limit)
+// Gbook 分页返回留言审核列表。
+func (s *AdminCatalogService) Gbook(
+	ctx context.Context, status string, page, limit int,
+) ([]mysql.GbookAdminRow, int, error) {
+	page, limit = reviewPage(page, limit)
+	out, total, err := s.repo.AdminListGbook(ctx, status, page, limit)
 	if err != nil {
-		return nil, fmt.Errorf("service: 留言列表失败: %w", err)
+		return nil, 0, fmt.Errorf("service: 留言列表失败: %w", err)
 	}
-	return out, nil
+	return out, total, nil
 }
 
-// SetGbookStatus 审核留言。
-func (s *AdminCatalogService) SetGbookStatus(ctx context.Context, id int64, status string) error {
-	switch status {
-	case "published", "pending", "rejected":
-	default:
-		return fmt.Errorf("service: 非法留言状态 %q", status)
+// SetGbookStatus 审核单条留言，返回实际改动行数。
+func (s *AdminCatalogService) SetGbookStatus(ctx context.Context, id int64, status string) (int, error) {
+	return s.SetGbookStatusBatch(ctx, []int64{id}, status)
+}
+
+// SetGbookStatusBatch 批量审核留言，返回实际改动行数。
+func (s *AdminCatalogService) SetGbookStatusBatch(ctx context.Context, ids []int64, status string) (int, error) {
+	if !validReviewStatus(status) {
+		return 0, fmt.Errorf("service: 非法留言状态 %q", status)
 	}
-	return s.repo.AdminSetGbookStatus(ctx, id, status)
+	clean, err := reviewIDs(ids)
+	if err != nil {
+		return 0, err
+	}
+	return s.repo.AdminSetGbookStatusBatch(ctx, clean, status)
 }
 
 // DeleteGbook 删除留言。

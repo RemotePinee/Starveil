@@ -23,6 +23,13 @@ import (
 // Spec 是一条解析后的表达式。
 type Spec struct {
 	minute, hour, dom, month, dow map[int]struct{}
+
+	// domStar / dowStar 记录第 3、5 段是否以 `*` 开头。
+	//
+	// 为什么必须单独记住：Unix cron 的"日/周取或"只在两段**都受限**时成立。
+	// `*` 在 parseField 里被展开成 1..31 / 0..6，展开后就看不出"这一段根本没被限制"，
+	// 于是 `0 3 * * 1`（只周一的 03:00）会因为 dom 段 1..31 恒命中而每天都跑。
+	domStar, dowStar bool
 }
 
 // Parse 解析 "分 时 日 月 周"。
@@ -51,7 +58,13 @@ func Parse(expr string) (Spec, error) {
 	if err != nil {
 		return Spec{}, err
 	}
-	return Spec{minute: minute, hour: hour, dom: dom, month: month, dow: dow}, nil
+	// 只认裸 `*`：`*/2` 这类写法本身就在限制取值，不能算"这一段不作限制"，
+	// 否则 `0 0 */2 * 1` 会退化成"每周一"，把隔天执行的意图吃掉。
+	return Spec{
+		minute: minute, hour: hour, dom: dom, month: month, dow: dow,
+		domStar: fields[2] == "*",
+		dowStar: fields[4] == "*",
+	}, nil
 }
 
 // Match 判断给定时间（精确到分钟）是否命中。
@@ -65,10 +78,20 @@ func (s Spec) Match(t time.Time) bool {
 	if _, ok := s.month[int(t.Month())]; !ok {
 		return false
 	}
-	// 日与周是"或"关系（与 Unix cron 一致）
+	// 日与周是"或"关系，但只在两段都受限时取或（Vixie cron 语义）：
+	// 某一段是 `*` 表示"这一段不作限制"，由另一段单独决定。两段都 `*` 就是天天命中。
 	domHit := inSet(s.dom, t.Day())
 	dowHit := inSet(s.dow, int(t.Weekday()))
-	return domHit || dowHit
+	switch {
+	case s.domStar && s.dowStar:
+		return true
+	case s.domStar:
+		return dowHit
+	case s.dowStar:
+		return domHit
+	default:
+		return domHit || dowHit
+	}
 }
 
 func inSet(set map[int]struct{}, v int) bool {

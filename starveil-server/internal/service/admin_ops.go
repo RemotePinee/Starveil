@@ -195,43 +195,56 @@ func (s *AdminOpsService) Messages(ctx context.Context) ([]mysql.MessageRow, err
 
 // SaveMessage 校验并保存消息。
 func (s *AdminOpsService) SaveMessage(ctx context.Context, m mysql.MessageRow) (int, error) {
-	if err := validateTitle(m.Title); err != nil {
+	if err := normalizeMessage(&m); err != nil {
 		return 0, err
-	}
-	if m.Kind == 0 {
-		// 缺省按公告：公告不要求用户做动作，误发的代价最小
-		m.Kind = 2
-	}
-	if !validMessageKind(m.Kind) {
-		return 0, fmt.Errorf("service: 非法消息类型 %d", m.Kind)
-	}
-	if m.Template == "" {
-		m.Template = "text"
-	}
-	if !validMessageTemplate(m.Template) {
-		return 0, fmt.Errorf("service: 非法弹窗模板 %q", m.Template)
-	}
-	if !validMessageIcon(m.Icon) {
-		return 0, fmt.Errorf("service: 非法图标 %q", m.Icon)
-	}
-	if m.ActionType == "" {
-		m.ActionType = "none"
-	}
-	if !validActionType(m.ActionType) {
-		return 0, fmt.Errorf("service: 非法跳转类型 %q", m.ActionType)
-	}
-	if err := normalizeMessageAction(&m); err != nil {
-		return 0, err
-	}
-	// text 模板没有卡片垫底，正文就是唯一内容，空正文等于发出一条空白弹窗
-	if m.Template == "text" && strings.TrimSpace(m.Content) == "" {
-		return 0, fmt.Errorf("service: text 模板必须填写正文")
 	}
 	id, err := s.repo.SaveMessage(ctx, m)
 	if err != nil {
 		return 0, fmt.Errorf("service: 保存消息失败: %w", err)
 	}
 	return id, nil
+}
+
+// normalizeMessage 补齐缺省值、校验枚举与跳转值，并检查 text 模板的正文。
+func normalizeMessage(m *mysql.MessageRow) error {
+	if err := applyMessageDefaults(m); err != nil {
+		return err
+	}
+	// text 模板没有卡片垫底，正文就是唯一内容，空正文等于发出一条空白弹窗
+	if m.Template == "text" && strings.TrimSpace(m.Content) == "" {
+		return fmt.Errorf("service: text 模板必须填写正文")
+	}
+	return nil
+}
+
+// applyMessageDefaults 把空字段填成缺省值，再按类型校验枚举与跳转值。
+func applyMessageDefaults(m *mysql.MessageRow) error {
+	if err := validateTitle(m.Title); err != nil {
+		return err
+	}
+	if m.Kind == 0 {
+		// 缺省按公告：公告不要求用户做动作，误发的代价最小
+		m.Kind = 2
+	}
+	if !validMessageKind(m.Kind) {
+		return fmt.Errorf("service: 非法消息类型 %d", m.Kind)
+	}
+	if m.Template == "" {
+		m.Template = "text"
+	}
+	if !validMessageTemplate(m.Template) {
+		return fmt.Errorf("service: 非法弹窗模板 %q", m.Template)
+	}
+	if !validMessageIcon(m.Icon) {
+		return fmt.Errorf("service: 非法图标 %q", m.Icon)
+	}
+	if m.ActionType == "" {
+		m.ActionType = "none"
+	}
+	if !validActionType(m.ActionType) {
+		return fmt.Errorf("service: 非法跳转类型 %q", m.ActionType)
+	}
+	return normalizeMessageAction(m)
 }
 
 // normalizeMessageAction 收口 action_value：none 清空，vod/type 必须是正数 id，url 必须是 http(s)。

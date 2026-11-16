@@ -4,6 +4,7 @@ import (
 	"context"
 	//nolint:gosec // 广告平台协议规定 MD5 签名
 	"crypto/md5"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -107,29 +108,11 @@ func (s *AccountService) signedCDN(ctx context.Context, raw string, trialMinutes
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return raw
 	}
-	if domain := settingOrString(ctx, s, "cdn_domain"); domain != "" {
-		host := strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
-		if host != "" {
-			u.Host = host
-		}
-	}
+	applyCDNHost(ctx, s, u)
 
-	ttl := 6 * time.Hour
-	if trialMinutes > 0 {
-		ttl = time.Duration(trialMinutes)*time.Minute + 30*time.Second
-	}
-	expire := s.now().Add(ttl).Unix()
-	path := u.EscapedPath()
+	expire := s.now().Add(cdnTTL(trialMinutes)).Unix()
 	q := u.Query()
-	if settingOrString(ctx, s, "cdn_sign_type") == "self" {
-		ts := strconv.FormatInt(expire, 10)
-		q.Set("t", ts)
-		q.Set("sign", md5Hex(key+path+ts))
-	} else {
-		txTime := strconv.FormatInt(expire, 16)
-		q.Set("txTime", txTime)
-		q.Set("txSecret", md5Hex(key+path+txTime))
-	}
+	signCDNQuery(q, settingOrString(ctx, s, "cdn_sign_type"), key, u.EscapedPath(), expire)
 	// 密钥轮换用：rev 参与缓存 key，改一次旧签名地址立即失效
 	if rev := settingOr(ctx, s, "cdn_sign_rev"); rev > 0 {
 		q.Set("rev", strconv.Itoa(rev))
@@ -138,7 +121,38 @@ func (s *AccountService) signedCDN(ctx context.Context, raw string, trialMinutes
 	return u.String()
 }
 
+// cdnTTL 是签名有效期：常规 6 小时；试看地址收紧到该分钟数（+30s 起播余量）。
+func cdnTTL(trialMinutes int) time.Duration {
+	if trialMinutes > 0 {
+		return time.Duration(trialMinutes)*time.Minute + 30*time.Second
+	}
+	return 6 * time.Hour
+}
+
+// applyCDNHost 把地址域名换成配置的 CDN 域名；没配就保持原域名。
+func applyCDNHost(ctx context.Context, s *AccountService, u *url.URL) {
+	domain := settingOrString(ctx, s, "cdn_domain")
+	host := strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
+	if host != "" {
+		u.Host = host
+	}
+}
+
+// signCDNQuery 按 CDN 厂商的取址规则写入过期时间与签名：self 用 t+sign，其余按腾讯 txTime+txSecret。
+func signCDNQuery(q url.Values, signType, key, path string, expire int64) {
+	if signType == "self" {
+		ts := strconv.FormatInt(expire, 10)
+		q.Set("t", ts)
+		q.Set("sign", md5Hex(key+path+ts))
+		return
+	}
+	txTime := strconv.FormatInt(expire, 16)
+	q.Set("txTime", txTime)
+	q.Set("txSecret", md5Hex(key+path+txTime))
+}
+
 func md5Hex(v string) string {
+	//nolint:gosec // CDN 签名协议固定使用 MD5，非用于口令或完整性校验
 	sum := md5.Sum([]byte(v))
 	return hex.EncodeToString(sum[:])
 }
@@ -263,10 +277,17 @@ func (s *AccountService) AdSsv(ctx context.Context, params map[string]string, se
 }
 
 // verifySsvSign 校验广告平台回调签名：key 升序 k=v&... + secret，取 MD5。
+//
+// 两处按安全要求改过：
+//  1. 空值参数也进签名串。旧实现跳过 v=="" 的键，于是"给参数传空"与
+//     "不带这个参数"算出同一个签名，参数语义可以被悄悄改掉；
+//  2. 比较用常量时间。strings.EqualFold 逐字符短路返回，攻击者可以按
+//     响应时间一位一位试出签名——签名是这条回调的唯一凭证，试出来就能
+//     伪造"看完广告"、白拿积分。
 func verifySsvSign(params map[string]string, secret string) bool {
 	keys := make([]string, 0, len(params))
-	for k, v := range params {
-		if k == "sign" || v == "" {
+	for k := range params {
+		if k == "sign" {
 			continue
 		}
 		keys = append(keys, k)
@@ -284,5 +305,10 @@ func verifySsvSign(params map[string]string, secret string) bool {
 	b.WriteString(secret)
 	//nolint:gosec // 见文件头：协议规定 MD5
 	sum := md5.Sum([]byte(b.String()))
-	return strings.EqualFold(hex.EncodeToString(sum[:]), params["sign"])
+	want := hex.EncodeToString(sum[:])
+	got := strings.ToLower(strings.TrimSpace(params["sign"]))
+	if len(got) != len(want) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
 }

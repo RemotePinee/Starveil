@@ -11,7 +11,10 @@ import (
 
 // Job 是一次采集任务。
 type Job struct {
-	ID         string    `json:"id"`
+	ID string `json:"id"`
+	// JobID 是 collect_job 的行 id：第一次 attempt 建行后写回这里，
+	// 重试时随队列元素一起回来，保证整次采集只在历史里占一行。
+	JobID      int64     `json:"job_id,omitempty"`
 	SourceID   int       `json:"source_id"`
 	SourceURL  string    `json:"source_url"`
 	Pages      int       `json:"pages"`
@@ -21,6 +24,7 @@ type Job struct {
 
 // Encode 序列化为队列元素。
 func (j Job) Encode() string {
+	// 字段全是基础类型，json.Marshal 不会失败
 	b, _ := json.Marshal(j)
 	return string(b)
 }

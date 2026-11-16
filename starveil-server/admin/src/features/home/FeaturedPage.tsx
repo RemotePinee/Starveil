@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type Block = {
@@ -59,7 +60,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '专区块加载失败');
+      else setError(errorText(err, '专区块加载失败，请重试'));
     }
   }, [position]);
 
@@ -92,7 +93,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
       setNotice(message);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -120,7 +121,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
       setNotice('已保存组信息');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -185,24 +186,24 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
 
         <div className="pane-body">
           <div className="flex flex-wrap items-end gap-3 border-b border-soft p-4">
-            <label className="flex min-w-44 flex-1 flex-col gap-1.5">
+            <label className="flex min-w-44 flex-1 flex-col gap-1.5" htmlFor="featured-group-title">
               <span className="text-mini text-fg3">组标题</span>
               <input
-                className="ctl" value={form.title}
+                className="ctl" id="featured-group-title" value={form.title}
                 onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
               />
             </label>
-            <label className="flex min-w-44 flex-1 flex-col gap-1.5">
+            <label className="flex min-w-44 flex-1 flex-col gap-1.5" htmlFor="featured-group-subtitle">
               <span className="text-mini text-fg3">组副标题</span>
               <input
-                className="ctl" value={form.subtitle}
+                className="ctl" id="featured-group-subtitle" value={form.subtitle}
                 onChange={(e) => setForm((prev) => ({ ...prev, subtitle: e.target.value }))}
               />
             </label>
-            <label className="flex w-32 flex-col gap-1.5">
+            <label className="flex w-32 flex-col gap-1.5" htmlFor="featured-group-status">
               <span className="text-mini text-fg3">状态</span>
               <Select
-                value={form.status} options={STATUSES} ariaLabel="状态"
+                value={form.status} options={STATUSES} ariaLabel="状态" id="featured-group-status"
                 onChange={(v) => setForm((prev) => ({ ...prev, status: v }))}
               />
             </label>

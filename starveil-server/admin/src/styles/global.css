@@ -1,5 +1,7 @@
 @import 'tailwindcss';
 @import './tokens.css';
+/* 原子与共享组件（按钮 / 控件 / 表格 / 面板 / 分隔条）。页面专属布局不在这里。 */
+@import './controls.css';
 
 /*
  * 把令牌映射成 Tailwind 工具类。
@@ -23,6 +25,8 @@
   --color-btn: var(--sf-btn);
   --color-tomato: var(--sf-tomato);
   --color-ink: var(--sf-ink);
+  /* 压在图片/视频上的纯白：不能直接用 Tailwind 内置的 white 调色板（令牌闸门会拦） */
+  --color-onimage: var(--sf-on-image);
 
   --radius-phone: var(--sf-radius-phone);
   --radius-control: var(--sf-radius-control);
@@ -40,12 +44,40 @@
   --font-sans: var(--sf-font-sans);
   --font-mono: var(--sf-font-mono);
 
-  /* 预览尺寸：手机宽度与热榜卡片宽度 */
+  /* 预览尺寸：手机宽度与各卡片宽度 */
   --spacing-phone: var(--sf-preview-phone-width);
   --spacing-hotcard: var(--sf-hot-card-width);
   --spacing-editorialcard: var(--sf-editorial-card-width);
   --spacing-rankcard: var(--sf-rank-card-width);
   --spacing-continuecard: var(--sf-continue-card-width);
+
+  /*
+   * 布局断点。
+   *
+   * 必须按数值升序声明，并且在这里把内置断点也一并写出来重定义——Tailwind 4
+   * 是按本块里的**声明顺序**输出 @media 的，不是按数值排序。只写自定义断点时，
+   * 它们会被排在内置 sm/md/xl 之前，于是 1100px 的规则先出现、768px 的后出现，
+   * 同特异性下后者胜出：窗口明明超过 1100，看到的却是平板那套 6 列布局。
+   * 旧版用原生 @media 写在文件末尾没有这个问题，迁移到 @theme 时必须显式排序。
+   *
+   * 名字按"进入该形态"取，数值与原 CSS 的媒体查询逐值对齐，
+   * 迁移时不允许顺手改成更漂亮的整数——那会让每一条栅格都变一次。
+   */
+  --breakpoint-sm: 40rem; /* 640 内置 */
+  --breakpoint-md: 48rem; /* 768 内置。注意：内置组永远排自定义组之前 */
+  /*
+   * 768 平板 6 列。数值与 md 相同，但必须另起一个自定义名：
+   * 覆盖只发生在同组之内（自定义之间比数值，内置整组在前）。
+   * 一旦在同一个元素上写 md:col-span-6 wide:col-span-4，
+   * md 永远排在 wide 之后生效，1100 以上的窗口也会退回平板布局。
+   * 所以凡是要和 wide/desk/narrow 叠加的响应式，一律用自定义断点。
+   */
+  --breakpoint-tablet: 48rem;
+  --breakpoint-wide: 1100px; /* 驾驶舱 6 列 → 12 列两带 */
+  --breakpoint-desk: 1120px; /* 运营页 主区 + 侧栏 */
+  --breakpoint-xl: 80rem; /* 1280 内置 */
+  --breakpoint-narrow: 1440px; /* 编排页三栏取满宽 */
+  --breakpoint-2xl: 96rem; /* 1536 内置 */
 
   --ease-sf: var(--sf-ease);
   /* 浮层阴影：下拉、Toast、手机预览共用 */
@@ -67,8 +99,8 @@
   }
 
   *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: var(--sf-scrollbar-w);
+    height: var(--sf-scrollbar-w);
   }
 
   *::-webkit-scrollbar-track {
@@ -77,7 +109,7 @@
 
   *::-webkit-scrollbar-thumb {
     background: var(--sf-line);
-    border-radius: 999px;
+    border-radius: var(--sf-radius-pill);
     border: 2px solid transparent;
     background-clip: content-box;
   }
@@ -132,23 +164,15 @@
     }
   }
 
-  @keyframes sf-draw {
-    from {
-      stroke-dashoffset: 1;
-    }
-    to {
-      stroke-dashoffset: 0;
-    }
-  }
 
-  @keyframes sf-fade-up {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
+  /*
+   * 流动：虚线沿路径持续位移，用于采集卡的实时波形。
+   * 位移量等于一个 dash 周期（3 + 5 = 8），循环接缝处不会跳。
+   * 空闲时调用方不挂这个类，线就静止——动效本身也是状态信号。
+   */
+  @keyframes sf-flow {
     to {
-      opacity: 1;
-      transform: translateY(0);
+      stroke-dashoffset: -8;
     }
   }
 
@@ -157,748 +181,9 @@
     animation: sf-rise var(--sf-duration-slow) var(--sf-ease) both;
   }
 
-  .anim-draw {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    animation: sf-draw var(--sf-duration-slow) var(--sf-ease) forwards;
-  }
 
-  .anim-fade-up {
-    animation: sf-fade-up var(--sf-duration-slow) var(--sf-ease) both;
-  }
-}
-
-@layer components {
-  /* 外壳：顶栏 / bento / 底部状态条，整屏不滚动，与拍板稿一致 */
-  .app {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: var(--sf-space-3);
-    padding: var(--sf-space-4) var(--sf-space-5) var(--sf-space-2);
-    min-height: 0;
-  }
-
-  /*
-   * Bento：12 列 × 2 行，行高比 1.55 : 1（上带主，下带辅）。
-   * 小屏退化成单列纵向堆叠，行高改为 auto——否则固定比例会把内容压扁。
-   */
-  /*
-   * Bento：桌面 12 列 × 2 行（行高比 1.55 : 1），平板 6 列自动行，手机单列。
-   *
-   * 卡片的跨列写在下面的 .tile-* 里，不用 Tailwind 的 lg:col-span——
-   * 工具类只有一个断点，改不出“平板两列 / 手机一列”这套中间形态。
-   */
-  .bento {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    gap: var(--sf-space-3);
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: auto;
-    overflow-y: auto;
-  }
-
-
-  /*
-   * 单列断点下的图表高度。
-   *
-   * 不靠给整张卡片设 min-height 硬撑（那样卡片里还是空一块），
-   * 而是让图表自己有一个确定高度：内容多高、卡片就多高，不会出现塌陷也不会出现空档。
-   */
-  .hero-chart,
-  .pipe-chart {
-    height: 150px;
-  }
-
-  @media (min-width: 1100px) {
-    .hero-chart,
-    .pipe-chart {
-      height: auto;
-      flex: 1 1 0%;
-    }
-  }
-  /* 手机：全部整行 */
-  .tile-hero,
-  .tile-orders,
-  .tile-quick,
-  .tile-pipe,
-  .tile-latest,
-  .tile-tasks {
-    grid-column: 1 / -1;
-  }
-
-  /*
-   * 「在架影片 / 待审核 / 今日收入」三块内部的排布。
-   *
-   * 只在**整体布局断点 1100** 上切换——和 bento 从两带三列变 6 列是同一条线：
-   * - ≥1100：竖向三行（宽屏原样，不动）
-   * - <1100：横向三列，把高度让给卡片主体
-   * 中间尺寸不再自作主张变排布。
-   */
-  .quick-grid {
-    display: grid;
-    gap: var(--sf-space-2);
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  @media (min-width: 1100px) {
-    .quick-grid {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  /*
-   * 「最近入库」海报行：
-   * - ≥1100：一排 5 张（宽屏原样，不动）
-   * - <1100：两排 × 每排 5 张（共 10 张），海报保持接近真实比例，不被拉成细条
-   */
-  .latest-grid {
-    display: grid;
-    gap: var(--sf-space-2);
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    /* 单列断点下卡片是内容高度，1fr 行会塌成 0——这里用海报自身比例撑高 */
-    grid-auto-rows: auto;
-  }
-
-  /* 海报按 2:3 撑开，不依赖父级高度；两排 5 张时不会被压扁 */
-  .latest-grid > * {
-    aspect-ratio: 2 / 3;
-  }
-
-  @media (min-width: 1100px) {
-    .latest-grid {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      grid-template-rows: minmax(0, 1fr);
-    }
-
-    /* 宽屏一行 5 张：高度交给卡片，不再锁死比例 */
-    .latest-grid > * {
-      aspect-ratio: auto;
-    }
-  }
-
-  /* 平板 768–1099：6 列，主格整行，其余两两并排 */
-  @media (min-width: 768px) {
-    .bento {
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-    }
-
-    .tile-hero,
-    .tile-tasks {
-      grid-column: span 6;
-    }
-
-    .tile-orders,
-    .tile-quick,
-    .tile-pipe,
-    .tile-latest {
-      grid-column: span 3;
-    }
-  }
-
-  /* 桌面 ≥1100：12 列，回到 4 / 5 / 3 + 4 / 5 / 3 的两行结构 */
-  @media (min-width: 1100px) {
-    .bento {
-      grid-template-columns: repeat(12, minmax(0, 1fr));
-    }
-
-    .tile-hero {
-      grid-column: span 4;
-    }
-
-    .tile-orders {
-      grid-column: span 5;
-    }
-
-    .tile-quick {
-      grid-column: span 3;
-    }
-
-    .tile-pipe {
-      grid-column: span 4;
-    }
-
-    .tile-latest {
-      grid-column: span 8;
-    }
-  }
-
-  /*
-   * ≥1100 桌面：两行高度固定为 1.32fr / 1fr。
-   *
-   * 比例是调出来的：1.55 时上带（主格 + 订单）明显压着下带，
-   * 下带的海报行与 14 天柱状图显得局促；1.32 让两带接近，
-   * 下带略高一点，海报和柱子都有呼吸空间。
-   *
-   * 再强调一次这条必须写在 1100 而不是 1440：1100–1439 的窗口
-   * （1280 / 1366 笔记本）如果走 grid-auto-rows: auto，
-   * 卡片高度会被内容撑，接口数据一到就跳尺寸。
-   */
-  @media (min-width: 1100px) {
-    .bento {
-      grid-template-rows: minmax(0, 1.32fr) minmax(0, 1fr);
-      grid-auto-rows: minmax(0, auto);
-      overflow: hidden;
-    }
-  }
-
-  /*
-   * 运营页布局：主区吃满剩余宽度 + 固定宽侧栏/列表。
-   *
-   * 刻意不复用 .bento：bento 有固定行高比，套到表格页会把内容压出内部滚动条
-   * （上一版片库页"表格只占左半边 + 双滚动条"就是这么来的）。
-   */
-  .workbench {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--sf-space-3);
-  }
-
-  /*
-   * 两栏布局的断点定在 1120：1140 宽的笔记本上仍能并排（列表 560 + 编辑 480 够用），
-   * 再窄才降级——原来 1280 就开始堆叠，窗口还很宽就已经变成上下排，浪费屏幕。
-   */
-  @media (min-width: 1120px) {
-    /*
-     * 默认两栏 + 正常间距。
-     *
-     * 只有真的放了分隔条（.split-handle 作为直接子元素）才切成三列，
-     * 中间 11px 专门留给分隔条、gap 置 0。
-     * 这样页面有没有分隔条都不用改模板——之前写死三列，
-     * 没放分隔条的页面就把第二块挤进 11px 列，看起来像"布局炸了"。
-     */
-    .workbench.with-side {
-      grid-template-columns: minmax(0, 1fr) var(--sf-side-width);
-      column-gap: var(--sf-space-3);
-    }
-
-    .workbench.with-side:has(> .split-handle) {
-      grid-template-columns: minmax(0, 1fr) var(--sf-split-w) var(--sf-side-width);
-      column-gap: 0;
-    }
-
-    .workbench.with-list {
-      grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
-      column-gap: var(--sf-space-3);
-    }
-
-    .workbench.with-list:has(> .split-handle) {
-      grid-template-columns: var(--sf-list-width) var(--sf-split-w) minmax(0, 1fr);
-      column-gap: 0;
-    }
-
-  }
-
-  /*
-   * 拖拽分隔条：整列都是热区（好点中），但只在鼠标附近画一小段竖条，
-   * 不做整条通顶的绿线——那种太抢眼。
-   */
-  .split-handle {
-    position: relative;
-    /* 撑满整行高度：手柄比栏矮的话，上下两端就是拖不动的死区 */
-    align-self: stretch;
-    height: auto;
-    width: 100%;
-    cursor: col-resize;
-    background: transparent;
-    touch-action: none;
-  }
-
-  .split-handle::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    top: var(--split-y, 0);
-    width: 3px;
-    height: 44px;
-    border-radius: 999px;
-    background: var(--sf-lime);
-    opacity: 0;
-    transition: opacity var(--sf-duration) var(--sf-ease);
-  }
-
-  /* 横向分隔条（上下调高度）：热区横跨整宽，指示条跟着鼠标 x 走 */
-  .split-handle.is-row {
-    width: 100%;
-    height: var(--sf-split-w);
-    cursor: row-resize;
-  }
-
-  .split-handle.is-row::after {
-    left: var(--split-x, 0);
-    top: 50%;
-    transform: translateY(-50%);
-    width: 44px;
-    height: 3px;
-  }
-
-  .split-handle:hover::after,
-  .split-handle.is-dragging::after {
-    opacity: 1;
-  }
-
-  /*
-   * react-resizable-panels 的分隔条：11px 宽的透明带，hover/拖动时中间显出
-   * 一小段 lime 竖条。库会在元素上写 data-resize-handle-state。
-   */
-  .split-sep {
-    position: relative;
-    width: var(--sf-split-w);
-    flex: 0 0 var(--sf-split-w);
-    background: transparent;
-    cursor: col-resize;
-  }
-
-  .split-sep::after {
-    content: '';
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 3px;
-    height: 44px;
-    border-radius: 999px;
-    background: var(--sf-lime);
-    transform: translate(-50%, -50%);
-    opacity: 0;
-    transition: opacity var(--sf-duration) var(--sf-ease);
-  }
-
-  .split-sep[data-resize-handle-state='hover']::after,
-  .split-sep[data-resize-handle-state='drag']::after {
-    opacity: 1;
-  }
-
-  .split-sep[data-resize-handle-state='drag'] {
-    background: color-mix(in srgb, var(--sf-lime) 12%, transparent);
-  }
-
-  /*
-   * 编排页：列表 / 编辑 / 手机预览 三栏。
-   *
-   * 1440 以下左右两栏各收一档（预览不需要 300 宽也放得下 322 的机身缩放），
-   * 1120 以下预览降到第二行整宽，900 以下预览隐藏——手机预览在窄屏只是占地方，
-   * 保留一个看不见的占位比让它压扁编辑区更糟。
-   */
-  .compose-page {
-    display: grid;
-    min-height: 0;
-    flex: 1;
-    gap: var(--sf-space-3);
-    grid-template-columns: 236px minmax(0, 1fr) 300px;
-  }
-
-  /*
-   * 预览列的 display 必须写在 CSS 里而不是挂 Tailwind 的 flex 工具类：
-   * 工具类在 utilities 层，优先级高于这里（base 层），
-   * 否则下面的 display:none 永远赢不了，窄屏时预览照样挤进来把布局顶乱。
-   */
-  .compose-preview {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  @media (max-width: 1439px) {
-    .compose-page {
-      grid-template-columns: 220px minmax(0, 1fr) 272px;
-    }
-  }
-
-  @media (max-width: 1119px) {
-    .compose-page {
-      grid-template-columns: 208px minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-    }
-
-    /*
-     * 手机预览固定 322×698，塞进矮行里会溢出盖住下方——
-     * 这个宽度下预览只是参考，直接收起，把宽度让给编辑区。
-     */
-    .compose-preview {
-      display: none;
-    }
-  }
-
-  @media (max-width: 899px) {
-    .compose-page {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto;
-      overflow-y: auto;
-    }
-
-    .compose-list {
-      max-height: 240px;
-    }
-  }
-
-  /* 编排页：≥1200 固定三栏（列表 / 编辑 / 预览），不给右侧留空白 */
-  @media (min-width: 1200px) {
-    .workbench.with-list-side {
-      grid-template-columns: var(--sf-list-width) minmax(0, 1fr) var(--sf-side-width);
-    }
-  }
-
-  /* 1024–1199：预览降到第二行整宽 */
-  @media (min-width: 1024px) and (max-width: 1199px) {
-    .workbench.with-list-side {
-      grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) minmax(300px, 38vh);
-    }
-
-    .workbench.with-list-side > :nth-child(3) {
-      grid-column: 1 / -1;
-    }
-  }
-
-  /* 面板：标题栏 + 可滚动主体 + 底部条；滚动只发生在 pane-body，不嵌套。
-     层次靠底色区分（canvas < tile3 < tile < tile2），不用边框。 */
-  .pane {
-    min-height: 0;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    border-radius: var(--sf-radius-card);
-    background: var(--sf-tile);
-    overflow: hidden;
-  }
-
-  .pane-head {
-    display: flex;
-    align-items: center;
-    gap: var(--sf-space-3);
-    padding: var(--sf-space-3) var(--sf-space-4);
-    background: var(--sf-tile3);
-    flex-shrink: 0;
-  }
-
-  /*
-   * 滚动条占位固定：内容一变高就冒滚动条，会把整列往左推 6px，
-   * 展开一个底栏行就"抖"一下。stable 让滚动条位置始终预留。
-   */
-  .scroll-stable {
-    scrollbar-gutter: stable;
-  }
-
-  /*
-   * 预览里不要滚动条：手机是一块"屏幕"，露出系统的滚动条就不像手机了。
-   * 仍然可以滚（滚轮/触控板），只是不画滚动条。
-   */
-  .no-scrollbar {
-    scrollbar-width: none;
-  }
-
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  /*
-   * 只有内容真溢出时才出滚动条：去掉 scrollbar-gutter: stable。
-   * 之前空列表也留一条 8px 的空白，看起来像"永远有一条滚动条"。
-   * 需要稳定占位的场景（设置页展开底栏行）用 .scroll-stable 单独加。
-   */
-  .pane-body {
-    min-height: 0;
-    flex: 1;
-    overflow: auto;
-  }
-
-  .pane-foot {
-    display: flex;
-    align-items: center;
-    gap: var(--sf-space-3);
-    padding: var(--sf-space-2) var(--sf-space-4);
-    background: var(--sf-tile3);
-    flex-shrink: 0;
-  }
-
-  /* ---------- 控件：统一高度与焦点态，页面里只写语义类 ---------- */
-  /*
-   * 控件统一用 tile2 底，表单卡片改成白底（bg-tile）：
-   * 之前卡片和控件都是 tile2，等于控件没有背景；
-   * 反过来卡片白、控件灰，两者才分得开，所有页一致。
-   */
-  .ctl {
-    width: 100%;
-    height: var(--sf-control-height);
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--sf-radius-control);
-    background: var(--sf-tile2);
-    color: var(--sf-fg);
-    font-size: 13px;
-    line-height: 1;
-    outline: none;
-  }
-
-  .ctl::placeholder {
-    color: var(--sf-fg3);
-  }
-
-  /*
-   * 焦点态：底色保持 tile2（原来改成 tile 会和面板同色，看起来"融进去了"），
-   * 改用一圈内描边标出焦点，形状不变、不影响布局。
-   */
-  .ctl:focus {
-    box-shadow: inset 0 0 0 2px var(--sf-lime);
-  }
-
-  .ctl:focus::placeholder {
-    color: transparent;
-  }
-
-  textarea.ctl {
-    height: auto;
-    min-height: 72px;
-    padding: 8px 10px;
-    line-height: 1.5;
-    resize: vertical;
-  }
-
-  .ctl-search {
-    width: 200px;
-  }
-
-  .btn {
-    height: var(--sf-control-height);
-    padding: 0 14px;
-    /* 用 flex 居中，别靠 font 的上下留白：中文与数字的 metrics 不一致，
-       只给 height 会让字看起来偏上 */
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-    border-radius: 999px;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-    transition: background-color 120ms var(--sf-ease);
-  }
-
-  .btn-primary {
-    background: var(--sf-lime);
-    color: var(--sf-ink);
-  }
-
-  .btn-primary:hover {
-    filter: brightness(1.06);
-  }
-
-  .btn-ghost {
-    /* 用独立的一档灰：浅色下 tile2 与白色面板只差 2%，按钮会"融"进去 */
-    background: var(--sf-btn);
-    color: var(--sf-fg2);
-  }
-
-  .btn-ghost:hover {
-    color: var(--sf-fg);
-    filter: brightness(0.97);
-  }
-
-  .btn-danger {
-    background: transparent;
-    color: var(--sf-tomato);
-  }
-
-  .btn-danger:hover {
-    background: var(--sf-tomato);
-    color: var(--sf-ink);
-  }
-
-  .btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  /* ---------- 数据表格：表头吸顶、行高统一、数字右对齐 ---------- */
-  .tbl {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    font-size: 13px;
-  }
-
-  /*
-   * 表头固定、表体独立滚动。
-   *
-   * 表头与表体是两张表：表体自己滚，滚动条从表头下方开始，不会盖住表头。
-   * 两张表共用同一份 colgroup + table-layout: fixed，列宽是算出来的定值，
-   * 不靠 JS 测量，所以首帧就是最终位置，不会出现"切进来先歪一下再对齐"。
-   */
-  .tbl-split {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    flex-direction: column;
-  }
-
-  .tbl-head {
-    flex: 0 0 auto;
-    overflow: hidden;
-    /* 让位宽度由组件按"表体是否真的出现滚动条"写在 style 上，这里不写死 */
-    background: var(--sf-tile3);
-  }
-
-  .tbl-body {
-    flex: 1;
-    min-height: 0;
-    /* auto：内容不溢出就不出现滚动条，也不占位；
-       溢出时表头让位宽度由组件测量后补上（style paddingRight） */
-    overflow-y: auto;
-    overflow-x: hidden;
-  }
-
-  .tbl-body::-webkit-scrollbar {
-    width: var(--sf-scrollbar-w);
-  }
-
-  .tbl-body::-webkit-scrollbar-thumb {
-    background: var(--sf-fg3);
-    border-radius: 999px;
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-
-  .tbl-fixed {
-    table-layout: fixed;
-  }
-
-  /* 页面里放了拆表时，外层 pane-body 不再滚动，交给表体自己滚 */
-  .pane-body:has(.tbl-split) {
-    display: flex;
-    overflow: hidden;
-    padding: 0;
-  }
-
-
-  /* 列宽按内容排：数值列自然收窄，表头与数值才对得上。
-     容易抖的列（状态/操作）用 min-width 兜住，内容变化时不再推动其它列。 */
-
-  .tbl thead th {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    background: var(--sf-tile3);
-    padding: 10px 14px;
-    text-align: left;
-    font-weight: 500;
-    font-size: 11px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--sf-fg3);
-    white-space: nowrap;
-  }
-
-  .tbl tbody td {
-    height: var(--sf-row-height);
-    padding: 0 14px;
-    color: var(--sf-fg2);
-    max-width: 320px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tbl tbody tr:hover td {
-    background: var(--sf-tile2);
-    color: var(--sf-fg);
-  }
-
-  .tbl .num {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .tbl .strong {
-    color: var(--sf-fg);
-    font-weight: 600;
-  }
-
-  .tbl .actions {
-    text-align: right;
-    white-space: nowrap;
-  }
-
-  /*
-   * 行内操作按钮：默认低调，hover 底色浮现，按下时底色再亮一档。
-   *
-   * 刻意不做 transform: scale——按钮在表格行里缩放会让文字像素重排，
-   * 快速连点时看着像在抖；只改颜色，几何完全不动。
-   */
-  .row-act {
-    border-radius: 999px;
-    padding: 4px 10px;
-    font-size: 12px;
-    color: var(--sf-fg2);
-    /* 常驻底色：纯文字按钮在密集表格里点不中，给一档灰让它看起来可点 */
-    background: var(--sf-tile2);
-    transition:
-      background-color 120ms var(--sf-ease),
-      color 120ms var(--sf-ease);
-  }
-
-  .row-act:hover {
-    background: var(--sf-tile3);
-    color: var(--sf-fg);
-  }
-
-  .row-act:active {
-    background: var(--sf-tile);
-    color: var(--sf-fg);
-  }
-
-  .row-act:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-
-  /* 已处理的行没有可用动作：给一个占位，别让整列空着像漏渲染 */
-  .row-act-muted {
-    color: var(--sf-fg3);
-    font-size: 12px;
-  }
-
-  .row-act-danger {
-    color: var(--sf-tomato);
-  }
-
-  .row-act-danger:hover {
-    background: var(--sf-tomato);
-    color: var(--sf-ink);
-  }
-
-  /* 空状态：紧凑，不撑满整屏 */
-  .empty {
-    padding: 48px 16px;
-    text-align: center;
-    color: var(--sf-fg3);
-    font-size: 13px;
-  }
-
-  /* 状态徽标 */
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 600;
-    background: var(--sf-tile2);
-    color: var(--sf-fg2);
-  }
-
-  .badge-ok {
-    background: color-mix(in srgb, var(--sf-lime) 18%, transparent);
-    color: var(--sf-lime);
-  }
-
-  .badge-warn {
-    background: color-mix(in srgb, var(--sf-tomato) 18%, transparent);
-    color: var(--sf-tomato);
+  .anim-flow {
+    stroke-dasharray: 3 5;
+    animation: sf-flow 1.2s linear infinite;
   }
 }

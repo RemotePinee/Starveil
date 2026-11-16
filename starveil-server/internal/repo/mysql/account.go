@@ -13,6 +13,12 @@ import (
 // ErrAccountNotFound 表示账号不存在。
 var ErrAccountNotFound = errors.New("mysql: 账号不存在")
 
+// ErrDuplicateUsername 表示用户名唯一键冲突（account.username）。
+//
+// 单独一个哨兵：service 用 errors.Is 判定"用户名被占用"，
+// 不必再去匹配驱动错误里的 "duplicate" 字样。
+var ErrDuplicateUsername = errors.New("mysql: 用户名已被占用")
+
 // AccountRepo 是账号域的数据访问。
 type AccountRepo struct {
 	db *DB
@@ -87,14 +93,18 @@ func (r *AccountRepo) Profile(ctx context.Context, id int64, now time.Time) (acc
 }
 
 // Create 新建账号，返回 id。
+// Create 新建账号，返回 id。
 //
-// 唯一键冲突由调用方翻译成"用户名已存在"，这里只透传错误。
+// 用户名唯一键冲突包成 ErrDuplicateUsername 返回，其余错误原样透传。
 func (r *AccountRepo) Create(ctx context.Context, in CreateAccountInput) (int64, error) {
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO account
- (username, password_hash, session_salt, nickname, phone, status, registered_ip)
- VALUES (?,?,?,?,?, 'active', ?)`,
-		in.Username, in.PasswordHash, in.SessionSalt, in.Nickname, in.Phone, in.IP)
+ (username, password_hash, session_salt, nickname, phone, status, registered_ip, region)
+ VALUES (?,?,?,?,?, 'active', ?, ?)`,
+		in.Username, in.PasswordHash, in.SessionSalt, in.Nickname, in.Phone, in.IP, in.Region)
 	if err != nil {
+		if isDuplicateKey(err) {
+			return 0, fmt.Errorf("mysql: 建号失败: %w", ErrDuplicateUsername)
+		}
 		return 0, fmt.Errorf("mysql: 建号失败: %w", err)
 	}
 	id, err := res.LastInsertId()
@@ -112,6 +122,8 @@ type CreateAccountInput struct {
 	Nickname     string
 	Phone        string
 	IP           string
+	// Region 是注册 IP 解析出的省级地区；地区库不可用时为空串。
+	Region string
 }
 
 // UpdatePasswordHash 覆盖口令哈希（旧 md5 登录后升级用）。
@@ -123,10 +135,14 @@ func (r *AccountRepo) UpdatePasswordHash(ctx context.Context, id int64, hash str
 	return nil
 }
 
-// TouchLogin 记录登录时间与 IP。
-func (r *AccountRepo) TouchLogin(ctx context.Context, id int64, ip string, at time.Time) error {
+// TouchLogin 记录登录时间、IP 与地区。
+//
+// region 为空（地区库未配置或解析失败）时保留原值：一次降级不该把上次
+// 解析到的好数据抹掉。用户换网络时地区会变，非空就取最近一次。
+func (r *AccountRepo) TouchLogin(ctx context.Context, id int64, ip, region string, at time.Time) error {
 	if _, err := r.db.db.ExecContext(ctx, `UPDATE account SET
- last_login_at = ?, last_login_ip = ?, login_count = login_count + 1 WHERE id = ?`, at, ip, id); err != nil {
+ last_login_at = ?, last_login_ip = ?, region = COALESCE(NULLIF(?, ''), region),
+ login_count = login_count + 1 WHERE id = ?`, at, ip, region, id); err != nil {
 		return fmt.Errorf("mysql: 更新登录信息失败: %w", err)
 	}
 	return nil

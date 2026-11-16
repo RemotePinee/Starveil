@@ -89,10 +89,18 @@ type VersionRow struct {
 
 // ---- 专题 ----
 
-// ListTopics 返回全部专题（含影片 id）。
+// ListTopics 返回专题（含影片 id）。
+//
+// 后台表格不翻页，条数靠 LIMIT 兜底（见 limit.go）；要显式指定条数用 ListTopicsLimit。
 func (r *AdminOpsRepo) ListTopics(ctx context.Context) ([]TopicRow, error) {
+	return r.ListTopicsLimit(ctx, adminListDefaultLimit)
+}
+
+// ListTopicsLimit 同 ListTopics，条数由调用方给（超过上限会被收敛）。
+func (r *AdminOpsRepo) ListTopicsLimit(ctx context.Context, limit int) ([]TopicRow, error) {
 	rows, err := r.db.db.QueryContext(ctx,
-		"SELECT id, title, subtitle, cover, blurb, sort, status FROM topic ORDER BY sort, id")
+		"SELECT id, title, subtitle, cover, blurb, sort, status FROM topic ORDER BY sort, id LIMIT ?",
+		adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询专题失败: %w", err)
 	}

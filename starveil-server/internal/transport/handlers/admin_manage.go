@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -18,6 +19,19 @@ type AdminManage struct {
 // NewAdminManage 构造处理器。
 func NewAdminManage(svc *service.AdminManageService) *AdminManage {
 	return &AdminManage{svc: svc}
+}
+
+// failValidateOrInternal 分流后台写接口的两类错误。
+//
+// service.InvalidInput 是校验错误（哪一条数据、哪个状态非法），原文就该给运营看；
+// 其余都是 repo 的 %w 包装链，统一成固定文案 + 日志，别把内网地址发给浏览器。
+func failValidateOrInternal(w http.ResponseWriter, r *http.Request, msg string, err error) {
+	var invalid service.InvalidInput
+	if errors.As(err, &invalid) {
+		transport.FailMsg(w, apierr.ParamInvalid, invalid.Error())
+		return
+	}
+	failInternal(w, r, msg, err)
 }
 
 // ListVods 分页查片库。
@@ -59,7 +73,7 @@ func (h *AdminManage) SetOrderStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	applied, err := h.svc.SetOrderStatus(r.Context(), in.OrderNo, in.Status)
 	if err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		failValidateOrInternal(w, r, "更新订单状态失败", err)
 		return
 	}
 	if !applied {
@@ -91,7 +105,7 @@ func (h *AdminManage) ReviewWithdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.ReviewWithdraw(r.Context(), in.ID, in.Action, in.Remark); err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		failValidateOrInternal(w, r, "审核提现失败", err)
 		return
 	}
 	transport.OKMsg(w, "已处理", nil)
@@ -119,7 +133,7 @@ func (h *AdminManage) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.UpdateUser(r.Context(), in.ID, in.GroupID, in.Status); err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		failValidateOrInternal(w, r, "更新用户失败", err)
 		return
 	}
 	transport.OKMsg(w, "已更新", nil)
@@ -166,15 +180,18 @@ func (h *AdminManage) UpdateVod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.svc.UpdateVod(r.Context(), in.ID, in.CategoryID, in.Status); err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		failValidateOrInternal(w, r, "更新影片失败", err)
 		return
 	}
 	transport.OKMsg(w, "已更新", nil)
 }
 
 // ExportOrders 导出订单 CSV。
+//
+// 走 OrdersForExport 而不是列表用的 Orders：后者把 limit 压到 20，
+// 导出的就只是 20 行，运营对账会直接对错。
 func (h *AdminManage) ExportOrders(w http.ResponseWriter, r *http.Request) {
-	list, _, err := h.svc.Orders(r.Context(), r.URL.Query().Get("status"), 1, 1000)
+	list, truncated, err := h.svc.OrdersForExport(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		failInternal(w, r, "导出订单失败", err)
 		return
@@ -184,12 +201,13 @@ func (h *AdminManage) ExportOrders(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, []string{o.OrderNo, o.Username, fmt.Sprintf("%.2f", o.Amount),
 			o.Payment, o.Status, o.Plan, o.CreatedAt})
 	}
-	writeCSV(w, "orders", []string{"单号", "用户", "金额", "渠道", "状态", "套餐", "时间"}, rows)
+	header := []string{"单号", "用户", "金额", "渠道", "状态", "套餐", "时间"}
+	writeCSV(w, "orders", header, withExportNotice(rows, truncated))
 }
 
-// ExportWithdraws 导出提现 CSV。
+// ExportWithdraws 导出提现 CSV（与 ExportOrders 同一条导出路径）。
 func (h *AdminManage) ExportWithdraws(w http.ResponseWriter, r *http.Request) {
-	list, _, err := h.svc.Withdraws(r.Context(), r.URL.Query().Get("status"), 1, 1000)
+	list, truncated, err := h.svc.WithdrawsForExport(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		failInternal(w, r, "导出提现失败", err)
 		return
@@ -199,7 +217,8 @@ func (h *AdminManage) ExportWithdraws(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, []string{fmt.Sprintf("%d", d.ID), d.Username, fmt.Sprintf("%.2f", d.Amount),
 			d.Method, d.Realname, d.AccountInfo, d.Status, d.CreatedAt})
 	}
-	writeCSV(w, "withdraws", []string{"ID", "用户", "金额", "方式", "姓名", "账号", "状态", "时间"}, rows)
+	header := []string{"ID", "用户", "金额", "方式", "姓名", "账号", "状态", "时间"}
+	writeCSV(w, "withdraws", header, withExportNotice(rows, truncated))
 }
 
 // Trend 入库趋势：GET /admin/api/overview/trend?days=14
@@ -220,4 +239,29 @@ func (h *AdminManage) OrdersTrend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, map[string]any{"list": list})
+}
+
+// Regions 用户地区分布：GET /admin/api/overview/regions
+//
+// data 形如 {"list":[{"region":"广东","count":12}],"total":12}，
+// list 一定是数组（空表时是 []，不是 null），前端不必再判空。
+func (h *AdminManage) Regions(w http.ResponseWriter, r *http.Request) {
+	list, total, err := h.svc.Regions(r.Context())
+	if err != nil {
+		failInternal(w, r, "地区分布查询失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list, "total": total})
+}
+
+// withExportNotice 给被上限截断的导出补一行说明。
+//
+// 不塞进响应头：头值只能是 ASCII，中文提示写进去会被浏览器丢掉；
+// 放在数据末尾，运营打开表格就能看见。
+func withExportNotice(rows [][]string, truncated bool) [][]string {
+	if !truncated {
+		return rows
+	}
+	notice := fmt.Sprintf("仅导出前 %d 条，其余请缩小筛选范围", service.ExportRowLimit)
+	return append(rows, []string{notice})
 }

@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -62,46 +63,45 @@ func (r *AdminOpsRepo) DeleteLiveGroup(ctx context.Context, id int) error {
 	return nil
 }
 
-// ListLives 返回全部直播源。
+// ListLives 返回直播源。
+//
+// 后台表格不翻页，条数靠 LIMIT 兜底（见 limit.go）；要显式指定条数用 ListLivesLimit。
 func (r *AdminOpsRepo) ListLives(ctx context.Context) ([]LiveRow, error) {
-	rows, err := r.db.db.QueryContext(ctx,
-		"SELECT id, group_id, name, cover, url, epg_url, sort, status FROM live ORDER BY group_id, sort, id")
+	return r.ListLivesLimit(ctx, adminListDefaultLimit)
+}
+
+// ListLivesLimit 同 ListLives，条数由调用方给（超过上限会被收敛）。
+func (r *AdminOpsRepo) ListLivesLimit(ctx context.Context, limit int) ([]LiveRow, error) {
+	const q = `SELECT id, group_id, name, cover, url, epg_url, sort, status
+FROM live ORDER BY group_id, sort, id LIMIT ?`
+	rows, err := r.db.db.QueryContext(ctx, q, adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询直播失败: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
+	return scanRows(rows, scanLive)
+}
 
-	out := make([]LiveRow, 0, 16)
-	for rows.Next() {
-		var l LiveRow
-		if err := rows.Scan(&l.ID, &l.GroupID, &l.Name, &l.Cover, &l.URL, &l.EpgURL, &l.Sort, &l.Status); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描直播失败: %w", err)
-		}
-		out = append(out, l)
+// scanLive 把一行 live 映射成 LiveRow。
+func scanLive(rows *sql.Rows) (LiveRow, error) {
+	var l LiveRow
+	if err := rows.Scan(&l.ID, &l.GroupID, &l.Name, &l.Cover, &l.URL,
+		&l.EpgURL, &l.Sort, &l.Status); err != nil {
+		return LiveRow{}, fmt.Errorf("mysql: 扫描直播失败: %w", err)
 	}
-	return out, rows.Err()
+	return l, nil
 }
 
 // SaveLive 新增或更新直播源。
-//
-//nolint:dupl // 与分类 upsert 同形，SQL 不同表，合并会降低可读性
 func (r *AdminOpsRepo) SaveLive(ctx context.Context, l LiveRow) (int, error) {
-	if l.ID == 0 {
-		res, err := r.db.db.ExecContext(ctx, `INSERT INTO live
+	return upsertRow(ctx, r.db.db, l.ID, upsertSpec{
+		noun: "直播",
+		insertSQL: `INSERT INTO live
  (group_id, name, cover, url, epg_url, sort, status) VALUES (?,?,?,?,?,?,?)`,
-			l.GroupID, l.Name, l.Cover, l.URL, l.EpgURL, l.Sort, l.Status)
-		if err != nil {
-			return 0, fmt.Errorf("mysql: 新增直播失败: %w", err)
-		}
-		id, _ := res.LastInsertId()
-		return int(id), nil
-	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE live SET
+		insertArgs: []any{l.GroupID, l.Name, l.Cover, l.URL, l.EpgURL, l.Sort, l.Status},
+		updateSQL: `UPDATE live SET
  group_id=?, name=?, cover=?, url=?, epg_url=?, sort=?, status=? WHERE id=?`,
-		l.GroupID, l.Name, l.Cover, l.URL, l.EpgURL, l.Sort, l.Status, l.ID); err != nil {
-		return 0, fmt.Errorf("mysql: 更新直播失败: %w", err)
-	}
-	return l.ID, nil
+		updateArgs: []any{l.GroupID, l.Name, l.Cover, l.URL, l.EpgURL, l.Sort, l.Status, l.ID},
+	})
 }
 
 // DeleteLive 删除直播源。

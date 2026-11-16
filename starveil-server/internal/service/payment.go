@@ -40,8 +40,8 @@ func (c PaymentConfig) Enabled() bool {
 // PaymentRepo 是支付流程需要的仓库能力。
 type PaymentRepo interface {
 	OrderAmount(ctx context.Context, orderNo string) (mysql.PayOrder, error)
-	MarkOrderPaid(ctx context.Context, orderNo, tradeNo string, now time.Time) (bool, error)
-	GrantMembership(ctx context.Context, accountID int64, groupID, months int, now time.Time) error
+	// SettleOrder 在一个事务里完成「标记已支付 + 发放权益」，返回本次是否发放。
+	SettleOrder(ctx context.Context, orderNo, tradeNo string, months int, now time.Time) (bool, error)
 	LogCallback(ctx context.Context, orderNo, tradeNo, raw string, verifyOK, queryOK bool, cents int64, result string)
 }
 
@@ -53,7 +53,7 @@ type PaymentRepo interface {
 //  3. 交易状态必须是 TRADE_SUCCESS
 //  4. 金额必须与本地订单逐分相等
 //  5. 主动查单：平台侧查不到或未支付 → 拒绝（兜住"签名注入"伪造回调）
-//  6. 幂等：只有 pending→paid 的那次调用才发权益
+//  6. 结算：标记已支付与发放权益在同一事务里（SettleOrder），只有 pending→paid 的那次算数
 type PaymentService struct {
 	repo   PaymentRepo
 	cfg    PaymentConfig
@@ -92,19 +92,17 @@ func (s *PaymentService) Notify(ctx context.Context, raw url.Values) error {
 		return fmt.Errorf("%w: 查单失败", ErrPayRejected)
 	}
 
-	applied, err := s.repo.MarkOrderPaid(ctx, p.OutTradeNo, p.TradeNo, s.now())
+	// 标记支付与发放权益必须同一个事务：分开提交时后一步失败就是"钱收了会员没发"，
+	// 而平台重试会落在 duplicate 分支直接回 success，权益永久丢失。
+	applied, err := s.repo.SettleOrder(ctx, p.OutTradeNo, p.TradeNo, monthsOf(order.Plan), s.now())
 	if err != nil {
-		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "error:mark")
-		return fmt.Errorf("service: 标记支付失败: %w", err)
+		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "error:settle")
+		return fmt.Errorf("service: 订单结算失败: %w", err)
 	}
 	if !applied {
-		// 重复回调：已处理过，回 success 让平台停止重试
+		// 重复回调，或订单已是 closed/failed：不再发权益，回 success 让平台停止重试
 		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "accept:duplicate")
 		return nil
-	}
-	if err := s.repo.GrantMembership(ctx, order.AccountID, order.GroupID, monthsOf(order.Plan), s.now()); err != nil {
-		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "error:grant")
-		return fmt.Errorf("service: 发放权益失败: %w", err)
 	}
 	s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "accept")
 	return nil
@@ -183,19 +181,8 @@ func (s *PaymentService) queryOrder(ctx context.Context, orderNo string) (bool, 
 	return out.Data.Status == "1" || payment.TradeSuccess(out.Data.Status), nil
 }
 
-// monthsOf 把套餐标识映射成月数；未知按 1 个月。
-func monthsOf(plan string) int {
-	switch strings.ToLower(strings.TrimSpace(plan)) {
-	case "month", "monthly", "m1":
-		return 1
-	case "quarter", "m3":
-		return 3
-	case "year", "yearly", "m12":
-		return 12
-	default:
-		return 1
-	}
-}
+// monthsOf 把套餐标识映射成月数；口径统一在 domain/payment（后台与调度器同用一份）。
+func monthsOf(plan string) int { return payment.MonthsOf(plan) }
 
 func encodeRaw(raw url.Values) string {
 	b, err := json.Marshal(raw)

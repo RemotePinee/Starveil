@@ -9,6 +9,7 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/transport"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
 // 收藏 / 签到 / 播放进度 / 观看时长：都是"登录后才有意义"的接口。
@@ -41,14 +42,8 @@ func (h *Account) favs(w http.ResponseWriter, r *http.Request) {
 		failInternal(w, r, "收藏列表失败", err)
 		return
 	}
-	list := make([]map[string]any, 0, len(items))
-	for _, it := range items {
-		list = append(list, map[string]any{
-			"vod_id": it.VodID, "vod_name": it.Name, "vod_pic": it.Poster,
-			"vod_remarks": it.Remarks, "created_at": it.CreatedAt.Format("2006-01-02 15:04:05"),
-		})
-	}
-	transport.OK(w, map[string]any{"list": list, "total": total})
+	transport.OK(w, dto.NewPage(total,
+		atoiDefault(q.Get("page"), 1), atoiDefault(q.Get("limit"), 20), toFavoriteDTOs(items)))
 }
 
 func (h *Account) addUlog(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +90,12 @@ func (h *Account) signState(w http.ResponseWriter, r *http.Request) {
 		failInternal(w, r, "签到状态查询失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"signed": signed, "points": points})
+	// signed 客户端声明为 Int：出布尔会让整个响应解析失败
+	out := dto.SignStateResp{Points: int(points)}
+	if signed {
+		out.Signed = 1
+	}
+	transport.OK(w, out)
 }
 
 func (h *Account) sign(w http.ResponseWriter, r *http.Request) {
@@ -108,10 +108,7 @@ func (h *Account) sign(w http.ResponseWriter, r *http.Request) {
 		failInternal(w, r, "签到失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{
-		"signed": true, "already": res.AlreadySigned,
-		"points": res.Points, "balance": res.Balance,
-	})
+	transport.OK(w, dto.ScoreResp{Score: strconv.Itoa(int(res.Points))})
 }
 
 func (h *Account) viewSeconds(w http.ResponseWriter, r *http.Request) {
@@ -120,12 +117,13 @@ func (h *Account) viewSeconds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
-	total, awarded, err := h.svc.ViewSeconds(r.Context(), id, atoi(r.PostFormValue("view_seconds")))
+	_, awarded, err := h.svc.ViewSeconds(r.Context(), id, atoi(r.PostFormValue("view_seconds")))
 	if err != nil {
 		transport.Fail(w, accountErrCode(err))
 		return
 	}
-	transport.OK(w, map[string]any{"today_seconds": total, "awarded": awarded})
+	// 客户端 ApiEnvelopeDto<ScoreDto>：score 是本次发放的积分（字符串）
+	transport.OK(w, dto.ScoreResp{Score: strconv.Itoa(int(awarded))})
 }
 
 func (h *Account) progress(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +136,7 @@ func (h *Account) progress(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, accountErrCode(err))
 		return
 	}
-	transport.OK(w, p)
+	transport.OK(w, toProgressDTO(p))
 }
 
 func (h *Account) saveProgress(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +168,7 @@ func (h *Account) progressList(w http.ResponseWriter, r *http.Request) {
 		failInternal(w, r, "进度列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": list})
+	transport.OK(w, dto.VideoProgressListResp{List: toProgressDTOs(list)})
 }
 
 // parseIDs 解析 "1,2,3" 形式的影片 id 列表。

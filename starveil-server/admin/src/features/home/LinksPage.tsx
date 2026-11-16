@@ -10,7 +10,8 @@ import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type Link = {
@@ -77,7 +78,7 @@ export function LinksPage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '入口加载失败');
+      else setError(errorText(err, '入口加载失败，请重试'));
     }
   }, []);
 
@@ -119,7 +120,7 @@ export function LinksPage() {
       }));
       setNotice(`已按影片 #${id} 填入背景图`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '取影片失败');
+      setError(errorText(err, '取影片失败，请重试'));
     }
   }
 
@@ -144,7 +145,7 @@ export function LinksPage() {
       setNotice('已保存');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -161,7 +162,7 @@ export function LinksPage() {
       setNotice('已删除');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(errorText(err, '删除失败，请重试'));
     } finally {
       setBusy(false);
     }

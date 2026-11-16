@@ -36,22 +36,44 @@ type AdminRouter struct {
 	commerce   *AdminCommerce
 	cron       *AdminCron
 	adminUsers *AdminUsers
-	deleters   map[string]func(http.ResponseWriter, *http.Request, int)
-	table      map[string]map[string]AdminHandler
+	// uploadMax 是后台上传体积上限（配置可覆盖，缺省 12MB）。
+	uploadMax int64
+	deleters  map[string]func(http.ResponseWriter, *http.Request, int)
+	table     map[string]map[string]AdminHandler
+}
+
+// AdminDeps 是后台路由依赖的各资源处理器。
+//
+// 打包成结构体而不是十一个位置参数：新增一个后台资源时调用方只改一处，
+// 也不会把两个同类型的处理器传反。
+type AdminDeps struct {
+	Home       *AdminHome
+	Vod        *AdminVod
+	Ops        *AdminOps
+	Manage     *AdminManage
+	Collect    *AdminCollect
+	Catalog    *AdminCatalog
+	Commerce   *AdminCommerce
+	Cron       *AdminCron
+	AdminUsers *AdminUsers
 }
 
 // NewAdminRouter 装配后台路由。
-func NewAdminRouter(
-	auth *admin.Auth, log *slog.Logger, home *AdminHome, vod *AdminVod, ops *AdminOps,
-	manage *AdminManage, collectHandler *AdminCollect, catalog *AdminCatalog,
-	commerce *AdminCommerce, cronHandler *AdminCron, adminUsers *AdminUsers,
-) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: home, vod: vod, ops: ops, manage: manage,
-		collect: collectHandler, catalog: catalog, commerce: commerce, cron: cronHandler,
-		adminUsers: adminUsers}
+func NewAdminRouter(auth *admin.Auth, log *slog.Logger, deps AdminDeps) *AdminRouter {
+	r := &AdminRouter{auth: auth, log: log, home: deps.Home, vod: deps.Vod, ops: deps.Ops,
+		manage: deps.Manage, collect: deps.Collect, catalog: deps.Catalog,
+		commerce: deps.Commerce, cron: deps.Cron, adminUsers: deps.AdminUsers}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r
+}
+
+// SetUploadMaxBytes 覆盖上传体积上限（来自 config.UPLOAD_MAX_BYTES）。
+// 传 0 或负数表示保持缺省值。
+func (a *AdminRouter) SetUploadMaxBytes(n int64) {
+	if n > 0 {
+		a.uploadMax = n
+	}
 }
 
 // collectStatus / collectEnqueue 允许 queue 为 nil（未配置 Redis 时返回 enabled=false）。
@@ -273,72 +295,6 @@ func (a *AdminRouter) checkCSRF(r *http.Request) bool {
 	return r.Header.Get(csrfHeader) == c.Value
 }
 
-func (a *AdminRouter) audit(r *http.Request, action, target, result string) {
-	if err := a.auth.Audit(r.Context(), action, target, result, clientIP(r), r.UserAgent()); err != nil {
-		a.log.Warn("admin audit failed", slog.String("err", err.Error()), slog.String("action", action))
-	}
-}
-
-// statusRecorder 记录 handler 写出的状态码，用于审计结果判定。
-type statusRecorder struct {
-	http.ResponseWriter
-	status int
-}
-
-func (s *statusRecorder) WriteHeader(code int) {
-	s.status = code
-	s.ResponseWriter.WriteHeader(code)
-}
-
-// result 把状态码翻译成审计结果。
-func (s *statusRecorder) result() string {
-	if s.status >= 400 {
-		return "rejected"
-	}
-	return "ok"
-}
-
-// isHTTPS 判断请求是否经由 TLS（含反代终止 TLS 的情况）。
-func isHTTPS(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-}
-
-// splitAdminPath 把 home/blocks/12 拆成 ("home/blocks", "12")。
-func splitAdminPath(path string) (resource, id string) {
-	i := strings.LastIndex(path, "/")
-	if i < 0 {
-		return path, ""
-	}
-	if last := path[i+1:]; atoiDigits(last) > 0 {
-		return path[:i], last
-	}
-	return path, ""
-}
-
-// atoiDigits 只接受纯数字，避免 "-1" / "1e3" 这类奇怪 id 进 SQL。
-func atoiDigits(s string) int {
-	if s == "" {
-		return -1
-	}
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return -1
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n
-}
-
-// clientIP 只取直连地址，不信任 X-Forwarded-For（后台审计用）。
-func clientIP(r *http.Request) string {
-	host := r.RemoteAddr
-	if i := strings.LastIndex(host, ":"); i > 0 {
-		return host[:i]
-	}
-	return host
-}
-
 // buildDeleters 资源名 → 删除函数。
 func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Request, int) {
 	return map[string]func(http.ResponseWriter, *http.Request, int){
@@ -365,74 +321,4 @@ func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		table[name] = handlers
 	}
 	return table
-}
-
-// buildContentTable 首页装修 / 内容 / 交易 / 用户相关的路由。
-func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
-	return map[string]map[string]AdminHandler{
-		"home/banners":     {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
-		"home/blocks":      {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
-		"home/links":       {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
-		"settings":         {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
-		"upload":           {http.MethodPost: r.Upload},
-		"uploads":          {http.MethodGet: r.ListUploads},
-		"vods":             {http.MethodGet: r.vod.Search},
-		"vods/list":        {http.MethodGet: r.manage.ListVods},
-		"vods/detail":      {http.MethodGet: r.manage.VodDetail},
-		"vods/update":      {http.MethodPost: r.manage.UpdateVod},
-		"topics":           {http.MethodGet: r.ops.ListTopics, http.MethodPost: r.ops.SaveTopic},
-		"live/groups":      {http.MethodGet: r.ops.ListLiveGroups, http.MethodPost: r.ops.SaveLiveGroup},
-		"live":             {http.MethodGet: r.ops.ListLives, http.MethodPost: r.ops.SaveLive},
-		"messages":         {http.MethodGet: r.ops.ListMessages, http.MethodPost: r.ops.SaveMessage},
-		"versions":         {http.MethodGet: r.ops.ListVersions, http.MethodPost: r.ops.SaveVersion},
-		"orders":           {http.MethodGet: r.manage.ListOrders},
-		"orders/status":    {http.MethodPost: r.manage.SetOrderStatus},
-		"orders/export":    {http.MethodGet: r.manage.ExportOrders},
-		"withdraws":        {http.MethodGet: r.manage.ListWithdraws},
-		"withdraws/export": {http.MethodGet: r.manage.ExportWithdraws},
-		"withdraws/review": {http.MethodPost: r.manage.ReviewWithdraw},
-		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
-		"users/detail":     {http.MethodGet: r.manage.UserDetail},
-		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
-		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
-		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
-		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
-		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
-		"cards":            {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
-		"cards/status":     {http.MethodPost: r.commerce.SetCardStatus},
-		"cards/void":       {http.MethodPost: r.commerce.VoidCard},
-		"cards/export":     {http.MethodGet: r.commerce.ExportCards},
-		"paychannels":      {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
-	}
-}
-
-// buildSystemTable 概览 / 采集 / 定时任务 / 管理员相关的路由。
-func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
-	return map[string]map[string]AdminHandler{
-		"session":               {http.MethodGet: r.sessionInfo},
-		"overview":              {http.MethodGet: r.manage.Overview},
-		"overview/trend":        {http.MethodGet: r.manage.Trend},
-		"overview/orders-trend": {http.MethodGet: r.manage.OrdersTrend},
-		"cron":                  {http.MethodGet: r.cron.List, http.MethodPost: r.cron.Save},
-		"cron/run":              {http.MethodPost: r.cron.RunNow},
-		"adminusers":            {http.MethodGet: r.adminUsers.List, http.MethodPost: r.adminUsers.Create},
-		"adminusers/password":   {http.MethodPost: r.adminUsers.ResetPassword},
-		"adminusers/status":     {http.MethodPost: r.adminUsers.SetStatus},
-		"collect/sources":       {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
-		"collect/jobs":          {http.MethodGet: r.collect.ListJobs},
-		"collect/binds":         {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
-		"collect/binds/clear":   {http.MethodPost: r.collect.ClearBinds},
-		"collect/types":         {http.MethodGet: r.collect.SourceTypes},
-		"collect/status":        {http.MethodGet: r.collectStatus},
-		"collect/enqueue":       {http.MethodPost: r.collectEnqueue},
-	}
-}
-
-// sessionInfo 返回当前会话是否有效及过期时间（前端据此区分"掉线"与"存储故障"）。
-func (a *AdminRouter) sessionInfo(w http.ResponseWriter, r *http.Request) {
-	if err := a.auth.Authorize(r.Context(), sessionToken(r)); err != nil {
-		transport.Fail(w, apierr.Unauthorized)
-		return
-	}
-	transport.OK(w, map[string]any{"ok": true})
 }

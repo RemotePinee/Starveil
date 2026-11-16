@@ -104,12 +104,22 @@ func (r *AdminHomeRepo) DeleteBanner(ctx context.Context, id int) error {
 	return nil
 }
 
-// ListBanners 返回全部轮播（含草稿与下线），供后台编辑。
+// ListBanners 返回轮播（含草稿与下线），供后台编辑。
 //
-//nolint:dupl // 与 ListLinks 结构相同但列清单不同；抽公共扫描器会牺牲字段可读性
+// 后台表格不翻页，条数靠 LIMIT 兜底（见 limit.go）；要显式指定条数用 ListBannersLimit。
 func (r *AdminHomeRepo) ListBanners(ctx context.Context) ([]BannerRow, error) {
+	return r.ListBannersLimit(ctx, adminListDefaultLimit)
+}
+
+// ListBannersLimit 同 ListBanners，条数由调用方给（超过上限会被收敛）。
+//
+// 上限是硬顶而不是建议：后台表格没有翻页控件，运营把轮播配到几百条时
+// 宁可少显示几条，也不要让页面每次打开都拉一遍全表。
+//
+//nolint:dupl // 与 ListLinksLimit 结构相同但列清单不同；抽公共扫描器会牺牲字段可读性
+func (r *AdminHomeRepo) ListBannersLimit(ctx context.Context, limit int) ([]BannerRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, title, subtitle, pic, vod_id, url, style, category_id, sort, status
-FROM banner ORDER BY sort, id`)
+FROM banner ORDER BY sort, id LIMIT ?`, adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询轮播失败: %w", err)
 	}
@@ -293,12 +303,19 @@ func (r *AdminHomeRepo) DeleteLink(ctx context.Context, id int) error {
 	return nil
 }
 
-// ListLinks 返回全部入口（含草稿）。
+// ListLinks 返回快捷入口（含草稿）。
 //
-//nolint:dupl // 见 ListBanners 的说明：列不同，共用扫描器反而更难读
+// 后台表格不翻页，条数靠 LIMIT 兜底（见 limit.go）；要显式指定条数用 ListLinksLimit。
 func (r *AdminHomeRepo) ListLinks(ctx context.Context) ([]LinkRow, error) {
+	return r.ListLinksLimit(ctx, adminListDefaultLimit)
+}
+
+// ListLinksLimit 同 ListLinks，条数由调用方给（超过上限会被收敛）。
+//
+//nolint:dupl // 见 ListBannersLimit 的说明：列不同，共用扫描器反而更难读
+func (r *AdminHomeRepo) ListLinksLimit(ctx context.Context, limit int) ([]LinkRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, title, subtitle, bg, icon, target_type, target_id, url, sort, status
-FROM home_link ORDER BY sort, id`)
+FROM home_link ORDER BY sort, id LIMIT ?`, adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询入口失败: %w", err)
 	}

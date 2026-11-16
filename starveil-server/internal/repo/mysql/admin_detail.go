@@ -85,10 +85,15 @@ FROM points_ledger WHERE account_id = ? ORDER BY id DESC LIMIT 20`, id)
 	out := make([]PointsLedgerRow, 0, 20)
 	for rows.Next() {
 		var p PointsLedgerRow
-		var at interface{ Format(string) string }
-		if err := rows.Scan(&p.Delta, &p.Reason, &p.Ref, &p.Balance, &at); err != nil {
+		var (
+			ref sql.NullString
+			at  interface{ Format(string) string }
+		)
+		// ref 现在可空（普通流水写 NULL），必须用 NullString 接，否则扫描直接报错。
+		if err := rows.Scan(&p.Delta, &p.Reason, &ref, &p.Balance, &at); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描积分流水失败: %w", err)
 		}
+		p.Ref = ref.String
 		p.At = at.Format("2006-01-02 15:04")
 		out = append(out, p)
 	}

@@ -111,6 +111,10 @@
 
   /* 手机预览宽度：与 iPhone 逻辑宽度接近，改一处即全站一致 */
   --sf-phone-width: 320px;
+  /* 图表在单列断点下的确定高度；≥1100 时改由 flex 撑满，避免卡片塌陷 */
+  --sf-chart-h: 150px;
+  /* 编排页单列时左栏（模块/底栏）的最大高度，超出就自己滚 */
+  --sf-compose-list-h: 240px;
 
   /*
    * 海报占位渐变：真实封面由后端下发，这里只在没有图时兜底。
@@ -121,6 +125,13 @@
   --sf-poster-3: linear-gradient(160deg, #c9d3e0, #6d7b8c);
   --sf-poster-4: linear-gradient(160deg, #c46a2a, #5a2a10);
   --sf-poster-5: linear-gradient(160deg, #3c4a7a, #171c2e);
+
+  /*
+   * 压在海报 / 视频画面上的纯白。
+   * 单独给个令牌是因为 Tailwind 的 text-white 属于内置调色板，
+   * 被令牌闸门（scripts/check-tokens.mjs）判为硬编码颜色。
+   */
+  --sf-on-image: #ffffff;
 }
 
 :root[data-theme='dark'] {

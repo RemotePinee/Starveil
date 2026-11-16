@@ -11,6 +11,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
 // Vod 是内容域 HTTP 处理器。
@@ -51,12 +52,7 @@ func (h *Vod) list(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	transport.OK(w, pageDTO{
-		Total: page.Total,
-		Page:  page.Page,
-		Limit: page.Limit,
-		List:  toItemsDTO(page.Items),
-	})
+	transport.OK(w, dto.NewPage(page.Total, page.Page, page.Limit, toItemsDTO(page.Items)))
 }
 
 func (h *Vod) detail(w http.ResponseWriter, r *http.Request) {
@@ -84,11 +80,12 @@ func (h *Vod) types(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	out := make([]typeDTO, 0, len(cats))
+	out := make([]dto.VodType, 0, len(cats))
 	for _, c := range cats {
-		out = append(out, typeDTO{TypeID: c.ID, TypeName: c.Name})
+		// type_pid 客户端用来拼父分类名；extend 没有配置表，出 null（客户端降级成空列表）
+		out = append(out, dto.VodType{TypeID: c.ID, TypeName: c.Name, TypePID: c.ParentID})
 	}
-	transport.OK(w, map[string]any{"list": out})
+	transport.OK(w, dto.VodTypeListResp{List: out})
 }
 
 // atoi 解析失败一律当 0（客户端历史行为：缺参即默认值，不报错）。

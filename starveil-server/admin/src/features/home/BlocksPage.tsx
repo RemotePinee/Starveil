@@ -9,7 +9,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type Block = {
@@ -73,7 +74,7 @@ export function BlocksPage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '专区加载失败');
+      else setError(errorText(err, '专区加载失败，请重试'));
     }
   }, []);
 
@@ -115,7 +116,7 @@ export function BlocksPage() {
       setNotice('已保存');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -132,7 +133,7 @@ export function BlocksPage() {
       setNotice('已删除');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(errorText(err, '删除失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -159,7 +160,7 @@ export function BlocksPage() {
       setNotice(`「${b.title}」新增 ${merged.length - current.length} 部影片`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '加片失败');
+      setError(errorText(err, '加片失败，请重试'));
     } finally {
       setBusy(false);
     }

@@ -1,0 +1,24 @@
+{
+  "get": {
+    "total": 37,
+    "page": 1,
+    "limit": 20,
+    "list": [
+      {
+        "comment_id": 9001,
+        "content": "第 3 集反转太狠了。",
+        "user_nick_name": "追剧的猫",
+        "user_portrait": "https://cdn.example.com/avatar/1001.jpg",
+        "created_at": 1763318400
+      },
+      {
+        "comment_id": 9002,
+        "content": "配乐加分。",
+        "user_nick_name": "游客",
+        "user_portrait": "",
+        "created_at": 1763232000
+      }
+    ]
+  },
+  "post": null
+}

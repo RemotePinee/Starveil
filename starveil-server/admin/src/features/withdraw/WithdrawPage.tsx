@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type Withdraw = {
@@ -33,6 +34,28 @@ const FILTERS = [
  *
  * 拒绝会在后端事务里把积分退回账号，所以备注不是可选装饰——先写理由再确认。
  */
+
+/**
+ * 拒绝原因输入框：行内点「拒绝」后出现即聚焦，运营不用再点一次。
+ *
+ * 原来用 autoFocus 属性，被 jsx-a11y/no-autofocus 拦（会在读屏软件开始朗读前抢焦点）；
+ * 换成挂载后主动 focus，行为一致而规则合规。
+ */
+function RemarkInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+  return (
+    <input
+      ref={ref}
+      className="ctl h-7"
+      value={value}
+      placeholder="拒绝原因"
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
 export function WithdrawPage() {
   const [authed, setAuthed] = useState(true);
   const [rows, setRows] = useState<Withdraw[]>([]);
@@ -41,6 +64,8 @@ export function WithdrawPage() {
   const [page, setPage] = useState(1);
   const [rejectID, setRejectID] = useState(0);
   const [remark, setRemark] = useState('');
+  // 「通过」是两步操作：先选中待放款的那笔，确认栏里核对金额/账号/申请时间后才真放款
+  const [approveID, setApproveID] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +82,7 @@ export function WithdrawPage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, [page, status]);
 
@@ -68,12 +93,14 @@ export function WithdrawPage() {
   useAuthGuard(authed);
 
   const pageCount = Math.max(1, Math.ceil(total / LIMIT));
+  const approveTarget = rows.find((r) => r.id === approveID);
 
   function choose(next: string) {
     setStatus(next);
     setPage(1);
     setRejectID(0);
     setRemark('');
+    setApproveID(0);
   }
 
   function startReject(w: Withdraw) {
@@ -86,6 +113,18 @@ export function WithdrawPage() {
   function cancelReject() {
     setRejectID(0);
     setRemark('');
+  }
+
+  function startApprove(w: Withdraw) {
+    setApproveID(w.id);
+    setRejectID(0);
+    setRemark('');
+    setError('');
+    setNotice('');
+  }
+
+  function cancelApprove() {
+    setApproveID(0);
   }
 
   async function review(w: Withdraw, action: Action) {
@@ -102,9 +141,10 @@ export function WithdrawPage() {
       const done = { approve: '已通过', reject: '已拒绝', pay: '已标记打款' }[action];
       setNotice(`${done} #${w.id}`);
       cancelReject();
+      cancelApprove();
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '审核失败');
+      setError(errorText(err, '审核失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -155,6 +195,31 @@ export function WithdrawPage() {
             {rejectID !== 0 ? (
               <span className="text-mini text-fg3">填写备注后点「确认」拒绝 #{rejectID}</span>
             ) : null}
+            {approveTarget ? (
+              <div className="flex w-full flex-wrap items-center gap-2 rounded-control bg-tile2 px-3 py-2 text-mini">
+                <b className="text-fg">确认通过并放款</b>
+                <span className="font-mono font-semibold text-fg">
+                  ¥{Number(approveTarget.amount).toFixed(2)}
+                </span>
+                <span className="text-fg2">
+                  {methodLabel(approveTarget.method)} · {approveTarget.realname} ·{' '}
+                  {approveTarget.account_info}
+                </span>
+                <span className="text-fg3">申请于 {approveTarget.created_at}</span>
+                <span className="flex-1" />
+                <button
+                  type="button"
+                  className="btn btn-primary h-7"
+                  disabled={busy}
+                  onClick={() => void review(approveTarget, 'approve')}
+                >
+                  确认放款
+                </button>
+                <button type="button" className="btn btn-ghost h-7" onClick={cancelApprove}>
+                  取消
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <div className="pane-body">
@@ -192,15 +257,7 @@ export function WithdrawPage() {
                   render: (row) => {
                     const w = row as unknown as Withdraw;
                     if (rejectID !== w.id) return w.remark === '' ? '—' : w.remark;
-                    return (
-                      <input
-                        className="ctl h-7"
-                        value={remark}
-                        placeholder="拒绝原因"
-                        autoFocus
-                        onChange={(e) => setRemark(e.target.value)}
-                      />
-                    );
+                    return <RemarkInput value={remark} onChange={setRemark} />;
                   },
                 },
               ]}
@@ -230,7 +287,7 @@ export function WithdrawPage() {
                         type="button"
                         className="row-act"
                         disabled={busy}
-                        onClick={() => void review(w, 'approve')}
+                        onClick={() => startApprove(w)}
                       >
                         通过
                       </button>

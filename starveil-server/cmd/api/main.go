@@ -1,31 +1,55 @@
 // Command api 是 Starveil 后端的 HTTP 入口。
 //
-// 只做装配：读配置 → 建 logger → 连库 → 注册 handler → 起服务 → 优雅退出。
+// 只做装配：读配置 → 建 logger → 连库 → 校验 schema → 注册 handler → 起服务 → 优雅退出。
 package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/collect"
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
+	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
+	"github.com/RemotePinee/starveil-server/internal/platform/migrate"
+	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/schedule"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/handlers"
+	"github.com/RemotePinee/starveil-server/migrations"
 )
 
-// shutdownGrace 是收到信号后留给在途请求的时间。
-const shutdownGrace = 15 * time.Second
+const (
+	// shutdownGrace 是收到信号后留给在途请求的时间。
+	shutdownGrace = 15 * time.Second
+	// workerGrace 是等采集 worker 与定时任务调度器收尾的时间上限。
+	// 超时就不再等：宁可丢一个采集任务，也不让 systemctl restart 卡到 TimeoutStopSec。
+	workerGrace = 10 * time.Second
+)
+
+// app 持有进程内共享的依赖与后台任务，并按顺序负责收尾。
+type app struct {
+	db    *mysql.DB
+	probe *sql.DB // 只读的 schema 校验连接；没配 DSN 时为 nil
+	queue *collect.Queue
+	// geo 把注册/登录 IP 解析成省级地区；xdb 缺失时为 nil（写入点降级成空串）。
+	geo *geoip.Resolver
+	// workers 是采集 worker 与调度器的账：关停时要等它们退出，才允许关连接池。
+	workers sync.WaitGroup
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -46,41 +70,113 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := openDB(ctx, cfg, logger)
-	if err != nil {
+	a := &app{}
+	a.geo = openGeoIP(cfg, logger)
+	if a.db, err = openDB(ctx, cfg, logger); err != nil {
 		return err
 	}
-	if db != nil {
-		defer func() { _ = db.Close() }()
+	if a.probe, err = openSchemaProbe(cfg); err != nil {
+		return err
+	}
+	defer a.close()
+	if err := a.checkSchema(ctx); err != nil {
+		return err
 	}
 
-	srv, err := newServer(ctx, cfg, logger, db, newCollectQueue(ctx, cfg, logger, db))
+	srv, err := newServer(ctx, cfg, logger, a)
 	if err != nil {
 		return err
 	}
-	logger.Info("http listening", slog.String("addr", cfg.Addr), slog.Bool("db", db != nil),
+	logger.Info("http listening", slog.String("addr", cfg.Addr), slog.Bool("db", a.db != nil),
 		slog.Bool("collect", cfg.RedisAddr != ""))
-	return serve(ctx, srv, logger)
+
+	serveErr := serve(ctx, srv, logger)
+	stop() // 让采集 worker 与调度器退出；它们走完，deferred 的 close 才关连接池
+	a.drain(logger)
+	return serveErr
 }
 
-// newCollectQueue 建立采集队列，并在有数据库时启动消费 worker。
+// checkSchema 在启动前对齐 schema：库落后于代码时，第一个请求才会在 SQL 上报错，
+// 日志里只剩"服务异常"，看不出是没跑迁移。这里直接拒绝启动。
+func (a *app) checkSchema(ctx context.Context) error {
+	if a.probe == nil {
+		return nil
+	}
+	if err := migrate.Check(ctx, a.probe, migrations.FS); err != nil {
+		return fmt.Errorf("schema 未就绪: %w", err)
+	}
+	return nil
+}
+
+// close 释放连接池。放在 run 的 defer 里：提前 return 的路径也要释放。
+func (a *app) close() {
+	if a.probe != nil {
+		_ = a.probe.Close()
+	}
+	if a.db != nil {
+		_ = a.db.Close()
+	}
+	if a.geo != nil {
+		// 进程退出时顺手关文件句柄；关不掉也没有补救动作，忽略。
+		_ = a.geo.Close()
+	}
+}
+
+// drain 等后台任务退出；超时只记日志，不阻塞进程退出。
+//
+// 调用时机：serve 返回（已停止接流量、等在途请求结束）之后、关闭连接池之前。
+// 顺序反过来，worker 会拿着已关闭的连接池写库。
+func (a *app) drain(logger *slog.Logger) {
+	done := make(chan struct{})
+	go func() {
+		a.workers.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		logger.Info("后台任务已退出")
+	case <-time.After(workerGrace):
+		logger.Warn("后台任务未在超时内退出，继续关停", slog.Duration("timeout", workerGrace))
+	}
+}
+
+// ready 是 /readyz 的实现：DB 可 ping 且 schema 版本与代码一致。
+//
+// Redis（采集队列）不参与判定：队列挂了只会让采集任务积压，客户端接口照常可用；
+// 把它算成不健康，会让一次 Redis 抖动摘掉整站流量。
+func (a *app) ready(ctx context.Context) error {
+	if err := a.db.Ping(ctx); err != nil {
+		return fmt.Errorf("mysql: %w", err)
+	}
+	if a.probe == nil {
+		return nil
+	}
+	return migrate.Check(ctx, a.probe, migrations.FS)
+}
+
+// startQueue 建立采集队列，并在有数据库时启动消费 worker。
 //
 // Redis 不可用不应让整个服务起不来：采集是后台能力，降级成"采集页未配置"即可，
 // 前台接口必须照常可用。
-func newCollectQueue(ctx context.Context, cfg config.Config, logger *slog.Logger, db *mysql.DB) *collect.Queue {
+func (a *app) startQueue(ctx context.Context, cfg config.Config, logger *slog.Logger) {
 	if cfg.RedisAddr == "" {
-		return nil
+		return
 	}
 	queue, err := collect.NewQueue(cfg.RedisAddr, logger)
 	if err != nil {
 		logger.Warn("采集队列不可用，已跳过 worker", slog.String("err", err.Error()))
-		return nil
+		return
 	}
-	if db != nil {
-		worker := collect.NewWorker(queue, collect.NewFetcher(0, ""), mysql.NewCollectRepo(db), logger)
-		go worker.Run(ctx)
+	a.queue = queue
+	if a.db == nil {
+		return
 	}
-	return queue
+	worker := collect.NewWorker(queue, collect.NewFetcher(0, ""), mysql.NewCollectRepo(a.db), logger)
+	a.workers.Add(1)
+	go func() {
+		defer a.workers.Done()
+		worker.Run(ctx)
+	}()
 }
 
 // serve 起监听并等待退出信号，负责优雅关闭。
@@ -104,7 +200,7 @@ func serve(ctx context.Context, srv *http.Server, logger *slog.Logger) error {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return err
 	}
-	logger.Info("shutdown 完成")
+	logger.Info("http 已停止接流量，等待后台任务收尾")
 	return nil
 }
 
@@ -121,37 +217,62 @@ func openDB(ctx context.Context, cfg config.Config, logger *slog.Logger) (*mysql
 	return db, nil
 }
 
+// openGeoIP 打开 ip2region 地区库。失败只 Warn、不阻断启动：
+// 地区只服务后台分布统计，注册与登录必须照常可用（此时 region 写空串）。
+func openGeoIP(cfg config.Config, logger *slog.Logger) *geoip.Resolver {
+	if cfg.GeoIPDBPath == "" {
+		logger.Warn("未配置 GEOIP_XDB：用户地区分布会一直是空的")
+		return nil
+	}
+	resolver, err := geoip.Open(cfg.GeoIPDBPath)
+	if err != nil {
+		logger.Warn("地区库不可用，用户地区将记为未解析（可跑 scripts/fetch-geoip.sh 拉取）",
+			slog.String("path", cfg.GeoIPDBPath), slog.String("err", err.Error()))
+		return nil
+	}
+	return resolver
+}
+
+// openSchemaProbe 打开一条只读连接，专门用于校验迁移版本。
+//
+// 为什么不复用 a.db：internal/repo/mysql 的 DB 故意不导出底层 *sql.DB
+// （业务层不该有执行任意 SQL 的入口），而迁移校验必须读 schema_migrations。
+// 驱动由 internal/repo/mysql 导入时注册；这条连接只做校验，不需要写权限。
+func openSchemaProbe(cfg config.Config) (*sql.DB, error) {
+	if cfg.DBDSN == "" {
+		return nil, nil
+	}
+	probe, err := sql.Open("mysql", cfg.DBDSN)
+	if err != nil {
+		return nil, fmt.Errorf("schema 探针: 打开连接失败: %w", err)
+	}
+	// 只用来跑一条 SELECT，一条连接足够，也不会和业务连接池抢配额。
+	probe.SetMaxOpenConns(1)
+	probe.SetMaxIdleConns(1)
+	return probe, nil
+}
+
 // newServer 装配 handler 与超时；不在这里做任何 IO。
-func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, db *mysql.DB,
-	queue *collect.Queue) (*http.Server, error) {
-	dispatcher := transport.NewDispatcher()
-	var ready transport.Readiness
-	var adminHandler http.Handler
-	if db != nil {
-		ready = db.Ping
-		newClientHandlers(dispatcher, cfg, db)
+func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, a *app) (*http.Server, error) {
+	mux, limiter, err := newMux(ctx, cfg, logger, a)
+	if err != nil {
+		return nil, err
 	}
-	if db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(ctx, cfg, logger, db, queue)
-		if err != nil {
-			return nil, err
-		}
-		adminHandler = h
+	trusted, err := resolveTrustedProxies(cfg, logger)
+	if err != nil {
+		return nil, err
 	}
-
-	var cmsDanmaku http.Handler
-	if db != nil {
-		cmsDanmaku = handlers.NewCmsDanmaku(mysql.NewAdminOpsRepo(db))
-	}
-
 	handler := transport.Chain(
-		transport.NewRouter(logger, dispatcher, ready, adminHandler, cmsDanmaku),
+		mux,
 		transport.RequestID,
+		transport.RealIP(trusted),
 		transport.AccessLog(logger),
 		transport.Recover(logger),
 		transport.SecurityHeaders,
-		transport.BodyLimit(cfg.MaxBodyBytes),
+		transport.BodyLimit(cfg.MaxBodyBytes, uploadPaths()...),
 		transport.Timeout(cfg.RequestTimeout),
+		// 频控门在最内层：先过限流、超时与体积，再判断能否放行到 handler
+		transport.NewAuthGate(limiter).Middleware,
 	)
 
 	return &http.Server{
@@ -164,10 +285,44 @@ func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, db *
 	}, nil
 }
 
+// newMux 装配路由与共享限流器（客户端接口、弹幕写接口与频控门用同一个）。
+func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
+	a *app) (http.Handler, *ratelimit.Limiter, error) {
+	dispatcher := transport.NewDispatcher()
+	limiter := ratelimit.New(attemptStore(a.db), logger)
+	var ready transport.Readiness
+	var adminHandler http.Handler
+	var accounts *handlers.Account
+	if a.db != nil {
+		ready = a.ready
+		accounts = newClientHandlers(dispatcher, cfg, a.db, limiter, a.geo)
+	}
+	a.startQueue(ctx, cfg, logger)
+	if a.db != nil && cfg.AdminPassword != "" {
+		h, err := newAdminHandler(ctx, cfg, logger, a)
+		if err != nil {
+			return nil, nil, err
+		}
+		adminHandler = h
+	}
+
+	var cmsDanmaku http.Handler
+	if a.db != nil {
+		// 弹幕写接口要登录态与频控：注入账号处理器与同一个限流器
+		cmsDanmaku = handlers.NewCmsDanmaku(service.NewCmsDanmakuService(
+			mysql.NewAdminOpsRepo(a.db), service.NewContentGuard(limiter)), accounts, limiter)
+	}
+	mux := transport.NewRouter(transport.Deps{
+		Logger: logger, Dispatcher: dispatcher, Ready: ready,
+		Admin: adminHandler, Cms: cmsDanmaku, Owner: accountOwner(accounts),
+	})
+	return mux, limiter, nil
+}
+
 // newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
-func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger, db *mysql.DB,
-	queue *collect.Queue) (http.Handler, error) {
-	authStore := mysql.NewAdminAuthStore(db)
+func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
+	a *app) (http.Handler, error) {
+	authStore := mysql.NewAdminAuthStore(a.db)
 	auth := admin.NewAuth(authStore)
 	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
 	// 已存在账号则不动，避免每次重启把口令改回环境变量里的值。
@@ -177,36 +332,95 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 		logger.Warn("已用环境变量创建初始管理员，请尽快登录后台修改口令",
 			slog.String("username", cfg.AdminUsername))
 	}
-	opsRepo := mysql.NewAdminOpsRepo(db)
-	home := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(db)))
-	vod := handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(db)))
-	ops := handlers.NewAdminOps(service.NewAdminOpsService(opsRepo))
-	manage := handlers.NewAdminManage(service.NewAdminManageService(opsRepo))
-	catalog := handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo))
-	commerce := handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo))
-	// 调度器与后台共用同一个 Redis 队列；未配 Redis 时只跑不需要队列的任务（会话清理）
-	runner := schedule.New(opsRepo, authStore, queue, logger)
+	opsRepo := mysql.NewAdminOpsRepo(a.db)
+	// 调度器与后台共用同一个 Redis 队列；未配 Redis 时只跑不需要队列的任务（会话清理）。
+	runner := schedule.New(opsRepo, authStore, a.queue, logger)
 	// 调度器与进程同寿命：用调用方传入的 ctx（服务退出时一起取消），
-	// 而不是 Background，否则关闭服务后 goroutine 还在跑。
-	go runner.Run(ctx)
-	cronHandler := handlers.NewAdminCron(opsRepo, runner)
-	adminUsers := handlers.NewAdminUsers(authStore)
-	return handlers.NewAdminRouter(auth, logger, home, vod, ops, manage,
-		handlers.NewAdminCollect(queue, opsRepo), catalog, commerce, cronHandler, adminUsers), nil
+	// 并登记到 WaitGroup，关停时等它退出后才关连接池。
+	a.workers.Add(1)
+	go func() {
+		defer a.workers.Done()
+		runner.Run(ctx)
+	}()
+	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner))
+	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
+	return router, nil
+}
+
+// adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
+func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
+	runner *schedule.Runner) handlers.AdminDeps {
+	return handlers.AdminDeps{
+		Home:       handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
+		Vod:        handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
+		Ops:        handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
+		Manage:     handlers.NewAdminManage(service.NewAdminManageService(opsRepo)),
+		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo)),
+		Catalog:    handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo)),
+		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo)),
+		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),
+		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
+	}
 }
 
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
-func newClientHandlers(d *transport.Dispatcher, cfg config.Config, db *mysql.DB) {
+func newClientHandlers(d *transport.Dispatcher, cfg config.Config, db *mysql.DB,
+	limiter *ratelimit.Limiter, geo *geoip.Resolver) *handlers.Account {
 	vodRepo := mysql.NewVodRepo(db)
 	handlers.NewVod(service.NewVodService(vodRepo)).Register(d)
 	handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(d)
 
-	accountHandler := handlers.NewAccount(service.NewAccountService(mysql.NewAccountRepo(db)))
+	accountHandler := handlers.NewAccount(
+		service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo))
 	accountHandler.Register(d)
-	handlers.NewClientContent(accountHandler, service.NewClientContentService(mysql.NewAdminOpsRepo(db))).Register(d)
+	handlers.NewClientContent(accountHandler, service.NewClientContentService(
+		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
 
 	handlers.NewPayment(service.NewPaymentService(mysql.NewAccountRepo(db), service.PaymentConfig{
 		PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
 		NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
 	})).Register(d)
+	return accountHandler
+}
+
+// uploadPaths 是绕过全局 BodyLimit 的上传入口。
+//
+// http.MaxBytesReader 是嵌套语义：外层的 1 MiB 会先把上传截断，
+// 这些 handler 内部各自设了更贴合业务的上限（后台 12MB、客户端 2MB）。
+// 用函数返回而不是包级变量：这张表是常量语义，不该有可变的包级状态。
+func uploadPaths() []string {
+	return []string{
+		"/admin/api/upload",
+		"/icciu_api.php/v1.upload",
+		"/icciu_api.php/v1.user/upload",
+	}
+}
+
+// attemptStore 在没连库时返回 nil；限流器据此一律放行（dev 只跑健康检查）。
+func attemptStore(db *mysql.DB) ratelimit.Store {
+	if db == nil {
+		return nil
+	}
+	return mysql.NewAttemptStore(db)
+}
+
+// accountOwner 把客户端 cookie 登录态交给静态资源归属校验（提现收款码）。
+func accountOwner(accounts *handlers.Account) transport.OwnerFunc {
+	if accounts == nil {
+		return nil
+	}
+	return accounts.AccountIDFrom
+}
+
+// resolveTrustedProxies 解析可信代理白名单；生产未配置时提醒但不阻断启动。
+func resolveTrustedProxies(cfg config.Config, logger *slog.Logger) ([]netip.Prefix, error) {
+	trusted, err := transport.ParseTrustedProxies(cfg.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	if len(trusted) == 0 && cfg.Env == config.EnvProd {
+		logger.Warn("未配置 TRUSTED_PROXIES：反代部署下所有请求都会被记成代理 IP，" +
+			"登录频控与审计会失真")
+	}
+	return trusted, nil
 }

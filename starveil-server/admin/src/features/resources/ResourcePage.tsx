@@ -1,12 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { FieldControl } from '@/components/ui/FieldControl';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { useDebouncedValue } from '@/lib/use-debounced';
 import { RESOURCES, type ResourceConfig, type RowAction } from './schema';
-
-type Row = Record<string, unknown>;
+import { ReviewBar } from './ReviewBar';
+import { ResourceToolbar } from './ResourceToolbar';
+import {
+  PAGE_SIZE,
+  fetchRows,
+  isNumericColumn,
+  isStrongColumn,
+  renderBadge,
+  renderTreeName,
+  renderValue,
+  searchEnabled,
+  toBody,
+  useTree,
+  type Row,
+} from './resource-utils';
 
 /** 新建时的空表单；"加子类"会在此基础上带上 parent_id。 */
 const EMPTY_FORM: Row = {};
@@ -14,51 +30,76 @@ const EMPTY_FORM: Row = {};
 /** 通用资源页：左侧表格 + 右侧编辑面板，全部走真接口。 */
 export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   const cfg = RESOURCES[name] as ResourceConfig;
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
-  const [rows, setRows] = useState<Row[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [keyword, setKeyword] = useState('');
+  const [search, setSearch] = useState('');
+
+  // 初值取 schema 的 filter.defaultValue（待审）：默认档只写在 schema 一处，不在这里重复
+  const [status, setStatus] = useState(() => String(cfg.filter?.defaultValue ?? ''));
+  // 输入到请求之间隔 300ms：每敲一个字打一次接口既费配额，也会出现响应乱序
+  const keyword = useDebouncedValue(search.trim(), 300);
   const [form, setForm] = useState<Row>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   // 行内操作反馈：当前选中行、待确认删除的行、正在删除的行、成功提示
   const [selectedID, setSelectedID] = useState<string | null>(null);
   const [confirmID, setConfirmID] = useState<string | null>(null);
   const [busyID, setBusyID] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  // 批量审核：选中行的主键，以及请求进行中标记
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [batchBusy, setBatchBusy] = useState(false);
 
-  const pageSize = 20;
   const editable = !cfg.readonly;
 
-  const load = useCallback(async () => {
-    const p = new URLSearchParams();
-    if (cfg.paged) {
-      p.set('page', String(page));
-      p.set('limit', String(pageSize));
-      if (keyword) p.set('wd', keyword);
-    }
-    const qs = p.toString();
-    setLoading(true);
-    try {
-      const res = await api.get<{ list: Row[]; total?: number }>(qs ? `${cfg.endpoint}?${qs}` : cfg.endpoint);
-      setRows(res.list ?? []);
-      setTotal(res.total ?? (res.list ?? []).length);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [cfg.endpoint, cfg.paged, page, keyword]);
+  // 显式带上当前档位：空串（「全部」）由 fetchRows 跳过，不再回落到 defaultFilter
+  const filterParam = cfg.filter ? { [cfg.filter.key]: status } : undefined;
+
+  /*
+   * 请求走 react-query：queryKey 里带关键字与页码，
+   * 切换时旧请求的 AbortSignal 会被自动 abort，迟到的响应也不会覆盖新结果。
+   */
+  const query = useQuery({
+    queryKey: ['resource', name, page, keyword, status],
+    queryFn: ({ signal }) => fetchRows(cfg, { page, keyword, signal, filter: filterParam }),
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.error instanceof AuthError) setAuthed(false);
+  }, [query.error]);
+
+  // 换关键字回到第 1 页
+  useEffect(() => {
+    setPage(1);
+  }, [keyword]);
+
+  /*
+   * 换页 / 换关键字后清空选择：「已选 N 项」必须与眼前这页的行对得上，
+   * 否则批量动作会改到已经翻走、看不见的行。空集时返回原对象，省一次渲染。
+   */
+  useEffect(() => {
+    setPicked((prev) => (prev.size === 0 ? prev : new Set()));
+  }, [page, keyword]);
+
+  /** 换筛选：同一帧里回到第 1 页并清空勾选（勾着的行可能已不在新结果里）。 */
+  function changeFilter(next: string) {
+    setStatus(next);
+    setPage(1);
+    setPicked(new Set());
+  }
+
+  useAuthGuard(authed);
+
+  const rows = query.data?.list ?? [];
+  const total = query.data?.total ?? 0;
+  const loadError =
+    query.error && !(query.error instanceof AuthError) ? errorText(query.error, '加载失败，请重试') : '';
+  const shownError = error || loadError;
+
+  /** invalidate 会把这一资源的缓存全部作废（含其它页的同一份数据）。 */
+  const reload = () => queryClient.invalidateQueries({ queryKey: ['resource', name] });
 
   async function save() {
     setBusy(true);
@@ -69,9 +110,9 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
       setForm({});
       setSelectedID(null);
       setNotice('已保存');
-      await load();
+      await reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -83,11 +124,40 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     setError('');
     setNotice('');
     try {
-      await api.post(a.path, a.body(row));
+      await api.post(a.path, await a.body(row));
       setNotice(`${a.label}成功`);
-      await load();
+      await reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : `${a.label}失败`);
+      setError(errorText(err, `${a.label}失败，请重试`));
+    }
+  }
+
+  /**
+   * 批量审核：选中行的 id 走 /status 接口的批量形状 {ids,status}。
+   *
+   * 一律二次确认并报出条数——一次改多行，误点的代价比单行大。
+   * 成功后清空选择再刷新：待审队列里处理过的行会直接消失。
+   */
+  async function runBatch(side: 'approve' | 'reject') {
+    const review = cfg.review;
+    if (!review) return;
+    const target = review[side];
+    // 主键统一转数字：后端 ids 是 []int64，字符串也能解，但别让 NaN 混进去
+    const ids = [...picked].map(Number).filter(Number.isFinite);
+    if (ids.length === 0) return;
+    if (!window.confirm(`确认把选中的 ${ids.length} 条${review.noun}标记为「${target.label}」？`)) return;
+    setBatchBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = await api.post<{ applied?: number }>(review.path, { ids, status: target.status });
+      setNotice(`${target.label}成功：${data.applied ?? ids.length} 条`);
+      setPicked(new Set());
+      await reload();
+    } catch (err) {
+      setError(errorText(err, `${target.label}失败，请重试`));
+    } finally {
+      setBatchBusy(false);
     }
   }
 
@@ -104,9 +174,9 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
         setForm({});
         setSelectedID(null);
       }
-      await load();
+      await reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(errorText(err, '删除失败，请重试'));
     } finally {
       setBusyID(null);
     }
@@ -117,54 +187,63 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     try {
       setDetail(await api.get<Record<string, unknown>>(`${cfg.detailPath}?id=${id}`));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '详情加载失败');
+      setError(errorText(err, '详情加载失败，请重试'));
     }
   }
-
-  useAuthGuard(authed);
 
   // 层级列表：父在前、子紧随其后并标注深度（分类树）
   const ordered = useTree(rows, cfg.treeKey);
   const nameByID = new Map(ordered.map((n) => [String(n.row[cfg.idKey]), String(n.row.name ?? '')]));
 
+  const pageSize = cfg.limit ?? PAGE_SIZE;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  // 不分页资源的脚注：后端没有 wd 时连"不支持搜索"一起说清楚
+  const noPageHint = `仅显示最近 ${cfg.limit ?? pageSize} 条${
+    searchEnabled(cfg) ? '（接口不支持翻页）' : '（接口不支持翻页与搜索）'
+  }`;
+
+  /*
+   * total 变小（删掉末页最后一条、或筛选后只剩一页）时页码可能越过末页，
+   * 回落到最后一页，否则会停在一张空表上。只在 data 到手后判断：
+   * 切页那一帧新 queryKey 还没有 data，此时把页码当越界会直接弹回第 1 页。
+   */
+  useEffect(() => {
+    if (query.data && page > pageCount) setPage(pageCount);
+  }, [query.data, page, pageCount]);
 
   return (
     <div className={`workbench${editable ? ' with-side' : ''}`}>
       <section className="pane">
-        <div className="pane-head">
-          <h2 className="text-sm font-semibold text-fg">{cfg.title}</h2>
-          <span className="badge">{total}</span>
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
-          {notice ? (
-            <span role="status" className="truncate text-xs text-success">
-              {notice}
-            </span>
-          ) : null}
-          <span className="flex-1" />
-          {cfg.paged ? (
-            <input
-              className="ctl ctl-search"
-              placeholder="搜索"
-              value={keyword}
-              onChange={(e) => {
-                setPage(1);
-                setKeyword(e.target.value);
-              }}
-            />
-          ) : null}
-          {editable ? (
-            <button type="button" className="btn btn-primary" onClick={() => setForm({})}>
-              新增
-            </button>
-          ) : null}
-        </div>
+        <ResourceToolbar
+          cfg={cfg}
+          total={total}
+          error={shownError}
+          notice={notice}
+          search={search}
+          onSearch={setSearch}
+          filterValue={status}
+          onFilterChange={changeFilter}
+          onNew={() => setForm({})}
+        />
+
+        {/* 勾选后才出现：审核队列要能一把刷掉一批，而不是逐行点 */}
+        {cfg.review && picked.size > 0 ? (
+          <ReviewBar
+            count={picked.size}
+            approve={cfg.review.approve.label}
+            reject={cfg.review.reject.label}
+            busy={batchBusy}
+            onApprove={() => void runBatch('approve')}
+            onReject={() => void runBatch('reject')}
+          />
+        ) : null}
 
         <div className="pane-body">
           <DataTable
             idKey={cfg.idKey}
+            selectable={cfg.review ? { selected: picked, onChange: setPicked } : undefined}
             rows={ordered.map((n) => ({ ...n.row, __depth: n.depth })) as Record<string, unknown>[]}
-            loading={loading}
+            loading={query.isPending}
             columns={cfg.columns.map((c) => {
               const base = {
                 key: c.key,
@@ -183,86 +262,89 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                   render: (row: Record<string, unknown>) => nameByID.get(String(row[c.key])) ?? '—',
                 };
               }
+              // 状态列按映射出中文徽章：published / 0 这类原值不直接摊给运营看
+              const badge = c.badge;
+              if (badge) return { ...base, render: (row: Record<string, unknown>) => renderBadge(row[c.key], badge) };
               return base;
             })}
             actions={(row) => {
               const acts = cfg.rowActions?.filter((a) => !a.when || a.when(row)) ?? [];
               return (
-              <>
-                {cfg.rowActions && acts.length === 0 ? (
-                  <span className="row-act-muted">—</span>
-                ) : null}
-                {acts.map((a) => (
-                  <button
-                    key={a.label}
-                    type="button"
-                    className="row-act mr-1"
-                    onClick={() => void runRowAction(a, row)}
-                  >
-                    {a.label}
-                  </button>
-                ))}
-                {cfg.detailPath ? (
-                  <button
-                    type="button"
-                    className="row-act"
-                    onClick={() => void openDetail(String(row[cfg.idKey]))}
-                  >
-                    详情
-                  </button>
-                ) : null}
-                {editable ? (
-                  <>
-                    {cfg.treeKey && Number(row.__depth ?? 0) === 0 ? (
-                      <button
-                        type="button"
-                        className="row-act ml-1"
-                        onClick={() => {
-                          setForm({ ...EMPTY_FORM, [cfg.treeKey as string]: row[cfg.idKey] });
-                          setSelectedID(null);
-                          setNotice(`正在为「${String(row.name ?? '')}」新建子类`);
-                        }}
-                      >
-                        加子类
-                      </button>
-                    ) : null}
+                <>
+                  {cfg.rowActions && acts.length === 0 ? (
+                    <span className="row-act-muted">—</span>
+                  ) : null}
+                  {acts.map((a) => (
+                    <button
+                      key={a.label}
+                      type="button"
+                      className="row-act mr-1"
+                      onClick={() => void runRowAction(a, row)}
+                    >
+                      {a.label}
+                    </button>
+                  ))}
+                  {cfg.detailPath ? (
                     <button
                       type="button"
-                      aria-pressed={selectedID === String(row[cfg.idKey])}
-                      className="row-act ml-1 aria-pressed:bg-tile2 aria-pressed:text-fg"
-                      onClick={() => {
-                        setForm(row);
-                        setSelectedID(String(row[cfg.idKey]));
-                        setNotice(`正在编辑「${String(row.name ?? '')}」`);
-                      }}
+                      className="row-act"
+                      onClick={() => void openDetail(String(row[cfg.idKey]))}
                     >
-                      编辑
+                      详情
                     </button>
-                    {confirmID === String(row[cfg.idKey]) ? (
+                  ) : null}
+                  {editable ? (
+                    <>
+                      {cfg.treeKey && Number(row.__depth ?? 0) === 0 ? (
+                        <button
+                          type="button"
+                          className="row-act ml-1"
+                          onClick={() => {
+                            setForm({ ...EMPTY_FORM, [cfg.treeKey as string]: row[cfg.idKey] });
+                            setSelectedID(null);
+                            setNotice(`正在为「${String(row.name ?? '')}」新建子类`);
+                          }}
+                        >
+                          加子类
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        className="ml-1 rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
-                        disabled={busyID === String(row[cfg.idKey])}
-                        onClick={() => void remove(row[cfg.idKey])}
-                        onBlur={() => setConfirmID(null)}
-                      >
-                        {busyID === String(row[cfg.idKey]) ? '删除中…' : '确认删除'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="row-act row-act-danger ml-1"
+                        aria-pressed={selectedID === String(row[cfg.idKey])}
+                        className="row-act ml-1 aria-pressed:bg-tile2 aria-pressed:text-fg"
                         onClick={() => {
-                          setConfirmID(String(row[cfg.idKey]));
-                          setNotice('再点一次「确认删除」才会删除');
+                          setForm(row);
+                          setSelectedID(String(row[cfg.idKey]));
+                          setNotice(`正在编辑「${String(row.name ?? '')}」`);
                         }}
                       >
-                        删除
+                        编辑
                       </button>
-                    )}
-                  </>
-                ) : null}
-              </>
+                      {confirmID === String(row[cfg.idKey]) ? (
+                        <button
+                          type="button"
+                          className="ml-1 rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
+                          disabled={busyID === String(row[cfg.idKey])}
+                          onClick={() => void remove(row[cfg.idKey])}
+                          onBlur={() => setConfirmID(null)}
+                        >
+                          {busyID === String(row[cfg.idKey]) ? '删除中…' : '确认删除'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="row-act row-act-danger ml-1"
+                          onClick={() => {
+                            setConfirmID(String(row[cfg.idKey]));
+                            setNotice('再点一次「确认删除」才会删除');
+                          }}
+                        >
+                          删除
+                        </button>
+                      )}
+                    </>
+                  ) : null}
+                </>
               );
             }}
           />
@@ -290,7 +372,11 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
               第 {page} / {pageCount} 页
             </span>
           </div>
-        ) : null}
+        ) : (
+          <div className="pane-foot">
+            <span className="text-xs text-fg3">{noPageHint}</span>
+          </div>
+        )}
       </section>
 
       {editable ? <SplitHandle target="side" /> : null}
@@ -352,94 +438,4 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
       ) : null}
     </div>
   );
-}
-
-/**
- * useTree 把扁平列表排成"父 → 子"的顺序，并记下每行的层级深度。
- *
- * 只看一层父子（分类树实际就两级：顶级 + 子分类）。找不到父级的行当顶级处理，
- * 避免脏数据让整棵树消失。
- */
-function useTree(rows: Row[], treeKey?: string): { row: Row; depth: number }[] {
-  if (!treeKey) return rows.map((row) => ({ row, depth: 0 }));
-
-  const byParent = new Map<string, Row[]>();
-  for (const row of rows) {
-    const parent = String(row[treeKey] ?? 0);
-    const list = byParent.get(parent) ?? [];
-    list.push(row);
-    byParent.set(parent, list);
-  }
-
-  const known = new Set(rows.map((r) => String(r.id ?? r[treeKey])));
-  const out: { row: Row; depth: number }[] = [];
-
-  const roots = rows.filter((r) => {
-    const parent = String(r[treeKey] ?? 0);
-    return parent === '0' || parent === '' || !known.has(parent);
-  });
-  for (const root of roots) {
-    out.push({ row: root, depth: 0 });
-    for (const child of byParent.get(String(root.id)) ?? []) {
-      out.push({ row: child, depth: 1 });
-    }
-  }
-  return out;
-}
-
-/** renderTreeName 名称列：子分类缩进并加一个 └ 前缀。 */
-function renderTreeName(row: Row) {
-  const depth = Number(row.__depth ?? 0);
-  const name = String(row.name ?? '');
-  if (depth === 0) return name;
-  return (
-    <span className="inline-flex items-center gap-1">
-      <span aria-hidden className="text-fg3">
-        └
-      </span>
-      <span className="pl-1">{name}</span>
-    </span>
-  );
-}
-
-function isNumericColumn(key: string): boolean {
-  return ['id', 'amount', 'points', 'group_id', 'episodes', 'hits', 'sort', 'build', 'gray'].includes(key);
-}
-
-function isStrongColumn(key: string): boolean {
-  return ['name', 'title', 'username', 'order_no'].includes(key);
-}
-
-/** 表单值按字段类型转换成后端要的类型。 */
-function toBody(cfg: ResourceConfig, form: Row): Row {
-  const body: Row = { ...form };
-  for (const f of cfg.fields) {
-    const raw = body[f.key];
-    if (f.type === 'number') body[f.key] = Number(raw ?? 0) || 0;
-    if (f.type === 'switch') body[f.key] = raw === true || raw === '1' || raw === 1;
-    if (f.key === 'vod_ids') {
-      body[f.key] = String(raw ?? '')
-        .split(',')
-        .map((s) => Number(s.trim()))
-        .filter((n) => Number.isInteger(n) && n > 0);
-    }
-  }
-  return body;
-}
-
-/** renderValue 把详情里的嵌套值渲染成一行文本。 */
-function renderValue(v: unknown): string {
-  if (v === null || v === undefined || v === '') return '—';
-  if (Array.isArray(v)) {
-    if (v.length === 0) return '—';
-    return v
-      .map((item) =>
-        typeof item === 'object' && item !== null
-          ? Object.values(item as Record<string, unknown>).join(' / ')
-          : String(item),
-      )
-      .join(' / ');
-  }
-  if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
 }

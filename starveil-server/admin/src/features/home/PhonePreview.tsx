@@ -152,12 +152,12 @@ function BannerHero({ banner }: { banner: PreviewBanner }) {
     <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-card bg-tile2">
       <Cover src={banner.pic} id={banner.id} />
       <div className="absolute inset-0 bg-gradient-to-t from-ink/80 via-ink/15 to-transparent" />
-      <b className="absolute inset-x-2 bottom-2 z-10 truncate text-micro font-bold text-white">
+      <b className="absolute inset-x-2 bottom-2 z-10 truncate text-micro font-bold text-onimage">
         {banner.title || '轮播'}
       </b>
       <div className="absolute inset-x-2 bottom-1 z-10 flex justify-end gap-1">
         {[0, 1, 2].map((i) => (
-          <i key={i} className={`h-0.5 rounded-pill ${i === 0 ? 'w-2.5 bg-white' : 'w-1 bg-white/50'}`} />
+          <i key={i} className={`h-0.5 rounded-pill ${i === 0 ? 'w-2.5 bg-onimage' : 'w-1 bg-onimage/50'}`} />
         ))}
       </div>
     </div>
@@ -177,7 +177,7 @@ function LinkGrid({ links }: { links: PreviewLink[] }) {
           >
             <Cover src={l.pic} id={i} />
             <div className="absolute inset-0 bg-gradient-to-t from-ink/75 via-ink/10 to-transparent" />
-            <span className="absolute inset-x-1.5 bottom-1 z-10 truncate text-kicker font-semibold text-white">
+            <span className="absolute inset-x-1.5 bottom-1 z-10 truncate text-kicker font-semibold text-onimage">
               {l.title}
             </span>
           </div>
@@ -215,7 +215,7 @@ function ScrollRow({
             >
               <Cover src={v.pic} id={v.id} />
               {ranked ? (
-                <span className="absolute left-1 top-1 z-10 rounded-tiny bg-tomato px-1 text-kicker font-extrabold text-white">
+                <span className="absolute left-1 top-1 z-10 rounded-tiny bg-tomato px-1 text-kicker font-extrabold text-onimage">
                   {i + 1}
                 </span>
               ) : null}
@@ -263,7 +263,7 @@ function ContinueRow({ vods }: { vods: PreviewVod[] }) {
           <div key={`${v.id}-${i}`} className="w-continuecard shrink-0">
             <div className="relative aspect-[16/10] overflow-hidden rounded-card bg-tile2">
               <Cover src={v.pic} id={v.id} />
-              <div className="absolute inset-x-0 bottom-0 z-10 h-0.5 bg-white/20">
+              <div className="absolute inset-x-0 bottom-0 z-10 h-0.5 bg-onimage/20">
                 <div className="h-full bg-lime" style={{ width: `${percent}%` }} />
               </div>
             </div>

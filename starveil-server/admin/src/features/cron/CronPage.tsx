@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type CronRow = {
@@ -51,7 +52,7 @@ export function CronPage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -68,7 +69,7 @@ export function CronPage() {
       setForm(EMPTY);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -82,7 +83,7 @@ export function CronPage() {
       setNotice(res === null ? '已执行' : '已执行');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '执行失败');
+      setError(errorText(err, '执行失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -93,7 +94,7 @@ export function CronPage() {
       await api.del(`cron/${id}`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(errorText(err, '删除失败，请重试'));
     }
   }
 
@@ -166,44 +167,44 @@ export function CronPage() {
         </div>
         <div className="pane-body">
           <div className="flex flex-col gap-3 p-4">
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="cron-name">
               <span className="text-xs text-fg3">名称</span>
               <input
-                className="ctl"
+                className="ctl" id="cron-name"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="cron-action">
               <span className="text-xs text-fg3">动作</span>
               <Select
                 value={form.action}
                 options={ACTIONS.map((a) => ({ value: a.value, label: a.label }))}
                 onChange={(v) => setForm({ ...form, action: v })}
-                ariaLabel="动作"
+                ariaLabel="动作" id="cron-action"
               />
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="cron-expr">
               <span className="text-xs text-fg3">cron 表达式（分 时 日 月 周）</span>
               <input
-                className="ctl"
+                className="ctl" id="cron-expr"
                 value={form.cron_expr}
                 onChange={(e) => setForm({ ...form, cron_expr: e.target.value })}
               />
               <span className="text-xs text-fg3">例：0 */6 * * * 每 6 小时；30 2 * * * 每天 02:30</span>
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="cron-params">
               <span className="text-xs text-fg3">参数（采集源 id）</span>
               <input
-                className="ctl"
+                className="ctl" id="cron-params"
                 value={form.params}
                 onChange={(e) => setForm({ ...form, params: e.target.value })}
               />
             </label>
-            <label className="flex items-center justify-between text-xs text-fg3">
+            <label className="flex items-center justify-between text-xs text-fg3" htmlFor="cron-enabled">
               启用
               <button
-                type="button"
+                type="button" id="cron-enabled"
                 role="switch"
                 aria-checked={form.enabled}
                 onClick={() => setForm({ ...form, enabled: !form.enabled })}

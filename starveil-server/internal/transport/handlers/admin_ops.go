@@ -29,13 +29,36 @@ func (h *AdminOps) ListTopics(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, map[string]any{"list": out})
 }
 
+// topicIn 是专题保存入参：只含后台表单能写的字段。
+//
+// 不解码 mysql.TopicRow：仓库行一旦多了列，后台就自动变成可写，
+// 越权字段是"悄悄多出来的"，review 时看不出来。
+type topicIn struct {
+	ID       int    `json:"id"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle"`
+	Cover    string `json:"cover"`
+	Blurb    string `json:"blurb"`
+	Sort     int    `json:"sort"`
+	Status   string `json:"status"`
+	VodIDs   []int  `json:"vod_ids"`
+}
+
+// row 转成仓库行；字段一一对应，服务层拿到的仍是完整专题。
+func (in topicIn) row() mysql.TopicRow {
+	return mysql.TopicRow{
+		ID: in.ID, Title: in.Title, Subtitle: in.Subtitle, Cover: in.Cover,
+		Blurb: in.Blurb, Sort: in.Sort, Status: in.Status, VodIDs: in.VodIDs,
+	}
+}
+
 // SaveTopic 新增或更新专题。
 func (h *AdminOps) SaveTopic(w http.ResponseWriter, r *http.Request) {
-	var in mysql.TopicRow
+	var in topicIn
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	id, err := h.svc.SaveTopic(r.Context(), in)
+	id, err := h.svc.SaveTopic(r.Context(), in.row())
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return

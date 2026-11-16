@@ -1,0 +1,70 @@
+package handlers
+
+import "net/http"
+
+// buildContentTable 首页装修 / 内容 / 交易 / 用户相关的路由。
+func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	return map[string]map[string]AdminHandler{
+		"home/banners":     {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
+		"home/blocks":      {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
+		"home/links":       {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
+		"settings":         {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
+		"upload":           {http.MethodPost: r.Upload},
+		"uploads":          {http.MethodGet: r.ListUploads},
+		"vods":             {http.MethodGet: r.vod.Search},
+		"vods/list":        {http.MethodGet: r.manage.ListVods},
+		"vods/detail":      {http.MethodGet: r.manage.VodDetail},
+		"vods/update":      {http.MethodPost: r.manage.UpdateVod},
+		"topics":           {http.MethodGet: r.ops.ListTopics, http.MethodPost: r.ops.SaveTopic},
+		"live/groups":      {http.MethodGet: r.ops.ListLiveGroups, http.MethodPost: r.ops.SaveLiveGroup},
+		"live":             {http.MethodGet: r.ops.ListLives, http.MethodPost: r.ops.SaveLive},
+		"messages":         {http.MethodGet: r.ops.ListMessages, http.MethodPost: r.ops.SaveMessage},
+		"versions":         {http.MethodGet: r.ops.ListVersions, http.MethodPost: r.ops.SaveVersion},
+		"orders":           {http.MethodGet: r.manage.ListOrders},
+		"orders/status":    {http.MethodPost: r.manage.SetOrderStatus},
+		"orders/export":    {http.MethodGet: r.manage.ExportOrders},
+		"withdraws":        {http.MethodGet: r.manage.ListWithdraws},
+		"withdraws/export": {http.MethodGet: r.manage.ExportWithdraws},
+		"withdraws/review": {http.MethodPost: r.manage.ReviewWithdraw},
+		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
+		"users/detail":     {http.MethodGet: r.manage.UserDetail},
+		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
+		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
+		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
+		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
+		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
+		// 批量审核入口（契约路径 /admin/api/{comments,gbook,danmaku}/status）：
+		// body 收 {id,status} 单条与 {ids:[...],status} 批量两种，回 {applied:N}。
+		"danmaku/status":  {http.MethodPost: r.catalog.SetDanmakuStatus},
+		"comments/status": {http.MethodPost: r.catalog.SetCommentStatus},
+		"gbook/status":    {http.MethodPost: r.catalog.SetGbookStatus},
+		"cards":           {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
+		"cards/status":    {http.MethodPost: r.commerce.SetCardStatus},
+		"cards/void":      {http.MethodPost: r.commerce.VoidCard},
+		"cards/export":    {http.MethodGet: r.commerce.ExportCards},
+		"paychannels":     {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
+	}
+}
+
+// buildSystemTable 概览 / 采集 / 定时任务 / 管理员相关的路由。
+func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	return map[string]map[string]AdminHandler{
+		"session":               {http.MethodGet: r.sessionInfo},
+		"overview":              {http.MethodGet: r.manage.Overview},
+		"overview/trend":        {http.MethodGet: r.manage.Trend},
+		"overview/orders-trend": {http.MethodGet: r.manage.OrdersTrend},
+		"overview/regions":      {http.MethodGet: r.manage.Regions},
+		"cron":                  {http.MethodGet: r.cron.List, http.MethodPost: r.cron.Save},
+		"cron/run":              {http.MethodPost: r.cron.RunNow},
+		"adminusers":            {http.MethodGet: r.adminUsers.List, http.MethodPost: r.adminUsers.Create},
+		"adminusers/password":   {http.MethodPost: r.adminUsers.ResetPassword},
+		"adminusers/status":     {http.MethodPost: r.adminUsers.SetStatus},
+		"collect/sources":       {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},
+		"collect/jobs":          {http.MethodGet: r.collect.ListJobs},
+		"collect/binds":         {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
+		"collect/binds/clear":   {http.MethodPost: r.collect.ClearBinds},
+		"collect/types":         {http.MethodGet: r.collect.SourceTypes},
+		"collect/status":        {http.MethodGet: r.collectStatus},
+		"collect/enqueue":       {http.MethodPost: r.collectEnqueue},
+	}
+}

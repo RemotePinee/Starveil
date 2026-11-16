@@ -44,20 +44,20 @@ func (f *fakeStore) RevokeSession(_ context.Context, hash string) error {
 	return nil
 }
 
-func (f *fakeStore) RecordAttempt(_ context.Context, ip string, succeeded bool, _ time.Time) error {
+func (f *fakeStore) RecordAttempt(_ context.Context, subject, _ string, succeeded bool, _ time.Time) error {
 	f.attempts++
 	if !succeeded {
-		f.failures[ip]++
+		f.failures[subject]++
 	}
 	return nil
 }
 
-func (f *fakeStore) CountFailures(_ context.Context, ip string, _ time.Time) (int, error) {
-	return f.failures[ip], nil
+func (f *fakeStore) CountFailures(_ context.Context, subject string, _ time.Time) (int, error) {
+	return f.failures[subject], nil
 }
 
-func (f *fakeStore) Audit(_ context.Context, action, target, result, _, _ string) error {
-	f.audits = append(f.audits, action+"|"+target+"|"+result)
+func (f *fakeStore) Audit(_ context.Context, entry AuditEntry) error {
+	f.audits = append(f.audits, entry.Action+"|"+entry.Target+"|"+entry.Result)
 	return nil
 }
 
@@ -85,8 +85,8 @@ func TestLoginWrongPasswordRecordsFailure(t *testing.T) {
 	if _, err := auth.Login(context.Background(), "admin", "wrong-pass", "1.1.1.1", "ua"); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("错误口令应返回 ErrUnauthorized，实际 %v", err)
 	}
-	if store.failures["1.1.1.1"] != 1 {
-		t.Fatalf("失败次数应被记录，实际 %d", store.failures["1.1.1.1"])
+	if store.failures["ip:1.1.1.1"] != 1 {
+		t.Fatalf("失败次数应被记录，实际 %d", store.failures["ip:1.1.1.1"])
 	}
 }
 
@@ -141,9 +141,14 @@ func TestLoginRateLimitedAfterFailures(t *testing.T) {
 	if _, err := auth.Login(context.Background(), "admin", "s3cret-pass", "2.2.2.2", "ua"); !errors.Is(err, ErrTooManyAttempts) {
 		t.Fatalf("超过阈值必须返回 ErrTooManyAttempts，实际 %v", err)
 	}
-	// 其他 IP 不受影响
-	if _, err := auth.Login(context.Background(), "admin", "s3cret-pass", "3.3.3.3", "ua"); err != nil {
-		t.Fatalf("其他 IP 不应被牵连: %v", err)
+	// 用户名维度也被锁：换 IP 撞同一个账号必须继续拒，
+	// 否则定向爆破只要换出口就能接着试。
+	if _, err := auth.Login(context.Background(), "admin", "s3cret-pass", "3.3.3.3", "ua"); !errors.Is(err, ErrTooManyAttempts) {
+		t.Fatalf("同一账号换 IP 仍应被拦，实际 %v", err)
+	}
+	// 但别的账号不受牵连：打一个号不能把整个后台锁死（反代部署下的老问题）
+	if _, err := auth.Login(context.Background(), "other", "x", "4.4.4.4", "ua"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("其他账号应正常走口令校验，实际 %v", err)
 	}
 }
 

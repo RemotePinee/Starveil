@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
+	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
+	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
@@ -38,7 +40,7 @@ type AccountRepo interface {
 	Profile(ctx context.Context, id int64, now time.Time) (account.Account, error)
 	Create(ctx context.Context, in mysql.CreateAccountInput) (int64, error)
 	UpdatePasswordHash(ctx context.Context, id int64, hash string) error
-	TouchLogin(ctx context.Context, id int64, ip string, at time.Time) error
+	TouchLogin(ctx context.Context, id int64, ip, region string, at time.Time) error
 	UpdateNickname(ctx context.Context, id int64, nickname string) error
 
 	AddFavorite(ctx context.Context, accountID int64, vodID int) error
@@ -59,6 +61,7 @@ type AccountRepo interface {
 	AwardedToday(ctx context.Context, accountID int64, reason, day string) (bool, error)
 	AwardOnce(ctx context.Context, accountID int64, points float64, reason, day string) (float64, bool, error)
 	ListGroups(ctx context.Context) ([]mysql.GroupRow, error)
+	Totals(ctx context.Context, accountID int64) (mysql.AccountTotals, error)
 	UpgradeGroup(ctx context.Context, accountID int64, groupID, months int, cost float64, now time.Time) error
 	UpdateAvatar(ctx context.Context, accountID int64, url string) error
 	SettingString(ctx context.Context, key, def string) (string, error)
@@ -73,6 +76,16 @@ type AccountRepo interface {
 	SessionSaltAndName(ctx context.Context, accountID int64) (string, string, error)
 	ResetPassword(ctx context.Context, phone, hash string) (int64, error)
 	CredentialsByPhone(ctx context.Context, phone string) (account.Credentials, error)
+	// VerifySmsCodeGuarded 校验验证码并计失败次数，超限作废该码（防爆破）。
+	VerifySmsCodeGuarded(ctx context.Context, phone, purpose, code string) (bool, error)
+	// SmsBlocked 报告号码是否因爆破在拉黑期内。
+	SmsBlocked(ctx context.Context, phone string) (bool, error)
+	// DistinctSmsIPs 统计窗口内向同一号码索取验证码的不同 IP 数（告警用）。
+	DistinctSmsIPs(ctx context.Context, phone string, since time.Time) (int, error)
+	// ResetPasswordRotatingSalt 改密并轮换会话盐（改密即踢下线）。
+	ResetPasswordRotatingSalt(ctx context.Context, phone, hash string) (int64, error)
+	// RotateSessionSalt 轮换会话盐（登出）。
+	RotateSessionSalt(ctx context.Context, accountID int64) error
 	EpisodeURL(ctx context.Context, vodID, sourceIndex, episodeNo int) (string, error)
 	IsUnlocked(ctx context.Context, accountID int64, vodID, episodeNo int) (bool, error)
 	AddUnlock(ctx context.Context, accountID int64, vodID, episodeNo int, source string) error
@@ -83,6 +96,9 @@ type AccountRepo interface {
 	CreateOrder(ctx context.Context, o mysql.OrderRow) (int64, error)
 	ListOrders(ctx context.Context, accountID int64, page, limit int) ([]mysql.OrderRow, int, error)
 	OrderByNo(ctx context.Context, orderNo string, accountID int64) (mysql.OrderRow, error)
+	// OrderAmount 按单号取订单（不带账号过滤）：支付页由系统浏览器打开，没有登录态，
+	// 只能凭单号定位。金额与渠道只用于拼收银台地址，不参与发放权益。
+	OrderAmount(ctx context.Context, orderNo string) (mysql.PayOrder, error)
 	PayChannels(ctx context.Context) ([]map[string]string, error)
 	RedeemCard(ctx context.Context, accountID int64, cardNo, cardPwd string, now time.Time) (string, int, time.Time, error)
 	CreateWithdraw(ctx context.Context, w mysql.WithdrawRow) (int64, error)
@@ -101,22 +117,51 @@ type Session struct {
 // AccountService 承载账号域编排。
 type AccountService struct {
 	repo AccountRepo
-	now  func() time.Time
+	// geo 解析登录/注册 IP 的省级地区；允许为 nil（未配置 xdb 或文件缺失），
+	// nil 时 region 写空串，注册与登录照常进行。
+	geo *geoip.Resolver
+	// guard 是频控器。允许为 nil（单测里不需要库），nil 时一律放行，
+	// 生产装配一定会注入 MySQL 实现，见 cmd/api/main.go。
+	guard *ratelimit.Limiter
+	now   func() time.Time
 }
 
 // NewAccountService 构造服务。
-func NewAccountService(repo AccountRepo) *AccountService {
-	return &AccountService{repo: repo, now: time.Now}
+func NewAccountService(repo AccountRepo, guard *ratelimit.Limiter, geo *geoip.Resolver) *AccountService {
+	return &AccountService{repo: repo, guard: guard, geo: geo, now: time.Now}
+}
+
+// region 解析 IP 对应的省级地区；没有地区库时返回空串。
+//
+// 这里不返回 geoip.Unknown：空串的语义是「没解析过」，后台回填脚本据此判断
+// 哪些行还要重算；写「未知」就把没解析过的行和真的查不到的行混成一类了。
+func (s *AccountService) region(ip string) string {
+	if s.geo == nil {
+		return ""
+	}
+	return s.geo.Province(ip)
 }
 
 // Login 用口令登录；旧 md5 口令验证通过后自动升级为 PBKDF2。
+// Login 用口令登录；旧 md5 口令验证通过后自动升级为 PBKDF2。
+//
+// 频控必须排在查库与 PBKDF2 之前：口令哈希是 10 万次迭代，
+// 不先拒绝就等于白送攻击者一个 CPU 放大器。IP 与用户名双维度——
+// 单 IP 换账号、多 IP 撞同一账号，两种爆破都要拦。
 func (s *AccountService) Login(ctx context.Context, username, password, ip string) (Session, error) {
 	name := strings.TrimSpace(username)
 	if name == "" || password == "" {
 		return Session{}, ErrBadCredentials
 	}
+	rules := LoginRules(ip, name)
+	if err := s.checkThrottle(ctx, rules); err != nil {
+		return Session{}, err
+	}
 	cred, err := s.repo.Credentials(ctx, name)
 	if errors.Is(err, mysql.ErrAccountNotFound) {
+		// 账号不存在与口令错误对外一致，失败计数也要一致：
+		// 否则"哪个号不存在"会从频控反馈里漏出去，成了用户名枚举。
+		s.guard.Fail(ctx, rules...)
 		return Session{}, ErrBadCredentials
 	}
 	if err != nil {
@@ -126,14 +171,30 @@ func (s *AccountService) Login(ctx context.Context, username, password, ip strin
 		return Session{}, ErrBanned
 	}
 	if err := s.verifyAndUpgrade(ctx, cred, password); err != nil {
+		s.guard.Fail(ctx, rules...)
 		return Session{}, err
 	}
+	s.guard.Reset(ctx, rules...)
 
 	now := s.now()
-	if err := s.repo.TouchLogin(ctx, cred.ID, ip, now); err != nil {
+	if err := s.repo.TouchLogin(ctx, cred.ID, ip, s.region(ip), now); err != nil {
 		return Session{}, fmt.Errorf("service: 更新登录信息失败: %w", err)
 	}
 	return s.session(ctx, cred, now)
+}
+
+// Logout 轮换会话盐，让该账号已下发的 cookie 立刻失效。
+//
+// 客户端的登录态是盐派生的 user_check，服务端没有会话表可删，
+// 换盐是唯一能"一键踢掉全部设备"的手段（改密走的是同一条路）。
+func (s *AccountService) Logout(ctx context.Context, accountID int64) error {
+	if accountID <= 0 {
+		return nil
+	}
+	if err := s.repo.RotateSessionSalt(ctx, accountID); err != nil {
+		return fmt.Errorf("service: 登出失败: %w", err)
+	}
+	return nil
 }
 
 // verifyAndUpgrade 校验口令；旧 md5 通过后就地升级为 PBKDF2。
@@ -177,6 +238,21 @@ func (s *AccountService) Register(ctx context.Context, username, password, ip st
 	if err := validateCredentials(name, password); err != nil {
 		return Session{}, err
 	}
+	// 先计数再做 PBKDF2：注册同样要算 10 万次迭代，
+	// 额度用完后连哈希都不该算（否则注册接口就是另一个 CPU 放大器）。
+	rules := RegisterRules(ip)
+	if err := s.checkThrottle(ctx, rules); err != nil {
+		return Session{}, err
+	}
+	s.guard.Count(ctx, rules...)
+	return s.createAccount(ctx, name, password, ip)
+}
+
+// createAccount 生成口令哈希与会话盐、落库，并按注册结果签发登录态。
+//
+// 与 Register 分开：上面那段只回答"要不要放行"（校验 + 频控），这一段只回答
+// "怎么落库、怎么签发"。两段各自可改，频控的顺序也不会被哈希流程牵动。
+func (s *AccountService) createAccount(ctx context.Context, name, password, ip string) (Session, error) {
 	hash, err := account.HashPassword(password)
 	if err != nil {
 		return Session{}, fmt.Errorf("service: 生成口令哈希失败: %w", err)
@@ -185,33 +261,24 @@ func (s *AccountService) Register(ctx context.Context, username, password, ip st
 	if err != nil {
 		return Session{}, fmt.Errorf("service: 生成会话盐失败: %w", err)
 	}
-
 	id, err := s.repo.Create(ctx, mysql.CreateAccountInput{
 		Username:     name,
 		PasswordHash: hash,
 		SessionSalt:  salt,
 		Nickname:     name,
 		IP:           ip,
+		Region:       s.region(ip),
 	})
 	if err != nil {
-		// 唯一键冲突（1062）说明用户名被占用；其它错误原样上抛
-		if strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+		// 用户名唯一键冲突：仓库包成 ErrDuplicateUsername，这里只做翻译
+		if errors.Is(err, mysql.ErrDuplicateUsername) {
 			return Session{}, ErrUsernameTaken
 		}
 		return Session{}, fmt.Errorf("service: 注册失败: %w", err)
 	}
-
-	now := s.now()
-	profile, err := s.repo.Profile(ctx, id, now)
-	if err != nil {
-		return Session{}, fmt.Errorf("service: 读取账号资料失败: %w", err)
-	}
-	return Session{
-		AccountID: id,
-		Username:  name,
-		UserCheck: account.UserCheck(salt, name, id),
-		Profile:   profile,
-	}, nil
+	return s.session(ctx, account.Credentials{
+		ID: id, Username: name, SessionSalt: salt,
+	}, s.now())
 }
 
 // Detail 返回账号资料。

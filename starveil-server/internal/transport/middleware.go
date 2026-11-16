@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
-	"net"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -86,15 +85,29 @@ func SecurityHeaders(next http.Handler) http.Handler {
 }
 
 // BodyLimit 限制请求体大小，超限由 MaxBytesReader 直接断流。
-func BodyLimit(limit int64) func(http.Handler) http.Handler {
+//
+// bypass 前缀给上传接口用：http.MaxBytesReader 是嵌套语义，外层的 1 MiB
+// 会先把 12 MiB 的上传截断，内层再放宽也没用。这些路径自己的 handler
+// 用更贴合业务的上限（见 admin_upload 与 account_task 的 uploadWithdraw）。
+func BodyLimit(limit int64, bypass ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Body != nil && limit > 0 {
+			if r.Body != nil && limit > 0 && !hasAnyPrefix(r.URL.Path, bypass) {
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// hasAnyPrefix 判断路径是否以任一前缀开头（前缀为空视为不匹配）。
+func hasAnyPrefix(path string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if prefix != "" && strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Timeout 给每个请求挂 context 截止时间，避免慢查询无限占用。
@@ -159,14 +172,10 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// clientIP 取直连地址；不信任 X-Forwarded-For（可信代理列表在网关层维护）。
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
+// clientIP 取真实客户端地址；唯一实现在 ClientIP。
+//
+// 代理场景由 RealIP 中间件先改写 RemoteAddr，所以这里不必再看转发头。
+func clientIP(r *http.Request) string { return ClientIP(r) }
 
 // Chain 按书写顺序从外到内套中间件。
 func Chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler {

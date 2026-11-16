@@ -15,17 +15,20 @@ type ClientContentRepo interface {
 	TopicVods(ctx context.Context, topicID, limit int) ([]mysql.RankRow, error)
 	ClientLives(ctx context.Context, groupID, limit int) ([]mysql.LiveItem, error)
 	ClientMessages(ctx context.Context, accountID int64, limit int) ([]mysql.MessageItem, error)
+	MessageTotals(ctx context.Context, accountID int64) (int, int, error)
+	RankCatalog(ctx context.Context, categoryLimit, perCategory, days int) ([]mysql.RankGroupRow, error)
 	MarkMessageRead(ctx context.Context, accountID int64, messageID int) error
 	LatestVersion(ctx context.Context, platform string) (map[string]any, error)
 
 	CreateAdSession(ctx context.Context, accountID int64, vodID, episodeNo int, slot string, ttl time.Duration) (string, time.Time, error)
 	CompleteAdSession(ctx context.Context, token string, accountID int64) error
-	ListComments(ctx context.Context, vodID, page, limit int) ([]mysql.CommentItem, int, error)
+	ListComments(ctx context.Context, vodID, page, limit int, accountID int64) ([]mysql.CommentItem, int, error)
 	AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error)
 	ListGbook(ctx context.Context, limit int) ([]mysql.CommentItem, error)
 	AddGbook(ctx context.Context, accountID int64, content string) (int64, error)
-	ListDanmaku(ctx context.Context, vodID, episodeNo, limit int) ([]mysql.DanmakuItem, error)
-	AddDanmaku(ctx context.Context, vodID, episodeNo int, accountID int64, content string, at int, color string) error
+	ListDanmaku(ctx context.Context, vodID, episodeNo, limit int, accountID int64) ([]mysql.DanmakuItem, error)
+	AddDanmaku(ctx context.Context, in mysql.DanmakuSend) error
+
 	TrySee(ctx context.Context, vodID int) (int, bool, error)
 	ClientLiveGroups(ctx context.Context) ([]map[string]any, error)
 	UnreadMessages(ctx context.Context, accountID int64) (int, error)
@@ -33,19 +36,39 @@ type ClientContentRepo interface {
 
 // ClientContentService 聚合榜单 / 专题 / 直播 / 消息 / 版本。
 type ClientContentService struct {
-	repo ClientContentRepo
+	repo  ClientContentRepo
+	guard *ContentGuard
 }
 
-// NewClientContentService 构造服务。
-func NewClientContentService(repo ClientContentRepo) *ClientContentService {
-	return &ClientContentService{repo: repo}
+// NewClientContentService 构造服务；guard 为 nil 时不限频（单测用）。
+func NewClientContentService(repo ClientContentRepo, guard *ContentGuard) *ClientContentService {
+	return &ClientContentService{repo: repo, guard: guard}
 }
+
+// rankCatalogCategories 是分类榜最多出几组分类。
+//
+// 客户端榜单页是横向标签条，六组是放得下的上限；组数固定由服务端给，
+// 不接受客户端传（传大了就是一次拉全站影片）。
+const rankCatalogCategories = 6
 
 // Rank 返回榜单；categoryID=0 为全站榜。
 func (s *ClientContentService) Rank(ctx context.Context, categoryID, limit, days int) ([]mysql.RankRow, error) {
 	list, err := s.repo.TopByHits(ctx, categoryID, limit, days)
 	if err != nil {
 		return nil, fmt.Errorf("service: 榜单查询失败: %w", err)
+	}
+	return list, nil
+}
+
+// RankCatalog 返回按分类分组的榜单（vodPhbAll 的 list 部分）。
+//
+// perCategory 是一组里出几部片，days 是时间窗（0 表示不限）。
+func (s *ClientContentService) RankCatalog(
+	ctx context.Context, perCategory, days int,
+) ([]mysql.RankGroupRow, error) {
+	list, err := s.repo.RankCatalog(ctx, rankCatalogCategories, perCategory, days)
+	if err != nil {
+		return nil, fmt.Errorf("service: 分类榜查询失败: %w", err)
 	}
 	return list, nil
 }
@@ -87,6 +110,18 @@ func (s *ClientContentService) Messages(ctx context.Context, accountID int64, li
 		return nil, fmt.Errorf("service: 消息列表失败: %w", err)
 	}
 	return list, nil
+}
+
+// MessageTotals 返回可见消息总数与当前账号未读数。
+//
+// total 是「所有已发布消息」，与本页条数无关——列表分页时它不应该跟着变小；
+// unread 是「当前账号没在 message_read 里留过记录的那些」，铃铛红点直接用它。
+func (s *ClientContentService) MessageTotals(ctx context.Context, accountID int64) (int, int, error) {
+	total, unread, err := s.repo.MessageTotals(ctx, accountID)
+	if err != nil {
+		return 0, 0, fmt.Errorf("service: 消息统计失败: %w", err)
+	}
+	return total, unread, nil
 }
 
 // MarkRead 标记消息已读。
@@ -134,7 +169,12 @@ func (s *ClientContentService) AdComplete(ctx context.Context, token string, acc
 }
 
 // Comments 评论列表。
-func (s *ClientContentService) Comments(ctx context.Context, vodID, page, limit int) ([]mysql.CommentItem, int, error) {
+//
+// accountID 传当前账号（未登录 0）：待审评论只有作者自己看得见，
+// 否则用户发完刷新列表找不到自己那条，只会再发一遍。
+func (s *ClientContentService) Comments(
+	ctx context.Context, vodID, page, limit int, accountID int64,
+) ([]mysql.CommentItem, int, error) {
 	if vodID <= 0 {
 		return nil, 0, ErrWeakInput
 	}
@@ -144,14 +184,20 @@ func (s *ClientContentService) Comments(ctx context.Context, vodID, page, limit 
 	if limit <= 0 || limit > 50 {
 		limit = 20
 	}
-	return s.repo.ListComments(ctx, vodID, page, limit)
+	return s.repo.ListComments(ctx, vodID, page, limit, accountID)
 }
 
-// AddComment 发评论。
+// AddComment 发评论（待审）。
+//
+// 顺序是校验 → 冷却 → 落库：被拒的那次不该占掉用户的 30 秒额度，
+// 但落库失败时额度已经用掉——文案重复提交就会撞冷却，比直接发出两条更可接受。
 func (s *ClientContentService) AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error) {
 	text := trimLen(content, 500)
 	if vodID <= 0 || len([]rune(text)) < 2 {
 		return 0, ErrWeakInput
+	}
+	if err := s.guard.Cool(ctx, scopeCooldownComment, accountID, ip); err != nil {
+		return 0, err
 	}
 	return s.repo.AddComment(ctx, vodID, accountID, text, ip)
 }
@@ -164,35 +210,45 @@ func (s *ClientContentService) Gbook(ctx context.Context, limit int) ([]mysql.Co
 	return s.repo.ListGbook(ctx, limit)
 }
 
-// AddGbook 写留言。
-func (s *ClientContentService) AddGbook(ctx context.Context, accountID int64, content string) (int64, error) {
+// AddGbook 写留言（写入即可见）。
+//
+// ip 只用于冷却的兜底维度：账号为 0 时按 IP 计。
+func (s *ClientContentService) AddGbook(ctx context.Context, accountID int64, content, ip string) (int64, error) {
 	text := trimLen(content, 300)
 	if len([]rune(text)) < 2 {
 		return 0, ErrWeakInput
+	}
+	if err := s.guard.Cool(ctx, scopeCooldownGbook, accountID, ip); err != nil {
+		return 0, err
 	}
 	return s.repo.AddGbook(ctx, accountID, text)
 }
 
 // Danmaku 弹幕列表。
-func (s *ClientContentService) Danmaku(ctx context.Context, vodID, episodeNo, limit int) ([]mysql.DanmakuItem, error) {
+//
+// accountID 语义同 Comments：自己的待审弹幕也要出现，过审后才轮到别人看见。
+func (s *ClientContentService) Danmaku(
+	ctx context.Context, vodID, episodeNo, limit int, accountID int64,
+) ([]mysql.DanmakuItem, error) {
 	if vodID <= 0 {
 		return nil, ErrWeakInput
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	return s.repo.ListDanmaku(ctx, vodID, episodeNo, limit)
+	return s.repo.ListDanmaku(ctx, vodID, episodeNo, limit, accountID)
 }
 
-// AddDanmaku 发弹幕。
-func (s *ClientContentService) AddDanmaku(
-	ctx context.Context, vodID, episodeNo int, accountID int64, content string, at int, color string,
-) error {
-	text := trimLen(content, 80)
-	if vodID <= 0 || len([]rune(text)) < 1 || at < 0 {
+// AddDanmaku 发弹幕（待审）。
+func (s *ClientContentService) AddDanmaku(ctx context.Context, in mysql.DanmakuSend) error {
+	in.Content = trimLen(in.Content, 80)
+	if in.VodID <= 0 || len([]rune(in.Content)) < 1 || in.At < 0 {
 		return ErrWeakInput
 	}
-	return s.repo.AddDanmaku(ctx, vodID, episodeNo, accountID, text, at, color)
+	if err := s.guard.Cool(ctx, scopeCooldownDanmaku, in.AccountID, in.IP); err != nil {
+		return err
+	}
+	return s.repo.AddDanmaku(ctx, in)
 }
 
 // TrySee 返回试看秒数与是否需要解锁。

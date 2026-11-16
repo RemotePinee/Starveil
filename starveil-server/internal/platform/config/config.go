@@ -64,20 +64,43 @@ type Config struct {
 	EpayNotifyURL string
 	EpayReturnURL string
 	EpaySiteName  string
+
+	// UploadMaxBytes 是上传接口的单文件上限（默认 12 MiB）。
+	// 上传路径会绕过 MaxBodyBytes，见 transport.BodyLimit 的 bypass 参数：
+	// http.MaxBytesReader 是嵌套语义，外层的 1 MiB 会先把上传截断。
+	UploadMaxBytes int64
+	// TrustedProxies 是可信反向代理的 CIDR 列表（逗号分隔，可填单 IP）。
+	// 只有直连对端落在列表内时才采信 X-Real-IP / X-Forwarded-For；
+	// 为空表示不信任任何转发头（默认，最安全）。
+	TrustedProxies string
+
+	// GeoIPDBPath 是 ip2region xdb 的路径。文件缺失不阻断启动：
+	// 地区只服务后台统计，注册/登录会把 account.region 写成空串。
+	// 数据文件不入库，用 scripts/fetch-geoip.sh 拉取。
+	GeoIPDBPath string
+
+	// parseErrs 收集环境变量解析失败（例如 READ_TIMEOUT=30 漏了单位）。
+	// 由 Load 填入、Validate 一并报出：解析失败不静默回落默认值，
+	// 否则线上行为与 .env 里写的不是一回事。
+	parseErrs []string
 }
 
 func Load() (Config, error) {
+	var parseErrs []string
 	c := Config{
 		Env:               Env(strings.ToLower(getenv("ENV", string(EnvDev)))),
 		Addr:              getenv("ADDR", ":8080"),
 		DBDSN:             os.Getenv("DB_DSN"),
 		RedisAddr:         os.Getenv("REDIS_ADDR"),
-		ReadHeaderTimeout: getdur("READ_HEADER_TIMEOUT", 5*time.Second),
-		ReadTimeout:       getdur("READ_TIMEOUT", 15*time.Second),
-		WriteTimeout:      getdur("WRITE_TIMEOUT", 20*time.Second),
-		IdleTimeout:       getdur("IDLE_TIMEOUT", 60*time.Second),
-		RequestTimeout:    getdur("REQUEST_TIMEOUT", 15*time.Second),
-		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20),
+		ReadHeaderTimeout: getdur("READ_HEADER_TIMEOUT", 5*time.Second, &parseErrs),
+		ReadTimeout:       getdur("READ_TIMEOUT", 15*time.Second, &parseErrs),
+		WriteTimeout:      getdur("WRITE_TIMEOUT", 20*time.Second, &parseErrs),
+		IdleTimeout:       getdur("IDLE_TIMEOUT", 60*time.Second, &parseErrs),
+		RequestTimeout:    getdur("REQUEST_TIMEOUT", 15*time.Second, &parseErrs),
+		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20, &parseErrs),
+		UploadMaxBytes:    getint("UPLOAD_MAX_BYTES", 12<<20, &parseErrs),
+		TrustedProxies:    getenv("TRUSTED_PROXIES", ""),
+		GeoIPDBPath:       getenv("GEOIP_XDB", "data/ip2region.xdb"),
 		LogLevel:          getenv("LOG_LEVEL", "info"),
 		AdminPassword:     getenv("ADMIN_PASSWORD", ""),
 		AdminUsername:     getenv("ADMIN_USERNAME", "admin"),
@@ -88,6 +111,7 @@ func Load() (Config, error) {
 		EpayReturnURL:     getenv("EPAY_RETURN_URL", ""),
 		EpaySiteName:      getenv("EPAY_SITENAME", "Starveil"),
 	}
+	c.parseErrs = parseErrs
 	if err := c.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -105,7 +129,9 @@ func (c Config) Validate() error {
 		c.checkLogLevel(),
 		c.checkAdminPassword(),
 	}
-	problems := make([]string, 0, len(checks))
+	problems := make([]string, 0, len(checks)+len(c.parseErrs))
+	// 解析错误排在最前：它们是"环境变量本身就写错了"，比边界校验更贴近根因。
+	problems = append(problems, c.parseErrs...)
 	for _, p := range checks {
 		if p != "" {
 			problems = append(problems, p)
@@ -187,25 +213,30 @@ func getenv(key, fallback string) string {
 	return fallback
 }
 
-func getdur(key string, fallback time.Duration) time.Duration {
+// getdur 解析时长。解析失败不静默回落到 fallback，而是记进 problems 由 Validate 报出：
+// `READ_TIMEOUT=30` 漏了单位时，静默使用默认值会让线上超时行为和 .env 里写的完全不符。
+func getdur(key string, fallback time.Duration, problems *[]string) time.Duration {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" {
 		return fallback
 	}
 	d, err := time.ParseDuration(raw)
 	if err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s 不是合法时长: %q（要带单位，如 30s / 1m）", key, raw))
 		return fallback
 	}
 	return d
 }
 
-func getint(key string, fallback int64) int64 {
+// getint 解析整数，失败同样进 problems，不静默改用 fallback。
+func getint(key string, fallback int64, problems *[]string) int64 {
 	raw := strings.TrimSpace(os.Getenv(key))
 	if raw == "" {
 		return fallback
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
+		*problems = append(*problems, fmt.Sprintf("%s 不是合法整数: %q", key, raw))
 		return fallback
 	}
 	return n

@@ -22,45 +22,33 @@ type CollectSourceRow struct {
 }
 
 // ListCollectSources 返回全部采集源。
-//
-//nolint:dupl // 与其它列表 scan 同形，抽泛型会让列映射更难核对
 func (r *AdminOpsRepo) ListCollectSources(ctx context.Context) ([]CollectSourceRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, name, api_url, api_type, api_mid, cjflag, sort, status
-FROM collect_source ORDER BY sort, id`)
-	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询采集源失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
+	const q = `SELECT id, name, api_url, api_type, api_mid, cjflag, sort, status
+FROM collect_source ORDER BY sort, id`
+	return queryRows(ctx, r.db.db, q, "采集源", scanCollectSource)
+}
 
-	out := make([]CollectSourceRow, 0, 8)
-	for rows.Next() {
-		var s CollectSourceRow
-		if err := rows.Scan(&s.ID, &s.Name, &s.APIURL, &s.APIType, &s.APIMid, &s.Cjflag, &s.Sort, &s.Status); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描采集源失败: %w", err)
-		}
-		out = append(out, s)
+// scanCollectSource 把一行 collect_source 映射成 CollectSourceRow。
+func scanCollectSource(rows *sql.Rows) (CollectSourceRow, error) {
+	var s CollectSourceRow
+	if err := rows.Scan(&s.ID, &s.Name, &s.APIURL, &s.APIType, &s.APIMid,
+		&s.Cjflag, &s.Sort, &s.Status); err != nil {
+		return CollectSourceRow{}, fmt.Errorf("mysql: 扫描采集源失败: %w", err)
 	}
-	return out, rows.Err()
+	return s, nil
 }
 
 // SaveCollectSource 新增或更新采集源。
 func (r *AdminOpsRepo) SaveCollectSource(ctx context.Context, s CollectSourceRow) (int, error) {
-	if s.ID == 0 {
-		res, err := r.db.db.ExecContext(ctx, `INSERT INTO collect_source
+	return upsertRow(ctx, r.db.db, s.ID, upsertSpec{
+		noun: "采集源",
+		insertSQL: `INSERT INTO collect_source
  (name, api_url, api_type, api_mid, cjflag, sort, status) VALUES (?,?,?,?,?,?,?)`,
-			s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status)
-		if err != nil {
-			return 0, fmt.Errorf("mysql: 新增采集源失败: %w", err)
-		}
-		id, _ := res.LastInsertId()
-		return int(id), nil
-	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE collect_source SET name=?, api_url=?,
+		insertArgs: []any{s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status},
+		updateSQL: `UPDATE collect_source SET name=?, api_url=?,
  api_type=?, api_mid=?, cjflag=?, sort=?, status=? WHERE id=?`,
-		s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status, s.ID); err != nil {
-		return 0, fmt.Errorf("mysql: 更新采集源失败: %w", err)
-	}
-	return s.ID, nil
+		updateArgs: []any{s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status, s.ID},
+	})
 }
 
 // DeleteCollectSource 删除采集源。
@@ -134,16 +122,15 @@ FROM collect_job ORDER BY id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询采集任务失败: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
+	return scanRows(rows, scanCollectJob)
+}
 
-	out := make([]CollectJobRow, 0, limit)
-	for rows.Next() {
-		var j CollectJobRow
-		if err := rows.Scan(&j.ID, &j.SourceID, &j.SourceURL, &j.Pages, &j.Imported, &j.Attempts,
-			&j.Status, &j.Error, &j.StartedAt, &j.FinishedAt); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描采集任务失败: %w", err)
-		}
-		out = append(out, j)
+// scanCollectJob 把一行 collect_job 映射成 CollectJobRow。
+func scanCollectJob(rows *sql.Rows) (CollectJobRow, error) {
+	var j CollectJobRow
+	if err := rows.Scan(&j.ID, &j.SourceID, &j.SourceURL, &j.Pages, &j.Imported, &j.Attempts,
+		&j.Status, &j.Error, &j.StartedAt, &j.FinishedAt); err != nil {
+		return CollectJobRow{}, fmt.Errorf("mysql: 扫描采集任务失败: %w", err)
 	}
-	return out, rows.Err()
+	return j, nil
 }

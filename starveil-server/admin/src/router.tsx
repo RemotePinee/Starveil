@@ -159,7 +159,15 @@ const routeTree = rootRoute.addChildren([
   sourcesRoute,
 ]);
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent' });
+export const router = createRouter({
+  routeTree,
+  // 与 vite.config.ts 的 base:'/admin/' 是同一件事的两端：
+  // vite 让产物资源路径带 /admin/ 前缀，router 负责按 /admin 剥掉前缀再匹配路由表。
+  // 只改一边的表现是：外壳与顶栏正常渲染，内容区却是 Not Found——因为路由表里
+  // 根本没有 /admin 这条路径，浏览器地址永远不会命中 '/'。
+  basepath: '/admin',
+  defaultPreload: 'intent',
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { BindPanel } from './BindPanel';
 
@@ -54,7 +55,7 @@ export function CollectPage() {
       setAuthed(true);
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -80,7 +81,7 @@ export function CollectPage() {
       setNotice('已入队，worker 会在后台处理');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '入队失败');
+      setError(errorText(err, '入队失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -181,7 +182,7 @@ export function CollectPage() {
         </div>
         <div className="pane-body">
           <div className="flex flex-col gap-3 p-4">
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="collect-source">
               <span className="text-xs text-fg3">选择采集源</span>
               <Select
                 value={sourceID}
@@ -191,23 +192,23 @@ export function CollectPage() {
                   ...sources.map((s) => ({ value: String(s.id), label: `${s.name}（${s.api_url}）` })),
                 ]}
                 onChange={setSourceID}
-                ariaLabel="采集源"
+                ariaLabel="采集源" id="collect-source"
               />
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="collect-source-url">
               <span className="text-xs text-fg3">采集源地址</span>
               <input
-                className="ctl"
+                className="ctl" id="collect-source-url"
                 placeholder="https://example.com"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
               />
               <span className="text-xs text-fg3">填写 macCMS 兼容站点根地址，不带 /api.php</span>
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="collect-pages">
               <span className="text-xs text-fg3">抓取页数</span>
               <input
-                className="ctl"
+                className="ctl" id="collect-pages"
                 inputMode="numeric"
                 value={pages}
                 onChange={(e) => setPages(e.target.value)}

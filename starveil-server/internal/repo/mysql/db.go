@@ -9,10 +9,11 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql" // 注册 mysql 驱动
+	drivermysql "github.com/go-sql-driver/mysql" // 注册驱动 + 识别唯一键冲突
 )
 
 // 连接池参数：按单机 + 采集 worker 共存估算，生产可按压测调。
@@ -62,4 +63,13 @@ func (d *DB) Ping(ctx context.Context) error {
 		return fmt.Errorf("mysql: 未初始化")
 	}
 	return d.db.PingContext(ctx)
+}
+
+// isDuplicateKey 判断 MySQL 唯一键冲突（错误码 1062）。
+//
+// 幂等判定要交给数据库：并发下 SELECT 判重读不到别的事务刚写入的行，
+// 只有唯一键能保证"只有一个请求成功"。
+func isDuplicateKey(err error) bool {
+	var me *drivermysql.MySQLError
+	return errors.As(err, &me) && me.Number == 1062
 }

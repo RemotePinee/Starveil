@@ -2,61 +2,92 @@
 
 Starveil 独立后端（Go）。**不依赖 macCMS**：内容、分类、用户、积分、采集、运营后台全部自持。
 
-规划与规则见：
-- `docs/api-endpoints.md`（仓库根）——客户端 61 个接口的完整契约
+规划与规则：
+- `docs/api-endpoints.md`（仓库根）——客户端接口契约
 - `docs/server-plan.md`（仓库根）——依赖审计、采集协议、技术栈、分期计划
+- `docs/deploy.md`（本目录）——部署、CI、备份与恢复
+- `docs/go-live.md`（本目录）——上线检查单
 
 ## 目录
 
 ```
-api/                 OpenAPI 契约与生成物（M0 产出）
-cmd/api/             HTTP 入口（只做装配）
-cmd/worker/          采集与定时任务（M3）
+cmd/api/                HTTP 入口：装配 config/logger/DB → 校验 schema → 起服务 → 优雅退出
+cmd/migrate/            迁移器：把 migrations/ 里未应用的脚本跑完，幂等
 internal/
-  domain/            纯逻辑：取不到数据库、HTTP、时间（时间从 clock 注入）
-  repo/              sqlc 生成 + 手写 SQL（SQL 只出现在 .sql）
-  service/           编排与事务边界
-  transport/         响应壳、中间件、v1.<domain>/<action> 分发
-  platform/          config / log / 后续 cache、storage、sms、pay
-migrations/          goose，只前向
-tools/gate/          闸门实现（本地与 CI 同一命令）
+  collect/              采集任务：Redis 队列 + 消费 worker + 规范化入库
+  domain/               纯逻辑：apierr 错误码、account/home/payment/vod 规则
+  platform/             config（环境变量+校验）、log、migrate（前向迁移+校验和）、
+                        admin（后台鉴权）、cron（cron 表达式）、redisx
+  repo/mysql/           MySQL 访问层：连接池 + 各领域查询实现
+  schedule/             定时任务调度器（跑在 API 进程里，只支持单实例）
+  service/              编排与事务边界
+  transport/            响应壳、中间件、v1.<domain>/<action> 分发、后台路由
+migrations/             前向迁移，文件名即版本号（0001_*.sql 起，只增不改）
+admin/                  运营后台（React + Vite + Tailwind）：src/ 源码，dist/ 构建产物
+deploy/                 systemd unit 与 nginx 站点配置示例
+scripts/deploy.sh       一键部署：构建 → 同步 → 迁移 → 重启 → 自检
+tools/gate/             闸门实现（本地与 CI 同一命令）
+tools/smoke/            端到端冒烟（默认只读，覆盖探针与账号链路）
+tools/import/           老站数据导入
+data/uploads/           用户上传（运行时目录，不入库）
 ```
 
 ## 闸门
 
 ```bash
 go run ./tools/gate     # 格式 + 文件规模 + vet + 单测
-golangci-lint run ./... # 静态检查（CI 也跑）
+golangci-lint run ./... # 静态检查（CI 也跑，版本锁在 workflow 的 v2.14.0）
 go test -race ./...     # 竞态（Linux/CI，Windows 本地缺 cgo）
 ```
 
 约束与客户端 `AGENTS.md` 同构：单文件 450 行硬上限、函数 40 行、参数 5、圈复杂度 10、嵌套 3；
-禁片段（硬编码密钥、明文 http、`InsecureSkipVerify`、裸 `fmt.Print*`、请求路径 `panic(`）在 review 与后续 `tools/gate` 里逐步补齐。
+禁片段（硬编码密钥、明文 http、`InsecureSkipVerify`、裸 `fmt.Print*`、请求路径 `panic(`）。
 
-## 当前状态（M0）
+CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflows/ci.yml`（Gitea），
+路径过滤 `starveil-server/**`，job 为 `gate` / `race` / `lint` / `admin`。
 
-已完成：
-- 配置加载与校验（prod 缺 `DB_DSN` 拒绝启动，超时与体积上限有边界）
-- 结构化日志（唯一出口，压 host 脱敏工具函数）
-- 响应壳 `{code,msg,data}` 与错误码表（码值是契约，只增不改）
-- `v1.<domain>/<action>` 分发：未注册 action 回 `9001` + HTTP 404
-- 中间件：请求 id、访问日志（只记 path，不记 query）、panic 兜底、安全响应头、体积上限、请求超时
-- 健康检查 `/livez`、`/readyz`
-- 闸门与 CI
+## 当前状态
 
-未开始：MySQL/sqlc、鉴权与 cookie 兼容、业务 handler、采集 worker、后台。
+| 面 | 现状 |
+|---|---|
+| 客户端接口 | 85 个 action（`v1.<domain>/<action>`，前缀 `/icciu_api.php/`），未注册 action 回 `9001` + HTTP 404 |
+| 弹幕接口 | 苹果CMS 兼容路径 `/api.php/danmaku/get_list`、`/api.php/danmaku/send`（成功码 `code==1`） |
+| 后台接口 | 70 个 action（`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置 |
+| 后台前端 | `admin/`：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
+| 数据库 | MySQL，`migrations/` 里 20+ 个前向迁移（编号连续，校验和防改历史） |
+| 采集 | Redis 队列 + 消费 worker + 定时任务调度器（调度器单实例，见下） |
+| 鉴权 | 后台会话 cookie（HttpOnly + CSRF 双提交）；客户端账号会话与设备登录 |
+| 支付 | 易支付：验签 → 金额比对 → 主动查单 → 幂等发权益，回调写 `payment_log` |
+| 健康检查 | `/livez`（进程存活）、`/readyz`（DB 可 ping + schema 版本一致，不满足 503） |
+
+已知边界（不是待办，是设计取舍）：
+
+- **只支持单实例部署**：定时任务调度器随 API 进程启动，没有 leader election，起第二个实例会重复执行任务；
+- `/readyz` 不检查 Redis：采集队列不可用只影响采集页，不该摘掉整站流量。
 
 ## 本地运行
 
 ```bash
 ENV=dev ADDR=:8080 go run ./cmd/api
 curl -i http://127.0.0.1:8080/livez
-curl -i http://127.0.0.1:8080/icciu_api.php/v1.main/startup   # 未注册 → 9001
+curl -i http://127.0.0.1:8080/icciu_api.php/v1.main/startup
+
+# 需要真实数据时：先建库并迁移，再带 DB_DSN 启动
+DB_DSN="user:pass@tcp(127.0.0.1:3306)/starveil?parseTime=true&charset=utf8mb4" go run ./cmd/migrate
+DB_DSN="..." ADMIN_PASSWORD='<至少 8 位>' go run ./cmd/api
 ```
+
+后台开发：`cd admin && npm ci && npm run dev`（开发地址是 `http://localhost:5173/admin/`，
+`/icciu_api.php`、`/admin/api` 由 vite 代理到 `127.0.0.1:8080`）。
+
+## 部署
+
+见 `docs/deploy.md`。配置模板是 `.env.example`（复制成 `.env` 后 `chmod 600`），
+一键部署脚本是 `scripts/deploy.sh`，systemd 与 nginx 示例在 `deploy/`。
 
 ## 安全基线
 
-- 密钥只从环境变量读取，仓库里不出现口令与 token。
+- 密钥只从环境变量读取，仓库里不出现口令与 token（`.env` 已被忽略）。
 - 日志不记 query（`findpass` 是 GET 带密码，`user_pwd` 会随 query 落盘）。
 - 客户端地址只打 host（同客户端 `PlayerLog.hostOf` 规则）。
 - 响应统一 `Cache-Control: no-store`，避免登录态/订单被中间层缓存。

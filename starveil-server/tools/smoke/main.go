@@ -8,6 +8,10 @@
 //
 //	BASE=http://127.0.0.1:8080 ADMIN_PASSWORD=... go run ./tools/smoke
 //	BASE=... ADMIN_PASSWORD=... SMOKE_SKIP_WRITE=1 go run ./tools/smoke   # 只读校验
+//
+// 只读是默认姿势（deploy.sh 会强制打开）：除了后台登录，不产生任何写入。
+// 账号链路改吃 SMOKE_USER / SMOKE_PASSWORD 指定的**已有**账号——工具不再自己注册，
+// 早先每跑一次就留一个 smoke_xxxxxx 账号、且没有删除接口，生产库只会越积越脏。
 package main
 
 import (
@@ -43,9 +47,11 @@ func main() {
 	jar, _ := cookiejar.New(nil)
 	c := &client{base: strings.TrimRight(base, "/"), http: &http.Client{Jar: jar, Timeout: 15 * time.Second}}
 
+	c.probeSmoke()
 	c.publicSmoke()
+	c.cmsSmoke()
 	if pw := env("ADMIN_PASSWORD", ""); pw != "" {
-		c.adminSmoke(pw)
+		c.adminSmoke(env("ADMIN_USERNAME", "admin"), pw)
 	}
 	c.accountSmoke()
 
@@ -68,9 +74,57 @@ func (c *client) publicSmoke() {
 	c.expectGET("公共", "v1.main/version?platform=android", []string{"platform"})
 }
 
+// probeSmoke 校验两个探针：/livez 只证明进程活着，/readyz 还要求 DB 可 ping 且 schema 一致。
+// 它们不在 /icciu_api.php/ 前缀下，所以用 rawGET 直连。
+func (c *client) probeSmoke() {
+	status, body := c.rawGET("/livez")
+	if status != http.StatusOK || strings.TrimSpace(body) != "ok" {
+		c.fail("/livez", fmt.Sprintf("HTTP %d %s", status, truncate(body, 120)))
+	} else {
+		ok("/livez", "")
+	}
+
+	status, body = c.rawGET("/readyz")
+	if status != http.StatusOK {
+		c.fail("/readyz", fmt.Sprintf("HTTP %d %s（依赖未就绪或 schema 落后，见服务端日志）",
+			status, truncate(body, 160)))
+		return
+	}
+	var env envelope
+	if err := json.Unmarshal([]byte(body), &env); err != nil || env.Code != http.StatusOK {
+		c.fail("/readyz", "响应壳异常: "+truncate(body, 160))
+		return
+	}
+	ok("/readyz", "")
+}
+
+// cmsSmoke 校验苹果CMS 兼容的弹幕接口：前缀是 /api.php/，成功码是 code==1（不是 200）。
+func (c *client) cmsSmoke() {
+	status, body := c.rawGET("/api.php/danmaku/get_list?vod_id=0&nid=0&limit=1")
+	if status != http.StatusOK {
+		c.fail("弹幕 /api.php/", fmt.Sprintf("HTTP %d %s", status, body))
+		return
+	}
+	var resp struct {
+		Code int             `json:"code"`
+		Msg  string          `json:"msg"`
+		Info json.RawMessage `json:"info"`
+	}
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		c.fail("弹幕 /api.php/", "响应不是合法 JSON: "+truncate(body, 120))
+		return
+	}
+	if resp.Code != 1 || len(resp.Info) == 0 {
+		c.fail("弹幕 /api.php/", fmt.Sprintf("code=%d msg=%s", resp.Code, resp.Msg))
+		return
+	}
+	ok("弹幕 /api.php/", "")
+}
+
 // adminSmoke 校验后台登录、总览与关键列表。
-func (c *client) adminSmoke(password string) {
-	status, body := c.do(http.MethodPost, "admin/api/login", map[string]string{"password": password}, false)
+func (c *client) adminSmoke(username, password string) {
+	status, body := c.do(http.MethodPost, "admin/api/login",
+		map[string]string{"username": username, "password": password}, false)
 	if status != http.StatusOK {
 		c.fail("后台登录", fmt.Sprintf("HTTP %d %s", status, body))
 		return
@@ -97,18 +151,23 @@ func (c *client) adminSmoke(password string) {
 	c.expectAdminGET("采集历史", "admin/api/collect/jobs", []string{"list"})
 }
 
-// accountSmoke 走一遍注册/登录/详情（只读模式跳过）。
+// accountSmoke 用已有测试账号走登录与个人页（不新建账号，生产也能安全跑）。
 func (c *client) accountSmoke() {
 	if env("SMOKE_SKIP_WRITE", "") == "1" {
+		fmt.Println("- 账号链路：跳过（SMOKE_SKIP_WRITE=1）")
 		return
 	}
-	name := fmt.Sprintf("smoke_%d", time.Now().Unix()%1000000)
-	status, body := c.form("v1.auth/register", url.Values{"user_name": {name}, "user_pwd": {"pass1234"}})
+	name, password := env("SMOKE_USER", ""), env("SMOKE_PASSWORD", "")
+	if name == "" || password == "" {
+		fmt.Println("- 账号链路：跳过（没给 SMOKE_USER / SMOKE_PASSWORD，不新建账号）")
+		return
+	}
+	status, body := c.form("v1.auth/login", url.Values{"user_name": {name}, "user_pwd": {password}})
 	if status != http.StatusOK {
-		c.fail("注册", fmt.Sprintf("HTTP %d %s", status, body))
+		c.fail("登录", fmt.Sprintf("HTTP %d %s", status, body))
 		return
 	}
-	ok("注册", name)
+	ok("登录", name)
 	c.expectGET("账号详情", "v1.user/detail", []string{"user_id", "user_name"})
 	c.expectGET("任务中心", "v1.user/task", []string{"list"})
 	c.expectGET("收藏", "v1.user/favs", []string{"list"})
@@ -190,6 +249,21 @@ func (c *client) form(path string, values url.Values) (int, string) {
 		return 0, err.Error()
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, string(b)
+}
+
+// rawGET 直连不带 /icciu_api.php/ 前缀的路径（探针、/api.php/ 弹幕）。
+func (c *client) rawGET(path string) (int, string) {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return 0, err.Error()
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return 0, err.Error()

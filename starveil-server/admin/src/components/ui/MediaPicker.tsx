@@ -10,6 +10,17 @@ import { api } from '@/lib/api';
 
 type Uploaded = { url: string; size: number; time: string };
 
+/** 单张图上限：与后端 UPLOAD_MAX_BYTES 的缺省值一致（12MB）。 */
+const MAX_BYTES = 12 * 1024 * 1024;
+/** 压缩后的最长边：客户端的卡片/海报宽度都在 320 逻辑像素内，1600 已经够 3x。 */
+const MAX_EDGE = 1600;
+/** 原始像素上限：再大就是误传（截图拼接/PSD 导出），浏览器也解不动。 */
+const MAX_PIXELS = 10000;
+const ACCEPT = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+/** 弹层里可被 Tab 命中的元素；隐藏的 file input 由 offsetParent 过滤掉。 */
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function MediaPicker({
   open,
   onClose,
@@ -23,12 +34,22 @@ export function MediaPicker({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  /*
+   * onClose 是父组件里的内联箭头函数，每次渲染都换身份。放进 ref，
+   * 下面的焦点 effect 才能只依赖 open：否则父组件一重渲染就重跑 effect，
+   * 焦点会被反复搬回第一个按钮。
+   */
+  const closeRef = useRef(onClose);
+  useEffect(() => {
+    closeRef.current = onClose;
+  });
 
   const reload = () => {
     void api
       .get<{ list: Uploaded[] }>('uploads')
       .then((res) => setList(res.list ?? []))
-      .catch(() => setError('读取图库失败'));
+      .catch(() => setError('读取图库失败，请稍后重试'));
   };
 
   useEffect(() => {
@@ -37,12 +58,63 @@ export function MediaPicker({
     reload();
   }, [open]);
 
+  // 弹层的键盘约定：Esc 关闭、Tab 在层内循环、开合时搬焦点
+  useEffect(() => {
+    if (!open) return;
+    // 记住是谁打开的：关闭后焦点要还回去，否则键盘用户被丢回页面顶部
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const items = () => {
+      const found = dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [];
+      // 隐藏的 file input、禁用按钮不算可聚焦
+      return [...found].filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
+    };
+
+    items()[0]?.focus();
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = items();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      if (!dialog.current?.contains(document.activeElement)) {
+        // 焦点还在层外时先拉回第一个
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      opener?.focus();
+    };
+  }, [open]);
+
   async function upload(file: File) {
+    // 上传中再点一次不排队：否则同一张图会传两遍
+    if (busy) return;
+    const invalid = validate(file);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
       const body = new FormData();
-      body.append('file', file);
+      body.append('file', await prepare(file));
       const resp = await fetch('/admin/api/upload', {
         method: 'POST',
         body,
@@ -50,12 +122,12 @@ export function MediaPicker({
         // CSRF 双提交：cookie 里的 token 原样回给服务端
         headers: { 'X-CSRF-Token': readCookie('sf_csrf') ?? '' },
       });
-      const env = await resp.json();
-      if (env.code !== 200) throw new Error(env.msg || '上传失败');
-      onPick(env.data.url as string);
+      const env = (await resp.json()) as { code: number; msg: string; data?: { url?: string } };
+      if (env.code !== 200 || !env.data?.url) throw new Error(env.msg || '上传失败');
+      onPick(env.data.url);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '上传失败');
+      setError(err instanceof Error && err.message ? err.message : '上传失败，请重试');
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -65,8 +137,14 @@ export function MediaPicker({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6" role="dialog" aria-modal>
-      <div className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-tile bg-tile shadow-pop">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6">
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择图片"
+        className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-tile bg-tile shadow-pop"
+      >
         <div className="pane-head">
           <h3 className="text-sm font-bold text-fg">选择图片</h3>
           <span className="ml-2 font-mono text-kicker text-fg3">{list.length}</span>
@@ -120,7 +198,7 @@ export function MediaPicker({
         <input
           ref={fileRef}
           type="file"
-          accept="image/jpeg,image/png,image/gif"
+          accept={ACCEPT.join(',')}
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -130,6 +208,56 @@ export function MediaPicker({
       </div>
     </div>
   );
+}
+
+/** validate 返回错误文案；没问题返回空串。 */
+function validate(file: File): string {
+  if (!ACCEPT.includes(file.type)) return '只支持 JPG / PNG / GIF / WebP';
+  if (file.size > MAX_BYTES) return `图片不能超过 ${Math.round(MAX_BYTES / 1024 / 1024)}MB`;
+  return '';
+}
+
+/**
+ * prepare 把图片压到最长边 1600 再上传。
+ *
+ * 运营常直接从手机截图或设计稿丢原图（4000px、8MB），
+ * 后台列表只是缩略图，原图直传既慢又占空间。GIF 跳过压缩：canvas 会丢帧。
+ */
+async function prepare(file: File): Promise<File> {
+  if (file.type === 'image/gif') return file;
+
+  const bitmap = await createImageBitmap(file);
+  if (bitmap.width < 32 || bitmap.height < 32) {
+    bitmap.close();
+    throw new Error('图片太小（至少 32×32）');
+  }
+  if (Math.max(bitmap.width, bitmap.height) > MAX_PIXELS) {
+    bitmap.close();
+    throw new Error('图片像素过大（最长边不能超过 10000）');
+  }
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+  if (scale >= 1 && file.size <= 2 * 1024 * 1024) {
+    bitmap.close();
+    return file;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    bitmap.close();
+    return file;
+  }
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+
+  const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.85));
+  if (!blob || blob.size >= file.size) return file;
+
+  const name = file.name.replace(/\.[^.]+$/, type === 'image/png' ? '.png' : '.jpg');
+  return new File([blob], name, { type });
 }
 
 function readCookie(name: string): string | null {

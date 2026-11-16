@@ -128,7 +128,11 @@ func TestTypesReturnsList(t *testing.T) {
 
 	env := decode(t, rec)
 	data, _ := json.Marshal(env.Data)
-	want := `{"list":[{"type_id":3,"type_name":"短剧"},{"type_id":4,"type_name":"电影"}]}`
+	// 客户端 VodTypeDto 需要 type_pid（父子层级）与 extend（地区/年份/题材筛选维度）。
+	// 补齐后即使 extend 为空也要显式出 null：客户端用可空类型接，缺键与 null 等价，
+	// 但少出 type_pid 会让层级关系退化成全部平级。
+	want := `{"list":[{"extend":null,"type_id":3,"type_name":"短剧","type_pid":0},` +
+		`{"extend":null,"type_id":4,"type_name":"电影","type_pid":3}]}`
 	if string(data) != want {
 		t.Fatalf("分类响应不符:\n got=%s\nwant=%s", data, want)
 	}

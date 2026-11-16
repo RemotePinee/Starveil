@@ -76,28 +76,37 @@ func (s *AdminAuthStore) RevokeSession(ctx context.Context, tokenHash string) er
 }
 
 // RecordAttempt 记录一次登录尝试。
-func (s *AdminAuthStore) RecordAttempt(ctx context.Context, ip string, succeeded bool, at time.Time) error {
+//
+// subject 是计数维度键（ip:x / user:y）；ip 列单独留存原始地址用于取证——
+// 反代部署下 subject 可能来自转发头，而 ip 是直连地址，两者要能对上。
+func (s *AdminAuthStore) RecordAttempt(
+	ctx context.Context, subject, ip string, succeeded bool, at time.Time,
+) error {
 	_, err := s.db.db.ExecContext(ctx,
-		"INSERT INTO admin_login_attempt (ip, succeeded, created_at) VALUES (INET6_ATON(?), ?, ?)",
-		ip, succeeded, at)
+		"INSERT INTO admin_login_attempt (subject, ip, succeeded, created_at) VALUES (?, INET6_ATON(?), ?, ?)",
+		subject, ip, succeeded, at)
 	if err != nil {
 		return fmt.Errorf("mysql: 记录登录尝试失败: %w", err)
 	}
 	return nil
 }
 
-// CountFailures 统计窗口内某 IP 的失败次数。
-func (s *AdminAuthStore) CountFailures(ctx context.Context, ip string, since time.Time) (int, error) {
+// CountFailures 统计窗口内某个维度的失败次数。
+func (s *AdminAuthStore) CountFailures(ctx context.Context, subject string, since time.Time) (int, error) {
 	var n int
 	err := s.db.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_login_attempt
- WHERE ip = INET6_ATON(?) AND succeeded = 0 AND created_at >= ?`, ip, since).Scan(&n)
+ WHERE subject = ? AND succeeded = 0 AND created_at >= ?`, subject, since).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 统计登录失败失败: %w", err)
 	}
 	return n, nil
 }
 
-// CleanupExpired 清理过期会话与旧尝试记录（由定时任务调用）。
+// CleanupExpired 清理过期会话与旧计数记录（由定时任务调用）。
+//
+// 客户端频控表 auth_attempt 也在这里清：它是追加型的，不清会一直长。
+// 保留 48 小时——必须大于最长窗口（全站短信日配额 24 小时），
+// 清早了会让配额提前重置。
 func (s *AdminAuthStore) CleanupExpired(ctx context.Context, now time.Time) error {
 	if _, err := s.db.db.ExecContext(ctx, "DELETE FROM admin_session WHERE expires_at < ?", now); err != nil {
 		return fmt.Errorf("mysql: 清理过期会话失败: %w", err)
@@ -106,17 +115,21 @@ func (s *AdminAuthStore) CleanupExpired(ctx context.Context, now time.Time) erro
 		"DELETE FROM admin_login_attempt WHERE created_at < ?", now.Add(-7*24*time.Hour)); err != nil {
 		return fmt.Errorf("mysql: 清理登录尝试失败: %w", err)
 	}
+	if _, err := s.db.db.ExecContext(ctx,
+		"DELETE FROM auth_attempt WHERE created_at < ?", now.Add(-48*time.Hour)); err != nil {
+		return fmt.Errorf("mysql: 清理客户端频控记录失败: %w", err)
+	}
 	return nil
 }
 
 // 编译期断言：满足鉴权层所需契约。
 var _ admin.Store = (*AdminAuthStore)(nil)
 
-// Audit 写入一条后台操作审计。
-func (s *AdminAuthStore) Audit(ctx context.Context, action, target, result, ip, userAgent string) error {
+// Audit 写入一条后台操作审计（含操作人 id）。
+func (s *AdminAuthStore) Audit(ctx context.Context, entry admin.AuditEntry) error {
 	_, err := s.db.db.ExecContext(ctx, `INSERT INTO admin_audit
- (action, target, result, ip, user_agent) VALUES (?, ?, ?, INET6_ATON(?), ?)`,
-		action, target, result, ip, userAgent)
+ (admin_id, action, target, result, ip, user_agent) VALUES (?, ?, ?, ?, INET6_ATON(?), ?)`,
+		entry.AdminID, entry.Action, entry.Target, entry.Result, entry.IP, entry.UserAgent)
 	if err != nil {
 		return fmt.Errorf("mysql: 写审计失败: %w", err)
 	}

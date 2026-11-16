@@ -3,7 +3,8 @@ import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { copyText } from '@/lib/clipboard';
 
@@ -64,7 +65,7 @@ export function CardsPage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -110,7 +111,7 @@ export function CardsPage() {
       setNotice(`已生成 ${n} 张${kind === 'vip' ? '会员天数卡' : '金币卡'}`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '生成失败');
+      setError(errorText(err, '生成失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -129,7 +130,7 @@ export function CardsPage() {
       setNotice(`已作废 ${card.card_no}`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '作废失败');
+      setError(errorText(err, '作废失败，请重试'));
     }
   }
 
@@ -245,22 +246,22 @@ export function CardsPage() {
           </div>
           <div className="pane-body">
             <div className="flex flex-col gap-3 p-4">
-              <label className="flex flex-col gap-1.5">
+              <label className="flex flex-col gap-1.5" htmlFor="cards-count">
                 <span className="text-xs text-fg3">数量</span>
                 <input
-                  className="ctl"
+                  className="ctl" id="cards-count"
                   inputMode="numeric"
                   value={count}
                   onChange={(e) => setCount(e.target.value)}
                 />
               </label>
-              <label className="flex flex-col gap-1.5">
+              <label className="flex flex-col gap-1.5" htmlFor="cards-kind">
                 <span className="text-xs text-fg3">类型</span>
                 <Select
                   value={kind}
                   options={KINDS}
                   onChange={setKind}
-                  ariaLabel="卡密类型"
+                  ariaLabel="卡密类型" id="cards-kind"
                 />
               </label>
               <label className="flex flex-col gap-1.5">

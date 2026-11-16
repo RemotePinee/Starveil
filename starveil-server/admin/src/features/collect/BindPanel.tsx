@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type Source = { id: number; name: string; api_url: string; cjflag?: string };
@@ -42,7 +43,7 @@ export function BindPanel() {
       setCats(c.list ?? []);
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -78,7 +79,7 @@ export function BindPanel() {
       setRemote(res.list ?? []);
       setNotice(`拉到 ${res.list?.length ?? 0} 个源站分类`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '拉取源站分类失败');
+      setError(errorText(err, '拉取源站分类失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -112,7 +113,7 @@ export function BindPanel() {
       setBinds({});
       setNotice(`已清空 ${res.deleted} 条绑定`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '清空失败');
+      setError(errorText(err, '清空失败，请重试'));
     } finally {
       setBusy(false);
       setConfirmClear(false);

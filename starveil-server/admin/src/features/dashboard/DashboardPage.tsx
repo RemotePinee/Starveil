@@ -1,7 +1,20 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { BigNumber, Kicker, Tile } from '@/components/bento/Tile';
+import { InboundBars } from '@/components/charts/InboundBars';
+import { GlobeRegions, type RegionSlice } from '@/components/charts/GlobeRegions';
+import { RevenueChart } from '@/components/charts/RevenueChart';
+import { CollectPipeline } from './CollectPipeline';
+import type { CollectJob, QueueStatus } from './dashboard-types';
 import { IconFilm, IconReceipt, IconWallet } from '@/components/icons';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
+import { useAuthGuard } from '@/lib/auth-guard';
+
+// 水印：AI 生成的线稿，800×800 WebP（47KB，保留透明通道）。
+// 原图 1254×1254 / 250KB，缩到 800 已够 2 倍屏（卡片里最大显示约 320px）。
+import heroWatermark from '@/assets/hero-watermark.webp';
 
 type Overview = {
   vod_total: number;
@@ -14,358 +27,346 @@ type Overview = {
   pending_review: number;
 };
 
-/** 柱子来自 /overview/trend（最近 14 天每日剧集入库），无数据时给一条基线。 */
+/** 近 14 天入库趋势，来自 /overview/trend；hero 卡底部那排小方块用它。 */
 type TrendPoint = { day: string; vods: number; episodes: number };
 
-const BAR_BG: Record<string, string> = {
-  f: 'bg-ink/85',
-  m: 'bg-tomato',
-  n: 'bg-ink/15',
-};
-
-type LatestVod = { id: number; name: string; poster?: string };
-type QueueStatus = { enabled: boolean; queued: number; dead: number; last?: { imported?: number } };
+/**
+ * 最近入库：只读 vods/list 真实返回的字段。
+ *
+ * 原来这里声明了 `poster`，但 AdminVodRow 根本没这一列，
+ * 于是十个格子永远是空占位 + 一行片名——像图挂了。改成片名/分类/时间。
+ */
+type LatestVod = { id: number; name: string; category?: string; updated_at?: string };
 
 /** 每日已支付订单数，来自 /overview/orders-trend（真实数据，不用假曲线）。 */
 type OrderTrendPoint = { day: string; orders: number; amount: number };
+
+type DashboardData = {
+  stats: Overview;
+  latest: LatestVod[];
+  queue: QueueStatus;
+  jobs: CollectJob[];
+  trend: TrendPoint[];
+  orderTrend: OrderTrendPoint[];
+  /** 用户地区分布（宽屏地球用）；后端没上线时是空数组。 */
+  regions: RegionSlice[];
+  regionTotal: number;
+};
+
+/** 宽屏阈值：与 styles/global.css 的 --breakpoint-wide（1100px）必须是同一个数。 */
+const WIDE_QUERY = '(min-width: 1100px)';
+
+/** 三个关键指标的取值，两种形态共用一份，改一处就够。 */
+type StatData = {
+  vodTotal: number;
+  episodes: number;
+  pending: number;
+  amountToday: number;
+  orderToday: number;
+};
+
+type StatRow = {
+  label: string;
+  value: string;
+  unit?: string;
+  note: string;
+  /** 数字转警示色：待审核大于 0 时强调 */
+  danger: boolean;
+  /** 窄屏卡片右下角的水印图标 */
+  icon: ReactNode;
+};
+
+/**
+ * 三个关键指标：窄屏是三块带底色的横排卡片，宽屏是地球底下那排紧凑读数。
+ *
+ * 两种形态由调用方用 JS 媒体查询二选一，**不在同一个元素上写 hidden + wide:**。
+ * Tailwind 4 把自定义断点（--breakpoint-wide）生成的 @media 整组排在基础工具类
+ * 之前，同特异性下靠后的 hidden 永远胜出，元素会一直 display:none。
+ */
+function StatCells({ data, compact }: { data: StatData; compact: boolean }) {
+  const rows: StatRow[] = [
+    {
+      label: '在架影片',
+      value: String(data.vodTotal),
+      unit: '部',
+      note: `${data.episodes} 集`,
+      danger: false,
+      icon: <IconFilm className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-fg3 opacity-10" />,
+    },
+    {
+      label: '待审核',
+      value: String(data.pending),
+      unit: '条',
+      note: '评论与留言',
+      danger: data.pending > 0,
+      icon: <IconReceipt className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-tomato opacity-10" />,
+    },
+    {
+      label: '今日收入',
+      value: `¥${data.amountToday.toFixed(2)}`,
+      note: `${data.orderToday} 笔已支付`,
+      danger: false,
+      icon: <IconWallet className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-lime opacity-15" />,
+    },
+  ];
+
+  if (compact) {
+    return (
+      <div className="mt-2 grid shrink-0 grid-cols-3 gap-3 border-t border-line/60 pt-2">
+        {rows.map((row) => (
+          <div key={row.label}>
+            <div className="font-mono text-kicker tracking-widest text-fg3">{row.label}</div>
+            <div className="mt-1 flex items-baseline gap-1">
+              <span
+                className={`font-sans text-lg font-bold leading-none tabular ${row.danger ? 'text-tomato' : ''}`}
+              >
+                {row.value}
+              </span>
+              {row.unit ? <span className="font-mono text-kicker text-fg3">{row.unit}</span> : null}
+            </div>
+            <div className="mt-0.5 font-mono text-kicker text-fg3/70">{row.note}</div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-3 gap-[var(--sf-space-2)]">
+      {rows.map((row) => (
+        <div
+          key={row.label}
+          className="relative flex flex-1 flex-col justify-center gap-1 overflow-hidden rounded-control bg-tile2 px-3 py-2"
+        >
+          {row.icon}
+          <Kicker dot={row.danger ? 'tomato' : undefined}>{row.label}</Kicker>
+          <BigNumber value={row.value} unit={row.unit} size="sm" tone={row.danger ? 'danger' : 'plain'} />
+          <div className="font-mono text-xs font-semibold text-fg3">{row.note}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 
 /**
  * 运营总览 —— 与昨晚拍板的 Bento v3 稿一一对应。
  *
- * 上带 1.55fr：主格（今日可上架，青柠底）/ 播放趋势（面积图）/ 三段堆叠指标
- * 下带 1fr  ：采集流水线 / 最近入库海报行 / 待处理清单
+ * 上带：主格（今日可上架，青柠底）/ 播放趋势（面积图）/ 三段堆叠指标
+ * 下带：采集流水线 / 最近入库 / 待处理清单
+ *
+ * 布局全部写成 Tailwind 工具类（原来在 global.css 里有一套 .bento/.tile-*）：
+ * 断点 bento=1100 与平板 768 都是语义词，尺寸与原 CSS 逐值对齐。
  */
 export function DashboardPage() {
-  const [stats, setStats] = useState<Overview | null>(null);
-  const [trend, setTrend] = useState<TrendPoint[]>([]);
-  const [latest, setLatest] = useState<LatestVod[]>([]);
-  const [queue, setQueue] = useState<QueueStatus>({ enabled: false, queued: 0, dead: 0 });
-  const [orderTrend, setOrderTrend] = useState<OrderTrendPoint[]>([]);
+  const [authed, setAuthed] = useState(true);
+  /*
+   * 宽/窄由 JS 媒体查询判断，不用 hidden + wide:flex 那套 CSS 断点切换。
+   * Tailwind 4 把自定义断点（--breakpoint-wide）生成的 @media 整组排在基础工具类
+   * 之前，同一元素上 hidden 与 wide:flex 冲突时永远是 hidden 胜出，容器会一直
+   * display:none —— 地球因此量到 0×0、cobe 从不初始化。这个坑已经踩过三次
+   * （md: 压过 wide:、tablet: 压过 wide:、hidden 压过 wide:flex）。
+   */
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE_QUERY);
+    const onChange = () => setWide(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  /*
+   * 五个接口一次取完：react-query 负责缓存与重试，
+   * 401 走 AuthError → 统一登出（原来 catch 里把 401 也吞成 undefined，
+   * 页面只会显示一堆 0，看起来像"数据没采上来"）。
+   */
+  /*
+   * 五个接口一次取完。refetchInterval 跟着采集状态走：有排队或在跑时 3 秒一轮
+   * （运营要看到"正在进行"真的在动），空闲 20 秒一轮；离开页面后 react-query
+   * 自动停止轮询，不会在后台空打接口。
+   */
+  const query = useQuery({
+    queryKey: ['dashboard'],
+    queryFn: fetchDashboard,
+    refetchInterval: (q) => {
+      const data = q.state.data;
+      const busy =
+        (data?.queue.queued ?? 0) > 0 || (data?.jobs ?? []).some((j) => j.status === 'running');
+      return busy ? 3_000 : 20_000;
+    },
+  });
 
   useEffect(() => {
-    void api
-      .get<Overview>('overview')
-      .then(setStats)
-      .catch((err) => {
-        // 未登录由外壳统一处理；其它错误保持 0，不弹窗打断浏览
-        if (err instanceof AuthError || err instanceof ApiError) return;
-      });
-    void api
-      .get<{ list: TrendPoint[] }>('overview/trend?days=14')
-      .then((res) => setTrend(res.list ?? []))
-      .catch(() => undefined);
-    void api
-      .get<{ list: LatestVod[] }>('vods/list?limit=10')
-      .then((res) => setLatest(res.list ?? []))
-      .catch(() => undefined);
-    void api
-      .get<QueueStatus>('collect/status')
-      .then(setQueue)
-      .catch(() => undefined);
-    void api
-      .get<{ list: OrderTrendPoint[] }>('overview/orders-trend?days=7')
-      .then((res) => setOrderTrend(res.list ?? []))
-      .catch(() => undefined);
-  }, []);
+    if (query.error instanceof AuthError) setAuthed(false);
+  }, [query.error]);
 
-  const peak = Math.max(1, ...trend.map((t) => t.episodes));
-  /*
-   * 首帧也要画满 14 根柱子：之前接口没回来时只渲染 1 根、
-   * 数据到了再变成 14 根，看起来像布局跳变。
-   */
-  const bars = (
-    trend.length > 0 ? trend : Array.from({ length: 14 }, () => ({ day: '—', vods: 0, episodes: 0 }))
-  ).map((t, i, all) => ({
-    day: t.day,
-    episodes: t.episodes,
-    h: Math.max(6, Math.round((t.episodes / peak) * 92)),
-    kind: i >= all.length - 2 ? 'm' : 'f',
-  }));
+  useAuthGuard(authed);
+
+  const stats = query.data?.stats;
+  const latest = query.data?.latest ?? [];
+  const queue = query.data?.queue ?? { enabled: false, queued: 0, dead: 0 };
+  const jobs = query.data?.jobs ?? [];
+  const orderTrend = query.data?.orderTrend ?? [];
+  const trend = query.data?.trend ?? [];
+  // 近 14 天入库合计，给主格底部那行做对照（单看今日 5 部不知道体量大小）
+  const trendTotal = trend.reduce((sum, point) => sum + point.vods, 0);
+  const regions = query.data?.regions ?? [];
+  const regionTotal = query.data?.regionTotal ?? 0;
 
   /*
-   * 横轴日期也要"首帧就有"：接口没回来时用本地日期算出最近 14 天的三个刻度，
-   * 数据回来后再换成接口返回的真实日期。否则刷新后先是空标签、再冒出日期，
-   * 底部那行字会往上一顶。
+   * hero 卡底部那排小方块是「近 14 天每日入库部数」：接口没回来时也要画满 14 根，
+   * 否则数据到达时条数从 1 变 14，看起来像布局跳变；高度留 6% 下限，
+   * 0 入库的那天不会缩成一条缝。
+   *
+   * 按「部数」而不是「集数」：集数是成批写进来的（一次采集给一部片写几十集），
+   * 用它做峰值会让最后一根柱子冲到天花板，看不出入库节奏。
+   * 所有柱子同色——原来最后两根用 tomato 只是"最近两天"的强调，没有图例，
+   * 所有柱子同色——原来最后两根用 tomato 只是"最近两天"的强调，没有图例，
+   * 很容易被读成"待处理"或"异常"；"待处理"已经由底部那行红字单独表达。
    */
-  const dayLabel = (offset: number): string => {
-    const d = new Date();
-    d.setDate(d.getDate() - offset);
-    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
-  const axisDays =
+  const inboundPoints =
     trend.length > 0
-      ? [trend[0]?.day ?? '', trend[Math.floor(trend.length / 2)]?.day ?? '', trend[trend.length - 1]?.day ?? '']
-      : [dayLabel(13), dayLabel(6), dayLabel(0)];
-
-  /*
-   * 面积图用真实订单数画折线：x 按序号均分，y 按最大值归一。
-   * 全是 0 时给一条 0 基线，不做"假上扬"。
-   */
-  const orderPeak = Math.max(1, ...orderTrend.map((p) => p.orders));
-  const chartPts = (orderTrend.length > 0 ? orderTrend : [{ day: '—', orders: 0, amount: 0 }]).map(
-    (p, i, all) => ({
-      x: all.length === 1 ? 0 : Math.round((i / (all.length - 1)) * 320),
-      y: Math.round(112 - (p.orders / orderPeak) * 96),
-      orders: p.orders,
-      day: p.day,
-    }),
-  );
-  const linePath = chartPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
-  const areaPath = `${linePath} L320,120 L0,120Z`;
-
+      ? trend.map((t) => ({ label: t.day, value: t.vods }))
+      : [{ label: '—', value: 0 }];
   const vodToday = stats?.vod_today ?? 0;
   const pending = stats?.pending_review ?? 0;
   const episodes = stats?.episode_total ?? 0;
   const orderToday = stats?.order_today ?? 0;
   const vodTotal = stats?.vod_total ?? 0;
+  const weekOrders = orderTrend.reduce((sum, p) => sum + p.orders, 0);
+  const weekAmount = orderTrend.reduce((sum, p) => sum + p.amount, 0);
 
-  /*
-   * 首帧骨架：五个接口没齐之前，只露卡片盒子、不露内容。
-   * bento 的行高由 grid 决定、与内容无关，所以隐藏内容不会造成任何重排——
-   * 数据一到整体淡入，避免"先空态、再图表"的两套排版先后出现。
-   */
+  const statData: StatData = {
+    vodTotal,
+    episodes,
+    pending,
+    amountToday: stats?.amount_today ?? 0,
+    orderToday,
+  };
+
+  // 总览是整页数据源：拿不到就明确说"加载失败"，不要显示一屏 0 假装正常
+  if (query.isError && !(query.error instanceof AuthError)) {
+    return (
+      <div className="grid flex-1 place-items-center">
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-sm font-semibold text-tomato">{errorText(query.error, '总览加载失败，请重试')}</p>
+          <button type="button" className="btn btn-ghost" onClick={() => void query.refetch()}>
+            重试
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="bento">
-      {/* 主格：青柠底，大数字 + 柱状分布 */}
-      <Tile tone="lime" className="tile-hero">
-        <Kicker>今天能上架</Kicker>
-        <div className="mt-4 flex items-baseline">
-          <span className="font-sans text-6xl font-bold leading-none tracking-tighter tabular">{vodToday}</span>
-          <em className="ml-1 font-sans text-xs font-bold not-italic opacity-50">部</em>
-        </div>
-
-        <div className="hero-chart mt-4 flex min-h-0 flex-1 items-end gap-1">
-          {bars.map((bar, i) => (
-            <i
-              key={i}
-              title={`${bar.day}：${bar.episodes} 集`}
-              className={`min-h-1 flex-1 rounded-sm anim-rise ${BAR_BG[bar.kind]}`}
-              style={{ height: `${bar.h}%`, animationDelay: `${i * 24}ms` }}
-            />
-          ))}
-        </div>
-
-        <div className="mt-3 flex items-baseline gap-2 font-mono text-xs font-semibold tracking-wide text-ink/55">
-          <b className="font-bold text-tomato">{pending} 条待处理</b>
-          <span>· 今日入库 {vodToday} 部</span>
-        </div>
-      </Tile>
-
-      {/* 播放趋势：面积图 + 横轴；没有已支付订单时不画网格与坐标轴，改为空态 */}
-      <Tile className="tile-orders">
-        {(() => {
-          const weekOrders = orderTrend.reduce((sum, p) => sum + p.orders, 0);
-          const weekAmount = orderTrend.reduce((sum, p) => sum + p.amount, 0);
-          const hasData = weekOrders > 0;
-          return (
-            <>
-              <div className="flex items-baseline gap-2">
-                <Kicker dot="lime">近 7 天订单</Kicker>
-                <span className="ml-auto font-mono text-kicker tracking-widest text-fg3">
-                  ¥{weekAmount.toFixed(2)}
-                </span>
-              </div>
-
-              <div className="mt-3 flex items-baseline gap-2">
-                <span className="font-sans text-4xl font-bold leading-none tracking-tighter tabular">
-                  {weekOrders}
-                </span>
-                <em className="font-sans text-xs font-bold not-italic text-fg3">笔已支付</em>
-                <span className="ml-auto font-mono text-xs font-semibold text-fg3">
-                  今日 {orderToday} 笔
-                </span>
-              </div>
-
-              {hasData ? (
-                <div className="mt-3 flex min-h-0 flex-1 flex-col">
-                  <svg viewBox="0 0 320 120" preserveAspectRatio="none" className="min-h-0 w-full flex-1">
-                    <defs>
-                      <linearGradient id="playGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="var(--sf-lime)" stopOpacity="0.28" />
-                        <stop offset="100%" stopColor="var(--sf-lime)" stopOpacity="0" />
-                      </linearGradient>
-                    </defs>
-                    <g stroke="var(--sf-line)" strokeWidth="1">
-                      <line x1="0" y1="30" x2="320" y2="30" />
-                      <line x1="0" y1="60" x2="320" y2="60" />
-                      <line x1="0" y1="90" x2="320" y2="90" />
-                    </g>
-                    <path d={areaPath} fill="url(#playGrad)" className="anim-fade-up" />
-                    <path
-                      d={linePath}
-                      fill="none"
-                      stroke="var(--sf-lime)"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      pathLength={1}
-                      className="anim-draw"
-                    />
-                  </svg>
-                  <div className="flex justify-between pt-2 font-mono text-kicker tracking-widest text-fg3">
-                    {orderTrend.map((p, i) => (
-                      <span key={`${p.day}-${i}`}>
-                        {i === orderTrend.length - 1 ? 'TODAY' : p.day}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-1">
-                  <span className="font-sans text-sm font-semibold text-fg2">近 7 天没有已支付订单</span>
-                  <span className="font-mono text-kicker tracking-widest text-fg3">
-                    订单支付成功后这里会出现趋势线
-                  </span>
-                </div>
-              )}
-            </>
-          );
-        })()}
-      </Tile>
-
-      {/* 三段堆叠指标 */}
-      <Tile className="tile-quick">
+    <div className="grid min-h-0 flex-1 auto-rows-auto grid-cols-1 gap-[var(--sf-space-3)] overflow-y-auto tablet:max-wide:grid-cols-6 wide:auto-rows-[minmax(0,auto)] wide:grid-cols-12 wide:grid-rows-[minmax(0,1.32fr)_minmax(0,1fr)] wide:overflow-hidden">
+      {/* 主格：青柠底，大数字 + 近 14 天入库分布 */}
+      <Tile tone="lime" className="relative col-span-full tablet:max-wide:col-span-6 wide:col-span-4">
         {/*
-          三块指标跟随"整体布局断点"变化（1100 / 768 与 bento 网格同一条线）：
-          - ≥1100：竖向三行（宽屏原样）
-          - <1100：横向三列
-          中间的尺寸区间不再自己乱变，避免出现"宽屏也变窄排"的情况。
+          底纹（光晕 + 点阵）走 .hero-texture 这个类，定义在 controls.css：
+          写在 JSX 内联 style 里会被 check-tokens 当成硬编码像素拦下。
+          pointer-events-none + aria-hidden：纯装饰，不拦点击、不进读屏。
         */}
-        <div className="quick-grid min-h-0 flex-1">
-          <div className="relative flex flex-1 flex-col justify-center gap-1 overflow-hidden rounded-control bg-tile2 px-3 py-2">
-            {/* 水印图标：压在右下角，不参与排版，只负责给色块一点层次 */}
-            <IconFilm className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-fg3 opacity-10" />
-            <Kicker>在架影片</Kicker>
-            <BigNumber value={String(vodTotal)} unit="部" size="sm" />
-            <div className="font-mono text-xs font-semibold text-fg3">{episodes} 集</div>
+        <div aria-hidden className="hero-texture pointer-events-none absolute inset-0" />
+        {/*
+          水印偏右：左侧要留给大数字，右侧那片是空的。尺寸 24rem（h-96），
+          柱子在后渲染会盖住下半部分，可见的是上半——那正是最空的一块。
+          透明度 10%，压在底纹之上、内容之下；alt="" + aria-hidden 纯装饰。
+        */}
+        <img
+          src={heroWatermark}
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute -right-6 top-1/3 h-96 w-auto -translate-y-1/2 opacity-10 select-none"
+        />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="flex items-baseline justify-between gap-2">
+            <Kicker>今日入库</Kicker>
+            {/* 右上角原本是"近 14 天每日"，那只是柱子的图例；换成累计值更有信息量 */}
+            <span className="font-mono text-mini font-bold tracking-wide text-ink/70">
+              {/* 主格是青柠底，用 ink 的 70% 透明度保持同一族的深色，不用 fg 系 */}
+              近 14 天共 {trendTotal} 部
+            </span>
           </div>
-          <div className="relative flex flex-1 flex-col justify-center gap-1 overflow-hidden rounded-control bg-tile2 px-3 py-2">
-            <IconReceipt className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-tomato opacity-10" />
-            <Kicker dot="tomato">待审核</Kicker>
-            <BigNumber value={String(pending)} unit="条" size="sm" tone="danger" />
-            <div className="font-mono text-xs font-semibold text-fg3">评论与留言待处理</div>
+
+          <div className="mt-4 flex items-baseline">
+            <span className="font-sans text-6xl font-bold leading-none tracking-tighter tabular">
+              {vodToday}
+            </span>
           </div>
-          <div className="relative flex flex-1 flex-col justify-center gap-1 overflow-hidden rounded-control bg-tile2 px-3 py-2">
-            <IconWallet className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-lime opacity-15" />
-            <Kicker>今日收入</Kicker>
-            <BigNumber value={`¥${(stats?.amount_today ?? 0).toFixed(2)}`} size="sm" />
-            <div className="font-mono text-xs font-semibold text-fg3">{orderToday} 笔已支付订单</div>
+
+          {/* 单列（<768）不放柱子：卡片只有 664px 宽却要摆 14 根，会被压成细线。 */}
+          <div className="mt-4 h-(--sf-chart-h) min-h-0 flex-1 wide:h-auto max-tablet:hidden">
+            <InboundBars points={inboundPoints} />
           </div>
         </div>
       </Tile>
 
-      {/*
-        采集流水线：近 14 天入库量柱状图（真实数据，来自 /overview/trend：
-        每日新增剧集数 = 柱高，新增影片数 = 顶部深色段），底部是四个环节计数。
-        没有数据时柱高为 0，轨迹与坐标轴照样画出来，不做假曲线。
-      */}
-      <Tile className="tile-pipe">
+      {/* 收入趋势：金额是主语，笔数退到副标题。 */}
+      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-5">
         <div className="flex items-baseline gap-2">
-          <Kicker dot="lime">近 14 天入库</Kicker>
-          <span className="ml-auto flex items-center gap-3 font-mono text-kicker tracking-widest text-fg3">
-            <span className="flex items-center gap-1">
-              <i className="h-1.5 w-1.5 rounded-pill bg-lime" />剧集
-            </span>
-            <span className="flex items-center gap-1">
-              <i className="h-1.5 w-1.5 rounded-pill bg-fg" />影片
-            </span>
+          <Kicker dot="lime">近 7 天收入</Kicker>
+          <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">
+            {weekOrders} 笔已支付
           </span>
         </div>
 
-        {/*
-          图表区域无条件渲染（含坐标轴与日期标签）：
-          之前按"接口回来了没有 / 有没有数据"换成不同的块，块高度不同，
-          数据一到整个 bento 就重排一次——这就是"刷新后卡片大小跳一下"。
-          现在图先画出来（数据为 0 时是空轴），数据回来只是柱高变化。
-        */}
-        <div className="pipe-chart mt-2 flex min-h-0 flex-1 flex-col">
-          <svg viewBox="0 0 280 100" preserveAspectRatio="none" className="min-h-0 w-full flex-1">
-            <g stroke="var(--sf-line)" strokeWidth="0.5">
-              <line x1="0" y1="0" x2="280" y2="0" />
-              <line x1="0" y1="50" x2="280" y2="50" />
-            </g>
-            {(trend.length > 0 ? trend : Array.from({ length: 14 }, () => ({ day: '—', vods: 0, episodes: 0 }))).map(
-              (t, i, all) => {
-                const slot = 280 / all.length;
-                const w = slot * 0.58;
-                const x = i * slot + (slot - w) / 2;
-                const epH = (t.episodes / peak) * 96;
-                const vdH = (t.vods / peak) * 96;
-                return (
-                  <g key={`${t.day}-${i}`}>
-                    <rect
-                      x={x}
-                      y={100 - epH}
-                      width={w}
-                      height={epH}
-                      fill="var(--sf-lime)"
-                      rx="1"
-                      className="anim-rise"
-                      style={{ animationDelay: `${i * 26}ms`, transformOrigin: `${x + w / 2}px 100px` }}
-                    />
-                    <rect
-                      x={x}
-                      y={100 - epH - vdH}
-                      width={w}
-                      height={vdH}
-                      fill="var(--sf-fg)"
-                      rx="1"
-                      className="anim-rise"
-                      style={{
-                        animationDelay: `${i * 26 + 60}ms`,
-                        transformOrigin: `${x + w / 2}px 100px`,
-                      }}
-                    />
-                  </g>
-                );
-              },
-            )}
-            <line x1="0" y1="99.5" x2="280" y2="99.5" stroke="var(--sf-line)" strokeWidth="1" />
-          </svg>
-          <div className="flex justify-between pt-1.5 font-mono text-kicker tracking-widest text-fg3">
-            <span>{axisDays[0]}</span>
-            <span>{axisDays[1]}</span>
-            <span>{axisDays[2]}</span>
-          </div>
+        <div className="mt-3 flex items-baseline gap-2">
+          <span className="font-sans text-4xl font-bold leading-none tracking-tighter tabular">
+            ¥{weekAmount.toFixed(2)}
+          </span>
+          <em className="font-sans text-xs font-bold not-italic text-fg3">近 7 天累计</em>
+          <span className="ml-auto font-mono text-xs font-semibold text-fg3">
+            今日 ¥{(stats?.amount_today ?? 0).toFixed(2)}
+          </span>
         </div>
 
-        {/*
-          只放「入库侧」的指标：待审/死信/排队三件套在右边环形图里已经有了，
-          这里重复一遍既占地方又误导（看起来像两组不同的数）。
-        */}
-        {/* 不再画分割线：靠下方留白把指标区和图表分开，线在暗色/浅色下都显得生硬 */}
-        {/* 四个运营指标：都是真实字段，横向等分贴底 */}
-        <div className="mt-4 grid grid-cols-4 gap-2">
-          {[
-            { label: '待审评论', count: pending },
-            { label: '采集死信', count: queue.dead ?? 0, danger: (queue.dead ?? 0) > 0 },
-            { label: '排队中', count: queue.queued ?? 0 },
-            { label: '上次入库', count: queue.last?.imported ?? 0 },
-          ].map((s) => (
-            <div key={s.label} className="flex flex-col items-center gap-0.5 text-center">
-              <span
-                className={`font-sans text-lg font-bold leading-none tabular ${
-                  s.danger ? 'text-tomato' : ''
-                }`}
-              >
-                {s.count}
-              </span>
-              <span className="text-xs font-semibold text-fg3">{s.label}</span>
-            </div>
-          ))}
-        </div>
+        {weekAmount > 0 ? (
+          <div className="mt-3 flex min-h-0 flex-1 flex-col max-tablet:hidden">
+            <RevenueChart
+              points={orderTrend.map((p) => ({ label: p.day, value: p.amount }))}
+              seriesLabel="收入"
+            />
+          </div>
+        ) : (
+          <div className="mt-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 max-tablet:items-start max-tablet:justify-start max-tablet:pt-1">
+            <span className="font-sans text-sm font-semibold text-fg2">近 7 天没有已支付订单</span>
+            <span className="font-mono text-kicker tracking-widest text-fg3">订单支付成功后这里会出现收入曲线</span>
+          </div>
+        )}
       </Tile>
 
-      {/* 最近入库：海报行 */}
-      <Tile className="tile-latest">
-        <Kicker dot="fg3">最近入库</Kicker>
-        <div className="latest-grid mt-3 min-h-0 flex-1">
+      {/*
+        用户地区分布。宽屏只放地球（下面不再叠三个读数——用户要求去掉）；
+        窄屏（<1100）这一列只有 200 多像素宽，地球会缩成一个斑点，所以只显示三块卡片。
+        选哪套由上面的 wide 决定，不用 CSS 断点隐藏——理由见 wide 的注释。
+      */}
+      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-3">
+        {wide ? <GlobeRegions items={regions} total={regionTotal} /> : <StatCells data={statData} compact={false} />}
+      </Tile>
+
+      {/*
+        采集流水线：排队 / 运行 / 死信三段状态 + 最近几条任务。
+        这张卡原来放「近 14 天入库」的柱状图与四个环节计数——「待审评论」
+        与右侧「待审核」卡重复，柱状图在 4/12 的窄列里也读不出东西。
+        改成采集之后它回答的是"现在有没有在采、堵在哪一段"，
+        实时刷新由上面 refetchInterval 驱动（有任务 3 秒，空闲 20 秒）。
+      */}
+      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-4">
+        <CollectPipeline queue={queue} jobs={jobs} />
+      </Tile>
+
+      {/* 最近入库：片名 / 分类 / 时间（后端不返回封面，不再画空海报位） */}
+      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-8">
+        <div className="flex items-baseline gap-2">
+          <Kicker dot="fg3">最近入库</Kicker>
+          <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">{latest.length} 条</span>
+        </div>
+        {/* 宽屏只保留一排 5 张：第 6 个起隐藏。窄屏（<1100）两排各 5 张全部显示。
+            grid-rows 只定义第一行高度，不隐藏的话多出来的 5 个会自动换到第二行。 */}
+        <div className="mt-3 grid min-h-0 flex-1 auto-rows-auto grid-cols-5 gap-[var(--sf-space-2)] [&>*]:aspect-[2/3] wide:grid-rows-[minmax(0,1fr)] wide:[&>*]:aspect-auto wide:[&>*:nth-child(n+6)]:hidden">
           {/*
-            固定 10 个槽位（2 排 × 5）：接口返回不足 10 条时用占位块补齐，
-            这样宽屏一排 5 张、窄屏两排 10 张都不会出现空槽；
-            返回多于 10 条也只取前 10 条，避免网格被撑出第三排。
+            固定 10 个槽位（2 排 × 5）：不足 10 条时用占位补齐，
+            这样宽屏一排 5 张、窄屏两排 10 张都不会出现空槽。
           */}
           {(latest.length >= 10
             ? latest.slice(0, 10)
@@ -377,19 +378,64 @@ export function DashboardPage() {
                 })),
               ]
           ).map((v) => (
-            <div key={v.id} className="relative min-w-0 overflow-hidden rounded-poster bg-tile2">
-              {v.poster ? (
-                <img src={v.poster} alt="" className="h-full w-full object-cover" />
-              ) : null}
-              <span className="absolute inset-x-2 bottom-1 z-10 truncate text-xs font-semibold text-white">
+            <div
+              key={v.id}
+              className="flex min-w-0 flex-col justify-between gap-1 overflow-hidden rounded-poster bg-tile2 px-2 py-1.5"
+            >
+              <span className="line-clamp-3 min-w-0 text-xs font-semibold text-fg" title={v.name}>
                 {v.name}
               </span>
-              <div className="absolute inset-0 bg-gradient-to-b from-transparent to-black/70" />
+              <span className="truncate font-mono text-kicker text-fg3">{v.category || '—'}</span>
+              <span className="truncate font-mono text-kicker text-fg3">{v.updated_at ?? ''}</span>
             </div>
           ))}
         </div>
       </Tile>
-
     </div>
   );
 }
+
+/**
+ * fetchDashboard 并发取回总览需要的接口。
+ *
+ * 除地区分布外任何一个失败都让整页进入错误态；地区分布走 fetchRegions 单独兜底。
+ */
+async function fetchDashboard(): Promise<DashboardData> {
+  const [stats, latest, queue, jobs, trend, orderTrend, regions] = await Promise.all([
+    api.get<Overview>('overview'),
+    api.get<{ list: LatestVod[] }>('vods/list?limit=10'),
+    api.get<QueueStatus>('collect/status'),
+    api.get<{ list: CollectJob[] }>('collect/jobs?limit=8'),
+    api.get<{ list: TrendPoint[] }>('overview/trend?days=14'),
+    api.get<{ list: OrderTrendPoint[] }>('overview/orders-trend?days=7'),
+    fetchRegions(),
+  ]);
+  return {
+    stats,
+    latest: latest.list ?? [],
+    queue,
+    jobs: jobs.list ?? [],
+    trend: trend.list ?? [],
+    orderTrend: orderTrend.list ?? [],
+    regions: regions.list ?? [],
+    regionTotal: regions.total ?? 0,
+  };
+}
+
+/**
+ * 用户地区分布的数据源。
+ *
+ * 这个接口可能因为后端还没上线返回 404：单独 catch 成空数据，
+ * 地球退化成空态即可，不能把整个总览拖进错误页。
+ * 401 例外——那是会话问题，跟地区数据无关，照旧抛给页面统一登出。
+ */
+async function fetchRegions(): Promise<{ list: RegionSlice[]; total: number }> {
+  try {
+    return await api.get<{ list: RegionSlice[]; total: number }>('overview/regions');
+  } catch (error) {
+    if (error instanceof AuthError) throw error;
+    return { list: [], total: 0 };
+  }
+}
+
+

@@ -141,5 +141,10 @@ func claimTx(ctx context.Context, tx *sql.Tx, accountID int64, taskID, points in
 		points, time.Now().Unix(), accountID, taskID, day); err != nil {
 		return 0, fmt.Errorf("mysql: 更新任务状态失败: %w", err)
 	}
-	return addPointsTx(ctx, tx, accountID, float64(points), "task", day)
+	// ref 必须带 task_id：同一天领两个不同任务的奖励，只按日期做 ref 会撞 uk_award(account_id, reason, ref)，
+	// 第二个任务会被判成"已发过"。
+	return addPointsTx(ctx, tx, pointsDelta{
+		accountID: accountID, delta: float64(points), reason: "task",
+		ref: fmt.Sprintf("%s:%d", day, taskID),
+	})
 }

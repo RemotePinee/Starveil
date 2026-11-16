@@ -115,7 +115,7 @@ func (s *AccountService) RedeemCard(ctx context.Context, accountID int64, cardNo
 	}
 	kind, value, expires, err := s.repo.RedeemCard(ctx, accountID, cardNo, cardPwd, s.now())
 	if err != nil {
-		if errors.Is(err, mysql.ErrNotFound) || strings.Contains(err.Error(), "卡密") {
+		if isCardRejected(err) {
 			return "", 0, time.Time{}, ErrCardInvalid
 		}
 		return "", 0, time.Time{}, fmt.Errorf("service: 核销卡密失败: %w", err)
@@ -123,38 +123,68 @@ func (s *AccountService) RedeemCard(ctx context.Context, accountID int64, cardNo
 	return kind, value, expires, nil
 }
 
+// isCardRejected 判断"这张卡现在不能用"：不存在 / 已用 / 口令错 / 停售。
+//
+// 用仓库的哨兵错误判定，不再匹配中文文案：文案改一个字，错误就会
+// 从"卡密无效"静默变成 500，还查不出原因。
+func isCardRejected(err error) bool {
+	switch {
+	case errors.Is(err, mysql.ErrCardNotFound),
+		errors.Is(err, mysql.ErrCardUsed),
+		errors.Is(err, mysql.ErrCardPasswordWrong),
+		errors.Is(err, mysql.ErrCardStopped):
+		return true
+	default:
+		return false
+	}
+}
+
 // ApplyWithdraw 提交提现：校验最低金额与积分余额，扣分与建单同事务。
 func (s *AccountService) ApplyWithdraw(ctx context.Context, in mysql.WithdrawRow) (int64, error) {
-	minYuan, err := s.repo.SettingInt(ctx, "withdraw_min_yuan", 1)
+	minYuan, goldPerYuan, err := s.withdrawRates(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("service: 读取最低提现失败: %w", err)
+		return 0, err
 	}
-	goldPerYuan, err := s.repo.SettingInt(ctx, "gold_per_yuan", 10)
-	if err != nil {
-		return 0, fmt.Errorf("service: 读取兑换比例失败: %w", err)
+	if err := validateWithdraw(in, minYuan); err != nil {
+		return 0, err
 	}
-	if in.Amount <= 0 || in.Amount < float64(minYuan) {
-		return 0, ErrWithdrawTooSmall
-	}
-	if strings.TrimSpace(in.AccountInfo) == "" || strings.TrimSpace(in.Realname) == "" {
-		return 0, ErrWeakInput
-	}
-
 	profile, err := s.repo.Profile(ctx, in.AccountID, s.now())
 	if err != nil {
 		return 0, fmt.Errorf("service: 读取账号失败: %w", err)
 	}
-	need := in.Amount * float64(goldPerYuan)
-	if profile.Points < need {
+	in.Points = in.Amount * float64(goldPerYuan)
+	if profile.Points < in.Points {
 		return 0, ErrInsufficientPoints
 	}
-	in.Points = need
-
 	id, err := s.repo.CreateWithdraw(ctx, in)
 	if err != nil {
 		return 0, fmt.Errorf("service: 提交提现失败: %w", err)
 	}
 	return id, nil
+}
+
+// withdrawRates 读取后台可配的最低头金额与积分兑换比例。
+func (s *AccountService) withdrawRates(ctx context.Context) (int, int, error) {
+	minYuan, err := s.repo.SettingInt(ctx, "withdraw_min_yuan", 1)
+	if err != nil {
+		return 0, 0, fmt.Errorf("service: 读取最低提现失败: %w", err)
+	}
+	goldPerYuan, err := s.repo.SettingInt(ctx, "gold_per_yuan", 10)
+	if err != nil {
+		return 0, 0, fmt.Errorf("service: 读取兑换比例失败: %w", err)
+	}
+	return minYuan, goldPerYuan, nil
+}
+
+// validateWithdraw 校验提现金额下限与收款信息必填项。
+func validateWithdraw(in mysql.WithdrawRow, minYuan int) error {
+	if in.Amount <= 0 || in.Amount < float64(minYuan) {
+		return ErrWithdrawTooSmall
+	}
+	if strings.TrimSpace(in.AccountInfo) == "" || strings.TrimSpace(in.Realname) == "" {
+		return ErrWeakInput
+	}
+	return nil
 }
 
 // Withdraws 返回提现记录。

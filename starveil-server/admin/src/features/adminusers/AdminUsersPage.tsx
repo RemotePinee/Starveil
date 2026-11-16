@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 type AdminAccount = {
@@ -24,6 +25,8 @@ export function AdminUsersPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // 两步确认：`del:<id>` / `status:<id>`，避免一键停用或删号
+  const [confirmKey, setConfirmKey] = useState('');
 
   useAuthGuard(authed);
 
@@ -34,7 +37,7 @@ export function AdminUsersPage() {
       setAuthed(true);
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -53,7 +56,7 @@ export function AdminUsersPage() {
       setNotice('已创建');
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '创建失败');
+      setError(errorText(err, '创建失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -69,7 +72,7 @@ export function AdminUsersPage() {
       setResetPwd('');
       setNotice('口令已重置，该账号需重新登录');
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '重置失败');
+      setError(errorText(err, '重置失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -86,7 +89,7 @@ export function AdminUsersPage() {
       });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '更新失败');
+      setError(errorText(err, '更新失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -101,7 +104,7 @@ export function AdminUsersPage() {
       setNotice(`已删除 ${row.username}，其会话已失效`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(errorText(err, '删除失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -149,17 +152,39 @@ export function AdminUsersPage() {
                     type="button"
                     className="ml-1 rounded-chip px-2 py-1 text-xs text-fg2 hover:bg-tile2"
                     disabled={busy}
-                    onClick={() => void toggle(a)}
+                    onClick={() => {
+                      if (confirmKey !== `status:${a.id}`) {
+                        setConfirmKey(`status:${a.id}`);
+                        setNotice(
+                          `再点一次确认${a.status === 'active' ? '停用' : '启用'}「${a.username}」，会话会立即失效`,
+                        );
+                        return;
+                      }
+                      setConfirmKey('');
+                      void toggle(a);
+                    }}
                   >
-                    {a.status === 'active' ? '停用' : '启用'}
+                    {confirmKey === `status:${a.id}`
+                      ? `确认${a.status === 'active' ? '停用' : '启用'}`
+                      : a.status === 'active'
+                        ? '停用'
+                        : '启用'}
                   </button>
                   <button
                     type="button"
                     className="btn-danger ml-1 rounded-chip px-2 py-1 text-xs"
                     disabled={busy}
-                    onClick={() => void remove(a)}
+                    onClick={() => {
+                      if (confirmKey !== `del:${a.id}`) {
+                        setConfirmKey(`del:${a.id}`);
+                        setNotice(`再点一次确认删除「${a.username}」，删掉后只能重建账号`);
+                        return;
+                      }
+                      setConfirmKey('');
+                      void remove(a);
+                    }}
                   >
-                    删除
+                    {confirmKey === `del:${a.id}` ? '确认删除' : '删除'}
                   </button>
                 </>
               );
@@ -176,14 +201,14 @@ export function AdminUsersPage() {
         </div>
         <div className="pane-body">
           <div className="flex flex-col gap-3 p-4">
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="admin-new-username">
               <span className="text-xs text-fg3">新账号名</span>
-              <input className="ctl" value={username} onChange={(e) => setUsername(e.target.value)} />
+              <input className="ctl" id="admin-new-username" value={username} onChange={(e) => setUsername(e.target.value)} />
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="admin-new-password">
               <span className="text-xs text-fg3">初始口令（至少 8 位）</span>
               <input
-                className="ctl"
+                className="ctl" id="admin-new-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -200,19 +225,19 @@ export function AdminUsersPage() {
 
             <div className="my-1 h-px bg-line" />
 
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="admin-reset-id">
               <span className="text-xs text-fg3">重置哪个账号（id）</span>
               <input
-                className="ctl"
+                className="ctl" id="admin-reset-id"
                 inputMode="numeric"
                 value={resetID}
                 onChange={(e) => setResetID(e.target.value)}
               />
             </label>
-            <label className="flex flex-col gap-1.5">
+            <label className="flex flex-col gap-1.5" htmlFor="admin-reset-password">
               <span className="text-xs text-fg3">新口令（至少 8 位）</span>
               <input
-                className="ctl"
+                className="ctl" id="admin-reset-password"
                 type="password"
                 value={resetPwd}
                 onChange={(e) => setResetPwd(e.target.value)}

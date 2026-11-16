@@ -10,6 +10,31 @@ import (
 
 // 后台管理类查询：片库分页、订单、提现审核、用户。
 
+// InvalidInput 是参数校验失败，Msg 可以直接展示给运营。
+//
+// 后台写接口的错误只有两类：这一类（哪一条数据、哪个状态非法）和 repo 的 %w 包装链
+// （"dial tcp 127.0.0.1:3306: connect: connection refused"）。handler 用 errors.As
+// 分流：前者回原文，后者统一 failInternal + 固定文案，别把内网拓扑发给浏览器。
+type InvalidInput struct{ Msg string }
+
+// Error 实现 error（值接收者，errors.As 才能取出它）。
+func (e InvalidInput) Error() string { return e.Msg }
+
+// invalidInput 构造一条可直接展示的参数错误。
+//
+// 用类型而不是哨兵变量：这些文案本身就要告诉运营"哪一条不对"，
+// 收敛成一句固定的话反而没法排查。
+func invalidInput(format string, args ...any) error {
+	return InvalidInput{Msg: fmt.Sprintf(format, args...)}
+}
+
+// ExportRowLimit 是 CSV 导出的单次上限。
+//
+// 列表页的上限是 100，导出不能复用它：运营点导出是为了拿全量去对账，
+// 被静默砍到 20 行就会拿着半份数据算出错误的账。超出这个上限时
+// handler 在文件末尾写明"仅导出前 N 条"。
+const ExportRowLimit = 10000
+
 // AdminOpsRepo 追加管理方法（与运营域同一个仓库实现）。
 type AdminManageRepo interface {
 	AdminListVods(ctx context.Context, f mysql.AdminVodFilter) ([]mysql.AdminVodRow, int, error)
@@ -22,6 +47,7 @@ type AdminManageRepo interface {
 	AdminListWithdraws(ctx context.Context, status string, page, limit int) ([]mysql.AdminWithdrawRow, int, error)
 	AdminOverview(ctx context.Context) (mysql.AdminOverviewRow, error)
 	AdminTrend(ctx context.Context, days int) ([]mysql.TrendPoint, error)
+	AdminRegions(ctx context.Context) ([]mysql.RegionCount, error)
 	AdminUserDetail(ctx context.Context, id int64) (mysql.UserDetail, error)
 	AdminVodDetail(ctx context.Context, id int) (mysql.VodDetail, error)
 	AdminUpdateVod(ctx context.Context, id, categoryID int, status string) error
@@ -30,11 +56,13 @@ type AdminManageRepo interface {
 // AdminManageService 承载后台管理查询与审核。
 type AdminManageService struct {
 	repo AdminManageRepo
+	// now 是注入的时钟：后台改单的时间要能被单测固定，别在逻辑里直接 time.Now。
+	now func() time.Time
 }
 
 // NewAdminManageService 构造服务。
 func NewAdminManageService(repo AdminManageRepo) *AdminManageService {
-	return &AdminManageService{repo: repo}
+	return &AdminManageService{repo: repo, now: time.Now}
 }
 
 // Vods 分页查片库。
@@ -63,19 +91,31 @@ func (s *AdminManageService) Orders(ctx context.Context, status string, page, li
 	return s.repo.AdminListOrders(ctx, status, page, limit)
 }
 
-// SetOrderStatus 后台改订单状态：paid（标记已支付）/ closed（关闭）。
+// OrdersForExport 导出用订单查询：走导出自己的上限，超出时 truncated=true。
+func (s *AdminManageService) OrdersForExport(
+	ctx context.Context, status string,
+) ([]mysql.AdminOrderRow, bool, error) {
+	list, total, err := s.repo.AdminListOrders(ctx, status, 1, ExportRowLimit)
+	if err != nil {
+		return nil, false, fmt.Errorf("service: 导出订单失败: %w", err)
+	}
+	return list, total > ExportRowLimit, nil
+}
+
+// SetOrderStatus 后台改订单状态：paid（标记已支付，同时发权益）/ closed（关闭）。
 //
-// 只动 pending 的订单；已经处理过的返回 applied=false，由 handler 提示。
+// paid 走与支付回调同一条结算事务（标记 + 发权益 + 写 granted_at + admin:manual 审计），
+// 只有 pending 的订单会被迁移；已经处理过的返回 applied=false，由 handler 提示。
 func (s *AdminManageService) SetOrderStatus(ctx context.Context, orderNo, status string) (bool, error) {
 	if orderNo == "" {
-		return false, fmt.Errorf("service: 订单号不能为空")
+		return false, invalidInput("service: 订单号不能为空")
 	}
 	switch status {
 	case "paid", "closed":
 	default:
-		return false, fmt.Errorf("service: 非法订单状态 %q", status)
+		return false, invalidInput("service: 非法订单状态 %q", status)
 	}
-	return s.repo.AdminSetOrderStatus(ctx, orderNo, status, time.Now())
+	return s.repo.AdminSetOrderStatus(ctx, orderNo, status, s.now())
 }
 
 // ReviewWithdraw 审核提现。
@@ -83,10 +123,10 @@ func (s *AdminManageService) ReviewWithdraw(ctx context.Context, id int64, actio
 	switch action {
 	case "approve", "reject", "pay":
 	default:
-		return fmt.Errorf("service: 非法审核动作 %q", action)
+		return invalidInput("service: 非法审核动作 %q", action)
 	}
 	if id <= 0 {
-		return fmt.Errorf("service: 非法提现 id")
+		return invalidInput("service: 非法提现 id")
 	}
 	if err := s.repo.ReviewWithdraw(ctx, id, action, remark); err != nil {
 		return fmt.Errorf("service: 审核提现失败: %w", err)
@@ -107,6 +147,17 @@ func (s *AdminManageService) Withdraws(
 	return s.repo.AdminListWithdraws(ctx, status, page, limit)
 }
 
+// WithdrawsForExport 导出用提现查询：走导出自己的上限，超出时 truncated=true。
+func (s *AdminManageService) WithdrawsForExport(
+	ctx context.Context, status string,
+) ([]mysql.AdminWithdrawRow, bool, error) {
+	list, total, err := s.repo.AdminListWithdraws(ctx, status, 1, ExportRowLimit)
+	if err != nil {
+		return nil, false, fmt.Errorf("service: 导出提现失败: %w", err)
+	}
+	return list, total > ExportRowLimit, nil
+}
+
 // Users 分页查用户。
 func (s *AdminManageService) Users(ctx context.Context, keyword string, page, limit int) ([]mysql.AdminUserRow, int, error) {
 	if page <= 0 {
@@ -123,10 +174,10 @@ func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID i
 	switch status {
 	case "active", "banned", "deleted":
 	default:
-		return fmt.Errorf("service: 非法用户状态 %q", status)
+		return invalidInput("service: 非法用户状态 %q", status)
 	}
 	if id <= 0 {
-		return fmt.Errorf("service: 非法用户 id")
+		return invalidInput("service: 非法用户 id")
 	}
 	if err := s.repo.AdminUpdateUser(ctx, id, groupID, status); err != nil {
 		return fmt.Errorf("service: 更新用户失败: %w", err)
@@ -146,7 +197,7 @@ func (s *AdminManageService) Overview(ctx context.Context) (mysql.AdminOverviewR
 // UserDetail 用户详情（含积分流水/订单/设备）。
 func (s *AdminManageService) UserDetail(ctx context.Context, id int64) (mysql.UserDetail, error) {
 	if id <= 0 {
-		return mysql.UserDetail{}, fmt.Errorf("service: 非法用户 id")
+		return mysql.UserDetail{}, invalidInput("service: 非法用户 id")
 	}
 	d, err := s.repo.AdminUserDetail(ctx, id)
 	if err != nil {
@@ -158,7 +209,7 @@ func (s *AdminManageService) UserDetail(ctx context.Context, id int64) (mysql.Us
 // VodDetail 片库详情。
 func (s *AdminManageService) VodDetail(ctx context.Context, id int) (mysql.VodDetail, error) {
 	if id <= 0 {
-		return mysql.VodDetail{}, fmt.Errorf("service: 非法影片 id")
+		return mysql.VodDetail{}, invalidInput("service: 非法影片 id")
 	}
 	v, err := s.repo.AdminVodDetail(ctx, id)
 	if err != nil {
@@ -170,7 +221,7 @@ func (s *AdminManageService) VodDetail(ctx context.Context, id int) (mysql.VodDe
 // UpdateVod 改分类与状态。
 func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, status string) error {
 	if id <= 0 {
-		return fmt.Errorf("service: 非法影片 id")
+		return invalidInput("service: 非法影片 id")
 	}
 	if err := validateStatus(status); err != nil {
 		return err
@@ -197,4 +248,20 @@ func (s *AdminManageService) OrdersTrend(ctx context.Context, days int) ([]mysql
 		return nil, fmt.Errorf("service: 订单趋势失败: %w", err)
 	}
 	return out, nil
+}
+
+// Regions 返回按省级地区分组的账号数与合计（后台地区分布用）。
+//
+// total 取各分组之和，而不是 account 总数：没有 region 的历史账号不计入，
+// 这样前端的「总计」和列表里的柱状条始终对得上。
+func (s *AdminManageService) Regions(ctx context.Context) ([]mysql.RegionCount, int, error) {
+	list, err := s.repo.AdminRegions(ctx)
+	if err != nil {
+		return nil, 0, fmt.Errorf("service: 地区分布失败: %w", err)
+	}
+	total := 0
+	for _, item := range list {
+		total += item.Count
+	}
+	return list, total, nil
 }

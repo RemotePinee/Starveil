@@ -48,6 +48,9 @@ type Fetcher struct {
 }
 
 // NewFetcher 构造抓取器；timeout 为单次请求上限。
+//
+// 客户端带三道 SSRF 防护（协议白名单、拨号前 IP 校验、重定向复核），
+// 见 safedial.go：采集地址是运营手填的，客户端不能假定它是善意地址。
 func NewFetcher(timeout time.Duration, userAgent string) *Fetcher {
 	if timeout <= 0 {
 		timeout = 20 * time.Second
@@ -55,11 +58,21 @@ func NewFetcher(timeout time.Duration, userAgent string) *Fetcher {
 	if userAgent == "" {
 		userAgent = "Starveil-Collect/1.0"
 	}
-	return &Fetcher{client: &http.Client{Timeout: timeout}, ua: userAgent}
+	return &Fetcher{
+		client: &http.Client{
+			Timeout:       timeout,
+			Transport:     safeTransport(),
+			CheckRedirect: redirectGuard(maxRedirects),
+		},
+		ua: userAgent,
+	}
 }
 
 // FetchPage 抓一页（page 从 1 开始）。
 func (f *Fetcher) FetchPage(ctx context.Context, base string, page int) (sourceResponse, error) {
+	if err := ValidateSourceURL(base); err != nil {
+		return sourceResponse{}, err
+	}
 	url := strings.TrimRight(base, "/") + "/api.php/provide/vod/?ac=detail&pg=" + strconv.Itoa(page)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {

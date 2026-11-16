@@ -16,7 +16,7 @@ export function Shell() {
   }
 
   return (
-    <div className="app">
+    <div className="flex h-full min-h-0 flex-col gap-[var(--sf-space-3)] px-[var(--sf-space-5)] pt-[var(--sf-space-4)] pb-[var(--sf-space-2)]">
       <TopNav />
       <Outlet />
       <FooterStrip />

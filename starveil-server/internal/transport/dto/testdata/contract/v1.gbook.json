@@ -1,0 +1,21 @@
+{
+  "get": {
+    "list": [
+      {
+        "gbook_id": 501,
+        "content": "希望记住倍速设置。",
+        "user_nick_name": "追剧的猫",
+        "user_portrait": "https://cdn.example.com/avatar/1001.jpg",
+        "created_at": 1763318400
+      },
+      {
+        "gbook_id": 502,
+        "content": "投屏找不到设备。",
+        "user_nick_name": "游客",
+        "user_portrait": "",
+        "created_at": 1763232000
+      }
+    ]
+  },
+  "post": "留言已提交"
+}

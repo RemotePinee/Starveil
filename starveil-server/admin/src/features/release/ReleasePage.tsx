@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 
 /**
@@ -81,7 +82,7 @@ export function ReleasePage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -114,7 +115,7 @@ export function ReleasePage() {
       await load();
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '保存失败');
+      else setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -128,7 +129,7 @@ export function ReleasePage() {
       await load();
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '删除失败');
+      else setError(errorText(err, '删除失败，请重试'));
     }
   }
 

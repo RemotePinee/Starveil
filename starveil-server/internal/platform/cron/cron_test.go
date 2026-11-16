@@ -57,3 +57,41 @@ func TestDayOfWeekOrDayOfMonth(t *testing.T) {
 		t.Fatal("1 号应命中")
 	}
 }
+
+// TestDayFieldUnrestricted 是"每天都跑"问题的回归用例。
+//
+// 之前的实现把 `*` 展开成全集后无条件 `domHit || dowHit`，下面每一条
+// 带 `*` 的表达式都会恒真：`0 3 * * 1` 变成天天 03:00 跑。
+func TestDayFieldUnrestricted(t *testing.T) {
+	day := func(y int, m time.Month, d, hour int) time.Time {
+		return time.Date(y, m, d, hour, 0, 0, 0, time.Local)
+	}
+	cases := []struct {
+		name string
+		expr string
+		when time.Time
+		want bool
+	}{
+		{"只周一-周一命中", "0 3 * * 1", day(2026, 11, 16, 3), true},
+		{"只周一-周二不命中", "0 3 * * 1", day(2026, 11, 17, 3), false},
+		{"只周一-周一但钟点不对", "0 3 * * 1", day(2026, 11, 16, 4), false},
+		{"只 1 号-1 号命中", "0 2 1 * *", day(2026, 12, 1, 2), true},
+		{"只 1 号-2 号不命中", "0 2 1 * *", day(2026, 12, 2, 2), false},
+		{"只周日-周日命中", "0 0 * * 0", day(2026, 11, 15, 0), true},
+		{"只周日-周一不命中", "0 0 * * 0", day(2026, 11, 16, 0), false},
+		{"每天-周日", "0 4 * * *", day(2026, 11, 15, 4), true},
+		{"每天-周一", "0 4 * * *", day(2026, 11, 16, 4), true},
+		{"每天-周三", "0 4 * * *", day(2026, 11, 18, 4), true},
+		{"每天-钟点不对", "0 4 * * *", day(2026, 11, 18, 5), false},
+	}
+	for _, c := range cases {
+		spec, err := Parse(c.expr)
+		if err != nil {
+			t.Fatalf("%q 解析失败: %v", c.expr, err)
+		}
+		if got := spec.Match(c.when); got != c.want {
+			t.Fatalf("%s: %q 在 %s 期望 %v 实际 %v",
+				c.name, c.expr, c.when.Format("2006-01-02 15:04 Mon"), c.want, got)
+		}
+	}
+}

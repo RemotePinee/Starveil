@@ -17,7 +17,7 @@ type fakePayRepo struct {
 	order    mysql.PayOrder
 	orderErr error
 
-	marked   bool // MarkOrderPaid 返回 applied
+	marked   bool // SettleOrder 返回 applied
 	granted  int
 	logs     []string
 	markCall int
@@ -27,14 +27,13 @@ func (f *fakePayRepo) OrderAmount(context.Context, string) (mysql.PayOrder, erro
 	return f.order, f.orderErr
 }
 
-func (f *fakePayRepo) MarkOrderPaid(context.Context, string, string, time.Time) (bool, error) {
+func (f *fakePayRepo) SettleOrder(context.Context, string, string, int, time.Time) (bool, error) {
 	f.markCall++
-	return f.marked, nil
-}
-
-func (f *fakePayRepo) GrantMembership(context.Context, int64, int, int, time.Time) error {
+	if !f.marked {
+		return false, nil
+	}
 	f.granted++
-	return nil
+	return true, nil
 }
 
 func (f *fakePayRepo) LogCallback(_ context.Context, _, _, _ string, _, _ bool, _ int64, result string) {

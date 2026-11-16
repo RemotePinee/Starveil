@@ -212,6 +212,25 @@ FROM message m WHERE m.published_at IS NOT NULL ORDER BY m.pinned DESC, m.id DES
 	return out, rows.Err()
 }
 
+// MessageTotals 一次查出「当前账号可见的消息总数 + 未读数」。
+//
+// 两个数字必须来自同一条语句：分两次查之间插进一次「发布新公告」或「标记已读」，
+// 就会出现 total < unread 这种客户端无法解释的组合（铃铛红点比列表还长）。
+// 可见口径与 ClientMessages 一致：published_at 非空即对所有人可见；
+// 未读口径是「当前账号在 message_read 里没有记录」，不是「今天发了几条」。
+func (r *AdminOpsRepo) MessageTotals(ctx context.Context, accountID int64) (int, int, error) {
+	var total, unread int
+	const q = `SELECT COUNT(*),
+ COALESCE(SUM(CASE WHEN mr.message_id IS NULL THEN 1 ELSE 0 END), 0)
+FROM message m
+LEFT JOIN message_read mr ON mr.message_id = m.id AND mr.account_id = ?
+WHERE m.published_at IS NOT NULL`
+	if err := r.db.db.QueryRowContext(ctx, q, accountID).Scan(&total, &unread); err != nil {
+		return 0, 0, fmt.Errorf("mysql: 统计消息失败: %w", err)
+	}
+	return total, unread, nil
+}
+
 // MarkMessageRead 标记已读（重复标记幂等）。
 func (r *AdminOpsRepo) MarkMessageRead(ctx context.Context, accountID int64, messageID int) error {
 	if _, err := r.db.db.ExecContext(ctx,
@@ -255,4 +274,12 @@ FROM app_version WHERE platform = ? AND status = 'published' ORDER BY build DESC
 // 避免两处排序规则漂移。
 func (r *AdminOpsRepo) TopByHits(ctx context.Context, categoryID, limit, days int) ([]RankRow, error) {
 	return NewVodRepo(r.db).TopByHits(ctx, categoryID, limit, days)
+}
+
+// RankCatalog 让后台仓库也满足客户端榜单接口：与 TopByHits 同理，
+// 复用影片仓库的同一段 SQL，避免两处排序规则漂移。
+func (r *AdminOpsRepo) RankCatalog(
+	ctx context.Context, categoryLimit, perCategory, days int,
+) ([]RankGroupRow, error) {
+	return NewVodRepo(r.db).RankCatalog(ctx, categoryLimit, perCategory, days)
 }

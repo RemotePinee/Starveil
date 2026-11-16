@@ -2,57 +2,32 @@
  * 后台各页的资源配置：一份表决定列、表单字段与接口。
  *
  * 加一个新页面 = 在这里加一条；页面组件不需要改。
+ * 只登记 router 里真的有路由的资源——没有路由的配置等于死配置，
+ * 会让人误以为"后台支持这件事"，所以宁可删掉。
+ *
+ * 类型在 ./schema/types.ts，审核三件套（评论/留言/弹幕）在 ./schema/review.ts：
+ * 审核资源的状态取值与后端逐字对齐，单列一处改。
  */
-export type FieldType = 'text' | 'number' | 'select' | 'textarea' | 'switch';
+import { api } from '@/lib/api';
+import {
+  commentsResource,
+  danmakuResource,
+  gbookResource,
+} from './schema/review';
+import type { Field, ResourceConfig } from './schema/types';
 
-export type Field = {
-  key: string;
-  label: string;
-  type?: FieldType;
-  options?: { value: string; label: string }[];
-};
-
-export type ResourceConfig = {
-  /** 左侧导航标题 */
-  title: string;
-  /** 后台接口路径（相对 /admin/api/） */
-  endpoint: string;
-  /** 主键字段名 */
-  idKey: string;
-  /** 是否只读（订单/用户/提现这类不给新增） */
-  readonly?: boolean;
-  /** 表格里显示的列 */
-  columns: { key: string; label: string }[];
-  /** 编辑表单字段 */
-  fields: Field[];
-  /** 列表是否分页（用 page/limit 参数） */
-  paged?: boolean;
-  /** 直接下载的 CSV 地址（相对 /admin/api/） */
-  exportPath?: string;
-  /** 详情接口（GET，带 ?id=），配置后行内出现「详情」 */
-  detailPath?: string;
-  /**
-   * 层级字段名（如 parent_id）。配置后列表按父子顺序排列，
-   * 子项缩进并在前面显示 └，父级列显示父级名称而不是 id。
-   */
-  treeKey?: string;
-  /**
-   * 行内动作按钮（如订单的「标记已支付」「关闭订单」）。
-   *
-   * path 是相对 /admin/api/ 的 POST 地址；body 由当前行生成；
-   * when 不满足时按钮不出现（例如已支付的订单不再给「标记已支付」）。
-   */
-  rowActions?: RowAction[];
-};
-
-export type RowAction = {
-  label: string;
-  path: string;
-  body: (row: Record<string, unknown>) => Record<string, unknown>;
-  when?: (row: Record<string, unknown>) => boolean;
-  /** 需要二次确认时的提示文案 */
-  confirm?: string;
-};
+export type {
+  BadgeTone,
+  ColumnSpec,
+  Field,
+  FieldType,
+  ResourceConfig,
+  ReviewConfig,
+  RowAction,
+  StatusBadgeMap,
+  StatusFilter,
+  StatusFilterOption,
+} from './schema/types';
 
 const STATUS: Field = {
   key: 'status',
@@ -64,6 +39,19 @@ const STATUS: Field = {
     { value: 'offline', label: '已下线' },
   ],
 };
+
+/**
+ * vodStatusBody 组装 vods/update 的请求体。
+ *
+ * 该接口是 `UPDATE vod SET category_id=?, status=?`——整列覆盖。
+ * 列表行只带分类名，没有 category_id，直接发 0 会把分类清空，
+ * 所以先取一次详情把 category_id 带上（片库页只有这一处慢一步，可以接受）。
+ */
+async function vodStatusBody(row: Record<string, unknown>, status: string) {
+  const id = Number(row.id);
+  const detail = await api.get<{ category_id?: number }>(`vods/detail?id=${id}`);
+  return { id, category_id: Number(detail.category_id ?? 0), status };
+}
 
 export const RESOURCES: Record<string, ResourceConfig> = {
   content: {
@@ -79,9 +67,27 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'category', label: '分类' },
       { key: 'episodes', label: '集数' },
       { key: 'hits', label: '播放' },
+      { key: 'status', label: '状态' },
       { key: 'updated_at', label: '更新' },
     ],
+    // 片库的编辑只开放"分类/状态"两件事，其余字段由采集维护
     fields: [],
+    rowActions: [
+      {
+        label: '下架',
+        path: 'vods/update',
+        body: (row) => vodStatusBody(row, 'offline'),
+        when: (row) => String(row.status) !== 'offline',
+        confirm: '下架后客户端搜不到这部片，已收藏的用户也打不开；确认下架？',
+      },
+      {
+        label: '上架',
+        path: 'vods/update',
+        body: (row) => vodStatusBody(row, 'published'),
+        when: (row) => String(row.status) === 'offline',
+        confirm: '确认重新上架？上架后立刻在客户端可见。',
+      },
+    ],
   },
   topics: {
     title: '专题',
@@ -123,84 +129,14 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       STATUS,
     ],
   },
-  'live/groups': {
-    title: '直播分组',
-    endpoint: 'live/groups',
-    idKey: 'id',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'name', label: '名称' },
-      { key: 'sort', label: '排序' },
-    ],
-    fields: [
-      { key: 'name', label: '名称' },
-      { key: 'sort', label: '排序', type: 'number' },
-      STATUS,
-    ],
-  },
-  messages: {
-    title: '推送',
-    endpoint: 'messages',
-    idKey: 'id',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'title', label: '标题' },
-      { key: 'kind', label: '类型' },
-    ],
-    fields: [
-      { key: 'title', label: '标题' },
-      { key: 'content', label: '内容', type: 'textarea' },
-      {
-        key: 'kind',
-        label: '类型',
-        type: 'select',
-        options: [
-          { value: 'notice', label: '公告' },
-          { value: 'push', label: '推送' },
-          { value: 'system', label: '系统' },
-        ],
-      },
-      { key: 'link_type', label: '跳转类型（url/vod/topic）' },
-      { key: 'link_id', label: '跳转 id', type: 'number' },
-      { key: 'link_url', label: '跳转链接' },
-    ],
-  },
-  versions: {
-    title: '版本',
-    endpoint: 'versions',
-    idKey: 'id',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'platform', label: '平台' },
-      { key: 'version', label: '版本' },
-      { key: 'build', label: 'build' },
-      { key: 'gray', label: '灰度' },
-    ],
-    fields: [
-      {
-        key: 'platform',
-        label: '平台',
-        type: 'select',
-        options: [
-          { value: 'android', label: 'Android' },
-          { value: 'ios', label: 'iOS' },
-        ],
-      },
-      { key: 'version', label: '版本号' },
-      { key: 'build', label: 'build 号', type: 'number' },
-      { key: 'url', label: '下载地址' },
-      { key: 'changelog', label: '更新说明', type: 'textarea' },
-      { key: 'gray', label: '灰度百分比', type: 'number' },
-      { key: 'force', label: '强制更新', type: 'switch' },
-      STATUS,
-    ],
-  },
   orders: {
     title: '订单',
     endpoint: 'orders',
     idKey: 'id',
     readonly: true,
+    // 后端 Orders(status, page, limit)：支持翻页，但没有关键字参数
     paged: true,
+    search: false,
     exportPath: 'orders/export',
     columns: [
       { key: 'order_no', label: '单号' },
@@ -228,43 +164,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       },
     ],
   },
-  withdraws: {
-    title: '提现',
-    endpoint: 'withdraws',
-    idKey: 'id',
-    readonly: true,
-    paged: true,
-    exportPath: 'withdraws/export',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'username', label: '用户' },
-      { key: 'amount', label: '金额' },
-      { key: 'method', label: '方式' },
-      { key: 'realname', label: '姓名' },
-      { key: 'status', label: '状态' },
-    ],
-    fields: [],
-  },
-  gbook: {
-    title: '留言审核',
-    endpoint: 'gbook',
-    idKey: 'id',
-    paged: true,
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'user_name', label: '用户' },
-      { key: 'content', label: '内容' },
-      { key: 'status', label: '状态' },
-      { key: 'created_at', label: '时间' },
-    ],
-    fields: [
-      { key: 'status', label: '状态', type: 'select', options: [
-        { value: 'published', label: '通过' },
-        { value: 'pending', label: '待审' },
-        { value: 'rejected', label: '拒绝' },
-      ] },
-    ],
-  },
+  gbook: gbookResource,
   livegroups: {
     title: '直播分组',
     endpoint: 'live/groups',
@@ -301,29 +201,6 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'cjflag', label: '采集站标识（绑定键前缀，可留空）' },
       { key: 'api_type', label: '类型（1 json）', type: 'number' },
       { key: 'api_mid', label: '模式（1 仅列表 / 2 含播放地址）', type: 'number' },
-      { key: 'sort', label: '排序', type: 'number' },
-      { key: 'status', label: '状态', type: 'select', options: [
-        { value: 'published', label: '启用' },
-        { value: 'offline', label: '停用' },
-      ] },
-    ],
-  },
-  paychannels: {
-    title: '支付渠道',
-    endpoint: 'paychannels',
-    idKey: 'id',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'code', label: '标识' },
-      { key: 'name', label: '名称' },
-      { key: 'provider', label: '驱动' },
-      { key: 'sort', label: '排序' },
-      { key: 'status', label: '状态' },
-    ],
-    fields: [
-      { key: 'code', label: '标识（如 epay）' },
-      { key: 'name', label: '名称' },
-      { key: 'provider', label: '驱动（epay）' },
       { key: 'sort', label: '排序', type: 'number' },
       { key: 'status', label: '状态', type: 'select', options: [
         { value: 'published', label: '启用' },
@@ -375,44 +252,8 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'points_year', label: '每年赠送积分', type: 'number' },
     ],
   },
-  danmaku: {
-    title: '弹幕库',
-    endpoint: 'danmaku',
-    idKey: 'id',
-    paged: true,
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'vod_name', label: '影片' },
-      { key: 'episode', label: '集' },
-      { key: 'at', label: '时间' },
-      { key: 'text', label: '内容' },
-      { key: 'status', label: '状态' },
-    ],
-    fields: [
-      { key: 'status', label: '状态（1 显示 / 0 屏蔽）', type: 'number' },
-    ],
-  },
-  comments: {
-    title: '评论审核',
-    endpoint: 'comments',
-    idKey: 'id',
-    paged: true,
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'vod_name', label: '影片' },
-      { key: 'user_name', label: '用户' },
-      { key: 'content', label: '内容' },
-      { key: 'status', label: '状态' },
-      { key: 'created_at', label: '时间' },
-    ],
-    fields: [
-      { key: 'status', label: '状态', type: 'select', options: [
-        { value: 'published', label: '通过' },
-        { value: 'pending', label: '待审' },
-        { value: 'rejected', label: '拒绝' },
-      ] },
-    ],
-  },
+  danmaku: danmakuResource,
+  comments: commentsResource,
   users: {
     title: '用户',
     endpoint: 'users',

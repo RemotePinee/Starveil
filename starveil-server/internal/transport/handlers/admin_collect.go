@@ -8,18 +8,19 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/collect"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 )
 
 // AdminCollect 是采集队列与采集源的后台接口。
 type AdminCollect struct {
 	queue *collect.Queue
-	repo  *mysql.AdminOpsRepo
+	svc   *service.AdminCollectService
 }
 
 // NewAdminCollect 构造处理器；queue 为 nil 表示未配置 Redis。
-func NewAdminCollect(q *collect.Queue, repo *mysql.AdminOpsRepo) *AdminCollect {
-	return &AdminCollect{queue: q, repo: repo}
+func NewAdminCollect(q *collect.Queue, svc *service.AdminCollectService) *AdminCollect {
+	return &AdminCollect{queue: q, svc: svc}
 }
 
 // Status 返回队列状态。
@@ -42,35 +43,22 @@ func (h *AdminCollect) Status(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// Enqueue 入队一次采集：{source_url, pages}。
+// enqueueRequest 是入队参数。
+type enqueueRequest struct {
+	SourceID  int    `json:"source_id"`
+	SourceURL string `json:"source_url"`
+	Pages     int    `json:"pages"`
+}
+
+// Enqueue 入队一次采集：{source_id | source_url, pages}。
 func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 	if h.queue == nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
 		return
 	}
-	var in struct {
-		SourceID  int    `json:"source_id"`
-		SourceURL string `json:"source_url"`
-		Pages     int    `json:"pages"`
-	}
-	if !decodeJSON(w, r, &in) {
+	in, ok := h.enqueueInput(w, r)
+	if !ok {
 		return
-	}
-	// 优先用采集源 id（后台页面选源），兼容手填地址
-	if in.SourceID > 0 {
-		url, err := h.repo.CollectSourceURL(r.Context(), in.SourceID)
-		if err != nil {
-			transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在")
-			return
-		}
-		in.SourceURL = url
-	}
-	if in.SourceURL == "" {
-		transport.FailMsg(w, apierr.ParamInvalid, "采集源地址不能为空")
-		return
-	}
-	if in.Pages <= 0 || in.Pages > 50 {
-		in.Pages = 1
 	}
 	job := collect.Job{
 		ID:         time.Now().Format("20060102150405"),
@@ -86,9 +74,41 @@ func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 	transport.OKMsg(w, "已入队", map[string]string{"id": job.ID})
 }
 
+// enqueueInput 解析并校验入参。
+//
+// 地址校验放进入队之前：运营填错或被改时立刻报错，不用等 worker
+// 把任务跑成失败再回来排查；真正的 SSRF 拦截在拨号阶段（见 collect.safedial）。
+func (h *AdminCollect) enqueueInput(w http.ResponseWriter, r *http.Request) (enqueueRequest, bool) {
+	var in enqueueRequest
+	if !decodeJSON(w, r, &in) {
+		return in, false
+	}
+	// 优先用采集源 id（后台页面选源），兼容手填地址
+	if in.SourceID > 0 {
+		target, err := h.svc.SourceURL(r.Context(), in.SourceID)
+		if err != nil {
+			transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在")
+			return in, false
+		}
+		in.SourceURL = target
+	}
+	if in.SourceURL == "" {
+		transport.FailMsg(w, apierr.ParamInvalid, "采集源地址不能为空")
+		return in, false
+	}
+	if err := collect.ValidateSourceURL(in.SourceURL); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return in, false
+	}
+	if in.Pages <= 0 || in.Pages > 50 {
+		in.Pages = 1
+	}
+	return in, true
+}
+
 // ListSources 返回采集源。
 func (h *AdminCollect) ListSources(w http.ResponseWriter, r *http.Request) {
-	list, err := h.repo.ListCollectSources(r.Context())
+	list, err := h.svc.Sources(r.Context())
 	if err != nil {
 		failInternal(w, r, "采集源列表失败", err)
 		return
@@ -97,25 +117,14 @@ func (h *AdminCollect) ListSources(w http.ResponseWriter, r *http.Request) {
 }
 
 // SaveSource 新增或更新采集源。
+//
+// 必填项与地址白名单在服务层校验（采集源地址是 SSRF 的入口）。
 func (h *AdminCollect) SaveSource(w http.ResponseWriter, r *http.Request) {
 	var in mysql.CollectSourceRow
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if in.APIURL == "" || in.Name == "" {
-		transport.FailMsg(w, apierr.ParamInvalid, "名称与地址不能为空")
-		return
-	}
-	if in.APIType == 0 {
-		in.APIType = 1
-	}
-	if in.APIMid == 0 {
-		in.APIMid = 1
-	}
-	if in.Status == "" {
-		in.Status = "published"
-	}
-	id, err := h.repo.SaveCollectSource(r.Context(), in)
+	id, err := h.svc.SaveSource(r.Context(), in)
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
@@ -125,7 +134,7 @@ func (h *AdminCollect) SaveSource(w http.ResponseWriter, r *http.Request) {
 
 // DeleteSource 删除采集源。
 func (h *AdminCollect) DeleteSource(w http.ResponseWriter, r *http.Request, id int) {
-	if err := h.repo.DeleteCollectSource(r.Context(), id); err != nil {
+	if err := h.svc.DeleteSource(r.Context(), id); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
@@ -134,7 +143,7 @@ func (h *AdminCollect) DeleteSource(w http.ResponseWriter, r *http.Request, id i
 
 // ListJobs 返回采集任务历史。
 func (h *AdminCollect) ListJobs(w http.ResponseWriter, r *http.Request) {
-	list, err := h.repo.ListCollectJobs(r.Context(), atoi(r.URL.Query().Get("limit")))
+	list, err := h.svc.Jobs(r.Context(), atoi(r.URL.Query().Get("limit")))
 	if err != nil {
 		failInternal(w, r, "采集任务列表失败", err)
 		return

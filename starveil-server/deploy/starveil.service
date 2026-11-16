@@ -1,0 +1,43 @@
+# Starveil API 的 systemd unit 示例。
+#
+# 安装：
+#   sudo cp deploy/starveil.service /etc/systemd/system/starveil.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now starveil
+#
+# 目录约定与 scripts/deploy.sh、deploy/nginx.conf、docs/deploy.md 一致：应用根 /srv/starveil-server。
+# 单实例部署：本进程里同时跑着定时任务调度器与采集 worker，没有 leader election，
+# 起第二个实例会让定时任务执行两遍（见 docs/deploy.md「单实例前提」）。
+[Unit]
+Description=Starveil API
+After=network-online.target mysql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/srv/starveil-server
+# 内含 DB_DSN / ADMIN_PASSWORD / EPAY_KEY，必须 chmod 600 且属主可读。
+EnvironmentFile=/srv/starveil-server/.env
+ExecStart=/srv/starveil-server/bin/api
+
+# 迁移不在这里跑：由 scripts/deploy.sh 在重启前执行（失败则整个部署中止）。
+# 每次重启都连库校验会把"启动"变成"能不能连库"的抽奖，且多实例下会互相踩。
+Restart=always
+RestartSec=3
+
+# 优雅关闭：进程收到 SIGTERM 后先停止接流量（≤15s 等在途请求），
+# 再等采集 worker 与调度器收尾（≤10s），最后关连接池。
+# TimeoutStopSec 必须大于 15 + 10，否则 systemd 会在收尾途中 SIGKILL。
+KillSignal=SIGTERM
+TimeoutStopSec=40
+
+# 最小加固：进程只写 data/（上传、临时文件），其余路径只读。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/srv/starveil-server/data
+
+[Install]
+WantedBy=multi-user.target

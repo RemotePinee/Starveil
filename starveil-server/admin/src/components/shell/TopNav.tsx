@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { logout } from '@/lib/api';
 import { ThemeToggle } from './ThemeToggle';
 
 /**
@@ -73,7 +74,32 @@ const GROUPS: NavGroup[] = [
 export function TopNav() {
   const [open, setOpen] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const navigate = useNavigate();
+  const [signingOut, setSigningOut] = useState(false);
+  /*
+   * 注意：这里拿到的 pathname **带 basepath**（形如 `/admin/home`），
+   * 而路由表里写的是 `/home`。直接拿它去比 `to="/"` 永远不相等，
+   * 表现就是顶栏没有任何一项是选中态。先剥掉前缀再比较。
+   */
+  const rawPathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = rawPathname.replace(/^\/admin(?=\/|$)/, '') || '/';
+
+  /*
+   * 退出登录：先二次确认再吊销会话。
+   * 后台原来没有任何退出入口——共用电脑上换个运营就得清 cookie 才能换账号。
+   */
+  async function signOut() {
+    if (!window.confirm('确认退出登录？当前页未保存的修改会丢失。')) return;
+    setSigningOut(true);
+    try {
+      await logout();
+    } catch {
+      // 会话可能已经失效：无论后端结果如何都回登录页
+    } finally {
+      setSigningOut(false);
+      await navigate({ to: '/login', search: { next: '/', reason: '' } });
+    }
+  }
 
   // 路由变了就收起
   useEffect(() => {
@@ -99,13 +125,25 @@ export function TopNav() {
 
   return (
     <header className="flex h-(--sf-topbar-height) shrink-0 items-center gap-4">
-      <div className="flex items-baseline gap-2">
-        <b className="text-lg font-bold tracking-tight">Starveil</b>
-        <span className="font-mono text-xs font-bold tracking-[0.22em] text-fg3">OPS</span>
+      {/* Logo 区：字放大一档，Starveil 上挂一层扫光（见 controls.css 的 .logo-shine） */}
+      {/* header 是 items-center，而 logo 字（text-2xl）比导航（text-sm）大得多，
+          中心对齐会让它的底边明显低于右侧导航。这里上提 2px，让两者的视觉底线齐平。 */}
+      <div className="flex -translate-y-1 items-center gap-2.5">
+        <b className="logo-shine text-2xl font-bold leading-none tracking-tight">Starveil</b>
+        {/* OPS 更小，再单独上提 1px，和 Starveil 的视觉中线对齐 */}
+        <span className="relative -top-px font-mono text-mini font-bold tracking-[0.24em] text-fg3">
+          OPS
+        </span>
       </div>
 
       <nav ref={navRef} className="ml-2 flex items-center gap-4" aria-label="主导航">
-        <Link to="/" activeOptions={{ exact: true }} className="text-sm font-semibold text-fg3 hover:text-fg2">
+        <Link
+          to="/"
+          activeOptions={{ exact: true }}
+          className={`text-sm font-semibold transition-colors ${
+            pathname === '/' ? 'text-fg' : 'text-fg3 hover:text-fg2'
+          }`}
+        >
           概览
         </Link>
 
@@ -118,8 +156,14 @@ export function TopNav() {
                 aria-expanded={isOpen}
                 aria-haspopup="menu"
                 onClick={() => setOpen(isOpen ? null : group.label)}
+                /*
+                 * 两个条件都要看：下拉展开时高亮，或者当前路由落在这一组里时也高亮
+                 * —— 之前只判断 isOpen，所以在「首页装修」页时顶栏没有任何一项是选中的。
+                 */
                 className={`text-sm font-semibold transition-colors ${
-                  isOpen ? 'text-fg' : 'text-fg3 hover:text-fg2'
+                  isOpen || group.items.some((item) => pathname.startsWith(item.to))
+                    ? 'text-fg'
+                    : 'text-fg3 hover:text-fg2'
                 }`}
               >
                 {group.label}
@@ -150,10 +194,21 @@ export function TopNav() {
 
       <div className="flex-1" />
 
-      <ThemeToggle />
-      <Link to="/collect" className="h-7 rounded-pill bg-lime px-3 text-sm font-bold leading-7 text-ink">
-        采集
-      </Link>
+      {/* 右侧三件收成一组：之前它们直接摊在 header 的 gap-4 里，采集与退出之间空出 16px 太散 */}
+      <div className="flex items-center gap-2">
+        <ThemeToggle />
+        <Link to="/collect" className="h-7 rounded-pill bg-lime px-3 text-sm font-bold leading-7 text-ink">
+          采集
+        </Link>
+        <button
+          type="button"
+          disabled={signingOut}
+          onClick={() => void signOut()}
+          className="h-7 rounded-pill bg-tile2 px-3 text-sm font-semibold text-fg2 transition-colors hover:bg-tile3 hover:text-tomato disabled:opacity-40"
+        >
+          {signingOut ? '退出中…' : '退出'}
+        </button>
+      </div>
     </header>
   );
 }

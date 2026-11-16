@@ -3,9 +3,12 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/payment"
 )
 
 // 后台管理视角的列表查询：片库、订单、提现、用户。
@@ -143,75 +146,131 @@ func (r *AdminOpsRepo) AdminListOrders(ctx context.Context, status string, page,
 	return out, total, rows.Err()
 }
 
-// AdminSetOrderStatus 后台改订单状态：只处理 pending 的订单。
+// AdminSetOrderStatus 后台改订单状态：paid 与回调走同一条结算路径。
 //
-// 语义按「先到先得」：pending → paid 才写 paid_at，
-// pending → closed 只是关单。已经 paid/closed 的订单不再覆盖，
-// 返回 applied=false 让调用方提示「订单已处理」。
+// 只处理 pending 的订单。paid 会在同一事务里标记支付并发放权益（和支付回调共用
+// SettleOrder，避免"后台点了已支付但会员没发"），closed 只是关单。
+// 返回 applied=false 表示订单已经被处理过。
 func (r *AdminOpsRepo) AdminSetOrderStatus(ctx context.Context, orderNo, status string, now time.Time) (bool, error) {
-	res, err := r.db.db.ExecContext(ctx,
-		"UPDATE `order` SET status = ?, paid_at = IF(? = 'paid', ?, paid_at) "+
-			"WHERE order_no = ? AND status = 'pending'", status, status, now, orderNo)
-	if err != nil {
-		return false, fmt.Errorf("mysql: 改订单状态失败: %w", err)
+	if status == "closed" {
+		res, err := r.db.db.ExecContext(ctx,
+			"UPDATE `order` SET status = 'closed' WHERE order_no = ? AND status = 'pending'", orderNo)
+		if err != nil {
+			return false, fmt.Errorf("mysql: 改订单状态失败: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		return n == 1, nil
 	}
-	n, _ := res.RowsAffected()
-	return n == 1, nil
+	if status != "paid" {
+		return false, fmt.Errorf("mysql: 非法订单状态 %q", status)
+	}
+	plan, cents, err := r.orderPlanCents(ctx, orderNo)
+	if err != nil {
+		return false, err
+	}
+	account := NewAccountRepo(r.db)
+	applied, err := account.SettleOrder(ctx, orderNo, "", payment.MonthsOf(plan), now)
+	if err != nil {
+		return false, err
+	}
+	if applied {
+		// 手工标记支付也算一次收款：写审计，result 固定 admin:manual 便于与平台回调区分。
+		account.LogCallback(ctx, orderNo, "", `{"by":"admin"}`, true, false, cents, "admin:manual")
+	}
+	return applied, nil
 }
 
-// ReviewWithdraw 审核提现：通过/拒绝/已打款；拒绝时退回积分。
+// orderPlanCents 读订单的套餐与金额（分），供后台结算使用。
+func (r *AdminOpsRepo) orderPlanCents(ctx context.Context, orderNo string) (string, int64, error) {
+	var (
+		plan  string
+		cents int64
+	)
+	err := r.db.db.QueryRowContext(ctx,
+		"SELECT plan, amount_cents FROM `order` WHERE order_no = ?", orderNo).Scan(&plan, &cents)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, ErrNotFound
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("mysql: 查询订单失败: %w", err)
+	}
+	return plan, cents, nil
+}
+
+// withdrawTransition 是提现审核状态机：动作 → {允许的当前状态, 目标状态}。
+//
+// 旧实现三个动作都只允许从 pending 出发，"已通过"的单永远到不了 paid。
+// 写成函数而不是包级 map：状态机是常量逻辑，不需要可变全局。
+func withdrawTransition(action string) (from, to string, ok bool) {
+	switch action {
+	case "approve":
+		return "pending", "approved", true
+	case "reject":
+		return "pending", "rejected", true
+	case "pay":
+		return "approved", "paid", true
+	default:
+		return "", "", false
+	}
+}
+
+// ErrWithdrawStateConflict 表示当前状态不允许该审核动作。
+var ErrWithdrawStateConflict = errors.New("mysql: 提现状态不允许此操作")
+
+// ReviewWithdraw 审核提现：通过/拒绝/已打款；拒绝时按申请时扣掉的积分退回。
 func (r *AdminOpsRepo) ReviewWithdraw(ctx context.Context, id int64, action, remark string) error {
+	from, to, ok := withdrawTransition(action)
+	if !ok {
+		return fmt.Errorf("mysql: 非法审核动作 %q", action)
+	}
 	tx, err := r.db.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("mysql: 开启事务失败: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var (
-		accountID int64
-		status    string
-	)
-	if err := tx.QueryRowContext(ctx,
-		"SELECT account_id, status FROM withdraw WHERE id = ? FOR UPDATE", id).Scan(&accountID, &status); err != nil {
-		return fmt.Errorf("mysql: 查询提现失败: %w", err)
-	}
-	if status != "pending" {
-		return fmt.Errorf("mysql: 该申请已处理")
-	}
-
-	next := map[string]string{"approve": "approved", "reject": "rejected", "pay": "paid"}[action]
-	if next == "" {
-		return fmt.Errorf("mysql: 非法审核动作 %q", action)
-	}
-	if _, err := tx.ExecContext(ctx,
-		"UPDATE withdraw SET status = ?, remark = ? WHERE id = ?", next, remark, id); err != nil {
+	// 条件更新就是状态机本身：WHERE status=? 让两个人同时点通过时只有一次算数。
+	res, err := tx.ExecContext(ctx,
+		"UPDATE withdraw SET status = ?, remark = ? WHERE id = ? AND status = ?",
+		to, remark, id, from)
+	if err != nil {
 		return fmt.Errorf("mysql: 更新提现状态失败: %w", err)
 	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("mysql: 提现 %d 当前状态不允许 %s: %w", id, action, ErrWithdrawStateConflict)
+	}
 	if action == "reject" {
-		if err := refundWithdraw(ctx, tx, accountID, id); err != nil {
+		if err := refundWithdraw(ctx, tx, id); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-// refundWithdraw 拒绝提现时把积分退回账号。
-func refundWithdraw(ctx context.Context, tx *sql.Tx, accountID, withdrawID int64) error {
-	var amount float64
+// refundWithdraw 拒绝提现时把申请时实际扣掉的积分退回，不看当前汇率。
+//
+// 流水 ref 写 withdraw.id：一笔提现只可能有一条退款流水（配合 uk_award 天然幂等）。
+func refundWithdraw(ctx context.Context, tx *sql.Tx, withdrawID int64) error {
+	var (
+		accountID int64
+		points    float64
+	)
 	if err := tx.QueryRowContext(ctx,
-		"SELECT amount FROM withdraw WHERE id = ?", withdrawID).Scan(&amount); err != nil {
-		return fmt.Errorf("mysql: 读取提现金额失败: %w", err)
+		"SELECT account_id, points FROM withdraw WHERE id = ? FOR UPDATE", withdrawID).
+		Scan(&accountID, &points); err != nil {
+		return fmt.Errorf("mysql: 读取提现积分失败: %w", err)
 	}
-	var goldPerYuan float64
-	if err := tx.QueryRowContext(ctx,
-		"SELECT COALESCE(CAST(value AS DECIMAL(10,2)),10) FROM setting WHERE key_name='gold_per_yuan'").
-		Scan(&goldPerYuan); err != nil {
-		goldPerYuan = 10
-	}
-	if _, err := addPointsTx(ctx, tx, accountID, amount*goldPerYuan, "withdraw_refund", ""); err != nil {
+	if _, err := addPointsTx(ctx, tx, pointsDelta{
+		accountID: accountID, delta: points, reason: "withdraw_refund", ref: fmt.Sprintf("%d", withdrawID),
+	}); err != nil {
 		return err
 	}
 	return nil
+}
+
+// SettleUngranted 补偿「钱到账但权益没发」的订单（转发到账号仓库，走同一条结算路径）。
+func (r *AdminOpsRepo) SettleUngranted(ctx context.Context, limit int, now time.Time) (int, error) {
+	return NewAccountRepo(r.db).SettleUngranted(ctx, limit, now)
 }
 
 // AdminUserRow 是后台用户行。

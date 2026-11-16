@@ -91,31 +91,44 @@ func (h *AdminCatalog) DeleteGroup(w http.ResponseWriter, r *http.Request, id in
 
 // ---- 弹幕 ----
 
-// ListDanmaku 返回弹幕审核列表。
+// ListDanmaku 返回弹幕审核列表（page/limit 分页，响应带 total）。
 func (h *AdminCatalog) ListDanmaku(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	list, err := h.svc.Danmaku(r.Context(), atoi(q.Get("vod_id")), atoiDefault(q.Get("status"), -1))
+	list, total, err := h.svc.Danmaku(r.Context(), atoi(q.Get("vod_id")),
+		atoiDefault(q.Get("status"), -1), atoi(q.Get("page")), atoi(q.Get("limit")))
 	if err != nil {
 		failInternal(w, r, "弹幕列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": list})
+	transport.OK(w, map[string]any{"list": list, "total": total})
 }
 
-// SetDanmakuStatus 审核弹幕：{id, status}。
+// SetDanmakuStatus 审核弹幕：{id,status} 单条，或 {ids:[...],status} 批量。
+//
+// 两种入参都收：单条是后台单行下拉框的调用形状，批量是列表多选；
+// 返回统一 {applied:N}（实际改动行数），前端只认这一个数。
 func (h *AdminCatalog) SetDanmakuStatus(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID     int `json:"id"`
-		Status int `json:"status"`
+		ID     int64   `json:"id"`
+		IDs    []int64 `json:"ids"`
+		Status int     `json:"status"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.SetDanmakuStatus(r.Context(), in.ID, in.Status); err != nil {
+	applied, err := h.reviewDanmaku(r, in.ID, in.IDs, in.Status)
+	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
-	transport.OKMsg(w, "已更新", nil)
+	transport.OK(w, map[string]int{"applied": applied})
+}
+
+func (h *AdminCatalog) reviewDanmaku(r *http.Request, id int64, ids []int64, status int) (int, error) {
+	if len(ids) > 0 {
+		return h.svc.SetDanmakuStatusBatch(r.Context(), ids, status)
+	}
+	return h.svc.SetDanmakuStatus(r.Context(), id, status)
 }
 
 // DeleteDanmaku 删除弹幕。
@@ -129,31 +142,43 @@ func (h *AdminCatalog) DeleteDanmaku(w http.ResponseWriter, r *http.Request, id 
 
 // ---- 评论 ----
 
-// ListComments 返回评论审核列表。
+// ListComments 返回评论审核列表（page/limit 分页，响应带 total）。
+//
+// 后台前端此前只能看到「最近 N 条」，正是因为这里既不读 page 也不回 total。
 func (h *AdminCatalog) ListComments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	list, err := h.svc.Comments(r.Context(), q.Get("status"), atoi(q.Get("limit")))
+	list, total, err := h.svc.Comments(r.Context(), q.Get("status"),
+		atoi(q.Get("page")), atoi(q.Get("limit")))
 	if err != nil {
 		failInternal(w, r, "评论列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": list})
+	transport.OK(w, map[string]any{"list": list, "total": total})
 }
 
-// SetCommentStatus 审核评论：{id, status}。
+// SetCommentStatus 审核评论：{id,status} 单条，或 {ids:[...],status} 批量。
 func (h *AdminCatalog) SetCommentStatus(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID     int64  `json:"id"`
-		Status string `json:"status"`
+		ID     int64   `json:"id"`
+		IDs    []int64 `json:"ids"`
+		Status string  `json:"status"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.SetCommentStatus(r.Context(), in.ID, in.Status); err != nil {
+	applied, err := h.reviewComment(r, in.ID, in.IDs, in.Status)
+	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
-	transport.OKMsg(w, "已更新", nil)
+	transport.OK(w, map[string]int{"applied": applied})
+}
+
+func (h *AdminCatalog) reviewComment(r *http.Request, id int64, ids []int64, status string) (int, error) {
+	if len(ids) > 0 {
+		return h.svc.SetCommentStatusBatch(r.Context(), ids, status)
+	}
+	return h.svc.SetCommentStatus(r.Context(), id, status)
 }
 
 // DeleteComment 删除评论。
@@ -165,31 +190,41 @@ func (h *AdminCatalog) DeleteComment(w http.ResponseWriter, r *http.Request, id 
 	transport.OKMsg(w, "已删除", nil)
 }
 
-// ListGbook 留言审核列表。
+// ListGbook 留言审核列表（page/limit 分页，响应带 total）。
 func (h *AdminCatalog) ListGbook(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	list, err := h.svc.Gbook(r.Context(), q.Get("status"), atoi(q.Get("limit")))
+	list, total, err := h.svc.Gbook(r.Context(), q.Get("status"),
+		atoi(q.Get("page")), atoi(q.Get("limit")))
 	if err != nil {
 		failInternal(w, r, "留言列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": list})
+	transport.OK(w, map[string]any{"list": list, "total": total})
 }
 
-// SetGbookStatus 审核留言：{id, status}。
+// SetGbookStatus 审核留言：{id,status} 单条，或 {ids:[...],status} 批量。
 func (h *AdminCatalog) SetGbookStatus(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID     int64  `json:"id"`
-		Status string `json:"status"`
+		ID     int64   `json:"id"`
+		IDs    []int64 `json:"ids"`
+		Status string  `json:"status"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.SetGbookStatus(r.Context(), in.ID, in.Status); err != nil {
+	applied, err := h.reviewGbook(r, in.ID, in.IDs, in.Status)
+	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
-	transport.OKMsg(w, "已更新", nil)
+	transport.OK(w, map[string]int{"applied": applied})
+}
+
+func (h *AdminCatalog) reviewGbook(r *http.Request, id int64, ids []int64, status string) (int, error) {
+	if len(ids) > 0 {
+		return h.svc.SetGbookStatusBatch(r.Context(), ids, status)
+	}
+	return h.svc.SetGbookStatus(r.Context(), id, status)
 }
 
 // DeleteGbook 删除留言。

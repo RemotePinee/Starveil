@@ -3,7 +3,8 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Toast } from '@/components/ui/Toast';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { copyText } from '@/lib/clipboard';
 
@@ -86,7 +87,7 @@ export function PayPage() {
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
+      else setError(errorText(err, '加载失败，请重试'));
     }
   }, []);
 
@@ -141,7 +142,7 @@ export function PayPage() {
       setForm(EMPTY);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
@@ -157,7 +158,7 @@ export function PayPage() {
       setNotice(next === 'published' ? `已启用 ${ch.name}` : `已停用 ${ch.name}`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '状态更新失败');
+      setError(errorText(err, '状态更新失败，请重试'));
     }
   }
 
@@ -175,7 +176,7 @@ export function PayPage() {
       if (form.id === ch.id) setForm(EMPTY);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败');
+      setError(errorText(err, '删除失败，请重试'));
     }
   }
 
@@ -267,87 +268,87 @@ export function PayPage() {
             </div>
             <div className="pane-body">
               <div className="flex flex-col gap-3 p-4">
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-code">
                   <span className="text-xs text-fg3">标识（小写字母 / 数字 / 下划线）</span>
                   <input
-                    className="ctl"
+                    className="ctl" id="pay-code"
                     value={form.code}
                     placeholder="epay"
                     onChange={(e) => patch({ code: e.target.value })}
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-name">
                   <span className="text-xs text-fg3">名称</span>
                   <input
-                    className="ctl"
+                    className="ctl" id="pay-name"
                     value={form.name}
                     placeholder="易支付"
                     onChange={(e) => patch({ name: e.target.value })}
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-driver">
                   <span className="text-xs text-fg3">驱动</span>
                   <Select
                     value={form.driver}
                     options={DRIVERS}
                     onChange={(v) => patch({ driver: v })}
-                    ariaLabel="支付驱动"
+                    ariaLabel="支付驱动" id="pay-driver"
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-url">
                   <span className="text-xs text-fg3">网关地址</span>
                   <input
-                    className="ctl"
+                    className="ctl" id="pay-url"
                     value={form.url}
                     placeholder="https://pay.example.com/"
                     onChange={(e) => patch({ url: e.target.value })}
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-pid">
                   <span className="text-xs text-fg3">商户号 PID</span>
                   <input
-                    className="ctl"
+                    className="ctl" id="pay-pid"
                     value={form.pid}
                     placeholder="1001"
                     onChange={(e) => patch({ pid: e.target.value })}
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-key">
                   <span className="text-xs text-fg3">商户密钥 KEY</span>
                   <input
-                    className="ctl"
+                    className="ctl" id="pay-key"
                     type="password"
                     value={form.key}
                     placeholder={editing?.has_key ? '已保存，留空则沿用' : '易支付商户密钥'}
                     onChange={(e) => patch({ key: e.target.value })}
                   />
                 </label>
-                <label className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1.5" htmlFor="pay-method">
                   <span className="text-xs text-fg3">支付方式</span>
                   <Select
                     value={form.type}
                     options={METHODS}
                     onChange={(v) => patch({ type: v })}
-                    ariaLabel="支付方式"
+                    ariaLabel="支付方式" id="pay-method"
                   />
                 </label>
                 <div className="flex gap-3">
-                  <label className="flex flex-1 flex-col gap-1.5">
+                  <label className="flex flex-1 flex-col gap-1.5" htmlFor="pay-sort">
                     <span className="text-xs text-fg3">排序</span>
                     <input
-                      className="ctl"
+                      className="ctl" id="pay-sort"
                       inputMode="numeric"
                       value={form.sort}
                       onChange={(e) => patch({ sort: e.target.value })}
                     />
                   </label>
-                  <label className="flex flex-1 flex-col gap-1.5">
+                  <label className="flex flex-1 flex-col gap-1.5" htmlFor="pay-status">
                     <span className="text-xs text-fg3">状态</span>
                     <Select
                       value={form.status}
                       options={STATUS_OPTIONS}
                       onChange={(v) => patch({ status: v })}
-                      ariaLabel="通道状态"
+                      ariaLabel="通道状态" id="pay-status"
                     />
                   </label>
                 </div>

@@ -7,16 +7,23 @@ import (
 
 // 消息推送与版本下发：都带"发布"语义，但字段完全不同，故分两段实现。
 
-// ListMessages 返回全部消息（置顶在前）。
+// ListMessages 返回消息（置顶在前）。
+//
+// 后台表格不翻页，条数靠 LIMIT 兜底（见 limit.go）；要显式指定条数用 ListMessagesLimit。
+func (r *AdminOpsRepo) ListMessages(ctx context.Context) ([]MessageRow, error) {
+	return r.ListMessagesLimit(ctx, adminListDefaultLimit)
+}
+
+// ListMessagesLimit 同 ListMessages，条数由调用方给（超过上限会被收敛）。
 //
 //nolint:dupl // 与其它列表 scan 同形，见 collect_admin.go 说明
-func (r *AdminOpsRepo) ListMessages(ctx context.Context) ([]MessageRow, error) {
+func (r *AdminOpsRepo) ListMessagesLimit(ctx context.Context, limit int) ([]MessageRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, "SELECT id, kind, template, title, COALESCE(cta,''), "+
 		"COALESCE(content,''), COALESCE(icon,''), COALESCE(badge,''), COALESCE(cover,''), "+
 		"COALESCE(action_type,'none'), COALESCE(action_value,''), `forced`, `pinned`, "+
 		"COALESCE(DATE_FORMAT(published_at,'%Y-%m-%d %H:%i'),''), "+
 		"COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
-		"FROM message ORDER BY pinned DESC, id DESC")
+		"FROM message ORDER BY pinned DESC, id DESC LIMIT ?", adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询消息失败: %w", err)
 	}
@@ -76,11 +83,20 @@ func (r *AdminOpsRepo) DeleteMessage(ctx context.Context, id int) error {
 	return tx.Commit()
 }
 
-// ListVersions 返回全部版本配置（新版本在前）。
+// ListVersions 返回版本配置（新版本在前）。
+//
+// 后台表格不翻页，条数靠 LIMIT 兜底（见 limit.go）；要显式指定条数用 ListVersionsLimit。
 func (r *AdminOpsRepo) ListVersions(ctx context.Context) ([]VersionRow, error) {
+	return r.ListVersionsLimit(ctx, adminListDefaultLimit)
+}
+
+// ListVersionsLimit 同 ListVersions，条数由调用方给（超过上限会被收敛）。
+//
+//nolint:dupl // 与其它列表 scan 同形，见 collect_admin.go 说明
+func (r *AdminOpsRepo) ListVersionsLimit(ctx context.Context, limit int) ([]VersionRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, "SELECT id, build, version, url, COALESCE(sha256,''), "+
 		"`force`, COALESCE(changelog,''), COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
-		"FROM app_version ORDER BY build DESC, id DESC")
+		"FROM app_version ORDER BY build DESC, id DESC LIMIT ?", adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询版本失败: %w", err)
 	}

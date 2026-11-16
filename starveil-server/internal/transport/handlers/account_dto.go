@@ -3,51 +3,46 @@ package handlers
 import (
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	"github.com/RemotePinee/starveil-server/internal/service"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
-// accountDTO 对应客户端 UserInfoDto（字段名保持 snake_case）。
-type accountDTO struct {
-	UserID       int64   `json:"user_id"`
-	UserName     string  `json:"user_name"`
-	NickName     string  `json:"user_nick_name"`
-	Portrait     string  `json:"user_portrait"`
-	Email        string  `json:"user_email"`
-	Phone        string  `json:"user_phone"`
-	Points       float64 `json:"user_points"`
-	GroupID      int     `json:"group_id"`
-	IsVIP        bool    `json:"is_vip"`
-	ExpiresAt    string  `json:"user_end_time"`
-	RegisteredAt string  `json:"user_reg_time"`
-}
-
-func toAccountDTO(a account.Account) accountDTO {
-	out := accountDTO{
-		UserID:    a.ID,
-		UserName:  a.Username,
-		NickName:  a.Nickname,
-		Portrait:  a.Avatar,
-		Email:     a.Email,
-		Phone:     a.Phone,
-		Points:    a.Points,
-		GroupID:   a.GroupID,
-		IsVIP:     a.IsVIP,
-		ExpiresAt: formatTime(a.ExpiresAt),
+// toUserInfoDTO 把账号视图转成客户端 UserInfoDto（字段名保持 snake_case）。
+//
+// 几处刻意的换算，都来自客户端声明：
+//   - user_points 是 Int：仓库里是 float64（积分按小数扣），出小数会让整包解析失败；
+//   - user_end_time / view_seconds 是 Long：出 "2006-01-02 15:04:05" 同样解析失败；
+//   - user_gold 是 String：这里只给默认值 "0"，真值由 detail 用 AccountService.Totals
+//     补（account.gold，迁移 0030 新增；当前没有发放路径，恒 0 是预期）。
+func toUserInfoDTO(a account.Account, groupName string) dto.UserInfoResp {
+	out := dto.UserInfoResp{
+		UserID:       int(a.ID),
+		UserName:     a.Username,
+		UserNickName: a.Nickname,
+		UserPortrait: a.Avatar,
+		GroupID:      a.GroupID,
+		Points:       int(a.Points),
+		UserPoints:   int(a.Points),
+		Gold:         "0",
+		IsVIP:        a.IsVIP,
+		Status:       statusCode(a.Status),
+		EndTime:      dto.UnixSeconds(a.ExpiresAt),
 	}
-	if !a.CreatedAt.IsZero() {
-		out.RegisteredAt = a.CreatedAt.Format(time.DateTime)
+	if a.GroupID > 0 {
+		out.Group = &dto.UserGroupResp{GroupID: a.GroupID, GroupName: groupName, GroupStatus: 1}
 	}
 	return out
 }
 
-func formatTime(t time.Time) string {
-	if t.IsZero() {
-		return ""
+// statusCode 把账号状态翻成 macCMS 的 user_status：1 正常 / 0 禁用。
+// 客户端只拿它判断"能不能用"，不区分 banned 与 deleted。
+func statusCode(s account.Status) int {
+	if s == account.StatusActive || s == "" {
+		return 1
 	}
-	return t.Format(time.DateTime)
+	return 0
 }
 
 // setSessionCookies 按旧契约下发三个 cookie。

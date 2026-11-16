@@ -14,6 +14,12 @@ export function FieldControl({
   const text = value === undefined || value === null ? '' : String(value);
   const type = field.type ?? 'text';
 
+  /*
+   * 选项值允许是数字（弹幕状态 0 / 1）：Select 只认字符串，
+   * 这里渲染时转成字符串，回写时找回原值，提交给后端仍是数字。
+   */
+  const options = (field.options ?? []).map((o) => ({ value: String(o.value), label: o.label }));
+  const pick = (v: string) => field.options?.find((o) => String(o.value) === v)?.value ?? v;
   if (type === 'switch') {
     const on = value === true || value === '1' || value === 1;
     return (
@@ -42,9 +48,8 @@ export function FieldControl({
       {type === 'select' ? (
         <Select
           value={text}
-          placeholder="—"
-          options={[{ value: '', label: '—' }, ...(field.options ?? [])]}
-          onChange={onChange}
+          options={[{ value: '', label: '—' }, ...options]}
+          onChange={(v) => onChange(pick(v))}
           ariaLabel={field.label}
         />
       ) : type === 'textarea' ? (

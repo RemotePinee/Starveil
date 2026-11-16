@@ -1,0 +1,108 @@
+package collect
+
+import (
+	"net/netip"
+	"testing"
+)
+
+// TestValidateSourceURL 覆盖 SSRF 白名单：采集地址由运营手填，
+// 填内网字面量就等于让服务端去读内网面板或云主机元数据。
+func TestValidateSourceURL(t *testing.T) {
+	ok := []string{
+		"http://www.example.com/api.php/provide/vod/",
+		"https://example.com:8443/api",
+	}
+	for _, raw := range ok {
+		if err := ValidateSourceURL(raw); err != nil {
+			t.Fatalf("%q 应放行，实际 %v", raw, err)
+		}
+	}
+	bad := []string{
+		"",                             // 空
+		"ftp://example.com/a",          // 协议不在白名单
+		"file:///etc/passwd",           // 本地文件
+		"http://",                      // 缺主机
+		"http://127.0.0.1:8080/admin",  // 回环
+		"http://10.1.2.3/",             // RFC1918
+		"http://169.254.169.254/meta",  // 云主机元数据
+		"http://100.64.0.1/",           // CGNAT，云厂商内网常用
+		"http://[::1]:6379/",           // IPv6 回环
+		"http://192.168.1.1:9200/_cat", // 内网服务
+	}
+	for _, raw := range bad {
+		if err := ValidateSourceURL(raw); err == nil {
+			t.Fatalf("%q 应拒绝", raw)
+		}
+	}
+}
+
+func TestBlockedAddr(t *testing.T) {
+	cases := map[string]bool{
+		"127.0.0.1":       true,
+		"10.0.0.1":        true,
+		"169.254.169.254": true,
+		"100.64.0.1":      true,
+		"0.0.0.0":         true,
+		"255.255.255.255": true,
+		"1.1.1.1":         false,
+		"8.8.8.8":         false,
+		"2001:4860::8888": false,
+	}
+	for raw, want := range cases {
+		addr := netip.MustParseAddr(raw)
+		if got := blockedAddr(addr); got != want {
+			t.Fatalf("%s 期望 blocked=%v 实际 %v", raw, want, got)
+		}
+	}
+}
+
+// TestConvert 校验转换的边界：空名要报错、名字要 trim、分数解析失败不阻断。
+func TestConvert(t *testing.T) {
+	if _, _, err := Convert(SourceItem{VodName: "   "}); err == nil {
+		t.Fatal("空影片名应报错")
+	}
+	got, _, err := Convert(SourceItem{
+		VodName: "  流浪地球  ", TypeID: 7, VodScore: "8.5",
+		VodPlayFrom: "m3u8", VodPlayURL: "第1集$https://cdn.example.com/1.m3u8",
+	})
+	if err != nil {
+		t.Fatalf("转换失败: %v", err)
+	}
+	if got.Name != "流浪地球" {
+		t.Fatalf("名字未 trim: %q", got.Name)
+	}
+	if got.Score != 8.5 || got.SourceTypeID != 7 {
+		t.Fatalf("分数/分类转换错误: %+v", got)
+	}
+}
+
+// TestShouldDeadLetter 锁住重试次数边界：MaxAttempts 之内都要能重试。
+func TestShouldDeadLetter(t *testing.T) {
+	cases := map[int]bool{0: false, 1: false, 2: false, 3: true, 4: true}
+	for attempts, want := range cases {
+		if got := shouldDeadLetter(attempts); got != want {
+			t.Fatalf("attempts=%d 期望 dead=%v 实际 %v", attempts, want, got)
+		}
+	}
+}
+
+// TestJobRoundTripKeepsJobID 锁住"一次采集只占一行"的契约：
+// 重试时队列元素必须带回 JobID，否则 worker 会重新建行，又变回多行。
+func TestJobRoundTripKeepsJobID(t *testing.T) {
+	in := Job{ID: "20261116030000", JobID: 42, SourceID: 3, SourceURL: "https://e.com/a", Pages: 2, Attempts: 2}
+	out, err := DecodeJob(in.Encode())
+	if err != nil {
+		t.Fatalf("解码失败: %v", err)
+	}
+	if out.JobID != in.JobID || out.Attempts != in.Attempts || out.SourceID != in.SourceID {
+		t.Fatalf("往返丢失字段: %+v", out)
+	}
+}
+
+func TestDecodeJobRejectsGarbage(t *testing.T) {
+	for _, raw := range []string{"", "not-json", "{", "[]"} {
+		if _, err := DecodeJob(raw); err == nil {
+			t.Fatalf("%q 应报错", raw)
+		}
+	}
+}

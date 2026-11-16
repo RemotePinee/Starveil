@@ -74,3 +74,20 @@ func TestLoadDevDefaults(t *testing.T) {
 		t.Fatalf("默认值不符: env=%s addr=%s", cfg.Env, cfg.Addr)
 	}
 }
+
+// 解析失败必须让启动失败，而不是静默用默认值把配置错误吞掉。
+func TestLoadRejectsUnparsableValues(t *testing.T) {
+	t.Setenv("ENV", "dev")
+	t.Setenv("READ_TIMEOUT", "30") // 漏单位
+	t.Setenv("MAX_BODY_BYTES", "1m")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("非法的 READ_TIMEOUT / MAX_BODY_BYTES 必须拒绝启动")
+	}
+	for _, key := range []string{"READ_TIMEOUT", "MAX_BODY_BYTES"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Fatalf("错误里应点名 %s，实际: %v", key, err)
+		}
+	}
+}

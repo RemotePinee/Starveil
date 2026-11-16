@@ -28,6 +28,21 @@ export class AuthError extends Error {
 
 const BASE = '/admin/api/';
 
+/** 下载类直链（CSV 导出）用同一个前缀，避免各页自己拼字符串。 */
+export function apiUrl(path: string): string {
+  return BASE + path;
+}
+
+export type RequestOptions = {
+  /**
+   * 401 时是否先探一次 /session。
+   *
+   * 登录接口必须关掉：后端拒绝登录时返回 code=401 + "账号或口令错误"，
+   * 套上会话探测会被改写成一个没有信息的 AuthError，运营只看到"未登录"。
+   */
+  probeSession?: boolean;
+};
+
 function readCookie(name: string): string {
   const hit = document.cookie
     .split('; ')
@@ -35,7 +50,11 @@ function readCookie(name: string): string {
   return hit ? decodeURIComponent(hit.slice(name.length + 1)) : '';
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  options: RequestOptions = {},
+): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (init.body && !headers.has('Content-Type')) {
@@ -55,6 +74,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     env = null;
   }
   if (resp.status === 401) {
+    if (options.probeSession === false) {
+      // 公开接口（登录）：401 就是业务拒绝，保留后端文案交给页面展示
+      throw new ApiError(env?.code ?? 401, env?.msg || '登录失败');
+    }
     /*
      * 401 先探一次会话，避免"网络抖一下就把人踢回登录页"。
      * 探测仍然 401 才是真的掉线；探测成功说明刚才是并发/瞬时问题，
@@ -80,7 +103,7 @@ async function sessionAlive(): Promise<boolean> {
 }
 
 export const api = {
-  get: <T>(path: string) => request<T>(path),
+  get: <T>(path: string, init?: RequestInit) => request<T>(path, init ?? {}),
   post: <T>(path: string, body: unknown) =>
     request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) =>
@@ -90,7 +113,12 @@ export const api = {
 
 /** 登录：账号 + 口令；成功后服务端下发 HttpOnly 会话 cookie 与可读的 CSRF cookie。 */
 export async function login(username: string, password: string): Promise<void> {
-  await api.post<{ token: string }>('login', { username, password });
+  // probeSession=false：登录失败的 401 是业务拒绝，不是掉线
+  await request<{ token: string }>(
+    'login',
+    { method: 'POST', body: JSON.stringify({ username, password }) },
+    { probeSession: false },
+  );
 }
 
 export async function logout(): Promise<void> {

@@ -27,6 +27,14 @@ import (
 // batchSize 是单事务处理的影片数：太大占用内存与锁时间，太小事务开销高。
 const batchSize = 200
 
+// importSourceSiteID 是旧库导入专用的采集源 id。
+//
+// 刻意与线上采集源（collect_source 的 1、2、…）隔离：导入进来的影片属于"历史库"，
+// 不能被某个线上采集源的增量同步按 (source_site_id, source_vod_id) 命中后覆盖，
+// 也不该因为线上删源而被当成同一部片。9001 不写 collect_source，
+// 只作为 vod.source_site_id 的命名空间占位。
+const importSourceSiteID = 9001
+
 func main() {
 	source := flag.String("source", "", "旧 macCMS 库 DSN")
 	target := flag.String("target", "", "新库 DSN")
@@ -198,7 +206,7 @@ func upsertVod(ctx context.Context, tx *sql.Tx, v vodRow) error {
  (id, name, sub_name, category_id, class, area, year, lang, remarks, serial,
   poster, blurb, content, score, hits, is_finished, try_see_seconds,
   published_at, status, source_site_id, source_vod_id)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', 1, ?)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)
 ON DUPLICATE KEY UPDATE
   name=VALUES(name), sub_name=VALUES(sub_name), category_id=VALUES(category_id),
   class=VALUES(class), area=VALUES(area), year=VALUES(year), lang=VALUES(lang),
@@ -206,7 +214,7 @@ ON DUPLICATE KEY UPDATE
   blurb=VALUES(blurb), content=VALUES(content), score=VALUES(score),
   hits=VALUES(hits), is_finished=VALUES(is_finished),
   try_see_seconds=VALUES(try_see_seconds), published_at=VALUES(published_at),
-  status='published', source_vod_id=VALUES(source_vod_id)`
+  status='published', source_site_id=VALUES(source_site_id), source_vod_id=VALUES(source_vod_id)`
 
 	var published any
 	if v.publishAt.Valid && v.publishAt.Int64 > 0 {
@@ -215,7 +223,7 @@ ON DUPLICATE KEY UPDATE
 	_, err := tx.ExecContext(ctx, q,
 		v.id, v.name, v.subName, v.categoryID, v.class, v.area, v.year, v.lang,
 		v.remark, v.serial, v.poster, v.blurb, v.content, v.score, v.hits,
-		v.isFinished, v.trySee, published, v.id)
+		v.isFinished, v.trySee, published, importSourceSiteID, v.id)
 	if err != nil {
 		return fmt.Errorf("vod %d: %w", v.id, err)
 	}

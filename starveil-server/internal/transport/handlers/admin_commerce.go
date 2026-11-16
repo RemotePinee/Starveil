@@ -102,13 +102,37 @@ func (h *AdminCommerce) ListPayChannels(w http.ResponseWriter, r *http.Request) 
 	transport.OK(w, map[string]any{"list": list})
 }
 
+// payChannelIn 是支付渠道保存入参：只含后台表单能写的字段。
+//
+// 行上的 has_key 是"库里已有密钥"的只读标记，由列表回填；让它跟着请求走
+// 等于把内部状态交给前端定义。不解码 mysql.PayChannelRow 也是同一道理：
+// 仓库行以后再加列，后台不会自动多出一个可写字段。
+type payChannelIn struct {
+	ID       int                    `json:"id"`
+	Code     string                 `json:"code"`
+	Name     string                 `json:"name"`
+	Provider string                 `json:"provider"`
+	Driver   string                 `json:"driver"`
+	Config   mysql.PayChannelConfig `json:"config"`
+	Sort     int                    `json:"sort"`
+	Status   string                 `json:"status"`
+}
+
+// row 转成仓库行；has_key 保持零值，密钥沿用逻辑由仓库按库里那份处理。
+func (in payChannelIn) row() mysql.PayChannelRow {
+	return mysql.PayChannelRow{
+		ID: in.ID, Code: in.Code, Name: in.Name, Provider: in.Provider,
+		Driver: in.Driver, Config: in.Config, Sort: in.Sort, Status: in.Status,
+	}
+}
+
 // SavePayChannel 新增或更新支付渠道。
 func (h *AdminCommerce) SavePayChannel(w http.ResponseWriter, r *http.Request) {
-	var in mysql.PayChannelRow
+	var in payChannelIn
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	id, err := h.svc.SavePayChannel(r.Context(), in)
+	id, err := h.svc.SavePayChannel(r.Context(), in.row())
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return

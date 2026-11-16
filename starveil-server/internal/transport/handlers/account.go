@@ -1,13 +1,16 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
 // Account 是账号域的 HTTP 处理器（登录 / 注册 / 资料 / 改名）。
@@ -38,22 +41,22 @@ func (h *Account) login(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	sess, err := h.svc.Login(r.Context(), r.PostFormValue("user_name"), r.PostFormValue("user_pwd"), clientIP(r))
 	if err != nil {
-		transport.FailMsg(w, accountErrCode(err), err.Error())
+		failMapped(w, r, accountErrCode(err), "登录失败", err)
 		return
 	}
 	setSessionCookies(w, r, sess)
-	transport.OK(w, toAccountDTO(sess.Profile))
+	transport.OK(w, toUserInfoDTO(sess.Profile, ""))
 }
 
 func (h *Account) register(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	sess, err := h.svc.Register(r.Context(), r.PostFormValue("user_name"), r.PostFormValue("user_pwd"), clientIP(r))
 	if err != nil {
-		transport.FailMsg(w, accountErrCode(err), err.Error())
+		failMapped(w, r, accountErrCode(err), "注册失败", err)
 		return
 	}
 	setSessionCookies(w, r, sess)
-	transport.OK(w, toAccountDTO(sess.Profile))
+	transport.OK(w, toUserInfoDTO(sess.Profile, ""))
 }
 
 func (h *Account) detail(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +69,65 @@ func (h *Account) detail(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, accountErrCode(err))
 		return
 	}
-	transport.OK(w, toAccountDTO(profile))
+	// 会员组块与组名来自同一次 account_group 查询：分开查会多一次往返，
+	// 还可能出现「组名换了、价格还是旧的」这种半新半旧的响应。
+	group := h.groupInfo(r.Context(), profile.GroupID)
+	out := toUserInfoDTO(profile, groupNameOf(group))
+	if group != nil {
+		out.Group = group
+	}
+	h.fillTotals(r, id, &out)
+	transport.OK(w, out)
+}
+
+// fillTotals 补资料页上两个不在 account 单行里的字段。
+//
+//   - user_gold ← account.gold（迁移 0030）。库里没有金币业务（提现是把积分按
+//     gold_per_yuan 换算成金额，从不写金币），所以当前恒 0 是预期值；
+//     建列只为将来不用改契约就能出真数。
+//   - view_seconds ← SUM(view_seconds_daily.seconds)，即累计观看秒数。
+//
+// 聚合失败时保留 0：资料页其余字段不该因为一次统计失败整页报错。
+func (h *Account) fillTotals(r *http.Request, id int64, out *dto.UserInfoResp) {
+	totals, err := h.svc.Totals(r.Context(), id)
+	if err != nil {
+		return
+	}
+	// 客户端 user_gold 是 String：出 "0" 而不是空串，页面显示 0 元而不是空白。
+	out.Gold = strconv.FormatFloat(totals.Gold, 'f', -1, 64)
+	out.ViewSeconds = int64(totals.ViewSeconds)
+}
+
+// groupInfo 组装资料页的 group 块：组名 + 四个时长档价格。
+//
+// 四个价格读 account_group 的 points_* 列；缺配置时为 0（客户端不画该档位）。
+// 读不到出 nil（客户端按「未开通」画），不让资料页因为一次附加查询失败而整页失败。
+func (h *Account) groupInfo(ctx context.Context, groupID int) *dto.UserGroupResp {
+	if groupID <= 0 {
+		return nil
+	}
+	groups, err := h.svc.Groups(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, g := range groups {
+		if g.ID == groupID {
+			return &dto.UserGroupResp{
+				GroupID: g.ID, GroupName: g.Name, GroupStatus: 1,
+				GroupPointsDay: g.PointsDay, GroupPointsWeek: g.PointsWeek,
+				GroupPointsMonth: g.PointsMonth, GroupPointsYear: g.PointsYear,
+			}
+		}
+	}
+	return nil
+}
+
+// groupNameOf 取组名（nil 出空串）。
+func groupNameOf(g *dto.UserGroupResp) string {
+	if g == nil {
+		return ""
+	}
+	return g.GroupName
 }
 
 func (h *Account) updateIndex(w http.ResponseWriter, r *http.Request) {
@@ -139,4 +200,17 @@ func accountErrCode(err error) apierr.Code {
 	default:
 		return apierr.Internal
 	}
+}
+
+// failMapped 按错误码分流：业务错误回原文，内部错误只回固定文案并记日志。
+//
+// accountErrCode 把未识别的错误一律归到 apierr.Internal，而那些错误的原文是
+// repo/service 的 %w 包装链（"dial tcp 127.0.0.1:3306: connect: connection refused"），
+// 回给用户既没用，也把内网拓扑说出去了。
+func failMapped(w http.ResponseWriter, r *http.Request, code apierr.Code, msg string, err error) {
+	if code == apierr.Internal {
+		failInternal(w, r, msg, err)
+		return
+	}
+	transport.FailMsg(w, code, err.Error())
 }

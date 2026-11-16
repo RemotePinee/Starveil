@@ -52,9 +52,10 @@ func (r *AccountRepo) VerifySmsCode(ctx context.Context, phone, purpose, code st
 // CountSmsToday 统计当天某手机号发送次数（频控用）。
 func (r *AccountRepo) CountSmsToday(ctx context.Context, phone string, day time.Time) (int, error) {
 	var n int
+	// 区间条件而不是 DATE(created_at) = ?：函数包住列会让索引失效。
 	err := r.db.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM sms_code WHERE phone = ? AND DATE(created_at) = ?",
-		phone, day.Format("2006-01-02")).Scan(&n)
+		"SELECT COUNT(*) FROM sms_code WHERE phone = ? AND created_at >= ? AND created_at < ?",
+		phone, day, day.AddDate(0, 0, 1)).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 统计短信次数失败: %w", err)
 	}

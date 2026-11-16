@@ -41,6 +41,12 @@ starveil-server/*.exe
 starveil-server/coverage.out
 starveil-server/*.test
 
+# ---- 运行时配置（含数据库口令与支付密钥，绝不入库）----
+# 模板 .env.example 随仓库走，真实 .env 只存在于服务器与本地开发机。
+.env
+.env.*
+!.env.example
+
 # ---- 后台前端（与 Go 后端同仓库、同在 starveil-server 下） ----
 starveil-server/admin/node_modules/
 starveil-server/admin/dist/
@@ -53,3 +59,6 @@ starveil-server/admin/.env.local
 
 # 架构决策记录只留本地，不随仓库发布
 docs/architecture.md
+
+# IP 地区库（11MB，部署时由 scripts/fetch-geoip.sh 下载，不入库）
+starveil-server/data/ip2region.xdb

@@ -137,29 +137,42 @@ func (s *AdminHomeService) Links(ctx context.Context) ([]mysql.LinkRow, error) {
 
 // SaveLink 校验并保存入口。
 func (s *AdminHomeService) SaveLink(ctx context.Context, l mysql.LinkRow) (int, error) {
-	if err := validateTitle(l.Title); err != nil {
+	if err := normalizeLink(&l); err != nil {
 		return 0, err
-	}
-	if err := validateStatus(l.Status); err != nil {
-		return 0, err
-	}
-	if l.TargetType == "" {
-		l.TargetType = "url"
-	}
-	if !validTargetType(l.TargetType) {
-		return 0, fmt.Errorf("service: 非法目标类型 %q", l.TargetType)
-	}
-	if l.TargetType == "url" && strings.TrimSpace(l.URL) == "" {
-		return 0, fmt.Errorf("service: 目标类型为 url 时必须填地址")
-	}
-	if l.TargetType != "url" && l.TargetType != "second" && l.TargetID <= 0 {
-		return 0, fmt.Errorf("service: 目标类型 %q 必须填目标 id", l.TargetType)
 	}
 	id, err := s.repo.UpsertLink(ctx, l)
 	if err != nil {
 		return 0, fmt.Errorf("service: 保存入口失败: %w", err)
 	}
 	return id, nil
+}
+
+// normalizeLink 补齐目标类型缺省值，并校验标题、状态与目标字段。
+func normalizeLink(l *mysql.LinkRow) error {
+	if err := validateTitle(l.Title); err != nil {
+		return err
+	}
+	if err := validateStatus(l.Status); err != nil {
+		return err
+	}
+	if l.TargetType == "" {
+		l.TargetType = "url"
+	}
+	if !validTargetType(l.TargetType) {
+		return fmt.Errorf("service: 非法目标类型 %q", l.TargetType)
+	}
+	if l.TargetType == "url" && strings.TrimSpace(l.URL) == "" {
+		return fmt.Errorf("service: 目标类型为 url 时必须填地址")
+	}
+	if linkNeedsID(l.TargetType) && l.TargetID <= 0 {
+		return fmt.Errorf("service: 目标类型 %q 必须填目标 id", l.TargetType)
+	}
+	return nil
+}
+
+// linkNeedsID 判断该目标类型是否必须携带目标 id：url 走地址，second 允许不指定。
+func linkNeedsID(targetType string) bool {
+	return targetType != "url" && targetType != "second"
 }
 
 // DeleteLink 删除入口。
@@ -216,9 +229,10 @@ func validateTitle(title string) error {
 	return nil
 }
 
+// validateStatus 校验状态枚举；文案直接给运营看，按 InvalidInput 标记。
 func validateStatus(status string) error {
 	if !mysql.ValidStatus(status) {
-		return fmt.Errorf("service: 非法状态 %q", status)
+		return invalidInput("service: 非法状态 %q", status)
 	}
 	return nil
 }

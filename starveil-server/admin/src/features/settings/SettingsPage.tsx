@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, AuthError, api } from '@/lib/api';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
 import { Switch } from '@/components/ui/Switch';
 import { Select } from '@/components/ui/Select';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -41,24 +44,25 @@ export function SettingsPage() {
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Row[] }>('settings');
-      const next: Record<string, string> = {};
-      for (const row of res.list ?? []) next[row.key] = row.value;
-      setValues(next);
-      setDirty({});
-      setSecretTouched({});
-      setAuthed(true);
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(err instanceof ApiError ? err.message : '加载失败');
-    }
-  }, []);
+  const queryClient = useQueryClient();
+
+  /*
+   * 取数交给 react-query：同一份设置被编排页、首页同时读，
+   * 缓存与失效由它统一管，不再各页自己 useState+useEffect 打一遍。
+   */
+  const query = useQuery({ queryKey: ['settings'], queryFn: fetchSettings });
+
+  // 数据到了才铺进可编辑副本：dirty 是用户的改动，不能被每次取数覆盖
+  useEffect(() => {
+    if (!query.data) return;
+    setValues(query.data);
+    setDirty({});
+    setSecretTouched({});
+  }, [query.data]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.error instanceof AuthError) setAuthed(false);
+  }, [query.error]);
 
   function setValue(field: SettingField, value: string) {
     setDirty((d) => ({ ...d, [field.key]: value }));
@@ -86,15 +90,25 @@ export function SettingsPage() {
     try {
       await api.put('settings', { items: changed });
       setSaved(`已保存 ${Object.keys(changed).length} 项`);
-      await load();
+      // 设置同时被编排页与首页读：改完两边一起失效
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings'] }),
+        queryClient.invalidateQueries({ queryKey: ['compose'] }),
+      ]);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败');
+      setError(errorText(err, '保存失败，请重试'));
     } finally {
       setBusy(false);
     }
   }
 
   useAuthGuard(authed);
+
+  // 有未保存改动时，关标签 / 换路由都先问一句
+  useUnsavedGuard(Object.keys(changed).length > 0);
+
+  const loadError =
+    query.error && !(query.error instanceof AuthError) ? errorText(query.error, '加载失败，请重试') : '';
 
   /*
    * 会员体系关闭时，会员/付费墙相关的项全部灰掉并禁止编辑——
@@ -166,7 +180,7 @@ export function SettingsPage() {
             <h2 className="text-base font-bold tracking-tight text-fg">站点设置</h2>
           </div>
           <span className="badge ml-2">{Object.keys(changed).length} 项待保存</span>
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
+          {error || loadError ? <span className="text-xs text-tomato">{error || loadError}</span> : null}
           <span className="flex-1" />
           {saved ? <span className="text-xs text-fg3">{saved}</span> : null}
         </div>
@@ -231,6 +245,14 @@ export function SettingsPage() {
 
 function isSecret(key: string): boolean {
   return /secret|sign_key|salt|_sdk_appid/.test(key);
+}
+
+/** fetchSettings 把 {list:[{key,value}]} 拆成 key→value 的字典。 */
+async function fetchSettings(): Promise<Record<string, string>> {
+  const res = await api.get<{ list: Row[] }>('settings');
+  const out: Record<string, string> = {};
+  for (const row of res.list ?? []) out[row.key] = row.value;
+  return out;
 }
 
 function Field({

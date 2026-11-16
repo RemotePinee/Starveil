@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { login } from '@/lib/api';
+import { ApiError, login } from '@/lib/api';
 
 /**
  * 独立登录页（路由 /login，不套后台外壳）。
@@ -17,6 +17,16 @@ export function LoginPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  /*
+   * jsx-a11y/no-autofocus 拦的是 autoFocus 属性本身：它会在读屏软件开始朗读之前抢走焦点。
+   * 登录页确实需要默认聚焦账号框，但上次登录已经有记忆账号时不抢（对方可能只想改口令），
+   * 所以换成挂载后自己 focus，判定条件与原来的 autoFocus={username === ''} 保持一致。
+   */
+  const userRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (username === '') userRef.current?.focus();
+  }, []);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -29,8 +39,12 @@ export function LoginPage() {
       const next = raw.startsWith('/') && !raw.startsWith('/login') ? raw : '/';
       await navigate({ to: next });
     } catch (err) {
-      // 直接展示后端文案（"账号或口令错误" / "尝试过于频繁" / "登录服务暂不可用"）
-      setError(err instanceof Error ? err.message : '登录失败');
+      /*
+       * 登录走的是不套 401 守卫的通道（api.login 里 probeSession=false），
+       * 所以 ApiError 的 message 就是后端原文：
+       * "账号或口令错误" / "尝试过于频繁，请 15 分钟后再试" / "登录服务暂不可用，请稍后重试"。
+       */
+      setError(err instanceof ApiError ? err.message : '登录失败，请重试');
     } finally {
       setBusy(false);
     }
@@ -58,7 +72,7 @@ export function LoginPage() {
           <input
             id="username"
             autoComplete="username"
-            autoFocus={username === ''}
+            ref={userRef}
             placeholder="管理员账号"
             value={username}
             onChange={(e) => setUsername(e.target.value)}

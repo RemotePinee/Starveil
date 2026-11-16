@@ -1,4 +1,3 @@
-import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
@@ -9,6 +8,15 @@ import '@/styles/global.css';
 // 首屏先应用主题，避免深色用户在加载瞬间看到白屏闪烁。
 applyTheme(resolveInitialTheme());
 
+/*
+ * react-query 的接入范围（不是"装了不用"）：
+ * - src/features/dashboard/DashboardPage.tsx  ['dashboard']  一次取回 5 个总览接口
+ * - src/features/resources/ResourcePage.tsx   ['resource', …] 列表 + 写操作后 invalidate
+ * - src/features/settings/SettingsPage.tsx    ['settings']    与编排页共享同一份设置
+ * - src/features/home/ComposePage.tsx         ['compose']     settings + 首页三张表
+ * - src/components/shell/FooterStrip.tsx      ['footer']      底部状态条的两个真实指标
+ * 新页面取数请直接用 useQuery，不要再写 useState + useEffect + 手动 catch。
+ */
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -20,10 +28,15 @@ const queryClient = new QueryClient({
   },
 });
 
+/*
+ * 这里没有 StrictMode：它会 mount→unmount→mount 双跑一次 effect，
+ * 而 cobe 的 WebGL 画布不接受同一个 canvas 被初始化两次，双挂载会让
+ * 地球永远不出现（画布停在 300×150、opacity 0）。
+ * 只有 dev 会双跑，生产构建没有这个行为——但保留 StrictMode 就得让地球上不了线，
+ * 取舍放在这里说明清楚，而不是默默删掉。
+ */
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
-  </StrictMode>,
+  <QueryClientProvider client={queryClient}>
+    <RouterProvider router={router} />
+  </QueryClientProvider>,
 );

@@ -226,6 +226,18 @@ func (s *AccountService) Groups(ctx context.Context) ([]mysql.GroupRow, error) {
 	return list, nil
 }
 
+// Totals 返回资料页聚合：金币余额与累计观看秒数。
+//
+// 数据来源见仓库的 AccountRepo.Totals：金币读 account.gold（当前无发放路径，
+// 恒 0 是预期），观看时长是 view_seconds_daily 的 SUM。
+func (s *AccountService) Totals(ctx context.Context, id int64) (mysql.AccountTotals, error) {
+	t, err := s.repo.Totals(ctx, id)
+	if err != nil {
+		return mysql.AccountTotals{}, fmt.Errorf("service: 读取账号聚合失败: %w", err)
+	}
+	return t, nil
+}
+
 // UpgradeGroup 用积分升级会员组。
 func (s *AccountService) UpgradeGroup(ctx context.Context, id int64, groupID int) (float64, time.Time, error) {
 	list, err := s.Groups(ctx)

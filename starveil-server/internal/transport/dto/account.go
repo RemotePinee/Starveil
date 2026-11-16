@@ -1,0 +1,167 @@
+package dto
+
+// 账号域：登录态、资料、签到、任务、分享、收藏、试看、会员组、上传、设备登录。
+// 对齐客户端 UserDto / PointsDto / FavoriteDto / TrySeeDto / PayDto / AvatarDto / DeviceLoginDto。
+
+// UserInfoResp —— GET /icciu_api.php/v1.user/detail（登录、注册、找回密码的 data 同形）
+//
+// 客户端 UserInfoDto 的每个字段都带默认值，缺字段不会报错，只会让页面显示 0/空；
+// 所以这里把客户端会读的字段全部列出来，缺一个就等于那个功能没有数据。
+type UserInfoResp struct {
+	UserID        int    `json:"user_id"`
+	UserName      string `json:"user_name"`
+	UserNickName  string `json:"user_nick_name"`
+	UserPortrait  string `json:"user_portrait"`
+	PortraitThumb string `json:"user_portrait_thumb"`
+	GroupID       int    `json:"group_id"`
+	UserLevel     string `json:"user_level"`
+	// points 与 user_points 客户端都读：前者是积分页的大数字，后者是用户中心余额。
+	Points       int    `json:"points"`
+	UserPoints   int    `json:"user_points"`
+	PointsFrozen int    `json:"user_points_froze"`
+	Gold         string `json:"user_gold"`
+	// ViewSeconds 是累计观看秒数；客户端声明为 Long，出字符串会整包解析失败。
+	ViewSeconds int64 `json:"view_seconds"`
+	// IsVIP：客户端用 JsonElement 接，true/false 与 1/0 都认。
+	// 这里出 JSON 布尔，与旧插件的 bean（boolean）一致。
+	IsVIP     bool           `json:"is_vip"`
+	Status    int            `json:"user_status"`
+	EndTime   int64          `json:"user_end_time"`
+	ViewCount string         `json:"user_view_count"`
+	IsAgents  string         `json:"is_agents"`
+	Group     *UserGroupResp `json:"group"`
+}
+
+// UserGroupResp 是会员组。`group_type` 是形如 ",1,6,7," 的逗号串，
+// 权限判定在客户端领域层，服务端原样透传不解析。
+type UserGroupResp struct {
+	GroupID          int    `json:"group_id"`
+	GroupName        string `json:"group_name"`
+	GroupStatus      int    `json:"group_status"`
+	GroupType        string `json:"group_type"`
+	GroupPointsDay   int    `json:"group_points_day"`
+	GroupPointsWeek  int    `json:"group_points_week"`
+	GroupPointsMonth int    `json:"group_points_month"`
+	GroupPointsYear  int    `json:"group_points_year"`
+	GroupPointsFree  int    `json:"group_points_free"`
+}
+
+// SignStateResp —— GET /icciu_api.php/v1.user/sign
+//
+// `signed` 客户端声明为 Int：这里出 1/0，出布尔会让整个响应解析失败。
+type SignStateResp struct {
+	Points     int `json:"points"`
+	Signed     int `json:"signed"`
+	SignPoints int `json:"sign_points"`
+}
+
+// ScoreResp —— 签到 / 领任务 / 分享 / 上报观看时长的返回体。
+//
+// `score` 是**字符串**：客户端按 `score.toIntOrNull()` 读，还保留
+// "score != "0" 才提示获得积分" 的老行为，出数字会解析失败。
+type ScoreResp struct {
+	Score string `json:"score"`
+}
+
+// PointsTaskResp 是一条今日任务。
+//
+// `done` 与 `claimed` 都是 Int（1/0）：`done` 表示今日进度已达标，
+// `claimed` 才是"奖励已领取"，两者不能合并——合并了 UI 会把能领的任务显示成已领。
+type PointsTaskResp struct {
+	Key      string `json:"key"`
+	Title    string `json:"title"`
+	Points   int    `json:"points"`
+	Done     int    `json:"done"`
+	Target   int    `json:"target"`
+	Progress int    `json:"progress"`
+	Claimed  int    `json:"claimed"`
+}
+
+// PointsTaskListResp —— GET /icciu_api.php/v1.user/task
+type PointsTaskListResp struct {
+	List []PointsTaskResp `json:"list"`
+}
+
+// ShareInfoResp —— GET /icciu_api.php/v1.user/shareInfo
+type ShareInfoResp struct {
+	ShareURL         string `json:"share_url"`
+	ShareLogo        string `json:"share_logo"`
+	ShareTitle       string `json:"share_title"`
+	ShareDescription string `json:"share_description"`
+}
+
+// FavoriteResp 是收藏列表的一行（GET /icciu_api.php/v1.user/favs）。
+//
+// 字段名用插件扁平格式 `vod_id` / `title` / `poster` / `created_at`：
+// 客户端 mapper 优先读这四个，读不到才退回旧 macCMS 的嵌套 `data`。
+// 只出嵌套格式的后果是标题空、vod_id 全 0（取消一条看着像取消一整列）。
+type FavoriteResp struct {
+	VodID     int    `json:"vod_id"`
+	Title     string `json:"title"`
+	Poster    string `json:"poster"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// TrySeeResp —— GET /icciu_api.php/v1.user/checkVodTrySee
+//
+// 内层 code/msg 是播放页提示码（旧样例 code=1 / "开启试看模式"），不是成功判定：
+// 外层壳的 code==200 才是成功，客户端不拿它判 200。
+//
+// `trysee` 已废弃但必须出现：老客户端还在读，恒发 0。
+// 能力位（member_enabled / can_vip / can_points / can_ad）用 *int：
+// 服务端没有这些开关时出 null，客户端按"老后端"的旧行为推断按钮。
+type TrySeeResp struct {
+	Code          int    `json:"code"`
+	Msg           string `json:"msg"`
+	Trysee        int    `json:"trysee"`
+	TrySeeSeconds int    `json:"trysee_seconds"`
+	Status        int    `json:"status"`
+	UserVideo     int    `json:"user_video"`
+	MemberEnabled *int   `json:"member_enabled"`
+	CanVIP        *int   `json:"can_vip"`
+	CanPoints     *int   `json:"can_points"`
+	CanAd         *int   `json:"can_ad"`
+	PointsPrice   int    `json:"points_price"`
+}
+
+// MemberGroupCatalogResp —— GET /icciu_api.php/v1.user/groups
+//
+// `list` 是**对象不是数组**：键是组 id 的字符串，客户端只读键 "3" 的 VIP 组。
+type MemberGroupCatalogResp struct {
+	List map[string]MemberGroupResp `json:"list"`
+}
+
+// MemberGroupResp 是价目表里的一个会员组。
+//
+// 四个 `group_points_*` 是四个时长档的价格（积分），客户端除以 10 当元，
+// 不足 10 分自动不出这一档——所以没配的档位出 0 是安全的，出 null 不行。
+type MemberGroupResp struct {
+	GroupID          int    `json:"group_id"`
+	GroupName        string `json:"group_name"`
+	GroupStatus      int    `json:"group_status"`
+	GroupPointsDay   int    `json:"group_points_day"`
+	GroupPointsWeek  int    `json:"group_points_week"`
+	GroupPointsMonth int    `json:"group_points_month"`
+	GroupPointsYear  int    `json:"group_points_year"`
+}
+
+// GroupUpgradeResp —— POST /icciu_api.php/v1.user/group（会员兑换 / 升级）
+type GroupUpgradeResp struct {
+	Msg string `json:"msg"`
+}
+
+// UploadFileResp —— POST v1.upload/user、v1.upload/withdraw
+//
+// 客户端两个上传都按 `data.file` 读站内相对路径；出 `avatar` 之类的别名
+// 会拿到空串，客户端把空串当上传失败。
+type UploadFileResp struct {
+	File string `json:"file"`
+}
+
+// DeviceLoginResp —— POST /icciu_api.php/v1.auth/deviceLogin
+//
+// 客户端把 `data.token` 落盘（重装恢复时服务端会换发新 token），
+// 空 token 表示"沿用本地那份"，所以这个字段必须在，且不能是对象。
+type DeviceLoginResp struct {
+	Token string `json:"token"`
+}

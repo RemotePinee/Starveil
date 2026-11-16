@@ -1,73 +1,20 @@
 package handlers
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
-// 客户端 DTO 的字段名是契约：全部 snake_case，逐字段与
-// core/network/.../dto/VodDto.kt、ApiEnvelopeDto.kt:PageDto 对齐。
-// 不改成 camelCase，也不省略字段（客户端虽有默认值，但缺字段会掩盖后端 bug）。
+// 客户端的字段名就是契约：全部 snake_case，逐字段对齐
+// core/network/.../dto/VodDto.kt。不改成 camelCase，也不省略字段
+// （客户端虽有默认值，但缺字段会掩盖后端 bug）。
 
-// vodItemDTO 是列表条目。
-type vodItemDTO struct {
-	ID             int         `json:"vod_id"`
-	Name           string      `json:"vod_name"`
-	Poster         string      `json:"vod_pic"`
-	Remarks        string      `json:"vod_remarks"`
-	Year           string      `json:"vod_year"`
-	Area           string      `json:"vod_area"`
-	Score          string      `json:"vod_score"`
-	Blurb          string      `json:"vod_blurb"`
-	TypeID         int         `json:"type_id"`
-	TypeName       string      `json:"type_name"`
-	TypeParentName string      `json:"type_parent_name"`
-	PlayList       []sourceDTO `json:"vod_play_list"`
-}
-
-// sourceDTO 是一个播放源。
-type sourceDTO struct {
-	SID        int       `json:"sid"`
-	From       string    `json:"from"`
-	URLCount   int       `json:"url_count"`
-	URLs       []urlDTO  `json:"urls"`
-	PlayerInfo playerDTO `json:"player_info"`
-}
-
-// urlDTO 是单集。
-type urlDTO struct {
-	NID  int    `json:"nid"`
-	Name string `json:"name"`
-	URL  string `json:"url"`
-}
-
-// playerDTO 目前只回默认值；解析器配置在 M2 接设置表后接入。
-type playerDTO struct {
-	Parse2       string `json:"parse2"`
-	Features     string `json:"features"`
-	IsSetHead    string `json:"issethead"`
-	Headers      string `json:"headers"`
-	Hongguo      string `json:"hongguo"`
-	HongguoMatch string `json:"hongguo_match"`
-}
-
-// pageDTO 是分页壳。
-type pageDTO struct {
-	Total int `json:"total"`
-	Page  int `json:"page"`
-	Limit int `json:"limit"`
-	List  any `json:"list"`
-}
-
-// typeDTO 是分类节点。
-type typeDTO struct {
-	TypeID   int    `json:"type_id"`
-	TypeName string `json:"type_name"`
-}
-
-func toItemDTO(it vod.Item) vodItemDTO {
-	return vodItemDTO{
+// toItemDTO 把领域影片转成客户端 VodItem。
+func toItemDTO(it vod.Item) dto.VodItem {
+	return dto.VodItem{
 		ID:             it.ID,
 		Name:           it.Name,
 		Poster:         it.Poster,
@@ -79,36 +26,83 @@ func toItemDTO(it vod.Item) vodItemDTO {
 		TypeID:         it.CategoryID,
 		TypeName:       it.Category,
 		TypeParentName: it.ParentName,
-		PlayList:       []sourceDTO{},
+		PlayList:       []dto.PlaySource{},
 	}
 }
 
-func toItemsDTO(items []vod.Item) []vodItemDTO {
-	out := make([]vodItemDTO, 0, len(items))
+// toItemsDTO 供列表、榜单、首页专区共用。
+func toItemsDTO(items []vod.Item) []dto.VodItem {
+	out := make([]dto.VodItem, 0, len(items))
 	for _, it := range items {
 		out = append(out, toItemDTO(it))
 	}
 	return out
 }
 
-func toDetailDTO(d vod.Detail) vodItemDTO {
+// toDetailDTO 在列表条目上补三层播放列表。
+func toDetailDTO(d vod.Detail) dto.VodItem {
 	out := toItemDTO(d.Item)
-	sources := make([]sourceDTO, 0, len(d.Sources))
+	sources := make([]dto.PlaySource, 0, len(d.Sources))
 	for _, s := range d.Sources {
-		urls := make([]urlDTO, 0, len(s.Episodes))
+		urls := make([]dto.PlayURL, 0, len(s.Episodes))
 		for _, e := range s.Episodes {
-			urls = append(urls, urlDTO{NID: e.Number, Name: e.Title, URL: e.URL})
+			urls = append(urls, dto.PlayURL{NID: e.Number, Name: e.Title, URL: e.URL})
 		}
-		sources = append(sources, sourceDTO{
+		sources = append(sources, dto.PlaySource{
 			SID:        s.Index,
 			From:       s.From,
 			URLCount:   len(urls),
 			URLs:       urls,
-			PlayerInfo: playerDTO{Hongguo: "0"},
+			PlayerInfo: dto.PlayerInfo{Hongguo: "0"},
 		})
 	}
 	out.PlayList = sources
 	return out
+}
+
+// anyString 把 settings / service 里的 any 转成字符串。
+//
+// 后台配置是字符串表，但 service 组装时混进了 int（例如 bottom_tab_icons），
+// 客户端这些键声明的是 JsonPrimitive，出 "1" 比出 1 更贴近旧后台的存法。
+func anyString(v any) string {
+	switch s := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return s
+	case bool:
+		if s {
+			return "1"
+		}
+		return "0"
+	case int:
+		return strconv.Itoa(s)
+	case float64:
+		return strconv.FormatFloat(s, 'f', -1, 64)
+	default:
+		return fmt.Sprint(v)
+	}
+}
+
+// anyInt 把 any 转成 int；解析不了出 0（配置缺失按默认值处理，不报错）。
+func anyInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case string:
+		if i, err := strconv.Atoi(n); err == nil {
+			return i
+		}
+	case bool:
+		if n {
+			return 1
+		}
+	}
+	return 0
 }
 
 // parseTypeIDs 把客户端下发的 "25,26" 拆成 id；非法片段直接丢弃。
