@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { copyText } from '@/lib/clipboard';
 
@@ -56,6 +57,12 @@ export function CardsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  /*
+   * 首屏加载态。手工取数的页面没有 react-query 的 isPending，
+   * 不自己立一个的话，rows 初始值 [] 会先渲染成一张空表（看起来像"数据没了"），
+   * 数据回来再突然填满。finally 里落地——失败分支也要落，否则永远停在骨架上。
+   */
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -66,6 +73,8 @@ export function CardsPage() {
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
       else setError(errorText(err, '加载失败，请重试'));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -138,6 +147,9 @@ export function CardsPage() {
     const ok = await copyText(card.card_no);
     setNotice(ok ? `已复制卡号 ${card.card_no}` : '复制失败，请手动选择卡号');
   }
+
+  /* 首屏：铺表格骨架，别先渲染一张空表再被数据填满 */
+  if (loading) return <PageSkeleton variant="table" rows={8} />;
 
   return (
     <>

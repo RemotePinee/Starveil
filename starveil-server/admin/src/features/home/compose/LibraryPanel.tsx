@@ -3,7 +3,8 @@
  */
 import { useEffect, useState } from 'react';
 import { Toast } from '@/components/ui/Toast';
-import { MODULE_LABELS, type PreviewVod } from '../PhonePreview';
+import { MODULE_LABELS } from '../preview-labels';
+import type { PreviewVod } from '../PhonePreview';
 import type { Row } from './model';
 
 export function LibraryPanel({
@@ -167,7 +168,7 @@ function ModuleTitleField({
       </label>
       <button
         type="button"
-        className="btn btn-primary h-7 text-mini"
+        className="btn btn-primary btn-sm"
         disabled={busy}
         onClick={() => {
           setBusy(true);

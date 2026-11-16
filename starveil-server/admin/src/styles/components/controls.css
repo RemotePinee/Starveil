@@ -1,0 +1,161 @@
+/*
+ * 可交互控件：输入框、按钮、行内操作。
+ *
+ * 页面里只写语义类（ctl / btn / row-act），尺寸与焦点态在这里统一，
+ * 保证全站同一个控件长得一样。
+ */
+
+/* ---------- 输入控件 ---------- */
+/*
+ * 控件统一用 tile2 底，表单卡片改成白底（bg-tile）：
+ * 之前卡片和控件都是 tile2，等于控件没有背景；反过来卡片白、控件灰才分得开。
+ */
+.ctl {
+  width: 100%;
+  height: var(--sf-control-height);
+  padding: 0 var(--sf-field-inset-x);
+  border: 0;
+  border-radius: var(--sf-radius-control);
+  background: var(--sf-tile2);
+  color: var(--sf-fg);
+  font-size: var(--sf-text-body);
+  line-height: 1;
+  outline: none;
+}
+
+.ctl::placeholder {
+  color: var(--sf-fg3);
+}
+
+/* 焦点态：底色保持 tile2，改用一圈内描边标出焦点，形状不变、不影响布局 */
+.ctl:focus {
+  box-shadow: inset 0 0 0 var(--sf-field-ring) var(--sf-lime);
+}
+
+.ctl:focus::placeholder {
+  color: transparent;
+}
+
+textarea.ctl {
+  height: auto;
+  min-height: var(--sf-textarea-min-h);
+  padding: var(--sf-field-inset-y) var(--sf-field-inset-x);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.ctl-search {
+  width: var(--sf-search-w);
+}
+
+/* ---------- 按钮 ---------- */
+.btn {
+  height: var(--sf-control-height);
+  padding: 0 var(--sf-space-4);
+  /* 用 flex 居中，别靠 font 的上下留白：中文与数字的 metrics 不一致 */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  border-radius: var(--sf-radius-chip);
+  font-size: var(--sf-text-body);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color var(--sf-duration) var(--sf-ease);
+}
+
+.btn-primary {
+  background: var(--sf-lime);
+  color: var(--sf-ink);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.btn-ghost {
+  /* 用独立的一档灰：浅色下 tile2 与白色面板只差 2%，按钮会"融"进去 */
+  background: var(--sf-btn);
+  color: var(--sf-fg2);
+}
+
+.btn-ghost:hover {
+  color: var(--sf-fg);
+  filter: brightness(0.97);
+}
+
+.btn-danger {
+  background: transparent;
+  color: var(--sf-tomato);
+}
+
+.btn-danger:hover {
+  background: var(--sf-tomato);
+  color: var(--sf-ink);
+}
+
+/*
+ * 紧凑尺寸。
+ *
+ * 之前 12 个调用点各自写 h-7 + text-mini，等于把尺寸散在页面里；
+ * `.btn` 只管默认档，尺寸由变体决定，调用点只写语义。
+ */
+.btn-sm {
+  height: var(--sf-control-height-sm);
+  padding: 0 var(--sf-space-3);
+  font-size: var(--sf-text-mini);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------- 行内操作 ---------- */
+/*
+ * 行内操作按钮：默认低调，hover 底色浮现，按下时底色再亮一档。
+ *
+ * 刻意不做 transform: scale——按钮在表格行里缩放会让文字像素重排，
+ * 快速连点时看着像在抖；只改颜色，几何完全不动。
+ */
+.row-act {
+  border-radius: var(--sf-radius-chip);
+  padding: var(--sf-rowact-py) var(--sf-rowact-px);
+  font-size: var(--sf-text-mini);
+  color: var(--sf-fg2);
+  /* 常驻底色：纯文字按钮在密集表格里点不中 */
+  background: var(--sf-tile2);
+  transition:
+    background-color var(--sf-duration) var(--sf-ease),
+    color var(--sf-duration) var(--sf-ease);
+}
+
+.row-act:hover {
+  background: var(--sf-tile3);
+  color: var(--sf-fg);
+}
+
+.row-act:active {
+  background: var(--sf-tile);
+  color: var(--sf-fg);
+}
+
+.row-act:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 已处理的行没有可用动作：给一个占位，别让整列空着像漏渲染 */
+.row-act-muted {
+  color: var(--sf-fg3);
+  font-size: var(--sf-text-mini);
+}
+
+.row-act-danger {
+  color: var(--sf-tomato);
+}
+
+.row-act-danger:hover {
+  background: var(--sf-tomato);
+  color: var(--sf-ink);
+}

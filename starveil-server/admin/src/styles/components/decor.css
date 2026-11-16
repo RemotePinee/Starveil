@@ -1,0 +1,78 @@
+/*
+ * 纯装饰：不做布局、不承载信息，删掉不影响功能。
+ *
+ * 之所以留在 CSS 里而不是写进 JSX：它们是多层渐变 / 文字裁剪动画，
+ * 用 Tailwind 任意值堆出来既不可读，也会被 check-tokens 当成硬编码色值拦下。
+ */
+
+/* ---------- 主格底纹 ---------- */
+/*
+ * 主格（青柠底）的左上角光晕。
+ *
+ * 只保留光晕，点阵已去掉——和水印线稿叠在一起太碎。
+ */
+.hero-texture {
+  background-image: radial-gradient(
+    85% 65% at 10% -18%,
+    color-mix(in srgb, var(--sf-on-image) 26%, transparent) 0%,
+    transparent 62%
+  );
+}
+
+/* ---------- Logo 扫光 ---------- */
+/*
+ * 一道高光从字面里穿过去。
+ *
+ * 关键在 background-clip: text —— 渐变只保留在字形内部。
+ * 早先用伪元素盖一个矩形光带，光会在字外面扫，看起来像一块色块路过。
+ *
+ * 代价是 color 必须透明；为了不支持 background-clip 的浏览器不至于整块字消失，
+ * 下面用 @supports 兜底回纯色。
+ *
+ * 颜色：底色 fg，高光取 lime 与 fg 混到 85%，扫过时像金属反光。
+ */
+.logo-shine {
+  background-image: linear-gradient(
+    100deg,
+    var(--sf-fg) 0%,
+    var(--sf-fg) 38%,
+    color-mix(in srgb, var(--sf-lime) 85%, var(--sf-fg)) 50%,
+    var(--sf-fg) 62%,
+    var(--sf-fg) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 180% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: logo-sweep 6s ease-in-out infinite;
+}
+
+@keyframes logo-sweep {
+  0%,
+  55% {
+    background-position: 180% 0;
+  }
+  85%,
+  100% {
+    background-position: -80% 0;
+  }
+}
+
+/* 兜底：不支持文字裁剪时退回纯色，宁可没有扫光，也不能让 logo 看不见 */
+@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+  .logo-shine {
+    color: var(--sf-fg);
+    background-image: none;
+    animation: none;
+  }
+}
+
+/* 尊重系统的「减少动效」设置：扫光对光敏用户是干扰，直接不播 */
+@media (prefers-reduced-motion: reduce) {
+  .logo-shine {
+    animation: none;
+    background-image: none;
+    color: var(--sf-fg);
+  }
+}

@@ -1,189 +1,22 @@
+/*
+ * 样式入口。main.tsx 只 import 这一个文件。
+ *
+ * 顺序有意义，不要调换：
+ * 1. tailwindcss —— 先把工具类与 theme 机制装好
+ * 2. tokens.css  —— 令牌是纯 CSS 变量，必须早于任何引用它们的规则
+ * 3. theme.css   —— @theme 把令牌映射成工具类，并在 base 层写全局基础样式
+ * 4. components/ —— 组件样式，按语义域拆开，各自 60-150 行
+ *
+ * 拆成这样是为了「知道该改哪个文件」：
+ * 改配色/字号 → tokens.css；改按钮/输入框 → controls.css；
+ * 改表格/徽标 → data.css；改面板/栅格/分隔条 → layout.css；
+ * 改动画 → motion.css；改纯装饰（logo 扫光、主格底纹）→ decor.css。
+ */
 @import 'tailwindcss';
 @import './tokens.css';
-/* 原子与共享组件（按钮 / 控件 / 表格 / 面板 / 分隔条）。页面专属布局不在这里。 */
-@import './controls.css';
-
-/*
- * 把令牌映射成 Tailwind 工具类。
- * 页面只允许出现语义类名（bg-tile / text-fg2 / rounded-tile），
- * 任何数值色、裸圆角、裸像素都会被 scripts/check-tokens.mjs 拦截。
- */
-@theme {
-  --color-canvas: var(--sf-canvas);
-  --color-tile: var(--sf-tile);
-  --color-tile2: var(--sf-tile2);
-  --color-tile3: var(--sf-tile3);
-  --color-line: var(--sf-line);
-  --color-soft: var(--sf-soft);
-
-  --color-fg: var(--sf-fg);
-  --color-fg2: var(--sf-fg2);
-  --color-fg3: var(--sf-fg3);
-
-  --color-lime: var(--sf-lime);
-  --color-success: var(--sf-success);
-  --color-btn: var(--sf-btn);
-  --color-tomato: var(--sf-tomato);
-  --color-ink: var(--sf-ink);
-  /* 压在图片/视频上的纯白：不能直接用 Tailwind 内置的 white 调色板（令牌闸门会拦） */
-  --color-onimage: var(--sf-on-image);
-
-  --radius-phone: var(--sf-radius-phone);
-  --radius-control: var(--sf-radius-control);
-  --radius-tiny: var(--sf-radius-tiny);
-  --radius-chip: var(--sf-radius-chip);
-  --radius-tile: var(--sf-radius-tile);
-  --radius-card: var(--sf-radius-card);
-  --radius-poster: var(--sf-radius-poster);
-  --radius-pill: var(--sf-radius-pill);
-
-  --text-micro: var(--sf-text-micro);
-  --text-mini: var(--sf-text-mini);
-  --text-kicker: var(--sf-text-kicker);
-
-  --font-sans: var(--sf-font-sans);
-  --font-mono: var(--sf-font-mono);
-
-  /* 预览尺寸：手机宽度与各卡片宽度 */
-  --spacing-phone: var(--sf-preview-phone-width);
-  --spacing-hotcard: var(--sf-hot-card-width);
-  --spacing-editorialcard: var(--sf-editorial-card-width);
-  --spacing-rankcard: var(--sf-rank-card-width);
-  --spacing-continuecard: var(--sf-continue-card-width);
-
-  /*
-   * 布局断点。
-   *
-   * 必须按数值升序声明，并且在这里把内置断点也一并写出来重定义——Tailwind 4
-   * 是按本块里的**声明顺序**输出 @media 的，不是按数值排序。只写自定义断点时，
-   * 它们会被排在内置 sm/md/xl 之前，于是 1100px 的规则先出现、768px 的后出现，
-   * 同特异性下后者胜出：窗口明明超过 1100，看到的却是平板那套 6 列布局。
-   * 旧版用原生 @media 写在文件末尾没有这个问题，迁移到 @theme 时必须显式排序。
-   *
-   * 名字按"进入该形态"取，数值与原 CSS 的媒体查询逐值对齐，
-   * 迁移时不允许顺手改成更漂亮的整数——那会让每一条栅格都变一次。
-   */
-  --breakpoint-sm: 40rem; /* 640 内置 */
-  --breakpoint-md: 48rem; /* 768 内置。注意：内置组永远排自定义组之前 */
-  /*
-   * 768 平板 6 列。数值与 md 相同，但必须另起一个自定义名：
-   * 覆盖只发生在同组之内（自定义之间比数值，内置整组在前）。
-   * 一旦在同一个元素上写 md:col-span-6 wide:col-span-4，
-   * md 永远排在 wide 之后生效，1100 以上的窗口也会退回平板布局。
-   * 所以凡是要和 wide/desk/narrow 叠加的响应式，一律用自定义断点。
-   */
-  --breakpoint-tablet: 48rem;
-  --breakpoint-wide: 1100px; /* 驾驶舱 6 列 → 12 列两带 */
-  --breakpoint-desk: 1120px; /* 运营页 主区 + 侧栏 */
-  --breakpoint-xl: 80rem; /* 1280 内置 */
-  --breakpoint-narrow: 1440px; /* 编排页三栏取满宽 */
-  --breakpoint-2xl: 96rem; /* 1536 内置 */
-
-  --ease-sf: var(--sf-ease);
-  /* 浮层阴影：下拉、Toast、手机预览共用 */
-  --shadow-pop: var(--sf-shadow-pop);
-  --shadow-phone: var(--sf-shadow-phone);
-}
-
-@layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-  }
-
-  /* 细滚动条：不占视觉重量，hover 时才明显 */
-  * {
-    scrollbar-width: thin;
-    scrollbar-color: var(--sf-line) transparent;
-  }
-
-  *::-webkit-scrollbar {
-    width: var(--sf-scrollbar-w);
-    height: var(--sf-scrollbar-w);
-  }
-
-  *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  *::-webkit-scrollbar-thumb {
-    background: var(--sf-line);
-    border-radius: var(--sf-radius-pill);
-    border: 2px solid transparent;
-    background-clip: content-box;
-  }
-
-  *::-webkit-scrollbar-thumb:hover {
-    background: var(--sf-fg3);
-    background-clip: content-box;
-  }
-
-  body {
-    margin: 0;
-    background-color: var(--sf-canvas);
-    color: var(--sf-fg);
-    font-family: var(--sf-font-sans);
-    font-size: 12.5px;
-    overflow: hidden;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  button {
-    font-family: inherit;
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--sf-lime);
-    outline-offset: 2px;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      transition: none !important;
-      animation: none !important;
-    }
-  }
-
-  /*
-   * 图表入场动画。
-   *
-   * 数据是异步来的，所以动画挂在「有数据才加」的类上：数据一到就播一次，
-   * 不会出现"先画一条平线，等接口回来再跳一下"的突兀感。
-   */
-  @keyframes sf-rise {
-    from {
-      transform: scaleY(0);
-      opacity: 0.4;
-    }
-    to {
-      transform: scaleY(1);
-      opacity: 1;
-    }
-  }
-
-
-  /*
-   * 流动：虚线沿路径持续位移，用于采集卡的实时波形。
-   * 位移量等于一个 dash 周期（3 + 5 = 8），循环接缝处不会跳。
-   * 空闲时调用方不挂这个类，线就静止——动效本身也是状态信号。
-   */
-  @keyframes sf-flow {
-    to {
-      stroke-dashoffset: -8;
-    }
-  }
-
-  .anim-rise {
-    transform-origin: bottom;
-    animation: sf-rise var(--sf-duration-slow) var(--sf-ease) both;
-  }
-
-
-  .anim-flow {
-    stroke-dasharray: 3 5;
-    animation: sf-flow 1.2s linear infinite;
-  }
-}
+@import './theme.css';
+@import './components/layout.css';
+@import './components/controls.css';
+@import './components/data.css';
+@import './components/decor.css';
+@import './components/motion.css';

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { DataTable } from '@/components/ui/DataTable';
 import { FieldControl } from '@/components/ui/FieldControl';
 import { SplitHandle } from '@/components/ui/SplitHandle';
@@ -211,6 +212,9 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     if (query.data && page > pageCount) setPage(pageCount);
   }, [query.data, page, pageCount]);
 
+  /* 首屏：铺表格骨架，别先渲染一张空表再被数据填满 */
+  if (query.isPending) return <PageSkeleton variant="table" rows={8} />;
+
   return (
     <div className={`workbench${editable ? ' with-side' : ''}`}>
       <section className="pane">
@@ -354,7 +358,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           <div className="pane-foot">
             <button
               type="button"
-              className="btn btn-ghost h-7"
+              className="btn btn-ghost btn-sm"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -362,7 +366,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
             </button>
             <button
               type="button"
-              className="btn btn-ghost h-7"
+              className="btn btn-ghost btn-sm"
               disabled={page >= pageCount}
               onClick={() => setPage((p) => p + 1)}
             >

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -25,6 +26,8 @@ export function AdminUsersPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
+  const [loading, setLoading] = useState(true);
   // 两步确认：`del:<id>` / `status:<id>`，避免一键停用或删号
   const [confirmKey, setConfirmKey] = useState('');
 
@@ -38,6 +41,8 @@ export function AdminUsersPage() {
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
       else setError(errorText(err, '加载失败，请重试'));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -109,6 +114,8 @@ export function AdminUsersPage() {
       setBusy(false);
     }
   }
+
+  if (loading) return <PageSkeleton variant="table" rows={5} />;
 
   return (
     <div className="workbench with-side">

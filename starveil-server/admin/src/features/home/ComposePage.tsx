@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -68,9 +69,20 @@ export function ComposePage() {
     },
   });
 
-  // 数据到了才初始化本地状态；markSaved 给失败回滚留一个"上次真的存上过"的落点
+  /*
+   * 只在首次拿到数据时初始化本地配置。
+   *
+   * 之前依赖里挂着 query.data，每次 submit 成功后的 invalidate 都会重新拉一次，
+   * 然后用服务端（还没含本次拖拽的那一版）覆盖本地 —— 表现就是「左边拖了、
+   * 预览没变」，过一会儿顺序又跳回去。
+   *
+   * 编辑页以本地状态为真相源：用户正在改的东西不能被后台刷新盖掉，
+   * 重新进页面时 initialized 重置，照常拉最新。
+   */
+  const initialized = useRef(false);
   useEffect(() => {
-    if (!query.data) return;
+    if (!query.data || initialized.current) return;
+    initialized.current = true;
     setConfig(query.data.config);
     setRows(query.data.rows);
     setMemberOff(query.data.memberOff);
@@ -213,8 +225,22 @@ export function ComposePage() {
     }
   }
 
+  /* 首屏：铺三栏骨架，别先渲染一屏空模块再被数据填满 */
+  if (query.isPending) return <PageSkeleton variant="split" />;
+
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto] gap-[var(--sf-space-3)] overflow-y-auto mid:grid-cols-[208px_minmax(0,1fr)] mid:grid-rows-[minmax(0,1fr)] mid:overflow-visible desk:grid-cols-[220px_minmax(0,1fr)_272px] narrow:grid-cols-[236px_minmax(0,1fr)_300px]">
+    /*
+     * 三栏：模块列表 / 手机预览 / 模块配置。
+     *
+     * 列宽模板在 global.css 的 --compose-cols-* 里，类名侧走 Tailwind 的
+     * grid-cols-(--var) 简写。
+     *
+     * 断点一律用内置的 md/lg/2xl，不用自定义的 tablet/desk/narrow：
+     * tablet 与内置 md 同为 48rem，Tailwind 4 会把它排到媒体查询队列的末尾
+     * （构建产物实测顺序 desk@1120 → narrow@1440 → tablet@768），
+     * 于是在 1440 窗口下 tablet 的后应用、直接盖掉三栏规则。
+     */
+    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto] gap-[var(--sf-space-3)] overflow-y-auto md:grid-cols-(--compose-cols-tablet) md:grid-rows-[minmax(0,1fr)] md:overflow-visible lg:grid-cols-(--compose-cols-desk) 2xl:grid-cols-(--compose-cols-narrow)">
       {/* 左：模块与底栏 */}
       <ModulePanel
         modules={config.modules}
@@ -231,7 +257,7 @@ export function ComposePage() {
       />
 
       {/* 中：客户端预览。直接坐在页面底上，靠投影分层，不要再套一大块背板 */}
-      <section className="hidden min-h-0 items-center justify-center py-2 desk:flex">
+      <section className="hidden min-h-0 items-center justify-center py-2 lg:flex">
         <PhonePreview
           dockIcons={config.icons}
           dockTabs={

@@ -1,0 +1,148 @@
+/*
+ * 数据展示：表格、徽标、空状态。
+ *
+ * 这三个的共同点是「按数据渲染」——行数、状态值、有无内容都会变，
+ * 所以滚动、吸顶、截断这些行为必须在 CSS 层定死，不能靠页面各自处理。
+ */
+
+/* ---------- 表格 ---------- */
+.tbl {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--sf-text-body);
+}
+
+/*
+ * 表头固定、表体独立滚动。
+ *
+ * 表头与表体是两张表：表体自己滚，滚动条从表头下方开始，不会盖住表头。
+ * 两张表共用同一份 colgroup + table-layout: fixed，列宽是算出来的定值。
+ */
+.tbl-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.tbl-head {
+  flex: 0 0 auto;
+  overflow: hidden;
+  /* 让位宽度由组件按"表体是否真的出现滚动条"写在 style 上，这里不写死 */
+  background: var(--sf-tile3);
+}
+
+.tbl-body {
+  flex: 1;
+  min-height: 0;
+  /* auto：内容不溢出就不出现滚动条，也不占位 */
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.tbl-body::-webkit-scrollbar {
+  width: var(--sf-scrollbar-w);
+}
+
+.tbl-body::-webkit-scrollbar-thumb {
+  background: var(--sf-fg3);
+  border-radius: var(--sf-radius-pill);
+  border: var(--sf-scrollbar-border) solid transparent;
+  background-clip: content-box;
+}
+
+.tbl-fixed {
+  table-layout: fixed;
+}
+
+/*
+ * 页面里放了拆表时，外层 pane-body 不再滚动，交给表体自己滚。
+ *
+ * ⚠️ 必须显式写 flex-direction: column —— display:flex 的默认主轴是 row，
+ * 而 pane-body 里往往不止表格一个子元素（标题、表单行、提示文案都是兄弟节点），
+ * 漏掉这一行它们就会全部横向排开，整页散成一团。
+ * 这个坑在拆 CSS 文件时被带进来过一次（精选/热度榜/猜你喜欢三个页面全乱了）。
+ */
+.pane-body:has(.tbl-split) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.tbl thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sf-tile3);
+  padding: var(--sf-th-py) var(--sf-th-px);
+  text-align: left;
+  font-weight: 500;
+  font-size: var(--sf-text-fine);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sf-fg3);
+  white-space: nowrap;
+}
+
+.tbl tbody td {
+  height: var(--sf-row-height);
+  padding: 0 var(--sf-space-4);
+  color: var(--sf-fg2);
+  max-width: var(--sf-cell-max-w);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tbl tbody tr:hover td {
+  background: var(--sf-tile2);
+  color: var(--sf-fg);
+}
+
+.tbl .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tbl .strong {
+  color: var(--sf-fg);
+  font-weight: 600;
+}
+
+.tbl .actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---------- 状态徽标 ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: var(--sf-badge-h);
+  padding: 0 var(--sf-badge-px);
+  border-radius: var(--sf-radius-chip);
+  font-size: var(--sf-text-fine);
+  font-weight: 600;
+  background: var(--sf-tile2);
+  color: var(--sf-fg2);
+}
+
+.badge-ok {
+  background: color-mix(in srgb, var(--sf-lime) 18%, transparent);
+  color: var(--sf-lime);
+}
+
+.badge-warn {
+  background: color-mix(in srgb, var(--sf-tomato) 18%, transparent);
+  color: var(--sf-tomato);
+}
+
+/* ---------- 空状态 ---------- */
+.empty {
+  padding: var(--sf-empty-py) var(--sf-empty-px);
+  text-align: center;
+  color: var(--sf-fg3);
+  font-size: var(--sf-text-body);
+}

@@ -91,7 +91,7 @@ export function PlansEditor({ value, onChange }: { value: string; onChange: (v: 
 
       <button
         type="button"
-        className="btn btn-ghost h-7 self-start text-mini"
+        className="btn btn-ghost btn-sm self-start"
         onClick={() =>
           emit([
             ...plans,

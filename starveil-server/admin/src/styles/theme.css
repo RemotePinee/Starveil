@@ -1,0 +1,144 @@
+/*
+ * 主题层：把 tokens.css 里的设计令牌映射成 Tailwind 工具类，并定义全局基础样式。
+ *
+ * 页面只允许出现语义类名（bg-tile / text-fg2 / rounded-tile），
+ * 任何数值色、裸圆角、裸像素都会被 scripts/check-tokens.mjs 拦截。
+ */
+
+@theme {
+  --color-canvas: var(--sf-canvas);
+  --color-tile: var(--sf-tile);
+  --color-tile2: var(--sf-tile2);
+  --color-tile3: var(--sf-tile3);
+  --color-line: var(--sf-line);
+  --color-soft: var(--sf-soft);
+
+  --color-fg: var(--sf-fg);
+  --color-fg2: var(--sf-fg2);
+  --color-fg3: var(--sf-fg3);
+
+  --color-lime: var(--sf-lime);
+  --color-success: var(--sf-success);
+  --color-btn: var(--sf-btn);
+  --color-tomato: var(--sf-tomato);
+  --color-ink: var(--sf-ink);
+  /* 压在图片/视频上的纯白：不能直接用 Tailwind 内置的 white 调色板（令牌闸门会拦） */
+  --color-onimage: var(--sf-on-image);
+
+  --radius-phone: var(--sf-radius-phone);
+  --radius-control: var(--sf-radius-control);
+  --radius-tiny: var(--sf-radius-tiny);
+  --radius-chip: var(--sf-radius-chip);
+  --radius-tile: var(--sf-radius-tile);
+  --radius-card: var(--sf-radius-card);
+  --radius-poster: var(--sf-radius-poster);
+  --radius-pill: var(--sf-radius-pill);
+
+  --text-micro: var(--sf-text-micro);
+  --text-mini: var(--sf-text-mini);
+  --text-kicker: var(--sf-text-kicker);
+
+  --font-sans: var(--sf-font-sans);
+  --font-mono: var(--sf-font-mono);
+
+  /* 预览尺寸：手机宽度与各卡片宽度 */
+  --spacing-phone: var(--sf-preview-phone-width);
+  --spacing-hotcard: var(--sf-hot-card-width);
+  --spacing-editorialcard: var(--sf-editorial-card-width);
+  --spacing-rankcard: var(--sf-rank-card-width);
+  --spacing-continuecard: var(--sf-continue-card-width);
+
+  /*
+   * 布局断点。
+   *
+   * ⚠️ 只用内置断点名（sm/md/lg/xl/2xl），不新增自定义名（wide/desk/narrow）。
+   * 原因：Tailwind 4 把「自定义断点」整组排在「内置断点」组之前输出，
+   * 与数值无关。实测产物里 col-span-4（wide@1100）出现在 col-span-6（md@768）
+   * 之前，于是 1440 窗口最后应用的是 md 那条，卡片被拉成 6/12 宽；
+   * `--breakpoint-*: initial` 清空命名空间也改不了这个分组顺序。
+   *
+   * 结论：要改断点阈值，就覆盖内置名本身——本项目把 xl 定在 1100px
+   * （原驾驶舱两带的分界），其余保持 Tailwind 默认值。
+   * 这样输出顺序恒等于数值升序，任何组合都按「大的后应用」工作。
+   *
+   * 名字按「进入该形态」取，数值与原 CSS 的媒体查询逐值对齐，
+   * 迁移时不允许顺手改成更漂亮的整数——那会让每一条栅格都变一次。
+   *
+   * ⚠️ 单位统一成 px。实测混用 `48rem` 与 `1100px` 时，排序器把 rem 那条
+   * 排到了 px 那条之后（产物里 xl@1100 出现在 md@768 之前），宽屏被 md 覆盖。
+   */
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1100px; /* 原 wide：驾驶舱 6 列 → 12 列两带 */
+  --breakpoint-2xl: 1536px;
+  /*
+   * 编排页三栏的列宽模板。
+   *
+   * 走 Tailwind 的 grid-cols-(--var) 语法（官方文档：CSS 变量简写，
+   * 等价于 grid-cols-[var()]）。变量名不用 grid-template-columns-* 前缀：
+   * 那个命名空间只给数字名生成工具类，自定义名不会生成 grid-cols-<name>。
+   */
+  --compose-cols-tablet: 208px minmax(0, 1fr);
+  --compose-cols-desk: 220px minmax(0, 1fr) 272px;
+  --compose-cols-narrow: 236px minmax(0, 1fr) 300px;
+
+  --ease-sf: var(--sf-ease);
+  /* 浮层阴影：下拉、Toast、手机预览共用 */
+  --shadow-pop: var(--sf-shadow-pop);
+  --shadow-phone: var(--sf-shadow-phone);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  /* 细滚动条：不占视觉重量，hover 时才明显 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--sf-line) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: var(--sf-scrollbar-w);
+    height: var(--sf-scrollbar-w);
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--sf-line);
+    border-radius: var(--sf-radius-pill);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--sf-fg3);
+    background-clip: content-box;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--sf-canvas);
+    color: var(--sf-fg);
+    font-family: var(--sf-font-sans);
+    font-size: 12.5px;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--sf-lime);
+    outline-offset: 2px;
+  }
+}

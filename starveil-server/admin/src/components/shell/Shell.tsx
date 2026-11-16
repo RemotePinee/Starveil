@@ -1,6 +1,7 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { FooterStrip } from './FooterStrip';
 import { TopNav } from './TopNav';
+import { TopProgress } from '@/components/ui/TopProgress';
 
 /**
  * 应用外壳：`.app` 纵向三段——顶栏、内容区、底部状态条。
@@ -17,6 +18,8 @@ export function Shell() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-[var(--sf-space-3)] px-[var(--sf-space-5)] pt-[var(--sf-space-4)] pb-[var(--sf-space-2)]">
+      {/* 全局请求进度条：挂一次，所有页面的 query 自动驱动，页面侧不用上报 */}
+      <TopProgress />
       <TopNav />
       <Outlet />
       <FooterStrip />

@@ -1,0 +1,91 @@
+/*
+ * 动效：入场与状态动画。
+ *
+ * 全部挂在「有数据才加」的类上——数据一到播一次，不会出现先画平线、
+ * 等接口回来再跳一下的突兀感。
+ */
+
+/* 图表/数字入场：从底部立起来 */
+@keyframes sf-rise {
+  from {
+    transform: scaleY(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+/*
+ * 流动：虚线沿路径持续位移，用于采集卡的实时波形。
+ * 位移量等于一个 dash 周期（3 + 5 = 8），循环接缝处不会跳。
+ * 空闲时调用方不挂这个类，线就静止——动效本身也是状态信号。
+ */
+@keyframes sf-flow {
+  to {
+    stroke-dashoffset: -8;
+  }
+}
+
+.anim-rise {
+  transform-origin: bottom;
+  animation: sf-rise var(--sf-duration-slow) var(--sf-ease) both;
+}
+
+/*
+ * 流速两档。
+ *
+ * 之前 duration 写在 JSX 的 style 里（背景层固定 2.6s、前景层按忙闲切 1.1s/3.2s），
+ * 每次渲染都在改 style 对象。收到这里之后，调用点只切类名，
+ * 动画时长交给 CSS，React 不再参与。
+ */
+.anim-flow {
+  stroke-dasharray: 3 5;
+  animation: sf-flow 1.2s linear infinite;
+}
+
+.anim-flow-slow {
+  animation-duration: 2.6s;
+}
+
+.anim-flow-idle {
+  animation-duration: 3.2s;
+}
+
+.anim-flow-fast {
+  animation-duration: 1.1s;
+}
+
+/*
+ * 顶部请求进度条。
+ *
+ * 前 2 秒推到 92% 就停住，请求结束时整条淡出——不做"假装到 100%"的假进度，
+ * 因为后台调用多为百毫秒级，真实百分比不可知。
+ * 宽度用 vw 之外的值会破——这里刻意只动 width 百分比，父容器定在 inset-x-0。
+ */
+@keyframes sf-progress {
+  0% {
+    width: 0;
+  }
+  55% {
+    width: 62%;
+  }
+  100% {
+    width: 92%;
+  }
+}
+
+.anim-progress {
+  animation: sf-progress 2s var(--sf-ease) forwards;
+}
+
+/* 尊重系统的「减少动效」设置 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

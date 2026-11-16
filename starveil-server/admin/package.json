@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint src --deny=correctness",
     "test": "vitest run",
-    "gate": "npm run typecheck && npm run lint && node scripts/check-tokens.mjs && npm test"
+    "gate:length": "node scripts/check-file-length.mjs",
+    "gate": "npm run typecheck && npm run lint && node scripts/check-tokens.mjs && npm run gate:length && npm test"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",

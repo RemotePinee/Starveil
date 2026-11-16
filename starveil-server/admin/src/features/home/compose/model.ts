@@ -4,7 +4,7 @@
  * 组件只负责画，规则都在这里：解析 setting 里的 JSON、对齐插件的底栏约束、
  * 生成 PUT 的 items —— 这些逻辑改错会直接改坏线上首页，集中一处才好审。
  */
-import { MODULE_LABELS } from '../PhonePreview';
+import { MODULE_LABELS } from '../preview-labels';
 import { TAB_ICON_LABELS } from '../TabIcon';
 
 export type Row = Record<string, unknown>;

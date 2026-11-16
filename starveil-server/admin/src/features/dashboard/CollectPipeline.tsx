@@ -76,7 +76,7 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-baseline gap-2">
+      <div className="flex shrink-0 items-baseline gap-2">
         <Kicker dot={busy ? 'lime' : undefined}>采集流水线</Kicker>
         <span
           className={`ml-auto font-mono text-mini font-bold tracking-wide ${
@@ -87,7 +87,11 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
         </span>
       </div>
 
-      <div className="flex shrink-0 flex-col">
+      {/*
+       * 数字 + 波形 + 计数：整块占剩余空间，波形是其中唯一可伸缩的部分。
+       * 卡片被拉高时波形变高（球面观感），被压低时先压波形、计数行不裁。
+       */}
+      <div className="flex min-h-0 flex-1 flex-col border-t border-line/60 pt-2">
         <div className="flex items-baseline gap-2">
           {/* key 随数值变化：重挂载才能重播 anim-rise，数字变一次上浮一次 */}
           <span
@@ -104,7 +108,7 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
 
         {/* 流动波形：两层叠加，底层慢/暗，上层快/亮 */}
         <div
-          className="relative mt-2 h-16 overflow-hidden"
+          className="relative mt-2 min-h-11 flex-1 overflow-hidden"
           role="img"
           aria-label={
             busy
@@ -121,10 +125,7 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
             <path
               d={back}
               fill="none"
-              strokeWidth={1}
-              vectorEffect="non-scaling-stroke"
-              className={`stroke-lime/30 ${busy ? 'anim-flow' : ''}`}
-              style={{ animationDuration: '2.6s' }}
+              className={`stroke-lime/30 ${busy ? 'anim-flow anim-flow-slow' : ''}`}
             />
           </svg>
           <svg
@@ -138,9 +139,7 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
               fill="none"
               strokeWidth={1.5}
               strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-              className={`anim-flow ${busy ? 'stroke-lime' : 'stroke-lime/45'}`}
-              style={{ animationDuration: busy ? '1.1s' : '3.2s' }}
+              className={`anim-flow ${busy ? 'anim-flow-fast stroke-lime' : 'anim-flow-idle stroke-lime/45'}`}
             />
           </svg>
         </div>
@@ -164,7 +163,11 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
         </div>
       </div>
 
-      <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line/60 pt-2">
+      {/*
+       * 任务区不参与拉伸：它只有 3 条，flex-1 会让列表下方留一片空白。
+       * 多余的高度全部给上面的波形（那是纯装饰，拉高只会更好看）。
+       */}
+      <div className="mt-3 flex flex-none flex-col border-t border-line/60 pt-2">
         <div className="font-mono text-mini font-bold tracking-wide text-fg2">最近任务</div>
 
         {recent.length === 0 ? (

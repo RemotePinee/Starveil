@@ -28,6 +28,42 @@ export class AuthError extends Error {
 
 const BASE = '/admin/api/';
 
+/*
+ * 在飞请求计数。
+ *
+ * 后台有一半页面是 `useEffect + api.get` 手工取数（没走 react-query），
+ * 所以顶部进度条不能只读 useIsFetching——那样只有 4 个页面有反应。
+ * 这里在 api 这一层统一计数：任何调用都算，一处覆盖全部页面。
+ */
+let inFlight = 0;
+const inFlightListeners = new Set<() => void>();
+
+function notifyInFlight(): void {
+  for (const fn of inFlightListeners) fn();
+}
+
+/** 订阅在飞请求数：顶部进度条用 useSyncExternalStore 读它。 */
+export function subscribeInFlight(fn: () => void): () => void {
+  inFlightListeners.add(fn);
+  return () => {
+    inFlightListeners.delete(fn);
+  };
+}
+
+export function getInFlight(): number {
+  return inFlight;
+}
+
+/** 包一层计数：开始 +1，结束 -1；成功、失败都要减，否则条永远不消失。 */
+function tracked<T>(p: Promise<T>): Promise<T> {
+  inFlight += 1;
+  notifyInFlight();
+  return p.finally(() => {
+    inFlight -= 1;
+    notifyInFlight();
+  });
+}
+
 /** 下载类直链（CSV 导出）用同一个前缀，避免各页自己拼字符串。 */
 export function apiUrl(path: string): string {
   return BASE + path;
@@ -57,7 +93,11 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
-  if (init.body && !headers.has('Content-Type')) {
+  /*
+   * FormData 不能设 Content-Type：浏览器要自己写 multipart 的 boundary，
+   * 手动设成 application/json 会让后端收不到文件字段。
+   */
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
   const method = (init.method ?? 'GET').toUpperCase();
@@ -103,14 +143,20 @@ async function sessionAlive(): Promise<boolean> {
 }
 
 export const api = {
-  get: <T>(path: string, init?: RequestInit) => request<T>(path, init ?? {}),
+  get: <T>(path: string, init?: RequestInit) => tracked(request<T>(path, init ?? {})),
   post: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'POST', body: JSON.stringify(body) }),
+    tracked(request<T>(path, { method: 'POST', body: JSON.stringify(body) })),
   put: <T>(path: string, body: unknown) =>
-    request<T>(path, { method: 'PUT', body: JSON.stringify(body) }),
-  del: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+    tracked(request<T>(path, { method: 'PUT', body: JSON.stringify(body) })),
+  del: <T>(path: string) => tracked(request<T>(path, { method: 'DELETE' })),
+  /*
+   * 文件上传。单独开一个方法而不是让调用方自己 fetch：
+   * 走这里才会计入在飞请求数（顶部进度条要它驱动），CSRF 也由 request 统一补。
+   * 不能用 api.post —— 它会把 body JSON.stringify，FormData 就废了。
+   */
+  upload: <T>(path: string, form: FormData) =>
+    tracked(request<T>(path, { method: 'POST', body: form })),
 };
-
 /** 登录：账号 + 口令；成功后服务端下发 HttpOnly 会话 cookie 与可读的 CSRF cookie。 */
 export async function login(username: string, password: string): Promise<void> {
   // probeSession=false：登录失败的 401 是业务拒绝，不是掉线

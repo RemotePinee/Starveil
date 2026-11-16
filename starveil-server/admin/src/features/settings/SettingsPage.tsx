@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -142,6 +143,9 @@ export function SettingsPage() {
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', onScroll);
   }, []);
+
+  /* 首屏：铺表单骨架，别先渲染一屏空字段再被数据填满 */
+  if (query.isPending) return <PageSkeleton variant="form" fields={5} />;
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-[200px_minmax(0,1fr)] gap-3">

@@ -6,7 +6,7 @@
  */
 import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
-import { MODULE_LABELS } from '../PhonePreview';
+import { MODULE_LABELS } from '../preview-labels';
 import { TAB_ICON_LABELS, TabIcon } from '../TabIcon';
 import {
   ICONS,
@@ -58,7 +58,14 @@ export function ModulePanel({
   };
 
   return (
-    <section className="scroll-stable flex max-h-(--sf-compose-list-h) min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3 mid:max-h-none">
+    /*
+     * 小屏（单列堆叠）给列表一个高度上限，免得它把配置面板顶到屏幕外；
+     * md 以上进入栅格，高度由 grid 行决定，必须解除上限并撑满整列。
+     *
+     * 原来解除上限写的是 mid:max-h-none —— 项目里没有 mid 这个断点，
+     * 那条规则从未生成，于是宽屏下列表永远停在大约 7 项高，下面留一片空白。
+     */
+    <section className="scroll-stable flex h-full min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3 max-md:max-h-(--sf-compose-list-h) md:max-h-none">
       <div className="flex items-baseline gap-2 px-2 pb-2">
         <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">首页模块</b>
         <em className="ml-auto font-mono text-kicker not-italic text-fg3">{enabled.length}</em>

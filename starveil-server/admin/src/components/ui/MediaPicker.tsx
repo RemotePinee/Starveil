@@ -115,16 +115,9 @@ export function MediaPicker({
     try {
       const body = new FormData();
       body.append('file', await prepare(file));
-      const resp = await fetch('/admin/api/upload', {
-        method: 'POST',
-        body,
-        credentials: 'include',
-        // CSRF 双提交：cookie 里的 token 原样回给服务端
-        headers: { 'X-CSRF-Token': readCookie('sf_csrf') ?? '' },
-      });
-      const env = (await resp.json()) as { code: number; msg: string; data?: { url?: string } };
-      if (env.code !== 200 || !env.data?.url) throw new Error(env.msg || '上传失败');
-      onPick(env.data.url);
+      const res = await api.upload<{ url?: string }>('upload', body);
+      if (!res.url) throw new Error('上传失败');
+      onPick(res.url);
       onClose();
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : '上传失败，请重试');
@@ -154,11 +147,11 @@ export function MediaPicker({
             type="button"
             disabled={busy}
             onClick={() => fileRef.current?.click()}
-            className="btn btn-primary h-7 text-mini"
+            className="btn btn-primary btn-sm"
           >
             {busy ? '上传中…' : '上传新图'}
           </button>
-          <button type="button" className="btn btn-ghost h-7 text-mini" onClick={onClose}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             关闭
           </button>
         </div>
@@ -260,7 +253,3 @@ async function prepare(file: File): Promise<File> {
   return new File([blob], name, { type });
 }
 
-function readCookie(name: string): string | null {
-  const hit = document.cookie.split('; ').find((c) => c.startsWith(`${name}=`));
-  return hit ? hit.slice(name.length + 1) : null;
-}

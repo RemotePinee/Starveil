@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Select } from '@/components/ui/Select';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
 import { SplitHandle } from '@/components/ui/SplitHandle';
@@ -69,6 +70,8 @@ export function LinksPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -79,6 +82,8 @@ export function LinksPage() {
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
       else setError(errorText(err, '入口加载失败，请重试'));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -167,6 +172,8 @@ export function LinksPage() {
       setBusy(false);
     }
   }
+
+  if (loading) return <PageSkeleton variant="split" />;
 
   return (
     <div className="workbench with-list">

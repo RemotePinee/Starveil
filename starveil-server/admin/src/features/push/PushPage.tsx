@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
@@ -8,6 +9,17 @@ import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import {
+  ACTION_OPTIONS,
+  EMPTY,
+  ICON_OPTIONS,
+  KIND_OPTIONS,
+  TEMPLATE_OPTIONS,
+  toForm,
+  toPayload,
+  type MessageForm,
+  type MessageRow,
+} from './push-form';
 
 /**
  * 消息推送：公告与推送共用一张表，靠 kind 区分语义、template 区分弹窗样式。
@@ -15,118 +27,7 @@ import { useAuthGuard } from '@/lib/auth-guard';
  * 字段集对齐苹果CMS插件，客户端 v1.main/messages 直接读这些列：
  * 运营在这里配一次，列表图标、弹窗模板、按钮文案、点击跳转都不用再发版。
  */
-type MessageRow = {
-  id: number;
-  kind: number;
-  template: string;
-  title: string;
-  cta: string;
-  content: string;
-  icon: string;
-  badge: string;
-  cover: string;
-  action_type: string;
-  action_value: string;
-  forced: boolean;
-  pinned: boolean;
-  published_at: string;
-  created_at: string;
-};
-
-/** 表单里所有枚举都按 string 存：Select 只认字符串，提交时再转回数字。 */
-type MessageForm = {
-  id: number;
-  kind: string;
-  template: string;
-  title: string;
-  cta: string;
-  icon: string;
-  badge: string;
-  cover: string;
-  content: string;
-  action_type: string;
-  action_value: string;
-  forced: boolean;
-  pinned: boolean;
-};
-
-const EMPTY: MessageForm = {
-  id: 0,
-  kind: '2',
-  template: 'text',
-  title: '',
-  cta: '',
-  icon: '',
-  badge: '',
-  cover: '',
-  content: '',
-  action_type: 'none',
-  action_value: '',
-  forced: false,
-  pinned: false,
-};
-
-const KIND_OPTIONS = [
-  { value: '1', label: '推送' },
-  { value: '2', label: '公告' },
-];
-
-const TEMPLATE_OPTIONS = [
-  { value: 'text', label: 'text 纯文字' },
-  { value: 'notice', label: 'notice 公告卡' },
-  { value: 'update', label: 'update 更新卡' },
-  { value: 'card', label: 'card 整卡大图' },
-];
-
-/** 与 service 的白名单一一对应：多一个 key 客户端就没有对应图形。 */
-const ICON_OPTIONS = [
-  { value: '', label: '不带图标' },
-  { value: 'fire', label: 'fire 火热' },
-  { value: 'gift', label: 'gift 福利' },
-  { value: 'crown', label: 'crown 会员' },
-  { value: 'timer', label: 'timer 限时' },
-  { value: 'tool', label: 'tool 维护' },
-  { value: 'lantern', label: 'lantern 节日' },
-  { value: 'star', label: 'star 推荐' },
-  { value: 'film', label: 'film 影视' },
-  { value: 'notice', label: 'notice 通知' },
-  { value: 'gem', label: 'gem 积分' },
-];
-
-const ACTION_OPTIONS = [
-  { value: 'none', label: '不跳转' },
-  { value: 'vod', label: 'vod 影片详情' },
-  { value: 'type', label: 'type 分类' },
-  { value: 'url', label: 'url 外链' },
-];
-
-function toForm(row: MessageRow): MessageForm {
-  return {
-    id: row.id,
-    kind: String(row.kind),
-    template: row.template || 'text',
-    title: row.title,
-    cta: row.cta,
-    icon: row.icon,
-    badge: row.badge,
-    cover: row.cover,
-    content: row.content,
-    action_type: row.action_type || 'none',
-    action_value: row.action_value,
-    forced: Boolean(row.forced),
-    pinned: Boolean(row.pinned),
-  };
-}
-
-/** 表单 → 请求体：kind 转数字，其余原样。 */
-function toPayload(form: MessageForm) {
-  return {
-    ...form,
-    kind: Number(form.kind) || 2,
-    action_value: form.action_value.trim(),
-  };
-}
-
+/** 消息推送：左侧列表（置顶在前）+ 右侧编辑面板。 */
 /** 消息推送：左侧列表（置顶在前）+ 右侧编辑面板。 */
 export function PushPage() {
   const [authed, setAuthed] = useState(true);
@@ -135,6 +36,8 @@ export function PushPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -145,6 +48,8 @@ export function PushPage() {
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
       else setError(errorText(err, '加载失败，请重试'));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -189,6 +94,8 @@ export function PushPage() {
   }
 
   useAuthGuard(authed);
+
+  if (loading) return <PageSkeleton variant="table" rows={6} />;
 
   return (
     <div className="workbench with-list">

@@ -10,6 +10,8 @@
  * - 快捷入口：每行 2 个 16:9 卡片，背景图 + 底部渐变 + 标题压在图上。
  */
 import { TabIcon } from './TabIcon';
+import { MODULE_LABELS } from './preview-labels';
+import { EmptyBanner, EmptyLinks, EmptySection, SectionTitle } from './preview-empty';
 
 export type PreviewVod = { id: number; name: string; pic?: string };
 export type PreviewBanner = { id: number; title: string; pic: string };
@@ -36,28 +38,19 @@ export type PreviewGroup = { title: string; vods: PreviewVod[] };
 const CATEGORIES = ['推荐', '短剧', '电影', '剧集', '动漫'];
 const TONES = 5;
 
-export const MODULE_LABELS: Record<string, string> = {
-  banner: '轮播',
-  featured: '编辑精选',
-  links: '快捷入口',
-  blocks: '专区',
-  continue: '继续观看',
-  topic: '专题',
-  live: '直播',
-  hot: '热度榜',
-  guess: '猜你喜欢',
-};
-
 export function PhonePreview(props: PhonePreviewProps) {
   return (
-    <div className="flex h-full items-center justify-center">
+    <div className="flex h-full min-h-0 items-center justify-center">
       {/*
-       * 真机比例：322 × 19.5/9 ≈ 698。之前让手机撑满容器高度（约 950），
-       * 看起来像被拉长的板子，和真机差得远，所以改成按宽度定高。
-       * 外圈 tile 底色当机身，内层 canvas 当屏幕——不画边框也能分出层次。
+       * 流体尺寸：按高度定宽（h-full + aspect + w-auto），窗口变矮手机跟着变小，
+       * 变高变大，始终维持 9:19.5 真机比例。
+       *
+       * 原来写死 w-phone（322px），所以无论窗口多大都是同一个尺寸，
+       * 在宽屏上看着像一张贴纸。之前那次"撑满高度被拉长"是因为只有 h-full
+       * 没有 aspect；这次两者一起给，比例就锁住了。
        */}
-      <div className="flex w-phone flex-col overflow-hidden rounded-phone bg-tile p-1.5 shadow-phone">
-        <div className="flex aspect-[9/19.5] w-full flex-col overflow-hidden rounded-phone bg-canvas">
+      <div className="flex h-full max-h-full w-auto flex-col overflow-hidden rounded-phone bg-tile p-1.5 shadow-phone">
+        <div className="flex aspect-[9/19.5] h-full w-auto flex-col overflow-hidden rounded-phone bg-canvas">
           <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 pt-2.5">
             <TopBar />
             {props.modules.map((m) => (
@@ -99,48 +92,81 @@ function TopBar() {
 
 function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
   switch (module) {
+    /*
+     * 每个 case 在没配内容时都给占位而不是 null：预览要回答「这个模块在这里、
+     * 长这样」，返回 null 会让选中的模块凭空消失，操作者会以为选中没生效。
+     */
     case 'banner':
-      return props.banners[0] ? <BannerHero banner={props.banners[0]} /> : null;
-    case 'featured':
-      return props.featured.vods.length > 0 ? (
-        <ScrollRow title={props.featured.title} vods={props.featured.vods} card="editorial" />
-      ) : null;
-    case 'links':
-      return props.links.length > 0 ? <LinkGrid links={props.links} /> : null;
-    case 'blocks':
-      return (
-        <>
-          {props.blocks.map((b) => (
-            <PosterGrid
-              key={b.id}
-              title={b.title}
-              vods={b.vods}
-              columns={b.layout === 'grid2' ? 2 : 3}
-            />
-          ))}
-        </>
+      return props.banners[0] ? (
+        <BannerHero banner={props.banners[0]} />
+      ) : (
+        <EmptyBanner />
       );
+    case 'featured':
+      /* 客户端 EditorialRow = Row + 2 列，不是横滑；宽度各占一半 */
+      return props.featured.vods.length > 0 ? (
+        <PosterGrid title={props.featured.title} vods={props.featured.vods.slice(0, 2)} columns={2} />
+      ) : (
+        <EmptySection title={props.featured.title || (MODULE_LABELS.featured ?? module)} card="editorial" />
+      );
+    case 'links':
+      return props.links.length > 0 ? <LinkGrid links={props.links} /> : <EmptyLinks />;
+    case 'blocks':
+      /* 专区一屏可能有好几个，空的时候整体给一块，不要每个都画一遍 */
+      /* 客户端专区是 LazyRow 横滑（BLOCK_CARD_WIDTH = 84dp ≈ 21.5% 屏宽），
+         不是 3 列栅格；只有 grid2 配置才排两列 */
+      return props.blocks.length > 0 ? (
+        <>
+          {props.blocks.map((b) =>
+            b.layout === 'grid2' ? (
+              <PosterGrid key={b.id} title={b.title} vods={b.vods} columns={2} />
+            ) : (
+              <ScrollRow key={b.id} title={b.title} vods={b.vods.slice(0, 4)} card="block" />
+            ),
+          )}
+        </>
+      ) : (
+        <EmptySection title={MODULE_LABELS.blocks ?? module} card="block" />
+      );
+    /*
+     * 没配影片时也画一块占位：预览的职责是让人看到「这个模块存在、在这里、
+     * 是什么形态」，返回 null 会让选中的模块在预览里凭空消失，
+     * 操作者会以为选中没生效（此前热度榜/猜你喜欢就是这个症状）。
+     */
     case 'hot':
       return props.hot.vods.length > 0 ? (
         <ScrollRow title={props.hot.title} vods={props.hot.vods} card="rank" ranked />
-      ) : null;
+      ) : (
+        <EmptySection title={props.hot.title || (MODULE_LABELS.hot ?? module)} card="rank" />
+      );
     case 'guess':
       return props.guess.vods.length > 0 ? (
         <PosterGrid title={props.guess.title} vods={props.guess.vods} columns={3} />
-      ) : null;
-    case 'continue':
+      ) : (
+        <EmptySection title={props.guess.title || (MODULE_LABELS.guess ?? module)} card="grid" />
+      );
       // 客户端按用户进度出内容，后台拿不到；没有数据时也画占位，否则看不出这个模块存在
       return <ContinueRow vods={props.continueWatching} />;
+    /*
+     * 专题与直播：客户端 DISCOVER_CARD_RATIO = 1.4（横图），不是竖版海报。
+     * 之前这里传的是 card="rank"（0.66 竖版），预览里画成了三张大海报，
+     * 和真机的横滑小卡完全不是一回事。
+     */
     case 'topic':
-    case 'live':
-      return (
-        <ScrollRow
-          title={MODULE_LABELS[module] ?? module}
-          vods={props.hot.vods.slice(0, 3)}
-          card="rank"
-          hint={props.hot.vods.length === 0 ? '客户端按接口返回渲染' : undefined}
-        />
+    case 'live': {
+      const label = MODULE_LABELS[module] ?? module;
+      return props.hot.vods.length > 0 ? (
+        <ScrollRow title={label} vods={props.hot.vods.slice(0, 3)} card="discover" />
+      ) : (
+        <EmptySection title={label} card="discover" />
       );
+    }
+    /*
+     * 继续观看：客户端按用户播放进度出内容，后台拿不到真实数据，
+     * 但模块本身要画出来——缺了它预览会比真机少一块，看不出这个模块开着。
+     */
+    case 'continue':
+      return <ContinueRow vods={props.continueWatching} />;
     default:
       return null;
   }
@@ -187,7 +213,7 @@ function LinkGrid({ links }: { links: PreviewLink[] }) {
   );
 }
 
-/** 横向滑动行：编辑精选（0.72 卡片）/ 热度榜（0.66 海报 + 名次）。 */
+/** 横向滑动行：编辑精选 0.72 / 热度榜 0.66 + 名次 / 专题与直播 1.4 横图。 */
 function ScrollRow({
   title,
   vods,
@@ -197,20 +223,30 @@ function ScrollRow({
 }: {
   title: string;
   vods: PreviewVod[];
-  card: 'editorial' | 'rank';
+  card: 'editorial' | 'rank' | 'discover' | 'block';
   ranked?: boolean;
   hint?: string;
 }) {
-  const items = vods.length > 0 ? vods.slice(0, 4) : PLACEHOLDERS;
+  const items = vods.slice(0, 4);
   return (
     <div className="flex shrink-0 flex-col gap-1.5">
       <SectionTitle title={title} hint={hint} />
       <div className="flex gap-1.5 overflow-hidden">
         {items.map((v, i) => (
-          <div key={`${v.id}-${i}`} className={card === 'editorial' ? 'w-editorialcard shrink-0' : 'w-rankcard shrink-0'}>
+          /*
+           * 宽度用屏宽百分比，不用固定像素：客户端是按栅格分栏的
+           * （编辑精选/热度榜露 2 张半，继续观看露 2 张多一点），
+           * 写死 62/66px 会和真机比例对不上——大屏预览里能塞下 4 张，
+           * 实际上手机只有 2 张半。overflow-hidden 负责把超出的一张切掉，
+           * 和客户端横滑的观感一致。
+           */
+          <div
+            key={`${v.id}-${i}`}
+            className={`shrink-0 ${card === 'block' ? 'w-[22%]' : card === 'rank' ? 'w-[30%]' : 'w-[25%]'}`}
+          >
             <div
               className={`relative overflow-hidden rounded-card bg-tile2 ${
-                card === 'editorial' ? 'aspect-[72/100]' : 'aspect-[66/100]'
+                card === 'discover' ? 'aspect-[1.4]' : card === 'editorial' ? 'aspect-[72/100]' : 'aspect-[66/100]'
               }`}
             >
               <Cover src={v.pic} id={v.id} />
@@ -254,44 +290,62 @@ function PosterGrid({ title, vods, columns }: { title: string; vods: PreviewVod[
  */
 function ContinueRow({ vods }: { vods: PreviewVod[] }) {
   const percent = 42;
-  const items = vods.length > 0 ? vods.slice(0, 3) : PLACEHOLDERS.slice(0, 3);
+  /*
+   * 有数据时按真实卡片画；没数据时改画虚线框。
+   *
+   * 之前空数据走 PLACEHOLDERS（带 Cover 的渐变块），在预览里看起来像
+   * "已经加载出三张图"，实际后台一张都没有。占位必须一眼看出是空的。
+   */
   return (
     <div className="flex shrink-0 flex-col gap-1.5">
       <SectionTitle title="继续观看" hint={vods.length === 0 ? '客户端按用户进度显示' : undefined} />
-      <div className="flex gap-1.5 overflow-hidden">
-        {items.map((v, i) => (
-          <div key={`${v.id}-${i}`} className="w-continuecard shrink-0">
-            <div className="relative aspect-[16/10] overflow-hidden rounded-card bg-tile2">
-              <Cover src={v.pic} id={v.id} />
-              <div className="absolute inset-x-0 bottom-0 z-10 h-0.5 bg-onimage/20">
-                <div className="h-full bg-lime" style={{ width: `${percent}%` }} />
+      <div className="flex items-start gap-1.5 overflow-hidden">
+        {vods.length === 0
+          ? [0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="flex aspect-[16/10] w-[25%] shrink-0 items-center justify-center rounded-card border border-dashed border-line/60 bg-tile/30"
+              >
+                {i === 0 ? <span className="text-kicker text-fg3/50">待配置</span> : null}
               </div>
-            </div>
-            <div className="mt-1 truncate text-mini font-semibold tracking-tight text-fg">{v.name}</div>
-            <div className="truncate font-mono text-kicker text-fg3">看到第 1 集 · {percent}%</div>
-          </div>
-        ))}
+            ))
+          : vods.slice(0, 4).map((v, i) => (
+              /*
+               * 宽度 27%：客户端 CONTINUE_CARD_WIDTH = Spacing.xxl * 3 = 96dp，
+               * 按 390dp 屏宽算是 27%，一屏约 3.6 张。之前写 44% 是两张半，
+               * 卡片比真机大了一圈。
+               */
+              <div key={`${v.id}-${i}`} className="w-[25%] shrink-0">
+                <div className="relative aspect-[16/10] overflow-hidden rounded-card bg-tile2">
+                  <Cover src={v.pic} id={v.id} />
+                  <div className="absolute inset-x-0 bottom-0 z-10 h-0.5 bg-onimage/20">
+                    <div className="h-full bg-lime" style={{ width: `${percent}%` }} />
+                  </div>
+                </div>
+                <div className="mt-1 truncate text-mini font-semibold tracking-tight text-fg">{v.name}</div>
+                <div className="truncate font-mono text-kicker text-fg3">看到第 1 集 · {percent}%</div>
+              </div>
+            ))}
       </div>
     </div>
   );
 }
 
-function SectionTitle({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <div className="flex items-baseline gap-2 px-0.5">
-      <b className="text-mini font-bold tracking-tight text-fg">{title}</b>
-      {hint ? <span className="truncate text-kicker text-fg3">{hint}</span> : null}
-    </div>
-  );
-}
-
-/** 没有数据时的占位卡：只画底色和片名占位，让模块块头可见。 */
-const PLACEHOLDERS: PreviewVod[] = [
-  { id: 1, name: '—' },
-  { id: 2, name: '—' },
-  { id: 3, name: '—' },
-];
-
+/**
+ * 未配置影片的模块占位。
+ *
+ * 形态跟着模块走：rank 是横滑宽卡（热度榜），grid 是竖排海报（猜你喜欢）。
+ * 这样即便没内容，"这个模块长什么样"也看得出来，和真机布局一致。
+ */
+/**
+ * 未配置影片的模块占位。
+ *
+ * 不用实心色块：一块灰矩形在预览里看起来像「图挂了」，反而比空白更糟。
+ * 改成虚线框 + 一句提示——虚线明确表达「这里还没有内容」，
+ * 而且和后端客户端的骨架色（--sf-tile2）拉开层次，不会误认成已加载。
+ *
+ * 形态跟着模块走：rank 是横滑宽卡（热度榜/专题/直播），grid 是竖排海报（猜你喜欢）。
+ */
 /** 封面：有图用图，加载失败自动收回，露出令牌渐变兜底，避免出现裂图图标。 */
 function Cover({ src, id }: { src?: string; id: number }) {
   return (

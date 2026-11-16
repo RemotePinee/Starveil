@@ -37,7 +37,7 @@ export function ReviewBar({
       {busy ? <span className="text-xs text-fg3">处理中…</span> : null}
       <button
         type="button"
-        className="btn btn-primary h-7"
+        className="btn btn-primary btn-sm"
         disabled={busy}
         aria-label={`批量${approve}，共 ${count} 项`}
         onClick={onApprove}
@@ -46,7 +46,7 @@ export function ReviewBar({
       </button>
       <button
         type="button"
-        className="btn btn-danger h-7"
+        className="btn btn-danger btn-sm"
         disabled={busy}
         aria-label={`批量${reject}，共 ${count} 项`}
         onClick={onReject}

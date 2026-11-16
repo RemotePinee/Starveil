@@ -73,6 +73,48 @@
   --sf-text-mini: 12px;
   --sf-text-kicker: 10px;
 
+  /*
+   * 中档字号。原先控件、表格、空态各自写 13px，表头与徽标写 11px，
+   * 散在三个 CSS 文件里，改一档要翻三处。
+   */
+  --sf-text-fine: 11px; /* 表头、徽标 */
+  --sf-text-body: 13px; /* 控件、表格正文、空态 */
+
+  /*
+   * 控件内部尺寸。
+   *
+   * 这些值原本写死在 controls.css / data.css 里（padding: 0 10px、height: 20px
+   * 之类），check-tokens 只扫 TSX 不扫 CSS，所以一直没被拦。收进令牌之后，
+   * 改控件密度只动这一处。
+   */
+  --sf-field-inset-x: 10px; /* 输入框水平内边距 */
+  --sf-field-inset-y: 8px; /* textarea 上下内边距 */
+  --sf-field-ring: 2px; /* 焦点内描边宽度 */
+  --sf-textarea-min-h: 72px;
+  --sf-search-w: 200px;
+
+  /* 行内操作按钮 */
+  --sf-rowact-py: 4px;
+  --sf-rowact-px: 10px;
+
+  /* 表格 */
+  --sf-th-py: 10px;
+  --sf-th-px: 14px;
+  --sf-cell-max-w: 320px;
+  --sf-scrollbar-border: 2px;
+
+  /* 徽标 */
+  --sf-badge-h: 20px;
+  --sf-badge-px: 8px;
+
+  /* 空态 */
+  --sf-empty-py: 48px;
+  --sf-empty-px: 16px;
+
+  /* 分隔条指示线 */
+  --sf-split-thick: 3px;
+  --sf-split-len: 44px;
+
   --sf-font-sans: -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --sf-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
@@ -104,6 +146,8 @@
 
   /* 运营页：控件高度、表格行高、侧栏宽度集中管理，避免各页各写一套 */
   --sf-control-height: 34px;
+  /* 紧凑控件：表格行内、弹窗底栏这类地方用，比默认矮 6px */
+  --sf-control-height-sm: 28px;
   --sf-row-height: 44px;
   --sf-side-width: 380px;
   /* 列表页以左侧列表为主：560 才放得下"ID/类型/标题/模板/时间/操作"不横滚 */

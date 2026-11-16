@@ -1,0 +1,150 @@
+/*
+ * 布局骨架：工作台栅格、拖拽分隔条、面板、滚动容器。
+ *
+ * 这里是「页面怎么排」的一层，不含按钮、表格、表单这些可交互控件——
+ * 它们在 controls.css / data.css 里。
+ */
+
+/* 工作台：主区吃满剩余宽度 + 固定宽侧栏/列表。
+   刻意不复用驾驶舱的栅格：那边有固定行高比，套到表格页会把内容压出内部滚动条。 */
+.workbench {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sf-space-3);
+}
+
+/*
+ * 两栏布局的断点定在 1120：1140 宽的笔记本上仍能并排（列表 560 + 编辑 480 够用），
+ * 再窄才降级——原来 1280 就开始堆叠，窗口还很宽就已经变成上下排，浪费屏幕。
+ *
+ * 只有真的放了分隔条（.split-handle 作为直接子元素）才切成三列，
+ * 中间 11px 专门留给分隔条、gap 置 0；页面有没有分隔条都不用改模板。
+ */
+@media (min-width: 1120px) {
+  .workbench.with-side {
+    grid-template-columns: minmax(0, 1fr) var(--sf-side-width);
+    column-gap: var(--sf-space-3);
+  }
+
+  .workbench.with-side:has(> .split-handle) {
+    grid-template-columns: minmax(0, 1fr) var(--sf-split-w) var(--sf-side-width);
+    column-gap: 0;
+  }
+
+  .workbench.with-list {
+    grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
+    column-gap: var(--sf-space-3);
+  }
+
+  .workbench.with-list:has(> .split-handle) {
+    grid-template-columns: var(--sf-list-width) var(--sf-split-w) minmax(0, 1fr);
+    column-gap: 0;
+  }
+}
+
+/*
+ * 拖拽分隔条：整列都是热区（好点中），但只在鼠标附近画一小段竖条，
+ * 不做整条通顶的绿线——那种太抢眼。
+ */
+.split-handle {
+  position: relative;
+  /* 撑满整行高度：手柄比栏矮的话，上下两端就是拖不动的死区 */
+  align-self: stretch;
+  height: auto;
+  width: 100%;
+  cursor: col-resize;
+  background: transparent;
+  touch-action: none;
+}
+
+.split-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: var(--split-y, 0);
+  width: var(--sf-split-thick);
+  height: var(--sf-split-len);
+  border-radius: var(--sf-radius-chip);
+  background: var(--sf-lime);
+  opacity: 0;
+  transition: opacity var(--sf-duration) var(--sf-ease);
+}
+
+/* 横向分隔条（上下调高度）：热区横跨整宽，指示条跟着鼠标 x 走 */
+.split-handle.is-row {
+  width: 100%;
+  height: var(--sf-split-w);
+  cursor: row-resize;
+}
+
+.split-handle.is-row::after {
+  left: var(--split-x, 0);
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--sf-split-len);
+  height: var(--sf-split-thick);
+}
+
+.split-handle:hover::after,
+.split-handle.is-dragging::after {
+  opacity: 1;
+}
+
+/* 面板：标题栏 + 可滚动主体 + 底部条；滚动只发生在 pane-body，不嵌套。
+   层次靠底色区分（canvas < tile3 < tile < tile2），不用边框。 */
+.pane {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--sf-radius-card);
+  background: var(--sf-tile);
+  overflow: hidden;
+}
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sf-space-3);
+  padding: var(--sf-space-3) var(--sf-space-4);
+  background: var(--sf-tile3);
+  flex-shrink: 0;
+}
+
+.pane-body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.pane-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sf-space-3);
+  padding: var(--sf-space-2) var(--sf-space-4);
+  background: var(--sf-tile3);
+  flex-shrink: 0;
+}
+
+/*
+ * 滚动条占位固定：内容一变高就冒滚动条，会把整列往左推 6px，
+ * 展开一个底栏行就"抖"一下。stable 让滚动条位置始终预留。
+ */
+.scroll-stable {
+  scrollbar-gutter: stable;
+}
+
+/*
+ * 预览里不要滚动条：手机是一块"屏幕"，露出系统的滚动条就不像手机了。
+ * 仍然可以滚（滚轮/触控板），只是不画滚动条。
+ */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

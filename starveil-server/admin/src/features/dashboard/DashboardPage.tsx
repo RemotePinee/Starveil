@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BigNumber, Kicker, Tile } from '@/components/bento/Tile';
+import { PageSkeleton } from '@/components/ui/PageSkeleton';
+import { Kicker, Tile } from '@/components/bento/Tile';
 import { InboundBars } from '@/components/charts/InboundBars';
 import { GlobeRegions, type RegionSlice } from '@/components/charts/GlobeRegions';
 import { RevenueChart } from '@/components/charts/RevenueChart';
 import { CollectPipeline } from './CollectPipeline';
 import type { CollectJob, QueueStatus } from './dashboard-types';
-import { IconFilm, IconReceipt, IconWallet } from '@/components/icons';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -55,98 +54,8 @@ type DashboardData = {
 
 /** 宽屏阈值：与 styles/global.css 的 --breakpoint-wide（1100px）必须是同一个数。 */
 const WIDE_QUERY = '(min-width: 1100px)';
+import { StatCells, type StatData } from './stat-cells';
 
-/** 三个关键指标的取值，两种形态共用一份，改一处就够。 */
-type StatData = {
-  vodTotal: number;
-  episodes: number;
-  pending: number;
-  amountToday: number;
-  orderToday: number;
-};
-
-type StatRow = {
-  label: string;
-  value: string;
-  unit?: string;
-  note: string;
-  /** 数字转警示色：待审核大于 0 时强调 */
-  danger: boolean;
-  /** 窄屏卡片右下角的水印图标 */
-  icon: ReactNode;
-};
-
-/**
- * 三个关键指标：窄屏是三块带底色的横排卡片，宽屏是地球底下那排紧凑读数。
- *
- * 两种形态由调用方用 JS 媒体查询二选一，**不在同一个元素上写 hidden + wide:**。
- * Tailwind 4 把自定义断点（--breakpoint-wide）生成的 @media 整组排在基础工具类
- * 之前，同特异性下靠后的 hidden 永远胜出，元素会一直 display:none。
- */
-function StatCells({ data, compact }: { data: StatData; compact: boolean }) {
-  const rows: StatRow[] = [
-    {
-      label: '在架影片',
-      value: String(data.vodTotal),
-      unit: '部',
-      note: `${data.episodes} 集`,
-      danger: false,
-      icon: <IconFilm className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-fg3 opacity-10" />,
-    },
-    {
-      label: '待审核',
-      value: String(data.pending),
-      unit: '条',
-      note: '评论与留言',
-      danger: data.pending > 0,
-      icon: <IconReceipt className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-tomato opacity-10" />,
-    },
-    {
-      label: '今日收入',
-      value: `¥${data.amountToday.toFixed(2)}`,
-      note: `${data.orderToday} 笔已支付`,
-      danger: false,
-      icon: <IconWallet className="pointer-events-none absolute -right-2 -bottom-2 h-14 w-14 text-lime opacity-15" />,
-    },
-  ];
-
-  if (compact) {
-    return (
-      <div className="mt-2 grid shrink-0 grid-cols-3 gap-3 border-t border-line/60 pt-2">
-        {rows.map((row) => (
-          <div key={row.label}>
-            <div className="font-mono text-kicker tracking-widest text-fg3">{row.label}</div>
-            <div className="mt-1 flex items-baseline gap-1">
-              <span
-                className={`font-sans text-lg font-bold leading-none tabular ${row.danger ? 'text-tomato' : ''}`}
-              >
-                {row.value}
-              </span>
-              {row.unit ? <span className="font-mono text-kicker text-fg3">{row.unit}</span> : null}
-            </div>
-            <div className="mt-0.5 font-mono text-kicker text-fg3/70">{row.note}</div>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  return (
-    <div className="grid min-h-0 flex-1 grid-cols-3 gap-[var(--sf-space-2)]">
-      {rows.map((row) => (
-        <div
-          key={row.label}
-          className="relative flex flex-1 flex-col justify-center gap-1 overflow-hidden rounded-control bg-tile2 px-3 py-2"
-        >
-          {row.icon}
-          <Kicker dot={row.danger ? 'tomato' : undefined}>{row.label}</Kicker>
-          <BigNumber value={row.value} unit={row.unit} size="sm" tone={row.danger ? 'danger' : 'plain'} />
-          <div className="font-mono text-xs font-semibold text-fg3">{row.note}</div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 
 /**
@@ -161,11 +70,11 @@ function StatCells({ data, compact }: { data: StatData; compact: boolean }) {
 export function DashboardPage() {
   const [authed, setAuthed] = useState(true);
   /*
-   * 宽/窄由 JS 媒体查询判断，不用 hidden + wide:flex 那套 CSS 断点切换。
+   * 宽/窄由 JS 媒体查询判断，不用 hidden + xl:flex 那套 CSS 断点切换。
    * Tailwind 4 把自定义断点（--breakpoint-wide）生成的 @media 整组排在基础工具类
-   * 之前，同一元素上 hidden 与 wide:flex 冲突时永远是 hidden 胜出，容器会一直
+   * 之前，同一元素上 hidden 与 xl:flex 冲突时永远是 hidden 胜出，容器会一直
    * display:none —— 地球因此量到 0×0、cobe 从不初始化。这个坑已经踩过三次
-   * （md: 压过 wide:、tablet: 压过 wide:、hidden 压过 wide:flex）。
+   * （md: 压过 xl:、tablet: 压过 xl:、hidden 压过 xl:flex）。
    */
   const [wide, setWide] = useState(() => window.matchMedia(WIDE_QUERY).matches);
   useEffect(() => {
@@ -243,6 +152,19 @@ export function DashboardPage() {
     orderToday,
   };
 
+  /*
+   * 首次加载：铺一层与真实布局同形的骨架。
+   *
+   * 之前没有这个分支，query.data 是 undefined，各卡片按空数组/0 渲染，
+   * 于是刷新时整屏先闪一下「暂无入库 / ¥0.00 / 还没有地区数据」，
+   * 数据回来再跳成真实值——看起来像数据丢了。
+   *
+   * 骨架用与真实栅格相同的列跨度，数据到达时布局不位移，只换内容。
+   */
+  if (query.isPending) {
+    return <PageSkeleton variant="grid" />;
+  }
+
   // 总览是整页数据源：拿不到就明确说"加载失败"，不要显示一屏 0 假装正常
   if (query.isError && !(query.error instanceof AuthError)) {
     return (
@@ -258,9 +180,9 @@ export function DashboardPage() {
   }
 
   return (
-    <div className="grid min-h-0 flex-1 auto-rows-auto grid-cols-1 gap-[var(--sf-space-3)] overflow-y-auto tablet:max-wide:grid-cols-6 wide:auto-rows-[minmax(0,auto)] wide:grid-cols-12 wide:grid-rows-[minmax(0,1.32fr)_minmax(0,1fr)] wide:overflow-hidden">
+    <div className="grid min-h-0 flex-1 auto-rows-auto grid-cols-1 gap-[var(--sf-space-3)] overflow-y-auto md:grid-cols-6 xl:auto-rows-[minmax(0,auto)] xl:grid-cols-12 xl:grid-rows-[minmax(0,1.32fr)_minmax(0,1fr)] xl:overflow-hidden">
       {/* 主格：青柠底，大数字 + 近 14 天入库分布 */}
-      <Tile tone="lime" className="relative col-span-full tablet:max-wide:col-span-6 wide:col-span-4">
+      <Tile tone="lime" className="relative col-span-full md:col-span-6 xl:col-span-4">
         {/*
           底纹（光晕 + 点阵）走 .hero-texture 这个类，定义在 controls.css：
           写在 JSX 内联 style 里会被 check-tokens 当成硬编码像素拦下。
@@ -295,14 +217,14 @@ export function DashboardPage() {
           </div>
 
           {/* 单列（<768）不放柱子：卡片只有 664px 宽却要摆 14 根，会被压成细线。 */}
-          <div className="mt-4 h-(--sf-chart-h) min-h-0 flex-1 wide:h-auto max-tablet:hidden">
+          <div className="mt-4 h-(--sf-chart-h) min-h-0 flex-1 xl:h-auto max-md:hidden">
             <InboundBars points={inboundPoints} />
           </div>
         </div>
       </Tile>
 
       {/* 收入趋势：金额是主语，笔数退到副标题。 */}
-      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-5">
+      <Tile className="col-span-full md:col-span-3 xl:col-span-5">
         <div className="flex items-baseline gap-2">
           <Kicker dot="lime">近 7 天收入</Kicker>
           <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">
@@ -321,14 +243,14 @@ export function DashboardPage() {
         </div>
 
         {weekAmount > 0 ? (
-          <div className="mt-3 flex min-h-0 flex-1 flex-col max-tablet:hidden">
+          <div className="mt-3 flex min-h-0 flex-1 flex-col max-md:hidden">
             <RevenueChart
               points={orderTrend.map((p) => ({ label: p.day, value: p.amount }))}
               seriesLabel="收入"
             />
           </div>
         ) : (
-          <div className="mt-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 max-tablet:items-start max-tablet:justify-start max-tablet:pt-1">
+          <div className="mt-3 flex min-h-0 flex-1 flex-col items-center justify-center gap-1 max-md:items-start max-md:justify-start max-md:pt-1">
             <span className="font-sans text-sm font-semibold text-fg2">近 7 天没有已支付订单</span>
             <span className="font-mono text-kicker tracking-widest text-fg3">订单支付成功后这里会出现收入曲线</span>
           </div>
@@ -340,7 +262,7 @@ export function DashboardPage() {
         窄屏（<1100）这一列只有 200 多像素宽，地球会缩成一个斑点，所以只显示三块卡片。
         选哪套由上面的 wide 决定，不用 CSS 断点隐藏——理由见 wide 的注释。
       */}
-      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-3">
+      <Tile className="col-span-full md:col-span-3 xl:col-span-3">
         {wide ? <GlobeRegions items={regions} total={regionTotal} /> : <StatCells data={statData} compact={false} />}
       </Tile>
 
@@ -351,19 +273,19 @@ export function DashboardPage() {
         改成采集之后它回答的是"现在有没有在采、堵在哪一段"，
         实时刷新由上面 refetchInterval 驱动（有任务 3 秒，空闲 20 秒）。
       */}
-      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-4">
+      <Tile className="col-span-full md:col-span-3 xl:col-span-4">
         <CollectPipeline queue={queue} jobs={jobs} />
       </Tile>
 
       {/* 最近入库：片名 / 分类 / 时间（后端不返回封面，不再画空海报位） */}
-      <Tile className="col-span-full tablet:max-wide:col-span-3 wide:col-span-8">
+      <Tile className="col-span-full md:col-span-3 xl:col-span-8">
         <div className="flex items-baseline gap-2">
           <Kicker dot="fg3">最近入库</Kicker>
           <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">{latest.length} 条</span>
         </div>
         {/* 宽屏只保留一排 5 张：第 6 个起隐藏。窄屏（<1100）两排各 5 张全部显示。
             grid-rows 只定义第一行高度，不隐藏的话多出来的 5 个会自动换到第二行。 */}
-        <div className="mt-3 grid min-h-0 flex-1 auto-rows-auto grid-cols-5 gap-[var(--sf-space-2)] [&>*]:aspect-[2/3] wide:grid-rows-[minmax(0,1fr)] wide:[&>*]:aspect-auto wide:[&>*:nth-child(n+6)]:hidden">
+        <div className="mt-3 grid min-h-0 flex-1 auto-rows-auto grid-cols-5 gap-[var(--sf-space-2)] [&>*]:aspect-[2/3] xl:grid-rows-[minmax(0,1fr)] xl:[&>*]:aspect-auto xl:[&>*:nth-child(n+6)]:hidden">
           {/*
             固定 10 个槽位（2 排 × 5）：不足 10 条时用占位补齐，
             这样宽屏一排 5 张、窄屏两排 10 张都不会出现空槽。
