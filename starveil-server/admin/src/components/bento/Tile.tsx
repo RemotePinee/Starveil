@@ -2,13 +2,14 @@ import type { ReactNode } from 'react';
 
 /**
  * Bento 格子。外观与拍板稿一致：
- * 22px 圆角、无边框、hover 时背景从 tile 提到 tile2（不上浮、不加阴影）。
- * 列/行跨度由调用方用 grid 工具类决定，组件本身不管布局。
+ * 22px 圆角、无边框、**不做 hover 变色**——卡片本身不可点击，
+ * 悬浮时改底色只会让整页在鼠标划过时忽明忽暗。
+ * 列/行跨度由调用方用 grid 类决定，组件本身不管布局。
  */
 type Tone = 'plain' | 'lime' | 'tomato';
 
 const TONE: Record<Tone, string> = {
-  plain: 'bg-tile text-fg hover:bg-tile2',
+  plain: 'bg-tile text-fg',
   lime: 'bg-lime text-ink',
   tomato: 'bg-tomato text-ink',
 };

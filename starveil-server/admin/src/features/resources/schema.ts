@@ -36,6 +36,22 @@ export type ResourceConfig = {
    * 子项缩进并在前面显示 └，父级列显示父级名称而不是 id。
    */
   treeKey?: string;
+  /**
+   * 行内动作按钮（如订单的「标记已支付」「关闭订单」）。
+   *
+   * path 是相对 /admin/api/ 的 POST 地址；body 由当前行生成；
+   * when 不满足时按钮不出现（例如已支付的订单不再给「标记已支付」）。
+   */
+  rowActions?: RowAction[];
+};
+
+export type RowAction = {
+  label: string;
+  path: string;
+  body: (row: Record<string, unknown>) => Record<string, unknown>;
+  when?: (row: Record<string, unknown>) => boolean;
+  /** 需要二次确认时的提示文案 */
+  confirm?: string;
 };
 
 const STATUS: Field = {
@@ -195,6 +211,22 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'created_at', label: '时间' },
     ],
     fields: [],
+    rowActions: [
+      {
+        label: '标记已支付',
+        path: 'orders/status',
+        body: (row) => ({ order_no: row.order_no, status: 'paid' }),
+        when: (row) => row.status === 'pending',
+        confirm: '确认把这笔订单标记为已支付？不会补发权益。',
+      },
+      {
+        label: '关闭订单',
+        path: 'orders/status',
+        body: (row) => ({ order_no: row.order_no, status: 'closed' }),
+        when: (row) => row.status === 'pending',
+        confirm: '确认关闭这笔待支付订单？',
+      },
+    ],
   },
   withdraws: {
     title: '提现',

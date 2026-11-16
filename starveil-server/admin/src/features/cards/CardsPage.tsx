@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
+import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { ApiError, AuthError, api } from '@/lib/api';
@@ -233,6 +234,8 @@ export function CardsPage() {
             />
           </div>
         </section>
+
+        <SplitHandle target="side" />
 
         <section className="pane">
           <div className="pane-head">

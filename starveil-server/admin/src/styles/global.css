@@ -111,7 +111,60 @@
     *::before,
     *::after {
       transition: none !important;
+      animation: none !important;
     }
+  }
+
+  /*
+   * 图表入场动画。
+   *
+   * 数据是异步来的，所以动画挂在「有数据才加」的类上：数据一到就播一次，
+   * 不会出现"先画一条平线，等接口回来再跳一下"的突兀感。
+   */
+  @keyframes sf-rise {
+    from {
+      transform: scaleY(0);
+      opacity: 0.4;
+    }
+    to {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes sf-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes sf-fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .anim-rise {
+    transform-origin: bottom;
+    animation: sf-rise var(--sf-duration-slow) var(--sf-ease) both;
+  }
+
+  .anim-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: sf-draw var(--sf-duration-slow) var(--sf-ease) forwards;
+  }
+
+  .anim-fade-up {
+    animation: sf-fade-up var(--sf-duration-slow) var(--sf-ease) both;
   }
 }
 
@@ -130,19 +183,164 @@
    * Bento：12 列 × 2 行，行高比 1.55 : 1（上带主，下带辅）。
    * 小屏退化成单列纵向堆叠，行高改为 auto——否则固定比例会把内容压扁。
    */
+  /*
+   * Bento：桌面 12 列 × 2 行（行高比 1.55 : 1），平板 6 列自动行，手机单列。
+   *
+   * 卡片的跨列写在下面的 .tile-* 里，不用 Tailwind 的 lg:col-span——
+   * 工具类只有一个断点，改不出“平板两列 / 手机一列”这套中间形态。
+   */
   .bento {
     flex: 1;
     min-height: 0;
     display: grid;
     gap: var(--sf-space-3);
-    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+    overflow-y: auto;
+  }
+
+
+  /*
+   * 单列断点下的图表高度。
+   *
+   * 不靠给整张卡片设 min-height 硬撑（那样卡片里还是空一块），
+   * 而是让图表自己有一个确定高度：内容多高、卡片就多高，不会出现塌陷也不会出现空档。
+   */
+  .hero-chart,
+  .pipe-chart {
+    height: 150px;
+  }
+
+  @media (min-width: 1100px) {
+    .hero-chart,
+    .pipe-chart {
+      height: auto;
+      flex: 1 1 0%;
+    }
+  }
+  /* 手机：全部整行 */
+  .tile-hero,
+  .tile-orders,
+  .tile-quick,
+  .tile-pipe,
+  .tile-latest,
+  .tile-tasks {
+    grid-column: 1 / -1;
+  }
+
+  /*
+   * 「在架影片 / 待审核 / 今日收入」三块内部的排布。
+   *
+   * 只在**整体布局断点 1100** 上切换——和 bento 从两带三列变 6 列是同一条线：
+   * - ≥1100：竖向三行（宽屏原样，不动）
+   * - <1100：横向三列，把高度让给卡片主体
+   * 中间尺寸不再自作主张变排布。
+   */
+  .quick-grid {
+    display: grid;
+    gap: var(--sf-space-2);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (min-width: 1100px) {
+    .quick-grid {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  /*
+   * 「最近入库」海报行：
+   * - ≥1100：一排 5 张（宽屏原样，不动）
+   * - <1100：两排 × 每排 5 张（共 10 张），海报保持接近真实比例，不被拉成细条
+   */
+  .latest-grid {
+    display: grid;
+    gap: var(--sf-space-2);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* 单列断点下卡片是内容高度，1fr 行会塌成 0——这里用海报自身比例撑高 */
     grid-auto-rows: auto;
   }
 
-  @media (min-width: 1024px) {
+  /* 海报按 2:3 撑开，不依赖父级高度；两排 5 张时不会被压扁 */
+  .latest-grid > * {
+    aspect-ratio: 2 / 3;
+  }
+
+  @media (min-width: 1100px) {
+    .latest-grid {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    /* 宽屏一行 5 张：高度交给卡片，不再锁死比例 */
+    .latest-grid > * {
+      aspect-ratio: auto;
+    }
+  }
+
+  /* 平板 768–1099：6 列，主格整行，其余两两并排 */
+  @media (min-width: 768px) {
     .bento {
-      grid-template-rows: 1.55fr 1fr;
-      grid-auto-rows: auto;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .tile-hero,
+    .tile-tasks {
+      grid-column: span 6;
+    }
+
+    .tile-orders,
+    .tile-quick,
+    .tile-pipe,
+    .tile-latest {
+      grid-column: span 3;
+    }
+  }
+
+  /* 桌面 ≥1100：12 列，回到 4 / 5 / 3 + 4 / 5 / 3 的两行结构 */
+  @media (min-width: 1100px) {
+    .bento {
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+
+    .tile-hero {
+      grid-column: span 4;
+    }
+
+    .tile-orders {
+      grid-column: span 5;
+    }
+
+    .tile-quick {
+      grid-column: span 3;
+    }
+
+    .tile-pipe {
+      grid-column: span 4;
+    }
+
+    .tile-latest {
+      grid-column: span 8;
+    }
+  }
+
+  /*
+   * ≥1100 桌面：两行高度固定为 1.32fr / 1fr。
+   *
+   * 比例是调出来的：1.55 时上带（主格 + 订单）明显压着下带，
+   * 下带的海报行与 14 天柱状图显得局促；1.32 让两带接近，
+   * 下带略高一点，海报和柱子都有呼吸空间。
+   *
+   * 再强调一次这条必须写在 1100 而不是 1440：1100–1439 的窗口
+   * （1280 / 1366 笔记本）如果走 grid-auto-rows: auto，
+   * 卡片高度会被内容撑，接口数据一到就跳尺寸。
+   */
+  @media (min-width: 1100px) {
+    .bento {
+      grid-template-rows: minmax(0, 1.32fr) minmax(0, 1fr);
+      grid-auto-rows: minmax(0, auto);
+      overflow: hidden;
     }
   }
 
@@ -160,14 +358,35 @@
     gap: var(--sf-space-3);
   }
 
-  @media (min-width: 1280px) {
-    /* 两栏之间只留分隔条这一列：grid 的 gap 置 0，否则 11+8+11 会把间距撑成两倍 */
+  /*
+   * 两栏布局的断点定在 1120：1140 宽的笔记本上仍能并排（列表 560 + 编辑 480 够用），
+   * 再窄才降级——原来 1280 就开始堆叠，窗口还很宽就已经变成上下排，浪费屏幕。
+   */
+  @media (min-width: 1120px) {
+    /*
+     * 默认两栏 + 正常间距。
+     *
+     * 只有真的放了分隔条（.split-handle 作为直接子元素）才切成三列，
+     * 中间 11px 专门留给分隔条、gap 置 0。
+     * 这样页面有没有分隔条都不用改模板——之前写死三列，
+     * 没放分隔条的页面就把第二块挤进 11px 列，看起来像"布局炸了"。
+     */
     .workbench.with-side {
+      grid-template-columns: minmax(0, 1fr) var(--sf-side-width);
+      column-gap: var(--sf-space-3);
+    }
+
+    .workbench.with-side:has(> .split-handle) {
       grid-template-columns: minmax(0, 1fr) var(--sf-split-w) var(--sf-side-width);
       column-gap: 0;
     }
 
     .workbench.with-list {
+      grid-template-columns: var(--sf-list-width) minmax(0, 1fr);
+      column-gap: var(--sf-space-3);
+    }
+
+    .workbench.with-list:has(> .split-handle) {
       grid-template-columns: var(--sf-list-width) var(--sf-split-w) minmax(0, 1fr);
       column-gap: 0;
     }
@@ -256,6 +475,65 @@
 
   .split-sep[data-resize-handle-state='drag'] {
     background: color-mix(in srgb, var(--sf-lime) 12%, transparent);
+  }
+
+  /*
+   * 编排页：列表 / 编辑 / 手机预览 三栏。
+   *
+   * 1440 以下左右两栏各收一档（预览不需要 300 宽也放得下 322 的机身缩放），
+   * 1120 以下预览降到第二行整宽，900 以下预览隐藏——手机预览在窄屏只是占地方，
+   * 保留一个看不见的占位比让它压扁编辑区更糟。
+   */
+  .compose-page {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    gap: var(--sf-space-3);
+    grid-template-columns: 236px minmax(0, 1fr) 300px;
+  }
+
+  /*
+   * 预览列的 display 必须写在 CSS 里而不是挂 Tailwind 的 flex 工具类：
+   * 工具类在 utilities 层，优先级高于这里（base 层），
+   * 否则下面的 display:none 永远赢不了，窄屏时预览照样挤进来把布局顶乱。
+   */
+  .compose-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  @media (max-width: 1439px) {
+    .compose-page {
+      grid-template-columns: 220px minmax(0, 1fr) 272px;
+    }
+  }
+
+  @media (max-width: 1119px) {
+    .compose-page {
+      grid-template-columns: 208px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    /*
+     * 手机预览固定 322×698，塞进矮行里会溢出盖住下方——
+     * 这个宽度下预览只是参考，直接收起，把宽度让给编辑区。
+     */
+    .compose-preview {
+      display: none;
+    }
+  }
+
+  @media (max-width: 899px) {
+    .compose-page {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
+      overflow-y: auto;
+    }
+
+    .compose-list {
+      max-height: 240px;
+    }
   }
 
   /* 编排页：≥1200 固定三栏（列表 / 编辑 / 预览），不给右侧留空白 */
@@ -388,6 +666,12 @@
   .btn {
     height: var(--sf-control-height);
     padding: 0 14px;
+    /* 用 flex 居中，别靠 font 的上下留白：中文与数字的 metrics 不一致，
+       只给 height 会让字看起来偏上 */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
     border-radius: 999px;
     font-size: 13px;
     font-weight: 600;
@@ -490,6 +774,7 @@
     padding: 0;
   }
 
+
   /* 列宽按内容排：数值列自然收窄，表头与数值才对得上。
      容易抖的列（状态/操作）用 min-width 兜住，内容变化时不再推动其它列。 */
 
@@ -546,16 +831,18 @@
    */
   .row-act {
     border-radius: 999px;
-    padding: 4px 8px;
+    padding: 4px 10px;
     font-size: 12px;
     color: var(--sf-fg2);
+    /* 常驻底色：纯文字按钮在密集表格里点不中，给一档灰让它看起来可点 */
+    background: var(--sf-tile2);
     transition:
       background-color 120ms var(--sf-ease),
       color 120ms var(--sf-ease);
   }
 
   .row-act:hover {
-    background: var(--sf-tile2);
+    background: var(--sf-tile3);
     color: var(--sf-fg);
   }
 
@@ -567,6 +854,12 @@
   .row-act:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+  }
+
+  /* 已处理的行没有可用动作：给一个占位，别让整列空着像漏渲染 */
+  .row-act-muted {
+    color: var(--sf-fg3);
+    font-size: 12px;
   }
 
   .row-act-danger {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
@@ -13,6 +14,8 @@ import (
 type AdminManageRepo interface {
 	AdminListVods(ctx context.Context, f mysql.AdminVodFilter) ([]mysql.AdminVodRow, int, error)
 	AdminListOrders(ctx context.Context, status string, page, limit int) ([]mysql.AdminOrderRow, int, error)
+	AdminSetOrderStatus(ctx context.Context, orderNo, status string, now time.Time) (bool, error)
+	AdminOrderTrend(ctx context.Context, days int) ([]mysql.OrderTrendPoint, error)
 	ReviewWithdraw(ctx context.Context, id int64, action, remark string) error
 	AdminListUsers(ctx context.Context, keyword string, page, limit int) ([]mysql.AdminUserRow, int, error)
 	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string) error
@@ -58,6 +61,21 @@ func (s *AdminManageService) Orders(ctx context.Context, status string, page, li
 		limit = 20
 	}
 	return s.repo.AdminListOrders(ctx, status, page, limit)
+}
+
+// SetOrderStatus 后台改订单状态：paid（标记已支付）/ closed（关闭）。
+//
+// 只动 pending 的订单；已经处理过的返回 applied=false，由 handler 提示。
+func (s *AdminManageService) SetOrderStatus(ctx context.Context, orderNo, status string) (bool, error) {
+	if orderNo == "" {
+		return false, fmt.Errorf("service: 订单号不能为空")
+	}
+	switch status {
+	case "paid", "closed":
+	default:
+		return false, fmt.Errorf("service: 非法订单状态 %q", status)
+	}
+	return s.repo.AdminSetOrderStatus(ctx, orderNo, status, time.Now())
 }
 
 // ReviewWithdraw 审核提现。
@@ -168,6 +186,15 @@ func (s *AdminManageService) Trend(ctx context.Context, days int) ([]mysql.Trend
 	out, err := s.repo.AdminTrend(ctx, days)
 	if err != nil {
 		return nil, fmt.Errorf("service: 入库趋势失败: %w", err)
+	}
+	return out, nil
+}
+
+// OrdersTrend 返回最近 N 天已支付订单趋势（概览面积图用）。
+func (s *AdminManageService) OrdersTrend(ctx context.Context, days int) ([]mysql.OrderTrendPoint, error) {
+	out, err := s.repo.AdminOrderTrend(ctx, days)
+	if err != nil {
+		return nil, fmt.Errorf("service: 订单趋势失败: %w", err)
 	}
 	return out, nil
 }

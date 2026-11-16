@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
+import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Toast } from '@/components/ui/Toast';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -203,6 +204,8 @@ export function ReleasePage() {
           </span>
         </div>
       </section>
+
+      <SplitHandle target="list" />
 
       <section className="pane">
         <div className="pane-head">

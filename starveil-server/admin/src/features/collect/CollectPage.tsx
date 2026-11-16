@@ -89,7 +89,7 @@ export function CollectPage() {
   useAuthGuard(authed);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
       {/* 上半：队列 + 新建采集；下半：分类绑定（对齐苹果 CMS 的 bind.php） */}
       <div className="workbench with-side min-h-0 flex-1">
       <section className="pane">
@@ -231,7 +231,16 @@ export function CollectPage() {
         </div>
       </section>
       </div>
-      <BindPanel />
+
+      {/* 上下分隔：拖动调整「分类绑定」的高度，双击恢复默认 */}
+      <SplitHandle target="bind" orientation="row" />
+      <div
+        /* grid 单格：卡片会被拉伸成整块，拖高度时卡片本身跟着变高，不会出现"卡片动了但高度不变" */
+        className="grid w-full min-h-0"
+        style={{ flex: '0 0 var(--sf-bind-h, auto)' }}
+      >
+        <BindPanel />
+      </div>
     </div>
   );
 }
@@ -253,3 +262,4 @@ function Row({ k, v }: { k: string; v: string }) {
     </div>
   );
 }
+

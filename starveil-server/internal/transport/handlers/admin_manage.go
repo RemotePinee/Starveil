@@ -48,6 +48,27 @@ func (h *AdminManage) ListOrders(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, map[string]any{"list": list, "total": total})
 }
 
+// SetOrderStatus 改订单状态：{order_no, status}，status 只接受 paid / closed。
+func (h *AdminManage) SetOrderStatus(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		OrderNo string `json:"order_no"`
+		Status  string `json:"status"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	applied, err := h.svc.SetOrderStatus(r.Context(), in.OrderNo, in.Status)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	if !applied {
+		transport.FailMsg(w, apierr.ParamInvalid, "订单已处理，未改动")
+		return
+	}
+	transport.OKMsg(w, "已更新", nil)
+}
+
 // ListWithdraws 返回提现申请分页。
 func (h *AdminManage) ListWithdraws(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -186,6 +207,16 @@ func (h *AdminManage) Trend(w http.ResponseWriter, r *http.Request) {
 	list, err := h.svc.Trend(r.Context(), atoi(r.URL.Query().Get("days")))
 	if err != nil {
 		failInternal(w, r, "入库趋势查询失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+// OrdersTrend 订单趋势：GET /admin/api/overview/orders-trend?days=7
+func (h *AdminManage) OrdersTrend(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.OrdersTrend(r.Context(), atoi(r.URL.Query().Get("days")))
+	if err != nil {
+		failInternal(w, r, "订单趋势查询失败", err)
 		return
 	}
 	transport.OK(w, map[string]any{"list": list})

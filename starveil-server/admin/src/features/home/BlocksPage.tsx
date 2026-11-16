@@ -6,6 +6,7 @@
  * （顺序即客户端展示顺序），所以「加片」也是整块回写。
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { ApiError, AuthError, api } from '@/lib/api';
@@ -209,6 +210,8 @@ export function BlocksPage() {
           </div>
         </div>
       </section>
+
+      <SplitHandle target="side" />
 
       <section className="pane">
         <div className="pane-head">

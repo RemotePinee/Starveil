@@ -261,9 +261,9 @@ export function ComposePage() {
   const enabledModules = modules.filter((m) => m.on).map((m) => m.key);
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)_300px] gap-3">
+    <div className="compose-page">
       {/* 左：模块与底栏 */}
-      <section className="scroll-stable flex min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3">
+      <section className="compose-list scroll-stable flex min-h-0 flex-col overflow-auto rounded-tile bg-tile px-2.5 py-3">
         <div className="flex items-baseline gap-2 px-2 pb-2">
           <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">首页模块</b>
           <em className="ml-auto font-mono text-kicker not-italic text-fg3">{enabledModules.length}</em>
@@ -415,7 +415,7 @@ export function ComposePage() {
                   aria-label={`删除 ${t.label}`}
                   disabled={locked || dock.length <= 1}
                   onClick={() => void save({ dock: dock.filter((_, idx) => idx !== i) })}
-                  className="row-act row-act-danger shrink-0 px-1 disabled:opacity-30"
+                  className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-tile2 text-mini text-fg3 hover:bg-tile3 hover:text-tomato disabled:opacity-30"
                 >
                   ×
                 </button>
@@ -479,7 +479,7 @@ export function ComposePage() {
       </section>
 
       {/* 中：客户端预览。直接坐在页面底上，靠投影分层，不要再套一大块背板 */}
-      <section className="flex min-h-0 items-center justify-center py-2">
+      <section className="compose-preview min-h-0 py-2">
         <PhonePreview
           dockIcons={dockIcons}
           dockTabs={
@@ -507,7 +507,7 @@ export function ComposePage() {
       </section>
 
       {/* 右：片库选片 */}
-      <section className="flex min-h-0 flex-col rounded-tile bg-tile p-3">
+      <section className="compose-editor flex min-h-0 flex-col rounded-tile bg-tile p-3">
         <div className="px-0.5 pb-2 pt-2.5 font-mono text-kicker uppercase tracking-[0.14em] text-fg3">
           当前模块 · {MODULE_LABELS[current]}
         </div>
@@ -689,26 +689,27 @@ function ModuleTitleField({
 
   return (
     <div className="flex flex-col gap-1.5 pb-2">
-      <label className="flex items-center gap-2 text-kicker text-fg3">
+      {/* 标签列定宽 42px：标题/副标题字数不同也不会把输入框挤得左边缘不齐 */}
+      <label className="grid grid-cols-[34px_1fr] items-center gap-1.5 text-kicker text-fg3">
         标题
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="留空用默认文案"
-          className="ctl h-7 flex-1 text-mini"
+          className="ctl h-7 w-full text-mini"
         />
       </label>
-      <label className="flex items-center gap-2 text-kicker text-fg3">
+      <label className="grid grid-cols-[34px_1fr] items-center gap-1.5 text-kicker text-fg3">
         副标题
         <input
           value={subtitle}
           onChange={(e) => setSubtitle(e.target.value)}
-          className="ctl h-7 flex-1 text-mini"
+          className="ctl h-7 w-full text-mini"
         />
       </label>
       <button
         type="button"
-        className="btn btn-lime h-7 text-mini"
+        className="btn btn-primary h-7 text-mini"
         disabled={busy}
         onClick={() => {
           setBusy(true);

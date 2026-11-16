@@ -4,7 +4,7 @@ import { FieldControl } from '@/components/ui/FieldControl';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
-import { RESOURCES, type ResourceConfig } from './schema';
+import { RESOURCES, type ResourceConfig, type RowAction } from './schema';
 
 type Row = Record<string, unknown>;
 
@@ -74,6 +74,20 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
       setError(err instanceof ApiError ? err.message : '保存失败');
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** 行内动作：POST 到配置的路径，成功后刷新列表。 */
+  async function runRowAction(a: RowAction, row: Row) {
+    if (a.confirm && !window.confirm(a.confirm)) return;
+    setError('');
+    setNotice('');
+    try {
+      await api.post(a.path, a.body(row));
+      setNotice(`${a.label}成功`);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : `${a.label}失败`);
     }
   }
 
@@ -171,8 +185,23 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
               }
               return base;
             })}
-            actions={(row) => (
+            actions={(row) => {
+              const acts = cfg.rowActions?.filter((a) => !a.when || a.when(row)) ?? [];
+              return (
               <>
+                {cfg.rowActions && acts.length === 0 ? (
+                  <span className="row-act-muted">—</span>
+                ) : null}
+                {acts.map((a) => (
+                  <button
+                    key={a.label}
+                    type="button"
+                    className="row-act mr-1"
+                    onClick={() => void runRowAction(a, row)}
+                  >
+                    {a.label}
+                  </button>
+                ))}
                 {cfg.detailPath ? (
                   <button
                     type="button"
@@ -234,7 +263,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                   </>
                 ) : null}
               </>
-            )}
+              );
+            }}
           />
         </div>
 

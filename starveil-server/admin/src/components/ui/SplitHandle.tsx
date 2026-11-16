@@ -34,13 +34,14 @@ export function SplitHandle({
   const start = useRef({ pos: 0, size: 0 });
   const [dragging, setDragging] = useState(false);
 
-  // 恢复上次拖到的尺寸
+  // 恢复上次拖到的尺寸；bind 还要把「已拖过」的标记打到 html 上
   useEffect(() => {
     const saved = Number(localStorage.getItem(spec.key) ?? '');
     if (saved >= spec.min && saved <= spec.max) {
       document.documentElement.style.setProperty(spec.varName, `${saved}px`);
+      if (target === 'bind') document.documentElement.dataset.splitBind = 'on';
     }
-  }, [spec]);
+  }, [spec, target]);
 
   /** 把高亮条移到指针处（横向看 x，纵向看 y）。 */
   function followPointer(clientX: number, clientY: number) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
+import { SplitHandle } from '@/components/ui/SplitHandle';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
 
@@ -166,6 +167,8 @@ export function AdminUsersPage() {
           />
         </div>
       </section>
+
+      <SplitHandle target="side" />
 
       <section className="pane">
         <div className="pane-head">

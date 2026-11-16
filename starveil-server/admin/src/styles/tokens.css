@@ -28,7 +28,8 @@
   --sf-fg3: #6f6f78;
 
   /* 强调 */
-  --sf-lime: #d8f63c;
+  /* 浅色用沉稳的草绿：荧光黄绿压在白底上过艳，深色块仍保持亮 lime 不动 */
+  --sf-lime: #63a451;
   --sf-tomato: #e5432a;
   --sf-ink: #14131a;
 
@@ -77,6 +78,8 @@
 
   /* 动效 */
   --sf-duration: 150ms;
+  /* 图表入场用：比交互反馈慢一档，看得见但不拖沓 */
+  --sf-duration-slow: 520ms;
   --sf-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 
   /*

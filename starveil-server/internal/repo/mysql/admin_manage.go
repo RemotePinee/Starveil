@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // 后台管理视角的列表查询：片库、订单、提现、用户。
@@ -140,6 +141,22 @@ func (r *AdminOpsRepo) AdminListOrders(ctx context.Context, status string, page,
 		out = append(out, o)
 	}
 	return out, total, rows.Err()
+}
+
+// AdminSetOrderStatus 后台改订单状态：只处理 pending 的订单。
+//
+// 语义按「先到先得」：pending → paid 才写 paid_at，
+// pending → closed 只是关单。已经 paid/closed 的订单不再覆盖，
+// 返回 applied=false 让调用方提示「订单已处理」。
+func (r *AdminOpsRepo) AdminSetOrderStatus(ctx context.Context, orderNo, status string, now time.Time) (bool, error) {
+	res, err := r.db.db.ExecContext(ctx,
+		"UPDATE `order` SET status = ?, paid_at = IF(? = 'paid', ?, paid_at) "+
+			"WHERE order_no = ? AND status = 'pending'", status, status, now, orderNo)
+	if err != nil {
+		return false, fmt.Errorf("mysql: 改订单状态失败: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 // ReviewWithdraw 审核提现：通过/拒绝/已打款；拒绝时退回积分。

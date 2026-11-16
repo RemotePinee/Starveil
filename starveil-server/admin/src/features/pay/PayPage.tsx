@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
+import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Toast } from '@/components/ui/Toast';
 import { ApiError, AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -249,6 +250,8 @@ export function PayPage() {
               />
             </div>
           </section>
+
+          <SplitHandle target="side" />
 
           <section className="pane">
             <div className="pane-head">
