@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,6 +20,10 @@ type AdminCatalogRepo interface {
 	AdminListGroups(ctx context.Context) ([]mysql.GroupAdminRow, error)
 	AdminSaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error)
 	AdminDeleteGroup(ctx context.Context, id int) error
+
+	AdminListPlans(ctx context.Context) ([]mysql.PlanAdminRow, error)
+	AdminSavePlan(ctx context.Context, p mysql.PlanAdminRow) (int, error)
+	AdminDeletePlan(ctx context.Context, id int) error
 
 	AdminListDanmaku(ctx context.Context, vodID, status, page, limit int) ([]mysql.DanmakuAdminRow, int, error)
 	AdminSetDanmakuStatus(ctx context.Context, id int64, status int) (int, error)
@@ -90,13 +95,22 @@ func (s *AdminCatalogService) Groups(ctx context.Context) ([]mysql.GroupAdminRow
 // SaveGroup 保存会员组。
 func (s *AdminCatalogService) SaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error) {
 	if strings.TrimSpace(g.Name) == "" {
-		return 0, fmt.Errorf("service: 会员组名不能为空")
+		return 0, fmt.Errorf("会员组名不能为空")
 	}
 	if err := validateStatus(g.Status); err != nil {
 		return 0, err
 	}
 	id, err := s.repo.AdminSaveGroup(ctx, g)
 	if err != nil {
+		/*
+		 * 业务规则错误原样上抛，不包 `service:` 前缀。
+		 *
+		 * 后台的 errorText 把 `service:` / `mysql:` 开头的串当成技术噪声，
+		 * 换成「保存失败，请重试」——运营看不到原因，只会反复点保存。
+		 */
+		if errors.Is(err, mysql.ErrNeedDefaultGroup) || errors.Is(err, mysql.ErrGroupIsDefault) {
+			return 0, err
+		}
 		return 0, fmt.Errorf("service: 保存会员组失败: %w", err)
 	}
 	return id, nil
@@ -105,12 +119,79 @@ func (s *AdminCatalogService) SaveGroup(ctx context.Context, g mysql.GroupAdminR
 // DeleteGroup 删除会员组。
 func (s *AdminCatalogService) DeleteGroup(ctx context.Context, id int) error {
 	if id <= 0 {
-		return fmt.Errorf("service: 非法会员组 id")
+		return fmt.Errorf("会员组 id 非法")
 	}
 	if err := s.repo.AdminDeleteGroup(ctx, id); err != nil {
+		// 删除规则（默认组 / 组内还有账号）要原样给运营看
+		if errors.Is(err, mysql.ErrGroupIsDefault) ||
+			errors.Is(err, mysql.ErrNeedDefaultGroup) ||
+			errors.Is(err, mysql.ErrGroupNotEmpty) {
+			return err
+		}
 		return fmt.Errorf("service: 删除会员组失败: %w", err)
 	}
 	return nil
+}
+
+// Plans 返回全部会员套餐。
+func (s *AdminCatalogService) Plans(ctx context.Context) ([]mysql.PlanAdminRow, error) {
+	out, err := s.repo.AdminListPlans(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 查询会员套餐失败: %w", err)
+	}
+	return out, nil
+}
+
+// SavePlan 保存会员套餐。
+//
+// 校验都在文案里说清楚，因为这些错误会原样显示在后台：
+// 套餐必须挂在某个会员组上，否则买完不知道把用户归到哪。
+func (s *AdminCatalogService) SavePlan(ctx context.Context, p mysql.PlanAdminRow) (int, error) {
+	if p.GroupID <= 0 {
+		return 0, fmt.Errorf("要选一个「购买后归入会员组」，否则用户付费后没有归属")
+	}
+	if p.PriceYuan <= 0 {
+		// 0 在客户端意味着「不展示这一档」，让它建不出来比建出来不显示更清楚
+		return 0, fmt.Errorf("售价必须大于 0（单位是元，支持两位小数）")
+	}
+	if err := validatePlanPeriod(p.Period); err != nil {
+		return 0, err
+	}
+	if p.Days <= 0 {
+		// 天数决定会员到期时间，0 天等于买了立刻过期
+		return 0, fmt.Errorf("有效天数必须大于 0")
+	}
+	if err := validateStatus(p.Status); err != nil {
+		return 0, err
+	}
+	id, err := s.repo.AdminSavePlan(ctx, p)
+	if err != nil {
+		return 0, fmt.Errorf("service: 保存会员套餐失败: %w", err)
+	}
+	return id, nil
+}
+
+// DeletePlan 删除会员套餐。
+func (s *AdminCatalogService) DeletePlan(ctx context.Context, id int) error {
+	if id <= 0 {
+		return fmt.Errorf("会员套餐 id 非法")
+	}
+	if err := s.repo.AdminDeletePlan(ctx, id); err != nil {
+		return fmt.Errorf("service: 删除会员套餐失败: %w", err)
+	}
+	return nil
+}
+
+// validatePlanPeriod 校验周期取值，与 member_plan.period 的枚举一致。
+func validatePlanPeriod(period string) error {
+	switch period {
+	case "day", "week", "month", "year":
+		return nil
+	case "":
+		return fmt.Errorf("要选一个周期（日/周/月/年）")
+	default:
+		return fmt.Errorf("周期只能是日/周/月/年，收到的是 %q", period)
+	}
 }
 
 // Danmaku 分页返回弹幕审核列表。

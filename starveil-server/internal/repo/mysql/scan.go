@@ -47,8 +47,16 @@ type upsertSpec struct {
 	updateArgs []any
 }
 
+// execer 是 upsertRow 需要的执行能力。
+//
+// 用接口而不是 *sql.DB：会员组保存要在同一个事务里先清掉别的「注册默认组」
+// 再写自己，两步必须原子——非事务版本在并发保存时会留下两个默认组。
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // upsertRow 执行 upsert 并返回对象 id：新建取自增 id，更新回传传入的 id。
-func upsertRow(ctx context.Context, db *sql.DB, id int, s upsertSpec) (int, error) {
+func upsertRow(ctx context.Context, db execer, id int, s upsertSpec) (int, error) {
 	if id == 0 {
 		res, err := db.ExecContext(ctx, s.insertSQL, s.insertArgs...)
 		if err != nil {

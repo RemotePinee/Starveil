@@ -8,11 +8,10 @@
 package handlers
 
 import (
-	"encoding/xml"
 	"net/http"
 	"strings"
-	"time"
 
+	"github.com/RemotePinee/starveil-server/internal/collect"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/transport"
@@ -91,49 +90,96 @@ type sourceType struct {
 
 // SourceTypes 拉取采集源的分类列表，供绑定页做下拉。
 //
-// 苹果 CMS 采集接口都是 `?ac=list` 返回 <class>，这里直接取；
-// 拉不到就如实报错，不拿空列表糊弄。
+// 走 collect.Fetcher 而不是这里自己发请求：格式分派（XML / JSON / 自动）
+// 与 SSRF 防护都在 Fetcher 里，两套实现迟早会漂移。
+// 苹果CMS 的分类只随 ac=list 返回：JSON 在 class[]，XML 在 <class>。
 func (h *AdminCollect) SourceTypes(w http.ResponseWriter, r *http.Request) {
 	sourceID := atoi(r.URL.Query().Get("source_id"))
 	if sourceID <= 0 {
 		transport.FailMsg(w, apierr.ParamInvalid, "缺少 source_id")
 		return
 	}
-	url, err := h.svc.SourceAPIURL(r.Context(), sourceID)
+	src, err := h.svc.SourceByID(r.Context(), sourceID)
 	if err != nil {
 		failInternal(w, r, "读取采集源失败", err)
 		return
 	}
-	if url == "" {
+	if src == nil || src.APIURL == "" {
 		transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在或没有地址")
 		return
 	}
-	// 地址来自采集源表（保存时经 collect.ValidateSourceURL 校验过），
-	// 不是请求体里拼出来的串；这里再校验一次会把历史脏数据变成新的报错口径。
-	//nolint:gosec // G704: 目标由运营在后台配置，来源不是用户可控输入
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, withListParam(url), nil)
+	types, err := h.fetcher.FetchTypes(r.Context(), src.APIURL, src.APIType, src.CollectParam)
 	if err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, "采集地址不可用")
+		// 源站的原始错误要带给运营：403、证书过期、返回 HTML 都靠它定位
+		transport.FailMsg(w, apierr.ParamInvalid, "拉取源站分类失败："+err.Error())
 		return
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
-	//nolint:gosec // G704: 同上，URL 取自采集源表
-	resp, err := client.Do(req)
+	if len(types) == 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "源站返回了 0 个分类：检查采集地址是否指向 api.php/provide/vod/")
+		return
+	}
+	transport.OK(w, map[string]any{"list": types, "count": len(types)})
+}
+
+// TestSource 探测采集源是否可用，并回报它实际支持哪种格式。
+//
+// 苹果CMS 的探测方式：先按 JSON 打一次 ac=list，解析失败再按 XML 打一次。
+// 测出来之后前端把 format 写回 api_type，后续采集就不用再猜。
+//
+// 支持两种入参，覆盖"先填地址再测"和"保存后测"两条路径：
+//   - source_id：测已保存的源
+//   - api_url + api_type + collect_param：测还没保存的地址
+func (h *AdminCollect) TestSource(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		SourceID     int    `json:"source_id"`
+		APIURL       string `json:"api_url"`
+		CollectParam string `json:"collect_param"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+
+	target := strings.TrimSpace(in.APIURL)
+	extra := in.CollectParam
+	if in.SourceID > 0 {
+		src, err := h.svc.SourceByID(r.Context(), in.SourceID)
+		if err != nil {
+			failInternal(w, r, "读取采集源失败", err)
+			return
+		}
+		if src == nil {
+			transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在")
+			return
+		}
+		target = src.APIURL
+		extra = src.CollectParam
+	}
+	if target == "" {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少采集地址")
+		return
+	}
+
+	format, types, err := h.fetcher.DetectFormat(r.Context(), target, extra)
 	if err != nil {
-		failInternal(w, r, "拉取源站分类失败", err)
+		transport.FailMsg(w, apierr.ParamInvalid, "采集源不可用："+err.Error())
 		return
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		transport.FailMsg(w, apierr.ParamInvalid, "源站返回 "+resp.Status)
-		return
+	// 把探测结果映射回 collect_type，前端直接写进下拉框
+	apiType := collect.APITypeJSON
+	if format == "xml" {
+		apiType = collect.APITypeXML
 	}
-	var doc sourceTypesXML
-	if err := xml.NewDecoder(resp.Body).Decode(&doc); err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, "源站返回的不是采集 XML")
-		return
+	// 只回前 10 条做预览，分类多的站点一次几百条没必要全传
+	preview := types
+	if len(preview) > 10 {
+		preview = preview[:10]
 	}
-	transport.OK(w, map[string]any{"list": sourceTypeRows(doc.Class.Ty)})
+	transport.OK(w, map[string]any{
+		"format":     format,
+		"api_type":   apiType,
+		"type_count": len(types),
+		"types":      preview,
+	})
 }
 
 // sourceTypeRows 把源站分类转成下拉选项；id 或名字缺失的条目直接跳过，

@@ -178,7 +178,7 @@ class DefaultPayRepository(
     override suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder> =
         plans()
             .flatMap { plans -> plans.planOf(planId) }
-            .flatMap { plan -> createOrder(plan.priceYuan.toString(), paymentCode) }
+            .flatMap { plan -> createOrder(plan.priceText, paymentCode) }
 
     override suspend fun buyCard(code: String): AppResult<Unit> =
         apiCall { api.buyCard(code) }.requireSuccess()

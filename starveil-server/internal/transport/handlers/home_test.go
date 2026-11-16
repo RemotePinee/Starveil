@@ -37,6 +37,10 @@ func (f *fakeHome) Links(context.Context) ([]home.Link, error) { return f.links,
 
 func (f *fakeHome) Settings(context.Context) (map[string]string, error) { return f.settings, nil }
 
+// HomeCategories 供 startup 拼短剧分类树；测试里给空即可，
+// 分类组装逻辑在 service 层另有覆盖。
+func (f *fakeHome) HomeCategories(context.Context) ([]home.CategoryNode, error) { return nil, nil }
+
 func newHomeServer(f *fakeHome) http.Handler {
 	d := transport.NewDispatcher()
 	NewHome(service.NewHomeService(f)).Register(d)

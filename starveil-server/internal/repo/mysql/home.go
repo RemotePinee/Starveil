@@ -229,3 +229,26 @@ func (r *HomeRepo) PayChannels(ctx context.Context) ([]map[string]string, error)
 	}
 	return out, rows.Err()
 }
+
+// HomeCategories 返回全部启用分类（含父子关系），供启动配置拼三份短剧分类数据。
+//
+// 不限条数：分类是运营手工维护的，量级在几十到几百，翻页反而会让
+// shortplay_categories 的树缺子节点。
+func (r *HomeRepo) HomeCategories(ctx context.Context) ([]home.CategoryNode, error) {
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT id, COALESCE(parent_id,0), name FROM category ORDER BY sort, id")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询分类失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]home.CategoryNode, 0, 64)
+	for rows.Next() {
+		var c home.CategoryNode
+		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类失败: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

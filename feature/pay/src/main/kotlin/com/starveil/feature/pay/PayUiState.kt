@@ -104,7 +104,7 @@ data class PayUiState(
             val plan = selectedPlan
             return when {
                 isEpisodeMode -> "立即兑换"
-                plan != null -> "去支付 ¥${plan.priceYuan}"
+                plan != null -> "去支付 ¥${plan.priceText}"
                 else -> "请选择套餐"
             }
         }

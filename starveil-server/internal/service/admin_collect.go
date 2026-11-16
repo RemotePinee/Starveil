@@ -58,14 +58,28 @@ func (s *AdminCollectService) SaveSource(ctx context.Context, in mysql.CollectSo
 	if err := collect.ValidateSourceURL(in.APIURL); err != nil {
 		return 0, err
 	}
-	if in.APIType == 0 {
-		in.APIType = 1
-	}
+	// api_type 三态，0 是合法值（自动），不能再被"补默认"覆盖：
+	// 苹果CMS 的 collect_type 留空就是自动（先 JSON 后 XML），补成 1 会强制走 XML。
+	in.APIType = collect.NormalizeAPIType(in.APIType)
 	if in.APIMid == 0 {
 		in.APIMid = 1
 	}
 	if in.Status == "" {
 		in.Status = "published"
+	}
+	/*
+	 * cjflag 由 md5(采集地址) 算出来，不接受前端传值。
+	 *
+	 * 苹果CMS 里它就是这么生成的（Collect::check_flag 直接拿 md5($cjurl) 比对）。
+	 * 运营手填一个 md5 只会填错，而绑定表的键前缀全靠它；地址变了 flag 必须跟着变，
+	 * 否则旧绑定会错挂到新源上。
+	 */
+	in.Cjflag = collect.BindFlag(in.APIURL)
+	if in.FilterType == 0 {
+		in.FilterType = 1
+	}
+	if in.SyncPic == 0 {
+		in.SyncPic = 1
 	}
 	return s.repo.SaveCollectSource(ctx, in)
 }
@@ -82,6 +96,23 @@ func (s *AdminCollectService) SourceURL(ctx context.Context, id int) (string, er
 		return "", fmt.Errorf("service: 读取采集源地址失败: %w", err)
 	}
 	return target, nil
+}
+
+// SourceByID 返回整行采集源；找不到返回 nil。
+//
+// 分类拉取与连通性测试都需要 api_url + api_type + collect_param 三件套，
+// 只取地址的话调用方还得再查一次表。
+func (s *AdminCollectService) SourceByID(ctx context.Context, id int) (*mysql.CollectSourceRow, error) {
+	sources, err := s.repo.ListCollectSources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 读取采集源失败: %w", err)
+	}
+	for i := range sources {
+		if sources[i].ID == id {
+			return &sources[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // SourceAPIURL 在采集源列表里找 id 对应的地址；找不到返回空串。

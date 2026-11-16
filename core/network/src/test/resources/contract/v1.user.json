@@ -88,7 +88,8 @@
         "group_points_day": 30,
         "group_points_week": 150,
         "group_points_month": 500,
-        "group_points_year": 1800
+        "group_points_year": 1800,
+        "plans": null
       },
       "4": {
         "group_id": 4,
@@ -97,7 +98,8 @@
         "group_points_day": 5,
         "group_points_week": 25,
         "group_points_month": 90,
-        "group_points_year": 800
+        "group_points_year": 800,
+        "plans": null
       }
     }
   },

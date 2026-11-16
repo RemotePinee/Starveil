@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { Select } from '@/components/ui/Select';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -20,7 +19,7 @@ type CronRow = {
 };
 
 const ACTIONS = [
-  { value: 'collect', label: '采集（params 填采集源 id）' },
+  { value: 'collect', label: '采集（参数留空采全部源）' },
   { value: 'cleanup', label: '清理过期会话' },
 ];
 
@@ -29,7 +28,8 @@ const EMPTY: CronRow = {
   name: '',
   action: 'collect',
   cron_expr: '0 */6 * * *',
-  params: '1',
+  /* 默认留空 = 采全部已发布源：新建一条「每 6 小时全量采一轮」不用再查源 id */
+  params: '',
   enabled: true,
   last_run_at: '',
   last_result: '',
@@ -45,7 +45,7 @@ export function CronPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -105,7 +105,6 @@ export function CronPage() {
 
   useAuthGuard(authed);
 
-  if (loading) return <PageSkeleton variant="table" rows={6} />;
 
   return (
     <div className="workbench with-side">
@@ -201,9 +200,20 @@ export function CronPage() {
               <span className="text-xs text-fg3">例：0 */6 * * * 每 6 小时；30 2 * * * 每天 02:30</span>
             </label>
             <label className="flex flex-col gap-1.5" htmlFor="cron-params">
-              <span className="text-xs text-fg3">参数（采集源 id）</span>
+              {/*
+                语法：<源列表>[:<最近小时数>]
+                  ""      全部已发布源，全量
+                  "all"   同上
+                  "1,3"   只采 1 和 3 号源
+                  ":24"   全部源，只采最近 24 小时更新的（增量）
+                  "1,3:72" 指定源 + 最近 72 小时
+              */}
+              <span className="text-xs text-fg3">
+                参数（留空 = 全部源全量；1,3 = 指定源；:24 = 只采最近 24 小时更新）
+              </span>
               <input
                 className="ctl" id="cron-params"
+                placeholder="留空 = 全部源全量；例：:24 表示只采最近一天的更新"
                 value={form.params}
                 onChange={(e) => setForm({ ...form, params: e.target.value })}
               />

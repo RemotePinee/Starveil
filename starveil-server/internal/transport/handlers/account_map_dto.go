@@ -84,12 +84,23 @@ func toTaskDTOs(rows []service.TaskItem) []dto.PointsTaskResp {
 func toMemberGroupCatalog(rows []mysql.GroupRow) dto.MemberGroupCatalogResp {
 	list := make(map[string]dto.MemberGroupResp, len(rows))
 	for _, g := range rows {
+		plans := make([]dto.MemberPlanResp, 0, len(g.Plans))
+		for _, p := range g.Plans {
+			plans = append(plans, dto.MemberPlanResp{
+				PlanID:    p.ID,
+				Title:     p.Title,
+				Period:    p.Period,
+				Days:      p.Days,
+				PriceYuan: p.PriceYuan,
+			})
+		}
 		list[strconv.Itoa(g.ID)] = dto.MemberGroupResp{
 			GroupID: g.ID, GroupName: g.Name, GroupStatus: 1,
 			GroupPointsDay:   g.PointsDay,
 			GroupPointsWeek:  g.PointsWeek,
 			GroupPointsMonth: g.PointsMonth,
 			GroupPointsYear:  g.PointsYear,
+			Plans:            plans,
 		}
 	}
 	return dto.MemberGroupCatalogResp{List: list}

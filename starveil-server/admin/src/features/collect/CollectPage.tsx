@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -43,7 +42,7 @@ export function CollectPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：没有它的话列表初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -94,7 +93,6 @@ export function CollectPage() {
 
   useAuthGuard(authed);
 
-  if (loading) return <PageSkeleton variant="split" />;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">

@@ -5,7 +5,6 @@ import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { copyText } from '@/lib/clipboard';
 
@@ -62,7 +61,7 @@ export function CardsPage() {
    * 不自己立一个的话，rows 初始值 [] 会先渲染成一张空表（看起来像"数据没了"），
    * 数据回来再突然填满。finally 里落地——失败分支也要落，否则永远停在骨架上。
    */
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -149,7 +148,6 @@ export function CardsPage() {
   }
 
   /* 首屏：铺表格骨架，别先渲染一张空表再被数据填满 */
-  if (loading) return <PageSkeleton variant="table" rows={8} />;
 
   return (
     <>

@@ -2,16 +2,66 @@ package collect
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 )
+
+/*
+ * 采集源协议：一比一对齐苹果 CMS 的 Provide 接口与 Collect 模型。
+ *
+ * 关键约定（改代码前先读这几行）：
+ * 1. api_url 是**完整采集地址**，形如
+ *    https://站点/api.php/provide/vod/?key=xxx
+ *    代码只往它后面追加 ac/pg/at，**不要拼路径**——拼接会把用户的地址拼成两遍。
+ * 2. api_type 三态，对齐 macCMS 的 collect_type：
+ *    0 自动（先试 JSON，解析失败回退 XML）/ 1 XML / 2 JSON。
+ *    注意苹果CMS 的 1 是 XML、2 是 JSON，与"先 JSON 后 XML"的直觉相反。
+ * 3. ac=list 时返回影片列表**外加** class 分类数组；
+ *    ac 非 list 时苹果CMS 自己会把它改写成 videolist，这里照做。
+ * 4. 附加参数（collect_param）原样拼在末尾，不参与编码——运营填的就是 &ct=1 这种。
+ */
+
+// APIType 对齐苹果 CMS 的 collect_type。
+const (
+	APITypeAuto = 0 // 先试 JSON，失败回退 XML
+	APITypeXML  = 1
+	APITypeJSON = 2
+)
+
+// NormalizeAPIType 把任意输入收敛到三态之一；未知值当自动处理。
+func NormalizeAPIType(v int) int {
+	switch v {
+	case APITypeXML, APITypeJSON:
+		return v
+	default:
+		return APITypeAuto
+	}
+}
+
+// SourceType 是源站返回的一个分类。PID 是父分类，0 表示顶级——
+// 苹果CMS 的分类是两级的，绑定页做级联时需要它。
+type SourceType struct {
+	ID   string `json:"type_id"`
+	PID  string `json:"type_pid"`
+	Name string `json:"type_name"`
+}
+
+// SourcePage 是分页信息，XML 属性与 JSON 字段统一到这一套。
+type SourcePage struct {
+	Page        int
+	PageCount   int
+	PageSize    int
+	RecordCount int
+}
 
 // SourceItem 是 macCMS 接口返回的单条影片。
 type SourceItem struct {
@@ -31,16 +81,6 @@ type SourceItem struct {
 	VodPlayFrom string `json:"vod_play_from"`
 }
 
-// sourceResponse 是接口外壳：{code:1, msg, page, pagecount, total, list:[]}
-type sourceResponse struct {
-	Code      int          `json:"code"`
-	Msg       string       `json:"msg"`
-	Page      int          `json:"page"`
-	PageCount int          `json:"pagecount"`
-	Total     int          `json:"total"`
-	List      []SourceItem `json:"list"`
-}
-
 // Fetcher 拉取采集源数据。
 type Fetcher struct {
 	client *http.Client
@@ -56,7 +96,14 @@ func NewFetcher(timeout time.Duration, userAgent string) *Fetcher {
 		timeout = 20 * time.Second
 	}
 	if userAgent == "" {
-		userAgent = "Starveil-Collect/1.0"
+		/*
+		 * 与苹果CMS mac_curl_get 完全一致的浏览器 UA。
+		 *
+		 * 不能用自己的 "Starveil-Collect/1.0"：大量采集站在 nginx 层按 UA 拦
+		 * 非浏览器客户端，实测目标站直接回 403 Forbidden。
+		 */
+		userAgent = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 " +
+			"(KHTML, like Gecko) Chrome/45.0.2454.101 Safari/537.36"
 	}
 	return &Fetcher{
 		client: &http.Client{
@@ -68,36 +115,149 @@ func NewFetcher(timeout time.Duration, userAgent string) *Fetcher {
 	}
 }
 
-// FetchPage 抓一页（page 从 1 开始）。
-func (f *Fetcher) FetchPage(ctx context.Context, base string, page int) (sourceResponse, error) {
-	if err := ValidateSourceURL(base); err != nil {
-		return sourceResponse{}, err
+// buildURL 在完整采集地址后面追加参数。
+//
+// 只处理分隔符，不碰路径：用户的地址可能已经带 ?key=xxx，
+// 也可能带自己的 query，这里统一判断该用 ? 还是 &。
+// extra 是运营填的附加参数（如 &ct=1），原样拼在末尾，不参与编码。
+func buildURL(base string, params map[string]string, extra string) string {
+	q := url.Values{}
+	for k, v := range params {
+		if v != "" {
+			q.Set(k, v)
+		}
 	}
-	url := strings.TrimRight(base, "/") + "/api.php/provide/vod/?ac=detail&pg=" + strconv.Itoa(page)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	var b strings.Builder
+	b.WriteString(base)
+	if qs := q.Encode(); qs != "" {
+		if strings.Contains(base, "?") {
+			b.WriteString("&")
+		} else {
+			b.WriteString("?")
+		}
+		b.WriteString(qs)
+	}
+	b.WriteString(extra)
+	return b.String()
+}
+
+// get 发一次请求并返回响应体。所有请求都必须走这里，SSRF 校验与 UA 才不会被漏掉。
+func (f *Fetcher) get(ctx context.Context, target string) ([]byte, error) {
+	if err := ValidateSourceURL(target); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return sourceResponse{}, fmt.Errorf("collect: 构造请求失败: %w", err)
+		return nil, fmt.Errorf("collect: 构造请求失败: %w", err)
 	}
 	req.Header.Set("User-Agent", f.ua)
-
+	/*
+	 * Referer 设成目标 URL 自身 —— 苹果CMS 的 mac_curl_get 就是这么干的
+	 * （CURLOPT_REFERER = $url）。部分源站在 nginx 里校验 Referer 来源，
+	 * 缺失或空 Referer 一律 403。
+	 */
+	req.Header.Set("Referer", target)
+	req.Header.Set("Accept", "*/*")
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return sourceResponse{}, fmt.Errorf("collect: 请求失败: %w", err)
+		return nil, fmt.Errorf("collect: 请求失败: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("collect: 源站返回 %s", resp.Status)
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return sourceResponse{}, fmt.Errorf("collect: 读取响应失败: %w", err)
+		return nil, fmt.Errorf("collect: 读取响应失败: %w", err)
 	}
-	var out sourceResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return sourceResponse{}, fmt.Errorf("collect: 解析 JSON 失败: %w", err)
+	return body, nil
+}
+
+// fetchOnce 按指定格式拉一次；返回 (列表, 分页, 分类, 错误)。
+func (f *Fetcher) fetchOnce(ctx context.Context, base, format, ac string, page, recentHours int, extra string) ([]SourceItem, SourcePage, []SourceType, error) {
+	params := map[string]string{
+		"ac": ac,
+		"pg": strconv.Itoa(page),
+		"at": format,
 	}
-	if out.Code != 1 {
-		return sourceResponse{}, fmt.Errorf("collect: 源返回错误 %d %s", out.Code, out.Msg)
+	/*
+	 * h = 只取最近 N 小时内更新过的条目，苹果CMS 的 Provide::vod 支持这个参数。
+	 * 定时任务用它做增量采集：每天跑一次只拉当天更新的，比全量翻几百页快得多。
+	 */
+	if recentHours > 0 {
+		params["h"] = strconv.Itoa(recentHours)
 	}
-	return out, nil
+	body, err := f.get(ctx, buildURL(base, params, extra))
+	if err != nil {
+		return nil, SourcePage{}, nil, err
+	}
+	if format == "xml" {
+		return parseXML(body)
+	}
+	return parseJSON(body)
+}
+
+// FetchPage 抓一页影片。
+//
+// 苹果CMS 在 ac 非 list 时会把 ac 改写成 videolist，这里保持一致。
+func (f *Fetcher) FetchPage(ctx context.Context, base string, apiType, page int) ([]SourceItem, SourcePage, error) {
+	items, pg, _, err := f.fetchAuto(ctx, base, apiType, "videolist", page, 0, "")
+	return items, pg, err
+}
+
+// FetchPageWith 带附加参数抓一页（collect_param）。
+func (f *Fetcher) FetchPageWith(ctx context.Context, base string, apiType, page, recentHours int, extra string) ([]SourceItem, SourcePage, error) {
+	items, pg, _, err := f.fetchAuto(ctx, base, apiType, "videolist", page, recentHours, extra)
+	return items, pg, err
+}
+
+// FetchTypes 拉分类列表（ac=list）。
+//
+// 苹果CMS 的分类只随 ac=list 返回：JSON 在 class[]，XML 在 <class>。
+// 这里只取分类，影片列表顺手拿到就丢掉。
+func (f *Fetcher) FetchTypes(ctx context.Context, base string, apiType int, extra string) ([]SourceType, error) {
+	_, _, types, err := f.fetchAuto(ctx, base, apiType, "list", 1, 0, extra)
+	return types, err
+}
+
+// DetectFormat 探测源站支持的格式，返回 "json" 或 "xml"。
+//
+// 探测方式与苹果CMS 一致：先按 JSON 打一次 ac=list，解析失败再按 XML 打。
+// 测试按钮用它告诉运营"这个源是什么类型"，测出来写回 api_type 就不会再猜。
+func (f *Fetcher) DetectFormat(ctx context.Context, base, extra string) (string, []SourceType, error) {
+	_, _, types, jsonErr := f.fetchOnce(ctx, base, "json", "list", 1, 0, extra)
+	if jsonErr == nil {
+		return "json", types, nil
+	}
+	_, _, types, xmlErr := f.fetchOnce(ctx, base, "xml", "list", 1, 0, extra)
+	if xmlErr == nil {
+		return "xml", types, nil
+	}
+	return "", nil, fmt.Errorf("collect: JSON 与 XML 都解析失败；json: %v；xml: %v", jsonErr, xmlErr)
+}
+
+// fetchAuto 按 apiType 分派；自动模式先 JSON 后 XML。
+//
+// 两个错误都要带出去：只报一个会让运营猜不到真实原因
+// （常见是"JSON 解析失败"但源站其实回了 403 HTML）。
+func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac string, page, recentHours int, extra string) ([]SourceItem, SourcePage, []SourceType, error) {
+	switch NormalizeAPIType(apiType) {
+	case APITypeXML:
+		return f.fetchOnce(ctx, base, "xml", ac, page, recentHours, extra)
+	case APITypeJSON:
+		return f.fetchOnce(ctx, base, "json", ac, page, recentHours, extra)
+	default:
+		items, pg, types, jsonErr := f.fetchOnce(ctx, base, "json", ac, page, recentHours, extra)
+		if jsonErr == nil {
+			return items, pg, types, nil
+		}
+		items, pg, types, xmlErr := f.fetchOnce(ctx, base, "xml", ac, page, recentHours, extra)
+		if xmlErr == nil {
+			return items, pg, types, nil
+		}
+		return nil, SourcePage{}, nil, fmt.Errorf(
+			"collect: JSON 与 XML 都解析失败；json: %v；xml: %v", jsonErr, xmlErr)
+	}
 }
 
 // ConvertedVod 是转换成新库模型的影片。
@@ -146,4 +306,13 @@ func Convert(item SourceItem) (ConvertedVod, time.Time, error) {
 		SourceVodID:  item.VodID,
 		PlaySources:  sources,
 	}, updated, nil
+}
+
+// BindFlag 返回苹果CMS 同款的绑定键前缀：md5(采集地址)。
+//
+// 苹果CMS 用 md5($cjurl) 当前缀（Collect::check_flag），绑定表的键是
+// "<flag>_<源站分类id>"。这里保持一致，便于两端数据互通。
+func BindFlag(apiURL string) string {
+	sum := md5.Sum([]byte(apiURL))
+	return hex.EncodeToString(sum[:])
 }

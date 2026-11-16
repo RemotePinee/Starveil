@@ -14,14 +14,72 @@ func toStartupDTO(m map[string]any) dto.StartupResp {
 	startupAccess(&out, m)
 	out.Payments = toPaymentDTOs(m["payments"])
 	out.Ads = toAdsDTO(m["ads"])
-	// service 把 bottom_tabs 解析成 []string（后台填的是逗号串），
-	// 客户端要的是 {id,label,icon,...} 对象数组：拿不到对象就出空数组，
-	// 客户端会用内置底栏，比下发一堆空 label 的项更好。
+	/*
+	 * bottom_tabs 仍是空的：service 只解析出逗号串，还没做成 {id,label,icon} 对象。
+	 * 客户端拿不到对象会退回内置底栏，比下发一堆空 label 项更好。
+	 */
 	out.BottomTabs = []dto.BottomTabResp{}
-	out.ShortplayTypes = []dto.ShortPlayTypeResp{}
-	out.ShortplayTabs = []dto.ShortPlayTypeResp{}
-	out.ShortplayCategories = []dto.ShortPlayCategoryResp{}
+	/*
+	 * 短剧三份分类数据与详情页三个开关。
+	 *
+	 * 这里之前把 service 算好的值覆盖成空数组，等于把上游刚拼好的数据扔掉——
+	 * 后台「短剧分类 id / 顶部 tab / 详情页开关」全部填了也不生效。
+	 */
+	out.ShortplayTypes = toShortPlayTypes(m["shortplay_types"])
+	out.ShortplayTabs = toShortPlayTypes(m["shortplay_tabs"])
+	out.ShortplayCategories = toShortPlayCategories(m["shortplay_categories"])
+	out.DetailSections = toDetailSections(m["detail_sections"])
 	return out
+}
+
+// toShortPlayTypes 把 service 组装的 [{type_id,type_name}] 转成 DTO。
+func toShortPlayTypes(v any) []dto.ShortPlayTypeResp {
+	list, ok := v.([]map[string]any)
+	if !ok {
+		return []dto.ShortPlayTypeResp{}
+	}
+	out := make([]dto.ShortPlayTypeResp, 0, len(list))
+	for _, item := range list {
+		out = append(out, dto.ShortPlayTypeResp{
+			TypeID:   anyInt(item["type_id"]),
+			TypeName: anyString(item["type_name"]),
+		})
+	}
+	return out
+}
+
+// toShortPlayCategories 把两级分类树转成 DTO（children 只做一层，与客户端一致）。
+func toShortPlayCategories(v any) []dto.ShortPlayCategoryResp {
+	list, ok := v.([]map[string]any)
+	if !ok {
+		return []dto.ShortPlayCategoryResp{}
+	}
+	out := make([]dto.ShortPlayCategoryResp, 0, len(list))
+	for _, item := range list {
+		node := dto.ShortPlayCategoryResp{
+			ID:   anyInt(item["id"]),
+			Name: anyString(item["name"]),
+		}
+		if kids, ok := item["children"].([]map[string]any); ok {
+			node.Children = toShortPlayCategories(kids)
+		}
+		out = append(out, node)
+	}
+	return out
+}
+
+// toDetailSections 转详情页三个开关；service 没给就返回 nil，
+// 客户端拿 nil 走默认值（三个都显示），与它自己的注释一致。
+func toDetailSections(v any) *dto.DetailSectionsResp {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return &dto.DetailSectionsResp{
+		Recommend: anyInt(m["recommend"]),
+		Score:     anyInt(m["score"]),
+		Comment:   anyInt(m["comment"]),
+	}
 }
 
 // startupDisplay 填展示与皮肤类字段（后台键名与客户端字段名不同的都在这里）。

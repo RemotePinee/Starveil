@@ -72,17 +72,29 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'shortplay_tab_type_ids', label: '短剧顶部 tab 分类 id', hint: '3–6 个，逗号分隔' },
       { key: 'app_theme_ui', label: '皮肤（1-5）', type: 'number' },
       { key: 'ui_home_data', label: '首页列数（2 或 3）', type: 'number' },
-      { key: 'vip_group_id', label: '会员组 id', type: 'number' },
       { key: 'app_force_login', label: '强制登录', type: SWITCH },
       { key: 'app_detail_autoplay', label: '进详情页自动播放', type: SWITCH },
     ],
   },
   {
+    /*
+     * 会员体系：从「开关 → 套餐 → 归组」按运营的操作顺序排。
+     *
+     * vip_group_id 从「基础」搬到这里：它是「买完会员归到哪个组」，
+     * 语义上属于会员体系，放在基础里没人找得到。
+     *
+     * 套餐价格不在这里配——它在「用户 → 会员组」页，每个会员组一行，
+     * 填的是售价（×0.1 元）。这里的两项 JSON 是历史遗留，见各自注释。
+     */
     title: '会员体系',
     fields: [
       { key: 'member_enabled', label: '会员体系', type: SWITCH },
-      { key: 'vip_plans', label: '会员套餐', type: 'textarea', hint: 'JSON 数组' },
-      { key: 'user_levels', label: '用户等级', type: 'list', hint: '一行一项' },
+      {
+        key: 'vip_group_id',
+        label: '会员组 id（购买会员后归入此组）',
+        type: 'number',
+        hint: '填「用户 → 会员组」页的 ID；填 0 会导致核销卡密失败',
+      },
     ],
   },
   {
@@ -247,10 +259,15 @@ export const SETTING_GROUPS: SettingGroup[] = [
   {
     title: '采集',
     fields: [
-      { key: 'collect_user_agent', label: '采集 UA' },
+      /*
+       * 采集节奏不在这里配：它属于「定时任务」页的一条 cron 记录，
+       * Params 留空 = 采全部已发布源，填 id 列表 = 只采这几个。
+       * 之前这里有个「采集间隔（分钟）」，但没有任何代码读它，
+       * 留着一个填了不起作用的输入框比不提供更糟。
+       */
+      { key: 'collect_user_agent', label: '采集 UA（留空用浏览器 UA）' },
       { key: 'collect_timeout_seconds', label: '单次超时（秒）', type: 'number' },
-      { key: 'collect_concurrency', label: '并发数', type: 'number' },
-      { key: 'collect_interval_minutes', label: '采集间隔（分钟）', type: 'number' },
+      { key: 'collect_concurrency', label: '并发数（1–8）', type: 'number' },
     ],
   },
   {

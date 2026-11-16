@@ -95,6 +95,17 @@ type GroupRow struct {
 	PointsYear  int     `json:"points_year"`
 	Price       float64 `json:"price_points"`
 	Months      int     `json:"months"`
+	// Plans 是这个组在 member_plan 里的套餐，按 sort 排；空表示还没配。
+	Plans []PlanRow `json:"plans"`
+}
+
+// PlanRow 是一条会员套餐（对外下发用，不含 status/sort 这类后台字段）。
+type PlanRow struct {
+	ID        int     `json:"plan_id"`
+	Title     string  `json:"title"`
+	Period    string  `json:"period"`
+	Days      int     `json:"days"`
+	PriceYuan float64 `json:"price_yuan"`
 }
 
 // ListGroups 返回全部会员组（按排序）。
@@ -117,7 +128,51 @@ func (r *AccountRepo) ListGroups(ctx context.Context) ([]GroupRow, error) {
 		g.Months, g.Price = 1, 1000
 		out = append(out, g)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	/*
+	 * 把套餐按组合并进来。
+	 *
+	 * 用一条查询捞全量再在内存里分组，而不是每组查一次：
+	 * 组是运营手工维护的，数量个位数；N+1 查询在这里只增加故障点。
+	 */
+	if err := r.attachPlans(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// attachPlans 给每个组填上它的套餐（只取上架的，按 sort）。
+func (r *AccountRepo) attachPlans(ctx context.Context, groups []GroupRow) error {
+	if len(groups) == 0 {
+		return nil
+	}
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, group_id, title, period, days, price_yuan
+FROM member_plan WHERE status = 'published' ORDER BY sort, id`)
+	if err != nil {
+		return fmt.Errorf("mysql: 查询会员套餐失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	byGroup := make(map[int][]PlanRow, len(groups))
+	for rows.Next() {
+		var p PlanRow
+		var groupID int
+		if err := rows.Scan(&p.ID, &groupID, &p.Title, &p.Period, &p.Days, &p.PriceYuan); err != nil {
+			return fmt.Errorf("mysql: 扫描会员套餐失败: %w", err)
+		}
+		byGroup[groupID] = append(byGroup[groupID], p)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range groups {
+		if plans, ok := byGroup[groups[i].ID]; ok {
+			groups[i].Plans = plans
+		}
+	}
+	return nil
 }
 
 // UpgradeGroup 扣积分并延长会员（扣分与改期同事务）。

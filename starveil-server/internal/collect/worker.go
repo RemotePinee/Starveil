@@ -347,17 +347,17 @@ func (w *Worker) run(ctx context.Context, job Job) (int, error) {
 	imported := 0
 	skipped := 0
 	for page := 1; page <= pageCount(job); page++ {
-		resp, err := w.fetcher.FetchPage(ctx, job.SourceURL, page)
+		items, pg, err := w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, page, job.RecentHours, job.Param)
 		if err != nil {
 			return imported, err
 		}
-		added, pageSkipped, err := w.importList(ctx, job.SourceID, resp.List)
+		added, pageSkipped, err := w.importList(ctx, job.SourceID, items)
 		imported += added
 		skipped += pageSkipped
 		if err != nil {
 			return imported, err
 		}
-		if page >= resp.PageCount && resp.PageCount > 0 {
+		if page >= pg.PageCount && pg.PageCount > 0 {
 			break
 		}
 	}

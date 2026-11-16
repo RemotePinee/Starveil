@@ -1,6 +1,6 @@
 /** 通用资源页的纯函数工具：取数、建树、列判断、表单转换。 */
 import { api } from '@/lib/api';
-import type { ResourceConfig, StatusBadgeMap } from './schema';
+import type { Field, ResourceConfig, StatusBadgeMap } from './schema';
 
 
 export type Row = Record<string, unknown>;
@@ -9,6 +9,25 @@ export type Row = Record<string, unknown>;
 export const PAGE_SIZE = 20;
 
 export type RowsPayload = { list: Row[]; total: number };
+
+/**
+ * 把字段按 section 切成若干块，让「权限」这类会持续增加的一批开关自成一组。
+ *
+ * 只合并**相邻**的同名 section：schema 里插入新权限时，只要它落在权限那一段里，
+ * 就会自动并进同一个区块，不用改任何渲染代码。
+ */
+export function groupFields(fields: Field[]): { section?: string; fields: Field[] }[] {
+  const out: { section?: string; fields: Field[] }[] = [];
+  for (const field of fields) {
+    const last = out.at(-1);
+    if (last && last.section === field.section) {
+      last.fields.push(field);
+      continue;
+    }
+    out.push({ section: field.section, fields: [field] });
+  }
+  return out;
+}
 
 /** searchEnabled 后端是否支持 wd：没写就以"是否分页"为准。 */
 export function searchEnabled(cfg: ResourceConfig): boolean {
@@ -116,11 +135,44 @@ export function toBody(cfg: ResourceConfig, form: Row): Row {
 }
 
 /** renderValue 把详情里的嵌套值渲染成一行文本。 */
+/**
+ * 常见枚举值的中文词表。
+ *
+ * 后台列表直接渲染后端的原始值，`published` / `month` 这类会原样出现在表里——
+ * 运营得记住每个英文单词什么意思，而且同一个词在不同资源页含义必须一致。
+ * 统一在这里翻译：加新枚举只加一行，所有列表页同时生效。
+ *
+ * 只翻译**明确是枚举**的词；影片名、用户名这类自由文本不会被命中。
+ */
+const VALUE_TEXT: Record<string, string> = {
+  // 通用状态
+  published: '已发布',
+  draft: '草稿',
+  offline: '已下架',
+  pending: '待审',
+  approved: '已通过',
+  rejected: '已拒绝',
+  // 账号
+  active: '正常',
+  banned: '封禁',
+  deleted: '已删除',
+  // 订单
+  paid: '已支付',
+  unpaid: '未支付',
+  refunded: '已退款',
+  // 会员套餐周期
+  day: '日卡',
+  week: '周卡',
+  month: '月卡',
+  year: '年卡',
+};
+
 export function renderValue(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
   if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join('、');
   if (typeof v === 'object') return JSON.stringify(v);
-  return String(v);
+  const raw = String(v);
+  return VALUE_TEXT[raw] ?? raw;
 }
 
 /**

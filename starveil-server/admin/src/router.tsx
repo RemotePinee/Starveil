@@ -100,6 +100,11 @@ const groupsRoute = createRoute({
   path: '/groups',
   component: () => <ResourcePage name={'groups' as keyof typeof RESOURCES} />,
 });
+const plansRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/plans',
+  component: () => <ResourcePage name={'plans' as keyof typeof RESOURCES} />,
+});
 const danmakuRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/danmaku',
@@ -152,6 +157,7 @@ const routeTree = rootRoute.addChildren([
   usersRoute,
   categoriesRoute,
   groupsRoute,
+  plansRoute,
   danmakuRoute,
   commentsRoute,
   gbookRoute,

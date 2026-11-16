@@ -9,21 +9,35 @@ import (
 
 // 采集源与任务历史（对齐 mac_api + 自建 collect_job）。
 
-// CollectSourceRow 是采集源。
+// CollectSourceRow 是采集源，字段对齐苹果CMS 的 mac_collect。
 type CollectSourceRow struct {
-	ID      int    `json:"id"`
-	Name    string `json:"name"`
-	APIURL  string `json:"api_url"`
-	APIType int    `json:"api_type"`
-	APIMid  int    `json:"api_mid"`
-	Cjflag  string `json:"cjflag"`
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+	// APIURL 是**完整采集地址**（含 api.php/provide/vod/ 与 ?key=），
+	// 不是"根地址"：代码只往它后面追加参数，不拼路径。
+	APIURL string `json:"api_url"`
+	// APIType 对齐 collect_type：0 自动 / 1 XML / 2 JSON。
+	APIType int `json:"api_type"`
+	// APIMid 资源类型：1 视频 / 2 文章 / 8 演员 / 9 角色 / 11 网站，当前只实现 1。
+	APIMid int `json:"api_mid"`
+	// Cjflag 是绑定键前缀，由 md5(api_url) 自动算出，运营不可编辑。
+	Cjflag string `json:"cjflag"`
+	// CollectParam 原样拼在请求末尾，如 &ct=1。
+	CollectParam string `json:"collect_param"`
+	// FilterType 数据操作：1 新增+更新 / 2 仅新增 / 3 仅更新。
+	FilterType int `json:"filter_type"`
+	// FilterFrom 只保留这些播放器代码（逗号分隔）；空表示不过滤。
+	FilterFrom string `json:"filter_from"`
+	// SyncPic 同步图片：1 跟随全局 / 2 开启 / 3 关闭。
+	SyncPic int    `json:"sync_pic"`
 	Sort    int    `json:"sort"`
 	Status  string `json:"status"`
 }
 
 // ListCollectSources 返回全部采集源。
 func (r *AdminOpsRepo) ListCollectSources(ctx context.Context) ([]CollectSourceRow, error) {
-	const q = `SELECT id, name, api_url, api_type, api_mid, cjflag, sort, status
+	const q = `SELECT id, name, api_url, api_type, api_mid, cjflag,
+ collect_param, filter_type, filter_from, sync_pic, sort, status
 FROM collect_source ORDER BY sort, id`
 	return queryRows(ctx, r.db.db, q, "采集源", scanCollectSource)
 }
@@ -32,7 +46,8 @@ FROM collect_source ORDER BY sort, id`
 func scanCollectSource(rows *sql.Rows) (CollectSourceRow, error) {
 	var s CollectSourceRow
 	if err := rows.Scan(&s.ID, &s.Name, &s.APIURL, &s.APIType, &s.APIMid,
-		&s.Cjflag, &s.Sort, &s.Status); err != nil {
+		&s.Cjflag, &s.CollectParam, &s.FilterType, &s.FilterFrom, &s.SyncPic,
+		&s.Sort, &s.Status); err != nil {
 		return CollectSourceRow{}, fmt.Errorf("mysql: 扫描采集源失败: %w", err)
 	}
 	return s, nil
@@ -43,11 +58,15 @@ func (r *AdminOpsRepo) SaveCollectSource(ctx context.Context, s CollectSourceRow
 	return upsertRow(ctx, r.db.db, s.ID, upsertSpec{
 		noun: "采集源",
 		insertSQL: `INSERT INTO collect_source
- (name, api_url, api_type, api_mid, cjflag, sort, status) VALUES (?,?,?,?,?,?,?)`,
-		insertArgs: []any{s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status},
+ (name, api_url, api_type, api_mid, cjflag, collect_param, filter_type, filter_from, sync_pic, sort, status)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		insertArgs: []any{s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag,
+			s.CollectParam, s.FilterType, s.FilterFrom, s.SyncPic, s.Sort, s.Status},
 		updateSQL: `UPDATE collect_source SET name=?, api_url=?,
- api_type=?, api_mid=?, cjflag=?, sort=?, status=? WHERE id=?`,
-		updateArgs: []any{s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag, s.Sort, s.Status, s.ID},
+ api_type=?, api_mid=?, cjflag=?, collect_param=?, filter_type=?, filter_from=?, sync_pic=?, sort=?, status=?
+ WHERE id=?`,
+		updateArgs: []any{s.Name, s.APIURL, s.APIType, s.APIMid, s.Cjflag,
+			s.CollectParam, s.FilterType, s.FilterFrom, s.SyncPic, s.Sort, s.Status, s.ID},
 	})
 }
 
@@ -71,6 +90,31 @@ func (r *AdminOpsRepo) CollectSourceURL(ctx context.Context, id int) (string, er
 		return "", fmt.Errorf("mysql: 查询采集源失败: %w", err)
 	}
 	return url, nil
+}
+
+// CollectSourceBrief 入队时把地址、接口类型、附加参数一次取回。
+//
+// 只取 url 的话，Job 里的 APIType 永远是 0（自动），每次采集都要先试 JSON
+// 再回退 XML——白白多一次请求，慢源上能多等十几秒。
+func (r *AdminOpsRepo) CollectSourceBrief(ctx context.Context, id int) (CollectSourceBrief, error) {
+	var out CollectSourceBrief
+	err := r.db.db.QueryRowContext(ctx,
+		"SELECT api_url, api_type, collect_param FROM collect_source WHERE id = ?", id).
+		Scan(&out.URL, &out.APIType, &out.Param)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, ErrNotFound
+	}
+	if err != nil {
+		return out, fmt.Errorf("mysql: 查询采集源失败: %w", err)
+	}
+	return out, nil
+}
+
+// CollectSourceBrief 是入队需要的最小字段集。
+type CollectSourceBrief struct {
+	URL     string
+	APIType int
+	Param   string
 }
 
 // CollectJobRow 是任务历史。

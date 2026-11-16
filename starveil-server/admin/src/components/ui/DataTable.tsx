@@ -46,9 +46,15 @@ function pxOf(cls?: string): number | undefined {
   return undefined;
 }
 
+/*
+ * 默认列宽。
+ *
+ * id 收窄到 60：它是主键，最长也就 5-6 位，84 会让第一列左侧留一大片空白，
+ * 整个表看起来像没对齐。状态列 120 是为了放下「已发布」这类中文标签加内边距。
+ */
 function defaultWidth(key: string): number | undefined {
-  if (key === 'id') return 84;
-  if (key === 'status') return 120;
+  if (key === 'id') return 60;
+  if (key === 'status') return 110;
   return undefined;
 }
 
@@ -327,8 +333,42 @@ function rowKeys<T extends Record<string, unknown>>(rows: T[], columns: Column<T
   });
 }
 
+/*
+ * 常见枚举值的中文词表。
+ *
+ * 列表直接渲染后端原始值时，`published` / `month` 会原样出现在表里——
+ * 运营得记住每个英文单词的意思，而同一个词在不同表里含义必须一致。
+ * 统一在这里翻译：加新枚举只加一行，所有列表页同时生效。
+ *
+ * 只翻译**明确是枚举**的词；影片名、用户名这类自由文本不会命中。
+ * 需要更精细控制（徽章、链接）时，用 ColumnSpec.render 覆盖。
+ */
+const VALUE_TEXT: Record<string, string> = {
+  // 通用状态
+  published: '已发布',
+  draft: '草稿',
+  offline: '已下架',
+  pending: '待审',
+  approved: '已通过',
+  rejected: '已拒绝',
+  // 账号
+  active: '正常',
+  banned: '封禁',
+  deleted: '已删除',
+  // 订单
+  paid: '已支付',
+  unpaid: '未支付',
+  refunded: '已退款',
+  // 会员套餐周期
+  day: '日卡',
+  week: '周卡',
+  month: '月卡',
+  year: '年卡',
+};
+
 function format(v: unknown): string {
   if (v === null || v === undefined || v === '') return '—';
   if (typeof v === 'boolean') return v ? '是' : '否';
-  return String(v);
+  const raw = String(v);
+  return VALUE_TEXT[raw] ?? raw;
 }

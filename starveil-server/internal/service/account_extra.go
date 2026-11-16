@@ -178,11 +178,21 @@ func (s *AccountService) WatchClaim(ctx context.Context, id int64) (int, bool, f
 	if step <= 0 {
 		return 0, false, 0, nil
 	}
+	/*
+	 * 每档给多少积分取自「基础 → 观看奖励积分」（watch_points），默认 1。
+	 * 界面标签是「观看 30 分钟奖励」，语义是「每满一个步长给多少分」。
+	 * 填 0 = 不发奖励（与「付费墙关掉 = 全部免费」同一套约定），
+	 * 所以这里不能用"没配就补 1"的兜底——那会让运营填 0 之后仍然发分。
+	 */
+	perStep := settingOr(ctx, s, "watch_points")
+	if perStep <= 0 {
+		return 0, false, 0, nil
+	}
 	seconds, err := s.repo.TodayViewSeconds(ctx, id, now)
 	if err != nil {
 		return 0, false, 0, fmt.Errorf("service: 查询观看时长失败: %w", err)
 	}
-	points := seconds / step
+	points := (seconds / step) * perStep
 	if points <= 0 {
 		return seconds, false, 0, nil
 	}

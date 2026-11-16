@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { DataTable } from '@/components/ui/DataTable';
-import { FieldControl } from '@/components/ui/FieldControl';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -10,9 +8,14 @@ import { useAuthGuard } from '@/lib/auth-guard';
 import { useDebouncedValue } from '@/lib/use-debounced';
 import { RESOURCES, type ResourceConfig, type RowAction } from './schema';
 import { ReviewBar } from './ReviewBar';
+import { describeTestResult, testCollectSource } from './collect-test';
+import { ResourceFormFields } from './ResourceFormFields';
+import { ResourceDetail } from './ResourceDetail';
+import { PagerFoot } from './PagerFoot';
 import { ResourceToolbar } from './ResourceToolbar';
 import {
   PAGE_SIZE,
+
   fetchRows,
   isNumericColumn,
   isStrongColumn,
@@ -43,6 +46,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   const [form, setForm] = useState<Row>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /* 采集源「测试连通性」的进行态，与保存的 busy 分开：测试不改数据，不该锁保存 */
+  const [testing, setTesting] = useState(false);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   // 行内操作反馈：当前选中行、待确认删除的行、正在删除的行、成功提示
   const [selectedID, setSelectedID] = useState<string | null>(null);
@@ -102,6 +107,22 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
   /** invalidate 会把这一资源的缓存全部作废（含其它页的同一份数据）。 */
   const reload = () => queryClient.invalidateQueries({ queryKey: ['resource', name] });
 
+  /* 采集源连通性测试：探测源站格式并回写 api_type（文案由 collect-test 生成） */
+  async function testSource() {
+    setTesting(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await testCollectSource(String(form.api_url ?? ''), String(form.collect_param ?? ''));
+      setForm((prev) => ({ ...prev, api_type: String(res.apiType) }));
+      setNotice(describeTestResult(res));
+    } catch (err) {
+      setError(errorText(err, '测试失败，请检查采集地址'));
+    } finally {
+      setTesting(false);
+    }
+  }
+
   async function save() {
     setBusy(true);
     setError('');
@@ -114,6 +135,18 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
       await reload();
     } catch (err) {
       setError(errorText(err, '保存失败，请重试'));
+      /*
+       * 保存被拒时把表单恢复成服务端的真实值。
+       *
+       * 否则界面会停在「改了但没生效」的状态：比如把唯一的注册默认组关掉，
+       * 保存失败后开关仍显示关闭，运营会以为已经关掉了。
+       * 重取列表比在客户端记「改前快照」可靠——服务端可能还改了别的字段。
+       */
+      if (selectedID) {
+        const rows = await fetchRows(cfg, { page: 1, keyword: '' });
+        const row = rows.list.find((r) => String(r[cfg.idKey]) === String(selectedID));
+        if (row) setForm(row);
+      }
     } finally {
       setBusy(false);
     }
@@ -212,8 +245,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     if (query.data && page > pageCount) setPage(pageCount);
   }, [query.data, page, pageCount]);
 
-  /* 首屏：铺表格骨架，别先渲染一张空表再被数据填满 */
-  if (query.isPending) return <PageSkeleton variant="table" rows={8} />;
+  /* 首屏直接渲染：骨架屏会在数据到达时抖动，已移除 */
 
   return (
     <div className={`workbench${editable ? ' with-side' : ''}`}>
@@ -354,57 +386,20 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           />
         </div>
 
-        {cfg.paged ? (
-          <div className="pane-foot">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              上一页
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={page >= pageCount}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              下一页
-            </button>
-            <span className="text-xs text-fg3">
-              第 {page} / {pageCount} 页
-            </span>
-          </div>
-        ) : (
-          <div className="pane-foot">
-            <span className="text-xs text-fg3">{noPageHint}</span>
-          </div>
-        )}
+        <PagerFoot
+          paged={Boolean(cfg.paged)}
+          page={page}
+          pageCount={pageCount}
+          noPageHint={noPageHint}
+          onPrev={() => setPage((p) => Math.max(1, p - 1))}
+          onNext={() => setPage((p) => p + 1)}
+        />
       </section>
 
       {editable ? <SplitHandle target="side" /> : null}
 
       {detail ? (
-        <section className="pane">
-          <div className="pane-head">
-            <h3 className="text-sm font-semibold text-fg">详情</h3>
-            <span className="flex-1" />
-            <button type="button" className="btn btn-ghost" onClick={() => setDetail(null)}>
-              关闭
-            </button>
-          </div>
-          <div className="pane-body">
-            <dl className="flex flex-col gap-2 p-4 text-sm">
-              {Object.entries(detail).map(([k, v]) => (
-                <div key={k} className="flex gap-2">
-                  <dt className="w-28 shrink-0 text-xs text-fg3">{k}</dt>
-                  <dd className="min-w-0 break-words text-fg2">{renderValue(v)}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
+        <ResourceDetail detail={detail} onClose={() => setDetail(null)} renderValue={renderValue} />
       ) : null}
 
       {editable ? (
@@ -418,21 +413,27 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
             ) : null}
           </div>
           <div className="pane-body">
-            <div className="flex flex-col gap-3 p-4">
-              {cfg.fields.map((f) => (
-                <FieldControl
-                  key={f.key}
-                  field={f}
-                  value={form[f.key]}
-                  onChange={(v) => setForm((prev) => ({ ...prev, [f.key]: v }))}
-                />
-              ))}
-            </div>
+            <ResourceFormFields
+              fields={cfg.fields}
+              values={form}
+              onChange={(key, value) => setForm((prev) => ({ ...prev, [key]: value }))}
+            />
           </div>
           <div className="pane-foot">
             <button type="button" className="btn btn-ghost" onClick={() => setForm({})}>
               清空
             </button>
+            {/* 采集源专用：探测源站格式，回包里的 api_type 自动写进表单 */}
+            {cfg.endpoint === 'collect/sources' ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={testing || !form.api_url}
+                onClick={() => void testSource()}
+              >
+                {testing ? '测试中…' : '测试连通性'}
+              </button>
+            ) : null}
             <span className="flex-1" />
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
               {busy ? '保存中…' : '保存'}

@@ -171,12 +171,23 @@ func (a *app) startQueue(ctx context.Context, cfg config.Config, logger *slog.Lo
 	if a.db == nil {
 		return
 	}
-	worker := collect.NewWorker(queue, collect.NewFetcher(0, ""), mysql.NewCollectRepo(a.db), logger)
-	a.workers.Add(1)
-	go func() {
-		defer a.workers.Done()
-		worker.Run(ctx)
-	}()
+	/*
+	 * 并发数取自「设置 → 采集 → 并发数」（collect_concurrency）。
+	 *
+	 * 每个 worker 是一条独立的消费者协程，共用同一个 Redis 队列——加到 2 就是
+	 * 两个采集任务并行跑。上限 8：再高只会把源站打挂，收益也不线性。
+	 */
+	fetcher := newCollectFetcher(ctx, a.db)
+	concurrency := collectSettingInt(ctx, a.db, "collect_concurrency", 1, 1, 8)
+	for i := 0; i < concurrency; i++ {
+		worker := collect.NewWorker(queue, fetcher, mysql.NewCollectRepo(a.db), logger)
+		a.workers.Add(1)
+		go func() {
+			defer a.workers.Done()
+			worker.Run(ctx)
+		}()
+	}
+	logger.Info("采集 worker 已启动", slog.Int("concurrency", concurrency))
 }
 
 // serve 起监听并等待退出信号，负责优雅关闭。
@@ -351,11 +362,13 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
 	runner *schedule.Runner) handlers.AdminDeps {
 	return handlers.AdminDeps{
-		Home:       handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
-		Vod:        handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
-		Ops:        handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
-		Manage:     handlers.NewAdminManage(service.NewAdminManageService(opsRepo)),
-		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo)),
+		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
+		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
+		Ops:    handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
+		Manage: handlers.NewAdminManage(service.NewAdminManageService(opsRepo)),
+		// 分类拉取与连通性测试要发真实 HTTP 请求，用与 worker 同配置的 Fetcher；
+		// 启动期 new 一次，开销可忽略。
+		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo), newCollectFetcher(context.Background(), a.db)),
 		Catalog:    handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo)),
 		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo)),
 		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),

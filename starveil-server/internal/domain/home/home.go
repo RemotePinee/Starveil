@@ -96,3 +96,13 @@ type Spotlight struct {
 type Startup struct {
 	Settings map[string]string
 }
+
+// CategoryNode 是分类树的一个节点：id + 父级 + 名字。
+//
+// 放在领域层而不是 repo：启动配置要拼「短剧分类 / 顶部 tab / 分类树」三份数据，
+// service 直接依赖 repo 的 mysql 类型会破坏分层。
+type CategoryNode struct {
+	ID       int
+	ParentID int
+	Name     string
+}

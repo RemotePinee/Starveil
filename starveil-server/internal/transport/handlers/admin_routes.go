@@ -30,6 +30,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"users/detail":     {http.MethodGet: r.manage.UserDetail},
 		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
 		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
+		"plans":            {http.MethodGet: r.catalog.ListPlans, http.MethodPost: r.catalog.SavePlan},
 		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
 		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
 		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
@@ -64,7 +65,11 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/binds":         {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
 		"collect/binds/clear":   {http.MethodPost: r.collect.ClearBinds},
 		"collect/types":         {http.MethodGet: r.collect.SourceTypes},
-		"collect/status":        {http.MethodGet: r.collectStatus},
-		"collect/enqueue":       {http.MethodPost: r.collectEnqueue},
+		// 连通性测试：探测源站支持的格式（JSON / XML）并回一份分类预览。
+		// 单独一条路由而不是塞进 collect/sources，是因为它要打外网、
+		// 会被运营反复点，语义上属于"操作"而不是"读资源"。
+		"collect/sources/test": {http.MethodPost: r.collect.TestSource},
+		"collect/status":       {http.MethodGet: r.collectStatus},
+		"collect/enqueue":      {http.MethodPost: r.collectEnqueue},
 	}
 }

@@ -162,7 +162,7 @@ export function DashboardPage() {
    * 骨架用与真实栅格相同的列跨度，数据到达时布局不位移，只换内容。
    */
   if (query.isPending) {
-    return <PageSkeleton variant="grid" />;
+    return <PageSkeleton />;
   }
 
   // 总览是整页数据源：拿不到就明确说"加载失败"，不要显示一屏 0 假装正常

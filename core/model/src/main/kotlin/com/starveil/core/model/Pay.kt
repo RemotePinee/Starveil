@@ -23,23 +23,28 @@ enum class PayPeriod(val code: String, val title: String, val days: Int) {
 /**
  * 会员套餐。
  *
- * 后端没有"套餐 id"：`v1.user/groups` 下发的是「会员组 -> 四个时长价」，
- * 只读键 `"3"` 的 VIP 会员组，把 `group_points_day/week/month/year`
- * 除以 10 当元展示。
- * [id] 是本模块按档位顺序给的本地编号（1..4），只用于选中态与下单查价，
- * **不是后端字段**，下单接口只认金额（见 [PayOrder]）。
+ * 有两套口径，新客户端优先用后端下发的真实套餐（member_plan 表）：
+ *   - [id]      真实套餐 id（`plan_id`）。下单要用它——后台下架某一档后
+ *               四档数组的下标会整体前移，拿下标当 id 会充到另一个套餐上。
+ *               老后端没有 `plans` 时退回本地顺序号（1..4），此时仅用于选中态。
+ *   - [priceYuan] 元。新口径 = `price_cents / 100` 四舍五入；旧口径 = `group_points_* / 10`。
+ *   - [points]  旧口径的原始积分值，新口径为 0，只用于「需 X 积分」这类文案。
  */
 data class PayPlan(
     val id: Int,
     val groupId: Int,
     val period: PayPeriod,
-    /** 按 `group_points_week / 10` 取整，单位元。 */
-    val priceYuan: Int,
-    /** 后端原始积分值，退回积分口径时用得上。 */
-    val points: Int,
+    /** 元，可能是小数（29.9）。新口径直接用后端 `price_yuan`，旧口径是 `group_points_* / 10`。 */
+    val priceYuan: Double,
+    /** 后端原始积分值（旧口径），新口径为 0。 */
+    val points: Int = 0,
 ) {
     /** 低至 x 元/天，两位小数；用 DecimalFormat("0.00")。 */
-    val dailyPrice: String get() = "低至 %.2f 元/天".format(priceYuan.toFloat() / period.days)
+    val dailyPrice: String get() = "低至 %.2f 元/天".format(priceYuan / period.days)
+
+    /** 展示用金额：整数省略小数位（30 显示 "30"，29.9 显示 "29.9"）。 */
+    val priceText: String
+        get() = if (priceYuan == priceYuan.toLong().toDouble()) priceYuan.toLong().toString() else priceYuan.toString()
 }
 
 /**

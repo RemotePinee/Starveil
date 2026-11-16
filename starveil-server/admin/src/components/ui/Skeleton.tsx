@@ -13,5 +13,10 @@
  * 各页面自己写容器，只复用这个块。
  */
 export function Skeleton({ className = '' }: { className?: string }) {
-  return <div aria-hidden className={`animate-pulse bg-tile ${className}`} />;
+  /*
+   * 用 tile2 而不是 tile：tile 与页面底色只差一两级，深色主题下骨架几乎看不见，
+   * 用户看到的是「一整屏空白，然后数据突然出现」——这正是它被当成负优化的原因。
+   * 亮一档之后，同样的形状能被识别成「正在加载」，闪烁感消失。
+   */
+  return <div aria-hidden className={`animate-pulse bg-tile2 ${className}`} />;
 }

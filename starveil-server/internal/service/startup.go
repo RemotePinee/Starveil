@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/home"
 )
 
 // StartupPayload 按客户端 StartupDto 的字段名组装启动配置。
@@ -46,8 +48,85 @@ func (s *HomeService) StartupPayload(ctx context.Context) (map[string]any, error
 	out["bottom_tabs"] = bottomTabs
 	out["shortplay_type_id"] = firstID(shortplayTypes)
 	out["shortplay_search_type_id"] = num("shortplay_search_type_id", 0)
+	/*
+	 * 短剧三份分类数据。
+	 *
+	 * 客户端要三样东西，之前后端全下发空数组，短剧页的顶部 tab 和分类树都退回了
+	 * 内置常量——后台怎么配都不生效：
+	 *   shortplay_types      全量短剧分类（基础 → 短剧分类 id，可填 21,22,23）
+	 *   shortplay_tabs       顶部横滑分类条（基础 → 短剧顶部 tab 分类 id），3–6 个
+	 *   shortplay_categories 两级分类树，客户端据此做父子联动
+	 */
+	spTypes, spTabs, spTree := s.shortplayCategories(ctx, get, shortplayTypes)
+	out["shortplay_types"] = spTypes
+	out["shortplay_tabs"] = spTabs
+	out["shortplay_categories"] = spTree
 	out["payments"] = s.payments(ctx)
 	return out, nil
+}
+
+/*
+ * shortplayCategories 组装客户端要的三份短剧分类数据。
+ *
+ * 配置来源与语义（键名由后台「基础」分组维护）：
+ *   shortplay_type_id        全量短剧分类 id，逗号串；单值时客户端仍读短剧 tab 的兜底
+ *   shortplay_tab_type_ids   顶部横滑条，只放 3–6 个；留空则客户端退回全量
+ *
+ * 空配置一律回空数组而不是报错：短剧页是首页之外最重要的入口，
+ * 一个分类没配不该让整个启动配置失败——客户端有空数组的兜底逻辑。
+ */
+func (s *HomeService) shortplayCategories(
+	ctx context.Context,
+	get func(string, string) string,
+	fallbackIDs []int,
+) (types, tabs, tree []map[string]any) {
+	cats, err := s.repo.HomeCategories(ctx)
+	if err != nil || len(cats) == 0 {
+		return []map[string]any{}, []map[string]any{}, []map[string]any{}
+	}
+	byID := make(map[int]home.CategoryNode, len(cats))
+	for _, c := range cats {
+		byID[c.ID] = c
+	}
+
+	pick := func(ids []int) []map[string]any {
+		out := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			if c, ok := byID[id]; ok {
+				out = append(out, map[string]any{"type_id": c.ID, "type_name": c.Name})
+			}
+		}
+		return out
+	}
+
+	if ids := splitIDs(get("shortplay_type_ids", "")); len(ids) > 0 {
+		types = pick(ids)
+	} else {
+		types = pick(fallbackIDs)
+	}
+	tabs = pick(splitIDs(get("shortplay_tab_type_ids", "")))
+
+	/*
+	 * 分类树：一级是 parent_id=0，children 是它的直接子级。
+	 * 只做两层——客户端的 ShortPlayCategoryDto 也只有一层 children，
+	 * 更深的层级在 macCMS 里本来就不存在。
+	 */
+	children := make(map[int][]map[string]any, len(cats))
+	roots := make([]map[string]any, 0, 16)
+	for _, c := range cats {
+		if c.ParentID == 0 {
+			roots = append(roots, map[string]any{"id": c.ID, "name": c.Name, "children": []map[string]any{}})
+			continue
+		}
+		children[c.ParentID] = append(children[c.ParentID], map[string]any{"id": c.ID, "name": c.Name, "children": []map[string]any{}})
+	}
+	for _, root := range roots {
+		id, _ := root["id"].(int)
+		if kids, ok := children[id]; ok {
+			root["children"] = kids
+		}
+	}
+	return types, tabs, roots
 }
 
 // payments 下发可用支付渠道（客户端据此渲染充值页）。
@@ -133,6 +212,18 @@ func startupFlags(get func(string, string) string, num func(string, int) int) ma
 		"shortplay_types":         []any{},
 		"shortplay_tabs":          []any{},
 		"shortplay_categories":    []any{},
+		/*
+		 * 详情页三个区块开关。
+		 *
+		 * 客户端 DetailSectionsDto 按这个对象反序列化，之前后端从来没下发过，
+		 * 于是后台「详情页 → 推荐/评分/评论」三个开关填了也没有任何效果
+		 * （客户端拿不到对象就走默认值 1 = 全显示）。
+		 */
+		"detail_sections": map[string]any{
+			"recommend": num("detail_recommend", 1),
+			"score":     num("detail_score", 1),
+			"comment":   num("detail_comment", 1),
+		},
 	}
 }
 

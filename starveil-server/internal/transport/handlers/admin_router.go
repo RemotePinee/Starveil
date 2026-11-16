@@ -302,6 +302,7 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 		"topics": r.ops.DeleteTopic, "live/groups": r.ops.DeleteLiveGroup, "live": r.ops.DeleteLive,
 		"messages": r.ops.DeleteMessage, "versions": r.ops.DeleteVersion,
 		"categories": r.catalog.DeleteCategory, "groups": r.catalog.DeleteGroup,
+		"plans":   r.catalog.DeletePlan,
 		"danmaku": r.catalog.DeleteDanmaku, "comments": r.catalog.DeleteComment,
 		"cards": r.commerce.DeleteCard, "paychannels": r.commerce.DeletePayChannel,
 		"cron": r.cron.Delete, "gbook": r.catalog.DeleteGbook,

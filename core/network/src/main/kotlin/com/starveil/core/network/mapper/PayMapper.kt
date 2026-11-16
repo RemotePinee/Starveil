@@ -14,14 +14,35 @@ import com.starveil.core.network.dto.OrderStatusDto
 /**
  * 支付 DTO -> 领域模型。
  *
- * 两条旧行为必须保留：
- * 1. 四个时长价都是 `group_points_*`，支付页除以 10 当元用，整数除法
- *    不足 10 积分折不出元，直接不出这个档位。
- * 2. 套餐编号是本地顺序号，后端没有套餐 id（见 `PayPlan` 注释）。
+ * 两套价格口径，优先级从高到低：
+ *   1. `plans`（member_plan 表）：带真实套餐 id 与「分」为单位的售价，新后端走这条；
+ *   2. `group_points_day/week/month/year`：旧口径，积分 ÷10 当元，不足 10 分不出档位。
+ *
+ * 为什么不混用：旧口径的档位 id 是数组下标 +1，后台下架一档后整体前移，
+ * 用户看到的会是另一个套餐；新口径用真实 plan_id，不会错位。
  */
 
-/** 价目顺序固定日/周/月/年，编号 1..4（下标 + 1），与 [PayPeriod] 声明顺序一致。 */
+/** `period` 字符串 → 枚举；未知值返回 null，由调用方过滤。 */
+private fun periodOf(raw: String): PayPeriod? = when (raw.lowercase()) {
+    "day" -> PayPeriod.DAY
+    "week" -> PayPeriod.WEEK
+    "month" -> PayPeriod.MONTH
+    "year" -> PayPeriod.YEAR
+    else -> null
+}
+
 fun MemberGroupDto.toPlans(): List<PayPlan> {
+    if (plans.isNotEmpty()) {
+        return plans.mapNotNull { plan ->
+            val period = periodOf(plan.period) ?: return@mapNotNull null
+            val yuan = plan.priceYuan
+            if (yuan <= 0.0) return@mapNotNull null
+            // 真实 plan_id：下架一档不会让其它档位的 id 前移
+            PayPlan(id = plan.planId, groupId = groupId, period = period, priceYuan = yuan)
+        }
+    }
+
+    // 老后端：只有四个 points 字段，退回本地顺序号
     val tiers = listOf(
         PayPeriod.DAY to pointsDay,
         PayPeriod.WEEK to pointsWeek,
@@ -31,7 +52,7 @@ fun MemberGroupDto.toPlans(): List<PayPlan> {
     return tiers.mapIndexedNotNull { index, (period, points) ->
         val yuan = points / POINTS_PER_YUAN
         if (yuan <= 0) return@mapIndexedNotNull null
-        PayPlan(id = index + 1, groupId = groupId, period = period, priceYuan = yuan, points = points)
+        PayPlan(id = index + 1, groupId = groupId, period = period, priceYuan = yuan.toDouble(), points = points)
     }
 }
 

@@ -17,6 +17,8 @@ type HomeReader interface {
 	Links(ctx context.Context) ([]home.Link, error)
 	Settings(ctx context.Context) (map[string]string, error)
 	PayChannels(ctx context.Context) ([]map[string]string, error)
+	// HomeCategories 返回全部分类（含父子），启动配置据此拼短剧的三份分类数据。
+	HomeCategories(ctx context.Context) ([]home.CategoryNode, error)
 }
 
 // HomeService 是首页运营域服务。

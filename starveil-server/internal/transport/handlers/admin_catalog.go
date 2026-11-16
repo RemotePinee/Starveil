@@ -89,6 +89,42 @@ func (h *AdminCatalog) DeleteGroup(w http.ResponseWriter, r *http.Request, id in
 	transport.OKMsg(w, "已删除", nil)
 }
 
+// ---- 会员套餐 ----
+
+// ListPlans 返回全部会员套餐。
+func (h *AdminCatalog) ListPlans(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Plans(r.Context())
+	if err != nil {
+		failInternal(w, r, "会员套餐列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+// SavePlan 新增或更新会员套餐。
+func (h *AdminCatalog) SavePlan(w http.ResponseWriter, r *http.Request) {
+	var in mysql.PlanAdminRow
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := h.svc.SavePlan(r.Context(), in)
+	if err != nil {
+		// 校验文案要原样给运营看，不能走 failInternal（那会藏成 500）
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, map[string]int{"id": id})
+}
+
+// DeletePlan 删除会员套餐。
+func (h *AdminCatalog) DeletePlan(w http.ResponseWriter, r *http.Request, id int) {
+	if err := h.svc.DeletePlan(r.Context(), id); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已删除", nil)
+}
+
 // ---- 弹幕 ----
 
 // ListDanmaku 返回弹幕审核列表（page/limit 分页，响应带 total）。

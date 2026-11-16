@@ -16,11 +16,15 @@ import (
 type AdminCollect struct {
 	queue *collect.Queue
 	svc   *service.AdminCollectService
+	// fetcher 只在"拉分类"和"测试连通性"两处用。
+	// 单独持有一个 Fetcher（而不是每次 new）是为了复用同一个 http.Client，
+	// 连接池与 SSRF 防护配置都在它身上。
+	fetcher *collect.Fetcher
 }
 
 // NewAdminCollect 构造处理器；queue 为 nil 表示未配置 Redis。
-func NewAdminCollect(q *collect.Queue, svc *service.AdminCollectService) *AdminCollect {
-	return &AdminCollect{queue: q, svc: svc}
+func NewAdminCollect(q *collect.Queue, svc *service.AdminCollectService, f *collect.Fetcher) *AdminCollect {
+	return &AdminCollect{queue: q, svc: svc, fetcher: f}
 }
 
 // Status 返回队列状态。

@@ -97,9 +97,19 @@ func (r *AccountRepo) Profile(ctx context.Context, id int64, now time.Time) (acc
 //
 // 用户名唯一键冲突包成 ErrDuplicateUsername 返回，其余错误原样透传。
 func (r *AccountRepo) Create(ctx context.Context, in CreateAccountInput) (int64, error) {
+	/*
+	 * group_id 取后台勾了「注册后默认归入」的那个组。
+	 *
+	 * COALESCE(..., 0)：没配默认组时退回 0，而不是让注册失败——
+	 * 注册失败比「新用户暂时没有分组」严重得多。
+	 * 子查询带 status='published'：停用的组不该成为新用户的归属。
+	 */
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO account
- (username, password_hash, session_salt, nickname, phone, status, registered_ip, region)
- VALUES (?,?,?,?,?, 'active', ?, ?)`,
+ (username, password_hash, session_salt, nickname, phone, status, registered_ip, region, group_id)
+ VALUES (?,?,?,?,?, 'active', ?, ?,
+   COALESCE((SELECT id FROM account_group
+             WHERE is_default = 1 AND status = 'published'
+             ORDER BY sort, id LIMIT 1), 0))`,
 		in.Username, in.PasswordHash, in.SessionSalt, in.Nickname, in.Phone, in.IP, in.Region)
 	if err != nil {
 		if isDuplicateKey(err) {

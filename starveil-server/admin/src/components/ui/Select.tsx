@@ -207,7 +207,19 @@ export function Select({ value, options, onChange, ariaLabel, id, className, pla
               id={optionId(i)}
               aria-selected={o.value === value}
               onMouseEnter={() => setActive(i)}
-              onClick={() => commit(i)}
+              /*
+               * 用 mousedown 提交，不用 click。
+               *
+               * click 在 mousedown→mouseup→click 链路末端派发，中间任何一层重渲染
+               * 都可能让 li 被卸载、事件派发到上层——实测症状就是「选中了但下拉不收起」
+               * （触发器的 onClick toggle 把 open 又翻回 true）。
+               * mousedown 在焦点转移之前、事件目标确定之后派发，最稳；
+               * preventDefault 同时保住 listbox 的焦点上下文，键盘操作不受影响。
+               */
+              onMouseDown={(e) => {
+                e.preventDefault();
+                commit(i);
+              }}
               className={`flex cursor-pointer items-center rounded-tiny px-2 py-1.5 text-left text-mini transition-colors ${
                 i === active ? 'bg-tile text-fg' : 'text-fg2'
               } ${o.value === value ? 'font-semibold' : ''}`}

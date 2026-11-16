@@ -14,12 +14,20 @@ type Job struct {
 	ID string `json:"id"`
 	// JobID 是 collect_job 的行 id：第一次 attempt 建行后写回这里，
 	// 重试时随队列元素一起回来，保证整次采集只在历史里占一行。
-	JobID      int64     `json:"job_id,omitempty"`
-	SourceID   int       `json:"source_id"`
-	SourceURL  string    `json:"source_url"`
-	Pages      int       `json:"pages"`
-	Attempts   int       `json:"attempts"`
-	EnqueuedAt time.Time `json:"enqueued_at"`
+	JobID     int64  `json:"job_id,omitempty"`
+	SourceID  int    `json:"source_id"`
+	SourceURL string `json:"source_url"`
+	// APIType 对齐苹果CMS collect_type：0 自动 / 1 XML / 2 JSON。
+	// 入队时就把源站类型定下来，重试时不会因为后台改了配置而换协议。
+	APIType int `json:"api_type"`
+	// Param 是采集源上的附加参数（&ct=1 之类），原样拼在请求末尾。
+	Param string `json:"param,omitempty"`
+	// RecentHours 只采最近 N 小时内更新的条目（苹果CMS 的 h 参数）。
+	// 0 表示不限制，做全量采集。
+	RecentHours int       `json:"recent_hours,omitempty"`
+	Pages       int       `json:"pages"`
+	Attempts    int       `json:"attempts"`
+	EnqueuedAt  time.Time `json:"enqueued_at"`
 }
 
 // Encode 序列化为队列元素。

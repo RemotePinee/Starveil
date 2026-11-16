@@ -36,6 +36,28 @@ data class MemberGroupDto(
     @SerialName("group_points_week") val pointsWeek: Int = 0,
     @SerialName("group_points_month") val pointsMonth: Int = 0,
     @SerialName("group_points_year") val pointsYear: Int = 0,
+    /*
+     * 新口径：member_plan 表里的套餐，带真实套餐 id，价格单位「分」。
+     * 非空时以它为准（见 PayMapper.toPlans）；空则回落上面四个 points 字段，
+     * 所以老后端不用改也能正常出价目表。
+     */
+    @SerialName("plans") val plans: List<MemberPlanDto> = emptyList(),
+)
+
+/**
+ * 会员套餐（对应 member_plan 表）。
+ *
+ * `priceYuan` 单位是元，后端存 DECIMAL(10,2)，支持 29.9 这种小数。
+ * `days` 是真实有效天数，可能是 7 这种非标准时长（体验卡），
+ * 展示「x 元/天」要用 days 而不是 period 的默认天数。
+ */
+@Serializable
+data class MemberPlanDto(
+    @SerialName("plan_id") val planId: Int = 0,
+    @SerialName("title") val title: String = "",
+    @SerialName("period") val period: String = "",
+    @SerialName("days") val days: Int = 0,
+    @SerialName("price_yuan") val priceYuan: Double = 0.0,
 )
 
 /**

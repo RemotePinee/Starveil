@@ -7,7 +7,6 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
@@ -42,7 +41,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const syncedFor = useRef('');
 
   // 组信息只认该 slot 的第一个 block（老插件也是这个规则）
@@ -172,7 +171,6 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
     order: i + 1,
   }));
 
-  if (loading) return <PageSkeleton variant="split" />;
 
   return (
     <div className="workbench">

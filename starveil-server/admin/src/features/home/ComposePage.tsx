@@ -12,7 +12,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -226,7 +225,6 @@ export function ComposePage() {
   }
 
   /* 首屏：铺三栏骨架，别先渲染一屏空模块再被数据填满 */
-  if (query.isPending) return <PageSkeleton variant="split" />;
 
   return (
     /*

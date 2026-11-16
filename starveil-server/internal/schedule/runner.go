@@ -120,29 +120,96 @@ func (r *Runner) exec(ctx context.Context, task mysql.CronRow) (string, error) {
 }
 
 // runCollect 把采集源入队。
+//
+// task.Params 支持三种写法，覆盖「定时采全部」与「定时采指定几个」两类需求：
+//   - 留空 或 all —— 入队所有 status=published 的源（最常用：每晚全量跑一遍）
+//   - 12    —— 只采 id=12 这个源
+//   - 3,7,9 —— 采这几个源
+//
+// 单个源失败不影响其它源：逐个入队，把失败的数量一起报出来，
+// 而不是整条任务红掉——一条源配错了不该让整轮定时采集停摆。
 func (r *Runner) runCollect(ctx context.Context, task mysql.CronRow) (string, error) {
 	if r.queue == nil {
 		return "跳过：未配置 Redis", nil
 	}
-	sourceID, err := strconv.Atoi(strings.TrimSpace(task.Params))
-	if err != nil || sourceID <= 0 {
-		return "跳过：未配置采集源 id", nil
-	}
-	url, err := r.repo.CollectSourceURL(ctx, sourceID)
+	ids, recentHours, err := r.collectSourceIDs(ctx, task.Params)
 	if err != nil {
 		return "", err
 	}
-	job := collect.Job{
-		ID:         r.now().Format("20060102150405"),
-		SourceID:   sourceID,
-		SourceURL:  url,
-		Pages:      1,
-		EnqueuedAt: r.now(),
+	if len(ids) == 0 {
+		return "跳过：没有可采集的源", nil
 	}
-	if err := r.queue.Enqueue(job); err != nil {
-		return "", err
+
+	now := r.now()
+	queued, failed := 0, 0
+	for _, id := range ids {
+		brief, err := r.repo.CollectSourceBrief(ctx, id)
+		if err != nil {
+			failed++
+			continue
+		}
+		/*
+		 * 把接口类型与附加参数一起带进 Job。
+		 *
+		 * 不带的话 Job.APIType 恒为 0（自动），worker 每次都要先试 JSON 再回退 XML，
+		 * 慢源上白等一轮；附加参数（&ct=1 之类）不带则源站可能直接拒绝。
+		 */
+		job := collect.Job{
+			// 同一秒入队多个源时 ID 必须唯一，否则队列里会互相覆盖
+			ID:          now.Format("20060102150405") + "-" + strconv.Itoa(id),
+			SourceID:    id,
+			SourceURL:   brief.URL,
+			APIType:     brief.APIType,
+			Param:       brief.Param,
+			RecentHours: recentHours,
+			Pages:       1,
+			EnqueuedAt:  now,
+		}
+		if err := r.queue.Enqueue(job); err != nil {
+			failed++
+			continue
+		}
+		queued++
 	}
-	return "已入队采集源 " + strconv.Itoa(sourceID), nil
+	msg := "已入队 " + strconv.Itoa(queued) + " 个采集源"
+	if failed > 0 {
+		msg += "，失败 " + strconv.Itoa(failed) + " 个"
+	}
+	return msg, nil
+}
+
+// collectSourceIDs 解析 task.Params：空/all 取全部已发布源，否则按逗号分隔的 id 列表。
+func (r *Runner) collectSourceIDs(ctx context.Context, params string) (ids []int, recentHours int, err error) {
+	raw := strings.TrimSpace(params)
+	// 解析 "<源列表>:<最近小时数>"，两段都可省：":24" = 全部源最近 24 小时
+	if i := strings.LastIndex(raw, ":"); i >= 0 {
+		if n, e := strconv.Atoi(strings.TrimSpace(raw[i+1:])); e == nil && n > 0 {
+			recentHours = n
+		}
+		raw = strings.TrimSpace(raw[:i])
+	}
+	if raw == "" || strings.EqualFold(raw, "all") {
+		sources, err := r.repo.ListCollectSources(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		out := make([]int, 0, len(sources))
+		for _, s := range sources {
+			if s.Status == "published" {
+				out = append(out, s.ID)
+			}
+		}
+		return out, recentHours, nil
+	}
+	out := make([]int, 0, 4)
+	for _, part := range strings.Split(raw, ",") {
+		id, e := strconv.Atoi(strings.TrimSpace(part))
+		if e != nil || id <= 0 {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out, recentHours, nil
 }
 
 // ExecNow 手动触发一次（后台"立即执行"按钮）。

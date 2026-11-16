@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
@@ -37,7 +36,7 @@ export function PushPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     try {
@@ -95,7 +94,6 @@ export function PushPage() {
 
   useAuthGuard(authed);
 
-  if (loading) return <PageSkeleton variant="table" rows={6} />;
 
   return (
     <div className="workbench with-list">

@@ -1,12 +1,11 @@
 package handlers
 
 import (
-	"net/http"
-	"strconv"
-
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
+	"net/http"
+	"strconv"
 )
 
 // toUserInfoDTO 把账号视图转成客户端 UserInfoDto（字段名保持 snake_case）。
@@ -27,8 +26,19 @@ func toUserInfoDTO(a account.Account, groupName string) dto.UserInfoResp {
 		UserPoints:   int(a.Points),
 		Gold:         "0",
 		IsVIP:        a.IsVIP,
-		Status:       statusCode(a.Status),
-		EndTime:      dto.UnixSeconds(a.ExpiresAt),
+		/*
+		 * user_level 是**等级号**，不是组名。
+		 *
+		 * 客户端这么拼：`"${groupLabel} · Lv.${levelLabel}"`（ProfileSections.kt:89），
+		 * levelLabel 为空时退回「普通」。所以这里必须是数字串——下发组名会渲染成
+		 * 「月卡会员 · Lv.月卡会员」。
+		 *
+		 * 当前没有分级体系，等级号直接取会员组 id：不同组天然是不同等级号，
+		 * 且与 IsVIP 用同一个字段，不会出现「有等级但不算会员」的矛盾。
+		 */
+		UserLevel: memberLevel(a.GroupID),
+		Status:    statusCode(a.Status),
+		EndTime:   dto.UnixSeconds(a.ExpiresAt),
 	}
 	if a.GroupID > 0 {
 		out.Group = &dto.UserGroupResp{GroupID: a.GroupID, GroupName: groupName, GroupStatus: 1}
@@ -76,4 +86,21 @@ func atoi64(raw string) int64 {
 		return 0
 	}
 	return v
+}
+
+/*
+ * memberLevel 把会员组 id 转成客户端要的「等级号」。
+ *
+ * 客户端渲染成 `"${groupLabel} · Lv.${level}"`，两段是分开的：
+ *   groupLabel ← UserGroupResp.GroupName（会员组名，由 group 表提供）
+ *   level      ← UserInfoResp.UserLevel（这里，必须是数字串）
+ *
+ * 所以这里给组 id 的数字串，而不是组名。组 id 为 0（未开通）时给空串，
+ * 客户端会退回显示「普通」。
+ */
+func memberLevel(groupID int) string {
+	if groupID <= 0 {
+		return ""
+	}
+	return strconv.Itoa(groupID)
 }

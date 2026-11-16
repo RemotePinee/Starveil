@@ -133,16 +133,35 @@ type MemberGroupCatalogResp struct {
 
 // MemberGroupResp 是价目表里的一个会员组。
 //
-// 四个 `group_points_*` 是四个时长档的价格（积分），客户端除以 10 当元，
-// 不足 10 分自动不出这一档——所以没配的档位出 0 是安全的，出 null 不行。
+// 两套价格同时下发，客户端按自己支持的字段选：
+//   - group_points_*  旧口径：四个时长档，积分，÷10 当元。老客户端只认这组；
+//   - plans           新口径：member_plan 表，一条一个套餐，价格单位「分」。
+//
+// 新客户端读 plans，空了回落旧字段；老客户端忽略 plans 即可。
+//
+// plans 里带真实套餐 id：下单要用它，不能再拿数组下标当 id——
+// 后台把某一档下架后下标会整体前移，充值的就会是另一个套餐。
 type MemberGroupResp struct {
-	GroupID          int    `json:"group_id"`
-	GroupName        string `json:"group_name"`
-	GroupStatus      int    `json:"group_status"`
-	GroupPointsDay   int    `json:"group_points_day"`
-	GroupPointsWeek  int    `json:"group_points_week"`
-	GroupPointsMonth int    `json:"group_points_month"`
-	GroupPointsYear  int    `json:"group_points_year"`
+	GroupID          int              `json:"group_id"`
+	GroupName        string           `json:"group_name"`
+	GroupStatus      int              `json:"group_status"`
+	GroupPointsDay   int              `json:"group_points_day"`
+	GroupPointsWeek  int              `json:"group_points_week"`
+	GroupPointsMonth int              `json:"group_points_month"`
+	GroupPointsYear  int              `json:"group_points_year"`
+	Plans            []MemberPlanResp `json:"plans"`
+}
+
+// MemberPlanResp 是一个会员套餐。
+//
+// PriceCents 单位是「分」：3000 = 30.00 元。服务端不做 ÷10 这类隐式换算，
+// 显示口径交给客户端。
+type MemberPlanResp struct {
+	PlanID    int     `json:"plan_id"`
+	Title     string  `json:"title"`
+	Period    string  `json:"period"`
+	Days      int     `json:"days"`
+	PriceYuan float64 `json:"price_yuan"`
 }
 
 // GroupUpgradeResp —— POST /icciu_api.php/v1.user/group（会员兑换 / 升级）

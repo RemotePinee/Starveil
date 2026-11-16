@@ -101,7 +101,7 @@ private fun PlanCard(
                 color = starveilExtraColors.brandGold,
             )
             Text(
-                text = plan.priceYuan.toString(),
+                text = plan.priceText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = starveilExtraColors.brandGold,
