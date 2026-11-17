@@ -23,7 +23,7 @@ const (
 	// 没有它，Redis 半开时 HTTP 侧的状态查询会把后台页面一起拖住。
 	cmdTimeout = 5 * time.Second
 	// pollSeconds 是一次 BRPOP 的阻塞时长：够长以免空转，够短以免关停迟钝。
-	pollSeconds = 5
+	pollSeconds = 2
 	// passwordEnv 是 Redis 认证口令的环境变量名。
 	//
 	// 生产 Redis 常带 requirepass，而配置结构体（internal/platform/config）

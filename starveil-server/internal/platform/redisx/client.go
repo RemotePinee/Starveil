@@ -125,7 +125,17 @@ func (c *Client) Do(ctx context.Context, args ...string) (any, error) {
 	}
 	out, err := c.roundTrip(ctx, args...)
 	if err != nil {
-		c.dropLocked()
+		/*
+		 * ErrNil 是正常回复（GET 的键不存在、BRPOP 阻塞超时），连接是好的，
+		 * 不能把它当故障丢连接。
+		 *
+		 * 丢掉它的代价很实在：队列空时每次 BRPOP 都要先重连一次，
+		 * 而重连是最容易撞上网络抖动的一步——采集 worker 于是卡在
+		 * 「取任务失败: read tcp ...: i/o timeout」，一条任务都取不到。
+		 */
+		if !errors.Is(err, ErrNil) {
+			c.dropLocked()
+		}
 		return nil, err
 	}
 	return out, nil
