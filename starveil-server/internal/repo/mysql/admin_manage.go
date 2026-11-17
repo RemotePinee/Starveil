@@ -15,9 +15,11 @@ import (
 
 // AdminVodRow 是后台片库列表的一行。
 type AdminVodRow struct {
-	ID        int     `json:"id"`
-	Name      string  `json:"name"`
-	Category  string  `json:"category"`
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	// Poster 给概览页「最近入库」用：那格是海报墙，没有封面就只剩一行字
+	Poster    string  `json:"poster"`
 	Remarks   string  `json:"remarks"`
 	Year      string  `json:"year"`
 	Area      string  `json:"area"`
@@ -62,7 +64,7 @@ func (r *AdminOpsRepo) AdminListVods(ctx context.Context, f AdminVodFilter) ([]A
 	}
 
 	//nolint:gosec // cond 由本函数按固定片段拼装，用户输入全部走参数
-	listSQL := `SELECT v.id, v.name, COALESCE(c.name,''), v.remarks, v.year, v.area,
+	listSQL := `SELECT v.id, v.name, COALESCE(c.name,''), COALESCE(v.poster,''), v.remarks, v.year, v.area,
  v.score, v.hits, (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id),
  v.status, v.updated_at
 FROM vod v LEFT JOIN category c ON c.id = v.category_id
@@ -88,7 +90,7 @@ func scanAdminVods(rows *sql.Rows, limit int) ([]AdminVodRow, error) {
 	for rows.Next() {
 		var v AdminVodRow
 		var updated interface{ Format(string) string }
-		if err := rows.Scan(&v.ID, &v.Name, &v.Category, &v.Remarks, &v.Year, &v.Area,
+		if err := rows.Scan(&v.ID, &v.Name, &v.Category, &v.Poster, &v.Remarks, &v.Year, &v.Area,
 			&v.Score, &v.Hits, &v.Episodes, &v.Status, &updated); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描片库失败: %w", err)
 		}

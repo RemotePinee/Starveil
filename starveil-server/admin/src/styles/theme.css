@@ -24,6 +24,8 @@
   --color-ink: var(--sf-ink);
   /* 压在图片/视频上的纯白：不能直接用 Tailwind 内置的 white 调色板（令牌闸门会拦） */
   --color-onimage: var(--sf-on-image);
+  /* 图片上的遮罩：见 tokens.css 里为什么固定用黑 */
+  --color-scrim: var(--sf-scrim);
 
   --radius-phone: var(--sf-radius-phone);
   --radius-control: var(--sf-radius-control);

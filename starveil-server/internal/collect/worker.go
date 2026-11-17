@@ -17,11 +17,45 @@ type Worker struct {
 	fetcher *Fetcher
 	repo    *mysql.CollectRepo
 	log     *slog.Logger
+	// pageInterval 是翻页之间的等待，0 表示不等待。
+	pageInterval time.Duration
+	// retire 返回 true 时 worker 处理完手上这一条就退出。
+	// 并发调小时靠它优雅减员，而不是 kill goroutine——后者会打断正在写的库。
+	retire func() bool
+}
+
+// WorkerOption 调整 worker 行为。
+type WorkerOption func(*Worker)
+
+// WithPageInterval 设置翻页间隔；0 表示不等待。
+func WithPageInterval(d time.Duration) WorkerOption {
+	return func(w *Worker) {
+		if d > 0 {
+			w.pageInterval = d
+		}
+	}
+}
+
+// WithRetire 让 worker 在「该减员了」时主动退场。
+//
+// 退场发生在取任务之前，所以手上那条一定已经跑完。
+// 不用 ctx 取消是因为那会把正在写的库一起打断：一次采集可能已经
+// 跑了几百页，砍掉它等于白采，还会留下半套数据。
+func WithRetire(f func() bool) WorkerOption {
+	return func(w *Worker) {
+		if f != nil {
+			w.retire = f
+		}
+	}
 }
 
 // NewWorker 构造 worker。
-func NewWorker(q *Queue, f *Fetcher, repo *mysql.CollectRepo, log *slog.Logger) *Worker {
-	return &Worker{queue: q, fetcher: f, repo: repo, log: log}
+func NewWorker(q *Queue, f *Fetcher, repo *mysql.CollectRepo, log *slog.Logger, opts ...WorkerOption) *Worker {
+	w := &Worker{queue: q, fetcher: f, repo: repo, log: log}
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w
 }
 
 // Run 阻塞消费；ctx 取消后返回。
@@ -30,6 +64,11 @@ func (w *Worker) Run(ctx context.Context) {
 	for {
 		if err := ctx.Err(); err != nil {
 			w.log.Info("collect worker 退出", "reason", err)
+			return
+		}
+		// 减员：手上前一条已经跑完，这里退出不会打断任何写入
+		if w.retire != nil && w.retire() {
+			w.log.Info("collect worker 退场（并发下调）")
 			return
 		}
 		// 暂停时短暂轮询而不是阻塞 BRPOP：恢复后要能立刻继续，不用等满一个超时
@@ -287,6 +326,13 @@ func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err e
 		}
 		if page >= pg.PageCount && pg.PageCount > 0 {
 			break
+		}
+		/*
+		 * 翻页间隔：对外部源站连续打请求会被限流，而运营看到只是"采得慢"。
+		 * 放在 lastPage 判断之后——最后一页之后不必再等。
+		 */
+		if w.pageInterval > 0 && !w.sleep(ctx, w.pageInterval) {
+			return imported, skipped, ctx.Err()
 		}
 	}
 	if skipped > 0 {

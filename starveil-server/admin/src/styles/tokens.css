@@ -176,6 +176,11 @@
    * 被令牌闸门（scripts/check-tokens.mjs）判为硬编码颜色。
    */
   --sf-on-image: #ffffff;
+  /*
+   * 压在图片上的遮罩。海报本身深浅不定，用主题色做遮罩会在浅色主题下
+   * 变成一层白雾、白字反而看不清，所以固定用黑。
+   */
+  --sf-scrim: rgb(0 0 0 / 66%);
 }
 
 :root[data-theme='dark'] {

@@ -30,12 +30,13 @@ type Overview = {
 type TrendPoint = { day: string; vods: number; episodes: number };
 
 /**
- * 最近入库：只读 vods/list 真实返回的字段。
+ * 最近入库：海报墙。
  *
- * 原来这里声明了 `poster`，但 AdminVodRow 根本没这一列，
- * 于是十个格子永远是空占位 + 一行片名——像图挂了。改成片名/分类/时间。
+ * 后端 AdminVodRow 之前没有 poster 列，只能退化成文字格；现在补上了，
+ * 片名压在海报上、不再单独占一行，分类也不显示——概览页要看的是"进了哪些片"，
+ * 分类在片库页有整列可以看。
  */
-type LatestVod = { id: number; name: string; category?: string; updated_at?: string };
+type LatestVod = { id: number; name: string; poster?: string; category?: string; updated_at?: string };
 
 /** 每日已支付订单数，来自 /overview/orders-trend（真实数据，不用假曲线）。 */
 type OrderTrendPoint = { day: string; orders: number; amount: number };
@@ -283,32 +284,32 @@ export function DashboardPage() {
           <Kicker dot="fg3">最近入库</Kicker>
           <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">{latest.length} 条</span>
         </div>
-        {/* 宽屏只保留一排 5 张：第 6 个起隐藏。窄屏（<1100）两排各 5 张全部显示。
-            grid-rows 只定义第一行高度，不隐藏的话多出来的 5 个会自动换到第二行。 */}
-        <div className="mt-3 grid min-h-0 flex-1 auto-rows-auto grid-cols-5 gap-[var(--sf-space-2)] [&>*]:aspect-[2/3] xl:grid-rows-[minmax(0,1fr)] xl:[&>*]:aspect-auto xl:[&>*:nth-child(n+6)]:hidden">
-          {/*
-            固定 10 个槽位（2 排 × 5）：不足 10 条时用占位补齐，
-            这样宽屏一排 5 张、窄屏两排 10 张都不会出现空槽。
-          */}
-          {(latest.length >= 10
-            ? latest.slice(0, 10)
-            : [
-                ...latest,
-                ...Array.from({ length: 10 - latest.length }, (_, i): LatestVod => ({
-                  id: -1 - i,
-                  name: '暂无入库',
-                })),
-              ]
-          ).map((v) => (
+        {/* 一排 5 张，宽窄屏一致：这格本来就是"扫一眼最近进了什么"，不是轮播墙 */}
+        <div className="mt-3 grid min-h-0 flex-1 grid-cols-5 gap-[var(--sf-space-2)] [&>*]:aspect-[2/3]">
+          {latest.slice(0, 5).map((v) => (
             <div
               key={v.id}
-              className="flex min-w-0 flex-col justify-between gap-1 overflow-hidden rounded-poster bg-tile2 px-2 py-1.5"
+              className="relative min-w-0 overflow-hidden rounded-poster bg-tile2"
+              title={`${v.name}${v.updated_at ? ` · ${v.updated_at}` : ''}`}
             >
-              <span className="line-clamp-3 min-w-0 text-xs font-semibold text-fg" title={v.name}>
-                {v.name}
-              </span>
-              <span className="truncate font-mono text-kicker text-fg3">{v.category || '—'}</span>
-              <span className="truncate font-mono text-kicker text-fg3">{v.updated_at ?? ''}</span>
+              {v.poster ? (
+                <img
+                  src={v.poster}
+                  alt=""
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              ) : null}
+              {/*
+                片名压在海报上，不另起一行：海报墙的信息重心是画面，
+                单独一列文字会把 5 张挤成 5 个细条。
+                顶部渐变保证浅色海报上也能读清。
+              */}
+              <div className="absolute inset-x-0 top-0 bg-gradient-to-b from-scrim to-transparent px-1.5 pb-4 pt-1.5">
+                <span className="line-clamp-2 text-mini font-semibold leading-tight text-onimage">
+                  {v.name}
+                </span>
+              </div>
             </div>
           ))}
         </div>

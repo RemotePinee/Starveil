@@ -178,16 +178,21 @@ func (a *app) startQueue(ctx context.Context, cfg config.Config, logger *slog.Lo
 	 * 两个采集任务并行跑。上限 8：再高只会把源站打挂，收益也不线性。
 	 */
 	fetcher := newCollectFetcher(ctx, a.db)
-	concurrency := collectSettingInt(ctx, a.db, "collect_concurrency", 1, 1, 8)
-	for i := 0; i < concurrency; i++ {
-		worker := collect.NewWorker(queue, fetcher, mysql.NewCollectRepo(a.db), logger)
-		a.workers.Add(1)
-		go func() {
-			defer a.workers.Done()
-			worker.Run(ctx)
-		}()
+	/*
+	 * 并发交给 workerPool 管：运营在设置里改完最多 10 秒生效，
+	 * 不用重启服务。下调走优雅减员，不打断已经跑起来的任务。
+	 */
+	pool := &workerPool{
+		queue: queue, fetcher: fetcher, repo: mysql.NewCollectRepo(a.db),
+		db: a.db, log: logger, wg: &a.workers,
 	}
-	logger.Info("采集 worker 已启动", slog.Int("concurrency", concurrency))
+	pool.interval.Store(int64(collectSettingInt(ctx, a.db, "collect_page_interval_ms", 0, 0, maxPageIntervalMs)) * int64(time.Millisecond))
+	concurrency := collectSettingInt(ctx, a.db, "collect_concurrency", 1, 1, maxConcurrency)
+	a.workers.Add(1)
+	go func() {
+		defer a.workers.Done()
+		pool.Run(ctx, concurrency)
+	}()
 }
 
 // serve 起监听并等待退出信号，负责优雅关闭。

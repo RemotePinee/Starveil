@@ -26,7 +26,7 @@ func (r *AdminOpsRepo) AdminOverview(ctx context.Context) (AdminOverviewRow, err
 	const q = `SELECT
  (SELECT COUNT(*) FROM vod WHERE deleted_at IS NULL) AS vod_total,
  (SELECT COUNT(*) FROM vod WHERE deleted_at IS NULL
-   AND updated_at >= CURDATE() AND updated_at < CURDATE() + INTERVAL 1 DAY) AS vod_today,
+   AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY) AS vod_today,
  (SELECT COUNT(*) FROM vod_episode) AS episode_total,
  (SELECT COUNT(*) FROM account WHERE deleted_at IS NULL) AS account_total,
  (SELECT COUNT(*) FROM account WHERE deleted_at IS NULL
