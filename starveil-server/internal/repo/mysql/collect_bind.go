@@ -90,6 +90,28 @@ func (r *CollectRepo) ClearCollectBinds(ctx context.Context, sourceID int) (int6
 	return n, nil
 }
 
+// BoundTypeIDs 返回该源已绑定的源分类 id 集合。
+//
+// 预览页用它给每条打「已绑/未绑」，一条 SQL 换掉逐条查询。
+func (r *CollectRepo) BoundTypeIDs(ctx context.Context, sourceID int) (map[int]bool, error) {
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT source_type_id FROM collect_bind WHERE source_id = ?", sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询采集绑定失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[int]bool, 16)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描采集绑定失败: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // BoundCategory 返回源分类对应的本地分类；未绑定返回 0,false。
 func (r *CollectRepo) BoundCategory(ctx context.Context, sourceID, sourceTypeID int) (int, bool, error) {
 	var id int

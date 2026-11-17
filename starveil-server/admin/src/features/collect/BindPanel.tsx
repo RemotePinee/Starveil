@@ -18,11 +18,23 @@ type RemoteType = { type_id: string; type_name: string };
 type Bind = { source_type_id: number; local_type_id: number };
 type Category = { id: number; name: string; parent_id?: number };
 
-export function BindPanel() {
+/*
+ * 分类绑定面板。
+ *
+ * sourceID 受控：由采集页统一持有，上下两块的采集源始终是同一个。
+ * 之前这里自己存了一份 state，于是在上面切了源、下面还是旧源的绑定，
+ * 每次采集都要重新绑一遍——绑定其实早就存在库里。
+ */
+export function BindPanel({
+  sourceID,
+  onSourceChange,
+}: {
+  sourceID: string;
+  onSourceChange: (id: string) => void;
+}) {
   const [authed, setAuthed] = useState(true);
   const [sources, setSources] = useState<Source[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
-  const [sourceID, setSourceID] = useState('');
   const [remote, setRemote] = useState<RemoteType[]>([]);
   const [binds, setBinds] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState('');
@@ -155,7 +167,7 @@ export function BindPanel() {
             { value: '', label: '选择采集源' },
             ...sources.map((s) => ({ value: String(s.id), label: s.name })),
           ]}
-          onChange={setSourceID}
+          onChange={onSourceChange}
           ariaLabel="采集源"
         />
         <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void loadRemote()}>

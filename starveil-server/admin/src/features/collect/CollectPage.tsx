@@ -256,7 +256,7 @@ export function CollectPage() {
         className="grid w-full min-h-0"
         style={{ flex: '0 0 var(--sf-bind-h, auto)' }}
       >
-        <BindPanel />
+        <BindPanel sourceID={sourceID} onSourceChange={setSourceID} />
       </div>
     </div>
       {previewing && sourceID ? (

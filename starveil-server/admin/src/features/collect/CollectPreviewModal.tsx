@@ -19,9 +19,12 @@ import { PageSkeleton } from '@/components/ui/PageSkeleton';
 export type PreviewRow = {
   vod_id: number;
   name: string;
+  type_id: number;
   type_name: string;
   remarks: string;
   time: string;
+  /** 源分类是否已绑本地分类；false 的条目采集时会被直接跳过。 */
+  bound: boolean;
 };
 
 type PreviewPayload = {
@@ -117,6 +120,7 @@ export function CollectPreviewModal({
                 <tr>
                   <th scope="col">名称</th>
                   <th scope="col" style={{ width: 160 }}>分类</th>
+                  <th scope="col" style={{ width: 90 }}>绑定</th>
                   <th scope="col" style={{ width: 120 }}>备注</th>
                   <th scope="col" style={{ width: 170 }}>更新时间</th>
                 </tr>
@@ -126,6 +130,12 @@ export function CollectPreviewModal({
                   <tr key={row.vod_id}>
                     <td>{row.name}</td>
                     <td>{row.type_name || '—'}</td>
+                    {/* 未绑定的条目采不进来：在这里就说清楚，别让运营以为漏采 */}
+                    <td>
+                      <span className={row.bound ? 'text-xs text-success' : 'text-xs text-tomato'}>
+                        {row.bound ? '已绑' : '未绑'}
+                      </span>
+                    </td>
                     <td>{row.remarks || '—'}</td>
                     <td>{row.time || '—'}</td>
                   </tr>

@@ -174,14 +174,28 @@ func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
 		items, localFiltered = h.searchLocally(r, src, wd, page)
 	}
 
+	/*
+	 * 每条带上「源分类有没有绑本地分类」。
+	 *
+	 * 没绑定的条目采集时会被 worker 拒收（见 collect.Worker.save 的 errUnbound），
+	 * 但运营在预览这一步看不到这个信息，会以为点了采集就能入库。
+	 * 这里一次查出该源已绑定的源分类，逐条打标。
+	 */
+	bound, err := h.svc.BoundTypeIDs(r.Context(), sourceID)
+	if err != nil {
+		failInternal(w, r, "读取分类绑定失败", err)
+		return
+	}
 	list := make([]map[string]any, 0, len(items))
 	for _, it := range items {
 		list = append(list, map[string]any{
 			"vod_id":    it.VodID,
 			"name":      it.VodName,
+			"type_id":   it.TypeID,
 			"type_name": it.TypeName,
 			"remarks":   it.VodRemarks,
 			"time":      it.VodTime,
+			"bound":     bound[it.TypeID],
 		})
 	}
 	transport.OK(w, map[string]any{

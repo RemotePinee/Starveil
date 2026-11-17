@@ -23,6 +23,7 @@ type AdminCollectRepo interface {
 	ListCollectJobs(ctx context.Context, limit int) ([]mysql.CollectJobRow, error)
 
 	ListCollectBinds(ctx context.Context, sourceID int) ([]mysql.CollectBindRow, error)
+	BoundTypeIDs(ctx context.Context, sourceID int) (map[int]bool, error)
 	SaveCollectBind(ctx context.Context, b mysql.CollectBindRow) error
 	DeleteCollectBind(ctx context.Context, sourceID, sourceTypeID int) error
 	ClearCollectBinds(ctx context.Context, sourceID int) (int64, error)
@@ -139,6 +140,18 @@ func (s *AdminCollectService) Jobs(ctx context.Context, limit int) ([]mysql.Coll
 }
 
 // Binds 列出某个采集源的分类绑定（sourceID 为 0 时列全部）。
+// BoundTypeIDs 返回该采集源已绑定本地分类的源分类集合。
+//
+// 预览页用它给每条打「已绑/未绑」：没绑的条目采集时会被 worker 直接跳过，
+// 提前告诉运营比让他采完发现少了一大半更清楚。
+func (s *AdminCollectService) BoundTypeIDs(ctx context.Context, sourceID int) (map[int]bool, error) {
+	out, err := s.repo.BoundTypeIDs(ctx, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("service: 读取分类绑定失败: %w", err)
+	}
+	return out, nil
+}
+
 func (s *AdminCollectService) Binds(ctx context.Context, sourceID int) ([]mysql.CollectBindRow, error) {
 	out, err := s.repo.ListCollectBinds(ctx, sourceID)
 	if err != nil {
