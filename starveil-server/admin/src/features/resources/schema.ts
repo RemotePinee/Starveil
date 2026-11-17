@@ -208,25 +208,29 @@ export const RESOURCES: Record<string, ResourceConfig> = {
        * 0 自动（先试 JSON 再试 XML）/ 1 XML / 2 JSON。
        * 默认自动，运营点一次"测试"就会把真实格式写回来。
        */
+      /*
+       * 选项值是数字：后端 api_type 是 int。
+       * 写成字符串会让 Go 的 json.Decode 直接把整个请求判成「不是合法 JSON」。
+       */
       { key: 'api_type', label: '接口类型', type: 'select', options: [
-        { value: '0', label: '自动检测' },
-        { value: '1', label: 'XML' },
-        { value: '2', label: 'JSON' },
+        { value: 0, label: '自动检测' },
+        { value: 1, label: 'XML' },
+        { value: 2, label: 'JSON' },
       ] },
       { key: 'api_mid', label: '资源类型', type: 'select', options: [
-        { value: '1', label: '视频' },
+        { value: 1, label: '视频' },
       ] },
       { key: 'collect_param', label: '附加参数（原样拼在请求末尾，如 &ct=1）' },
       { key: 'filter_type', label: '数据操作', type: 'select', options: [
-        { value: '1', label: '新增 + 更新' },
-        { value: '2', label: '仅新增' },
-        { value: '3', label: '仅更新' },
+        { value: 1, label: '新增 + 更新' },
+        { value: 2, label: '仅新增' },
+        { value: 3, label: '仅更新' },
       ] },
       { key: 'filter_from', label: '只保留播放器代码（逗号分隔，留空不过滤）' },
       { key: 'sync_pic', label: '同步图片', type: 'select', options: [
-        { value: '1', label: '跟随全局' },
-        { value: '2', label: '开启' },
-        { value: '3', label: '关闭' },
+        { value: 1, label: '跟随全局' },
+        { value: 2, label: '开启' },
+        { value: 3, label: '关闭' },
       ] },
       { key: 'sort', label: '排序', type: 'number' },
       { key: 'status', label: '状态', type: 'select', options: [

@@ -215,8 +215,21 @@ func (f *Fetcher) FetchPageWith(ctx context.Context, base string, apiType, page,
 //
 // 苹果CMS 的分类只随 ac=list 返回：JSON 在 class[]，XML 在 <class>。
 // 这里只取分类，影片列表顺手拿到就丢掉。
+//
+// 强制 JSON 时补一次 XML 回退：有些源站（包括本项目的 shortplay）
+// ac=list 的 JSON 分支把 class 写成空数组，分类只在 XML 里出现。
+// 苹果CMS 默认走 XML 所以能正常拉，而这里配了 api_type=2 就一条分类都拿不到。
+// 回退只在「JSON 成功但 0 个分类」时发生，正常的 JSON 源不受影响。
 func (f *Fetcher) FetchTypes(ctx context.Context, base string, apiType int, extra string) ([]SourceType, error) {
 	_, _, types, err := f.fetchAuto(ctx, base, apiType, "list", 1, 0, extra)
+	if err == nil && len(types) > 0 {
+		return types, nil
+	}
+	if NormalizeAPIType(apiType) == APITypeJSON {
+		if _, _, xmlTypes, xmlErr := f.fetchOnce(ctx, base, "xml", "list", 1, 0, extra); xmlErr == nil && len(xmlTypes) > 0 {
+			return xmlTypes, nil
+		}
+	}
 	return types, err
 }
 

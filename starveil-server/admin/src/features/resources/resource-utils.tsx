@@ -125,11 +125,28 @@ export function isStrongColumn(key: string): boolean {
 }
 
 /** 表单值按字段类型转换成后端要的类型。 */
+/**
+ * toBody 把表单值转成后端要的类型。
+ *
+ * 两个转换：
+ *   - number 字段：input 永远是字符串，不转会被 Go 的 int 字段拒成「请求体不是合法 JSON」；
+ *   - select 字段：选项值可能带类型（api_type 的 0/1/2 是 int），
+ *     控件层统一按字符串渲染，回写时按**选项声明的类型**还原，
+ *     而不是一律转数字——状态类选项（published/draft）必须保持字符串。
+ */
 export function toBody(cfg: ResourceConfig, form: Row): Row {
   const body: Row = { ...form };
   for (const f of cfg.fields) {
     const v = body[f.key];
-    if (f.type === 'number' && v !== undefined && v !== '' && v !== null) body[f.key] = Number(v);
+    if (v === undefined || v === '' || v === null) continue;
+    if (f.type === 'number') {
+      body[f.key] = Number(v);
+      continue;
+    }
+    if (f.type === 'select') {
+      const hit = f.options?.find((o) => String(o.value) === String(v));
+      if (hit) body[f.key] = hit.value;
+    }
   }
   return body;
 }
