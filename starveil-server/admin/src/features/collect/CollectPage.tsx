@@ -150,7 +150,8 @@ export function CollectPage() {
                 {status.last.error ? (
                   <div className="sm:col-span-2">
                     <dt className="text-xs text-fg3">错误</dt>
-                    <dd className="mt-1 rounded-chip bg-tomato px-2 py-1 text-xs text-ink">
+                    {/* break-all：JSON/XML 的报错很长，不折行会被容器截断，只看到前半句 */}
+                    <dd className="mt-1 rounded-chip bg-tomato px-2 py-1 text-xs break-all text-ink">
                       {status.last.error}
                     </dd>
                   </div>

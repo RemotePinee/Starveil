@@ -62,6 +62,9 @@ type enqueueRequest struct {
 	PageFrom int `json:"page_from"`
 	// IDs 只采这几部（源站影片 id）；非空时忽略其它采集条件。
 	IDs []int `json:"ids"`
+	// APIType / Param 由服务端从采集源补齐，不从请求体读。
+	APIType int    `json:"-"`
+	Param   string `json:"-"`
 }
 
 // Enqueue 入队一次采集：{source_id | source_url, pages}。
@@ -83,6 +86,8 @@ func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 		Keyword:     in.Keyword,
 		PageFrom:    in.PageFrom,
 		IDs:         in.IDs,
+		APIType:     in.APIType,
+		Param:       in.Param,
 		EnqueuedAt:  time.Now(),
 	}
 	if err := h.queue.Enqueue(job); err != nil {
@@ -101,14 +106,22 @@ func (h *AdminCollect) enqueueInput(w http.ResponseWriter, r *http.Request) (enq
 	if !decodeJSON(w, r, &in) {
 		return in, false
 	}
-	// 优先用采集源 id（后台页面选源），兼容手填地址
+	/*
+	 * 选了采集源就以它为准：地址、协议、附加参数全部取库里那份。
+	 *
+	 * 之前只取了地址，api_type 与 collect_param 留在入队的 Job 上走默认值——
+	 * 后果是后台把源站配成 XML，worker 仍按 auto 先试 JSON，
+	 * 报「JSON 解析失败: invalid character '<'」这种与配置相反的错误。
+	 */
 	if in.SourceID > 0 {
-		target, err := h.svc.SourceURL(r.Context(), in.SourceID)
-		if err != nil {
+		src, err := h.svc.SourceByID(r.Context(), in.SourceID)
+		if err != nil || src == nil {
 			transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在")
 			return in, false
 		}
-		in.SourceURL = target
+		in.SourceURL = src.APIURL
+		in.APIType = src.APIType
+		in.Param = src.CollectParam
 	}
 	if in.SourceURL == "" {
 		transport.FailMsg(w, apierr.ParamInvalid, "采集源地址不能为空")
