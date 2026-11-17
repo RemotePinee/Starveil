@@ -124,6 +124,7 @@ type CollectJobRow struct {
 	SourceURL  string `json:"source_url"`
 	Pages      int    `json:"pages"`
 	Imported   int    `json:"imported"`
+	Skipped    int    `json:"skipped"`
 	Attempts   int    `json:"attempts"`
 	Status     string `json:"status"`
 	Error      string `json:"error"`
@@ -143,12 +144,12 @@ func (r *AdminOpsRepo) CreateCollectJob(ctx context.Context, sourceID int, sourc
 }
 
 // FinishCollectJob 落任务结果。
-func (r *AdminOpsRepo) FinishCollectJob(ctx context.Context, id int64, imported, attempts int, status, errText string) error {
+func (r *AdminOpsRepo) FinishCollectJob(ctx context.Context, id int64, imported, skipped, attempts int, status, errText string) error {
 	if len(errText) > 500 {
 		errText = errText[:500]
 	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE collect_job SET imported=?, attempts=?,
- status=?, error=?, finished_at=NOW(3) WHERE id=?`, imported, attempts, status, errText, id); err != nil {
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE collect_job SET imported=?, skipped=?, attempts=?,
+ status=?, error=?, finished_at=NOW(3) WHERE id=?`, imported, skipped, attempts, status, errText, id); err != nil {
 		return fmt.Errorf("mysql: 更新采集任务失败: %w", err)
 	}
 	return nil
@@ -159,7 +160,7 @@ func (r *AdminOpsRepo) ListCollectJobs(ctx context.Context, limit int) ([]Collec
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, source_id, source_url, pages, imported, attempts,
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, source_id, source_url, pages, imported, skipped, attempts,
  status, error, COALESCE(DATE_FORMAT(started_at,'%Y-%m-%d %H:%i'),''),
  COALESCE(DATE_FORMAT(finished_at,'%Y-%m-%d %H:%i'),'')
 FROM collect_job ORDER BY id DESC LIMIT ?`, limit)
@@ -172,7 +173,7 @@ FROM collect_job ORDER BY id DESC LIMIT ?`, limit)
 // scanCollectJob 把一行 collect_job 映射成 CollectJobRow。
 func scanCollectJob(rows *sql.Rows) (CollectJobRow, error) {
 	var j CollectJobRow
-	if err := rows.Scan(&j.ID, &j.SourceID, &j.SourceURL, &j.Pages, &j.Imported, &j.Attempts,
+	if err := rows.Scan(&j.ID, &j.SourceID, &j.SourceURL, &j.Pages, &j.Imported, &j.Skipped, &j.Attempts,
 		&j.Status, &j.Error, &j.StartedAt, &j.FinishedAt); err != nil {
 		return CollectJobRow{}, fmt.Errorf("mysql: 扫描采集任务失败: %w", err)
 	}

@@ -309,6 +309,6 @@ func (r *CollectRepo) CreateJob(ctx context.Context, sourceID int, url string, p
 }
 
 // FinishJob 落任务结果。
-func (r *CollectRepo) FinishJob(ctx context.Context, id int64, imported, attempts int, status, errText string) error {
-	return NewAdminOpsRepo(r.db).FinishCollectJob(ctx, id, imported, attempts, status, errText)
+func (r *CollectRepo) FinishJob(ctx context.Context, id int64, imported, skipped, attempts int, status, errText string) error {
+	return NewAdminOpsRepo(r.db).FinishCollectJob(ctx, id, imported, skipped, attempts, status, errText)
 }

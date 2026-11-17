@@ -199,9 +199,9 @@ func (w *Worker) handle(ctx context.Context, raw string) {
 	if !ok {
 		return
 	}
-	imported, ferr := w.run(ctx, job)
+	imported, skipped, ferr := w.run(ctx, job)
 	retry, dead := decideRetry(job.Attempts, ferr)
-	w.record(ctx, job, imported, ferr, dead)
+	w.record(ctx, job, imported, skipped, ferr, dead)
 	if ferr == nil {
 		w.log.Info("collect 完成", "id", job.ID, "job_id", job.JobID,
 			"imported", imported, "attempts", job.Attempts)
@@ -274,8 +274,8 @@ func (w *Worker) openJob(ctx context.Context, job *Job) {
 //
 // FinishJob 落到 job.JobID 指定的那一行：重试期间状态保持 running，
 // attempts 已经累加到这一行上，后台看到的是"这份采集第 2 次在跑"而不是多出一行。
-func (w *Worker) record(ctx context.Context, job Job, imported int, ferr error, dead bool) {
-	w.writeLast(ctx, job, imported, ferr)
+func (w *Worker) record(ctx context.Context, job Job, imported, skipped int, ferr error, dead bool) {
+	w.writeLast(ctx, job, imported, skipped, ferr)
 	if job.JobID <= 0 {
 		return
 	}
@@ -291,7 +291,7 @@ func (w *Worker) record(ctx context.Context, job Job, imported int, ferr error, 
 		// 还有次数：状态留在 running，只有 attempts 往前走
 		errText = ferr.Error()
 	}
-	if err := w.repo.FinishJob(ctx, job.JobID, imported, job.Attempts, status, errText); err != nil {
+	if err := w.repo.FinishJob(ctx, job.JobID, imported, skipped, job.Attempts, status, errText); err != nil {
 		// 关停时 ctx 已取消：写不进去是预期行为，不是缺陷；
 		// 其它错误（连接断、SQL 错）必须留痕，否则历史表静默缺记录。
 		if errors.Is(err, context.Canceled) {
@@ -303,10 +303,10 @@ func (w *Worker) record(ctx context.Context, job Job, imported int, ferr error, 
 }
 
 // writeLast 写后台"最近一次任务"的 JSON 快照。
-func (w *Worker) writeLast(ctx context.Context, job Job, imported int, ferr error) {
+func (w *Worker) writeLast(ctx context.Context, job Job, imported, skipped int, ferr error) {
 	record := map[string]any{
 		"id": job.ID, "source": job.SourceURL, "pages": job.Pages,
-		"imported": imported, "attempts": job.Attempts, "at": time.Now().Format(time.DateTime),
+		"imported": imported, "skipped": skipped, "attempts": job.Attempts, "at": time.Now().Format(time.DateTime),
 	}
 	if ferr != nil {
 		record["error"] = ferr.Error()
@@ -343,19 +343,20 @@ func decideRetry(attempts int, err error) (retry, dead bool) {
 }
 
 // run 抓取并写库，返回成功入库的影片数。
-func (w *Worker) run(ctx context.Context, job Job) (int, error) {
-	imported := 0
-	skipped := 0
+func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err error) {
 	for page := 1; page <= pageCount(job); page++ {
-		items, pg, err := w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, page, job.RecentHours, job.Param)
+		var items []SourceItem
+		var pg SourcePage
+		items, pg, err = w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, page, job.RecentHours, job.Param)
 		if err != nil {
-			return imported, err
+			return imported, skipped, err
 		}
-		added, pageSkipped, err := w.importList(ctx, job.SourceID, items)
+		var added, pageSkipped int
+		added, pageSkipped, err = w.importList(ctx, job.SourceID, items)
 		imported += added
 		skipped += pageSkipped
 		if err != nil {
-			return imported, err
+			return imported, skipped, err
 		}
 		if page >= pg.PageCount && pg.PageCount > 0 {
 			break
@@ -364,7 +365,7 @@ func (w *Worker) run(ctx context.Context, job Job) (int, error) {
 	if skipped > 0 {
 		w.log.Warn("采集跳过未绑定分类的条目", "source_id", job.SourceID, "skipped", skipped)
 	}
-	return imported, nil
+	return imported, skipped, nil
 }
 
 // importList 逐条转换并写库；单条脏数据与未绑定分类只跳过这一条，不整批失败。

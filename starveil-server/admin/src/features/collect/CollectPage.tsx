@@ -12,6 +12,7 @@ type LastJob = {
   source?: string;
   pages?: number;
   imported?: number;
+  skipped?: number;
   attempts?: number;
   at?: string;
   error?: string;
@@ -24,6 +25,8 @@ type JobRow = {
   source_url: string;
   pages: number;
   imported: number;
+  /** 因分类未绑定被跳过的条数；与失败不同，绑完分类重采即可。 */
+  skipped: number;
   attempts: number;
   status: string;
   error: string;
@@ -139,6 +142,7 @@ export function CollectPage() {
                 <Row k="采集源" v={status.last.source ?? '—'} />
                 <Row k="页数" v={String(status.last.pages ?? 0)} />
                 <Row k="入库条数" v={String(status.last.imported ?? 0)} />
+                <Row k="跳过（未绑分类）" v={String(status.last.skipped ?? 0)} />
                 <Row k="尝试次数" v={String(status.last.attempts ?? 0)} />
                 <Row k="时间" v={status.last.at ?? '—'} />
                 {status.last.error ? (
@@ -163,6 +167,7 @@ export function CollectPage() {
                   <tr>
                     <th>来源</th>
                     <th className="num">入库</th>
+                    <th className="num">跳过</th>
                     <th className="num">尝试</th>
                     <th>状态</th>
                     <th>时间</th>
@@ -171,7 +176,7 @@ export function CollectPage() {
                 <tbody>
                   {jobs.length === 0 ? (
                     <tr>
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         <div className="empty">还没有任务</div>
                       </td>
                     </tr>
@@ -180,6 +185,14 @@ export function CollectPage() {
                       <tr key={j.id}>
                         <td>{j.source_url}</td>
                         <td className="num">{j.imported}</td>
+                        {/* 跳过单独一列：只看「入库 33」会以为整批都进去了 */}
+                        <td className="num" title="因分类未绑定被跳过">
+                          {j.skipped > 0 ? (
+                            <span className="text-warn">{j.skipped}</span>
+                          ) : (
+                            j.skipped
+                          )}
+                        </td>
                         <td className="num">{j.attempts}</td>
                         <td>{j.status}</td>
                         <td>{j.started_at}</td>
