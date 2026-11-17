@@ -19,10 +19,15 @@ type LastJob = {
   error?: string;
 };
 
-type Status = { enabled: boolean; queued?: number; dead?: number; last?: LastJob };
+type Status = { enabled: boolean; paused?: boolean; queued?: number; dead?: number; last?: LastJob };
 type Source = { id: number; name: string; api_url: string; status: string };
 
-/** 采集页：队列状态 + 入队 + 最近一次任务结果，全部走真接口。 */
+/**
+ * 采集页：新建采集 + 分类绑定。
+ *
+ * 队列明细、采集历史、最近一次任务都在 /collect/logs；这一页只做操作，
+ * 所以是两栏：左边分类绑定（要宽，一行一个分类），右边新建采集（表单，窄栏够用）。
+ */
 export function CollectPage() {
   const [authed, setAuthed] = useState(true);
   const [status, setStatus] = useState<Status>({ enabled: false });
@@ -101,80 +106,85 @@ export function CollectPage() {
 
   return (
     <>
-    <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
-      {/* 单栏：侧栏随日志一起搬走了，再留着 with-side 会撑出一个空的副栏 */}
-
-      <section className="pane shrink-0">
-        <div className="pane-head">
-          <h3 className="text-sm font-semibold text-fg">新建采集</h3>
-          <span className="flex-1" />
-          <Link to="/collect/logs" className="btn btn-ghost">队列与日志</Link>
+      {/*
+       * 三列：分类绑定 | 分隔条 | 新建采集。
+       * 用 with-side 而不是自己 flex：侧栏宽度由 --sf-side-width 统一控制，
+       * 和后台其它页的侧栏同宽；新建采集是表单，铺满整屏会把输入框拉成一条长带。
+       */}
+      <div className="workbench with-side min-h-0 flex-1">
+        <div className="grid min-h-0">
+          <BindPanel sourceID={sourceID} onSourceChange={setSourceID} />
         </div>
-        <div className="pane-body">
-          <div className="flex flex-col gap-3 p-4">
-            <label className="flex flex-col gap-1.5" htmlFor="collect-source">
-              <span className="text-xs text-fg3">选择采集源</span>
-              <Select
-                value={sourceID}
-                placeholder="手动填写地址"
-                options={[
-                  { value: '', label: '手动填写地址' },
-                  ...sources.map((s) => ({ value: String(s.id), label: `${s.name}（${s.api_url}）` })),
-                ]}
-                onChange={setSourceID}
-                ariaLabel="采集源" id="collect-source"
-              />
-            </label>
-            {/* 地址输入只在「手动填写地址」时出现：选了下拉已经有地址，再显示一遍是重复 */}
-            {sourceID === '' ? (
-            <label className="flex flex-col gap-1.5" htmlFor="collect-source-url">
-              <span className="text-xs text-fg3">采集源地址</span>
-              <input
-                className="ctl" id="collect-source-url"
-                placeholder="https://example.com"
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              />
-              <span className="text-xs text-fg3">填写 macCMS 兼容站点根地址，不带 /api.php</span>
-            </label>
-            ) : null}
-            <p className="text-xs text-fg3">
-              {sourceID === ''
-                ? '手填地址只能直接入队；要预览目录与绑定状态，请先在上面选中已保存的采集源。'
-                : '点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。'}
-            </p>
 
-            {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs text-ink">{error}</p> : null}
-            {notice ? <p className="text-xs text-success">{notice}</p> : null}
+        <SplitHandle target="side" />
+
+        <section className="pane min-h-0">
+          <div className="pane-head">
+            <h3 className="text-sm font-semibold text-fg">新建采集</h3>
+            <span className="flex-1" />
+            <Link to="/collect/logs" className="btn btn-ghost">队列与日志</Link>
           </div>
-        </div>
-        <div className="pane-foot">
-          <span className="flex-1" />
-          <button
-            type="button"
-            className="btn btn-primary"
-            /*
-             * 预览必须选已保存的采集源：预览接口按 source_id 取地址与绑定关系，
-             * 手填地址没有 id，拿不到「哪些分类已绑定」，预览会误导。
-             * 之前这里只检查手填地址——选下拉时它是空的，按钮永远是灰的。
-             */
-            disabled={busy || !status.enabled || sourceID === ''}
-            onClick={() => setPreviewing(true)}
-          >
-            预览并采集
-          </button>
-        </div>
-      </section>
-      {/* 上下分隔：拖动调整「分类绑定」的高度，双击恢复默认 */}
-      <SplitHandle target="bind" orientation="row" />
-      <div
-        /* grid 单格：卡片会被拉伸成整块，拖高度时卡片本身跟着变高，不会出现"卡片动了但高度不变" */
-        className="grid w-full min-h-0"
-        style={{ flex: '0 0 var(--sf-bind-h, auto)' }}
-      >
-        <BindPanel sourceID={sourceID} onSourceChange={setSourceID} />
+
+          <div className="pane-body">
+            <div className="flex flex-col gap-3 p-4">
+              <label className="flex flex-col gap-1.5" htmlFor="collect-source">
+                <span className="text-xs text-fg3">选择采集源</span>
+                <Select
+                  value={sourceID}
+                  placeholder="手动填写地址"
+                  options={[
+                    { value: '', label: '手动填写地址' },
+                    ...sources.map((s) => ({ value: String(s.id), label: s.name })),
+                  ]}
+                  onChange={setSourceID}
+                  ariaLabel="采集源" id="collect-source"
+                />
+              </label>
+
+              {/* 地址输入只在「手动填写地址」时出现：选了下拉已经有地址，再显示一遍是重复 */}
+              {sourceID === '' ? (
+                <label className="flex flex-col gap-1.5" htmlFor="collect-source-url">
+                  <span className="text-xs text-fg3">采集源地址</span>
+                  <input
+                    className="ctl" id="collect-source-url"
+                    placeholder="https://example.com"
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                  />
+                  <span className="text-xs text-fg3">填写 macCMS 兼容站点根地址，不带 /api.php</span>
+                </label>
+              ) : null}
+
+              <p className="text-xs text-fg3">
+                {sourceID === ''
+                  ? '手填地址只能直接入队；要预览目录与绑定状态，请先在上面选中已保存的采集源。'
+                  : '点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。'}
+              </p>
+
+              {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs break-all text-ink">{error}</p> : null}
+              {notice ? <p className="text-xs text-success">{notice}</p> : null}
+            </div>
+          </div>
+
+          <div className="pane-foot">
+            <span className="flex-1" />
+            <button
+              type="button"
+              className="btn btn-primary"
+              /*
+               * 预览必须选已保存的采集源：预览接口按 source_id 取地址与绑定关系，
+               * 手填地址没有 id，拿不到「哪些分类已绑定」，预览会误导。
+               * 之前这里只检查手填地址——选下拉时它是空的，按钮永远是灰的。
+               */
+              disabled={busy || !status.enabled || sourceID === ''}
+              onClick={() => setPreviewing(true)}
+            >
+              预览并采集
+            </button>
+          </div>
+        </section>
       </div>
-    </div>
+
       {previewing && sourceID ? (
         <CollectPreviewModal
           sourceID={Number(sourceID)}
@@ -187,6 +197,3 @@ export function CollectPage() {
     </>
   );
 }
-
-
-
