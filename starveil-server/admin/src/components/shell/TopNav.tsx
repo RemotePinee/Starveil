@@ -64,6 +64,7 @@ const GROUPS: NavGroup[] = [
     label: '系统',
     items: [
       { to: '/collect', label: '采集' },
+      { to: '/collect/logs', label: '采集日志' },
       { to: '/sources', label: '采集源' },
       { to: '/cron', label: '定时任务' },
       { to: '/release', label: '版本' },

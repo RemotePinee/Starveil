@@ -54,6 +54,8 @@ type Queue struct {
 	 * 队列原样留着，恢复后接着采。两者是不同的操作，别合并。
 	 */
 	paused atomic.Bool
+	// current 是正在执行的任务，由 worker 写、后台状态接口读；空闲为 nil。
+	current atomic.Pointer[CurrentJob]
 }
 
 // NewQueue 连接 Redis。addr 为空时应由调用方跳过，这里不兜底。
@@ -128,6 +130,12 @@ func (q *Queue) Pause(paused bool) bool {
 	return paused
 }
 
+// Current 返回正在执行的任务；空闲时为 nil。
+func (q *Queue) Current() *CurrentJob { return q.current.Load() }
+
+// setCurrent 记录 / 清除当前任务，只由 worker 调用。
+func (q *Queue) setCurrent(c *CurrentJob) { q.current.Store(c) }
+
 // Paused 返回当前是否暂停。
 func (q *Queue) Paused() bool { return q.paused.Load() }
 
@@ -198,5 +206,6 @@ func (q *Queue) Status(ctx context.Context) (Status, error) {
 		// 类型断言失败同理，快照内容是后台展示用的，不值当为此报错。
 		last, _ = out.(string)
 	}
-	return Status{Queued: queued, Dead: dead, Last: last, Updated: time.Now()}, nil
+	// Current 由 worker 持有，Queue 不知道谁在跑；handler 合并两边的结果
+	return Status{Queued: queued, Dead: dead, Paused: q.Paused(), Last: last, Updated: time.Now()}, nil
 }

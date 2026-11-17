@@ -45,9 +45,13 @@ func (h *AdminCollect) Status(w http.ResponseWriter, r *http.Request) {
 	if st.Last != "" {
 		_ = json.Unmarshal([]byte(st.Last), &last)
 	}
-	transport.OK(w, map[string]any{
+	payload := map[string]any{
 		"enabled": true, "queued": st.Queued, "dead": st.Dead, "last": last,
-	})
+		"paused": st.Paused,
+	}
+	// 正在采什么：状态标签用它区分「就绪」与「采集中」
+	payload["current"] = h.queue.Current()
+	transport.OK(w, payload)
 }
 
 // enqueueRequest 是入队参数。

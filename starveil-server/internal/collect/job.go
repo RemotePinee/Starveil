@@ -71,8 +71,20 @@ const MaxAttempts = 3
 
 // Status 是任务状态（后台展示用）。
 type Status struct {
-	Queued  int64     `json:"queued"`
-	Dead    int64     `json:"dead"`
-	Last    string    `json:"last"`
-	Updated time.Time `json:"updated"`
+	Queued int64 `json:"queued"`
+	Dead   int64 `json:"dead"`
+	// Paused 表示 worker 已停止取新任务（队列原样保留）。
+	Paused bool `json:"paused"`
+	// Current 是正在执行的任务；空闲时为 nil。
+	Current *CurrentJob `json:"current,omitempty"`
+	Last    string      `json:"last"`
+	Updated time.Time   `json:"updated"`
+}
+
+// CurrentJob 是「正在采什么」的最小信息，给采集页的状态标签用。
+type CurrentJob struct {
+	ID        string    `json:"id"`
+	SourceID  int       `json:"source_id"`
+	Pages     int       `json:"pages"`
+	StartedAt time.Time `json:"started_at"`
 }

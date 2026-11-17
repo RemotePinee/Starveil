@@ -89,6 +89,13 @@ func (w *Worker) handle(ctx context.Context, raw string) {
 	if !ok {
 		return
 	}
+	// 记录「正在采什么」：采集页的状态标签读它。
+	// 放在 Queue 上是因为后台处理器只持有 Queue；defer 保证成功失败都会清，
+	// 否则一次失败的采集会让状态永远停在「采集中」。
+	w.queue.setCurrent(&CurrentJob{
+		ID: job.ID, SourceID: job.SourceID, Pages: job.Pages, StartedAt: time.Now(),
+	})
+	defer w.queue.setCurrent(nil)
 	imported, skipped, ferr := w.run(ctx, job)
 	retry, dead := decideRetry(job.Attempts, ferr)
 	w.record(ctx, job, imported, skipped, ferr, dead)

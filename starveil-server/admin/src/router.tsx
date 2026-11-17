@@ -13,6 +13,7 @@ import { WithdrawPage } from '@/features/withdraw/WithdrawPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { ResourcePage } from '@/features/resources/ResourcePage';
 import { CollectPage } from '@/features/collect/CollectPage';
+import { CollectLogPage } from '@/features/collect/CollectLogPage';
 import { CardsPage } from '@/features/cards/CardsPage';
 import { CronPage } from '@/features/cron/CronPage';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -59,6 +60,7 @@ const releaseRoute = createRoute({ getParentRoute: () => rootRoute, path: '/rele
 const payRoute = createRoute({ getParentRoute: () => rootRoute, path: '/pay', component: PayPage });
 const withdrawRoute = createRoute({ getParentRoute: () => rootRoute, path: '/withdraw', component: WithdrawPage });
 const collectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/collect', component: CollectPage });
+const collectLogRoute = createRoute({ getParentRoute: () => rootRoute, path: '/collect/logs', component: CollectLogPage });
 const cardsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/cards', component: CardsPage });
 const cronRoute = createRoute({ getParentRoute: () => rootRoute, path: '/cron', component: CronPage });
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
@@ -151,6 +153,7 @@ const routeTree = rootRoute.addChildren([
   payRoute,
   withdrawRoute,
   collectRoute,
+  collectLogRoute,
   cardsRoute,
   cronRoute,
   settingsRoute,
