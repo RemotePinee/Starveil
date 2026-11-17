@@ -114,11 +114,14 @@ export function DashboardPage() {
   const stats = query.data?.stats;
   const latest = query.data?.latest ?? [];
   /*
-   * 宽屏一排 5 张、窄屏两排 10 张；后端固定给 10 条，这里按当前断点裁。
-   * 用 JS 判断而不是 CSS 隐藏：右上角的条数要和画面对得上，
-   * CSS 藏掉一半格子但 DOM 还在，数字就没法跟着变。
+   * 一排 5 张，宽窄屏一致。
+   *
+   * 之前窄屏铺两排 10 张：单列网格里 Tile 高度由内容决定，
+   * 十张 2:3 的海报叠起来把这块撑得比整屏还高，滚动时看不到头。
+   * 单列只有 5 张就够"扫一眼最近进了什么"——完整列表在片库页。
+   * 后端仍取 10 条，多出来的是留给以后横滑的。
    */
-  const shown = wide ? latest.slice(0, 5) : latest.slice(0, 10);
+  const shown = latest.slice(0, 5);
   const queue = query.data?.queue ?? { enabled: false, queued: 0, dead: 0 };
   const jobs = query.data?.jobs ?? [];
   const orderTrend = query.data?.orderTrend ?? [];
@@ -302,9 +305,7 @@ export function DashboardPage() {
          * 下面空出一截。改成整格撑满，海报 object-cover 自己裁。
          */}
         <div
-          className={`mt-3 grid min-h-0 flex-1 grid-cols-5 gap-[var(--sf-space-2)] ${
-            wide ? '' : 'grid-rows-2'
-          }`}
+          className="mt-3 grid min-h-0 grid-cols-5 gap-[var(--sf-space-2)] max-md:[&>*]:aspect-[2/3] md:flex-1"
         >
           {shown.map((v) => (
             <div

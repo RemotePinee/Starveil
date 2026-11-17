@@ -75,7 +75,14 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
   const front = wavePath(1.6);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    /*
+     * 单列（<768）时这张卡按内容堆叠，不参与拉伸。
+     *
+     * 两列及以上它能拿到 Tile 的剩余高度，波形 flex-1 撑成一块装饰；
+     * 单列里 Tile 高度由内容决定，flex-1 拿不到空间，波形塌成 0 高，
+     * 下面的「最近任务」直接叠上去——就是之前截图里那处重叠。
+     */
+    <div className="flex flex-col md:min-h-0 md:flex-1">
       <div className="flex shrink-0 items-baseline gap-2">
         <Kicker dot={busy ? 'lime' : undefined}>采集流水线</Kicker>
         <span
@@ -91,7 +98,7 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
        * 数字 + 波形 + 计数：整块占剩余空间，波形是其中唯一可伸缩的部分。
        * 卡片被拉高时波形变高（球面观感），被压低时先压波形、计数行不裁。
        */}
-      <div className="flex min-h-0 flex-1 flex-col border-t border-line/60 pt-2">
+      <div className="flex flex-col border-t border-line/60 pt-2 md:min-h-0 md:flex-1">
         <div className="flex items-baseline gap-2">
           {/* key 随数值变化：重挂载才能重播 anim-rise，数字变一次上浮一次 */}
           <span
@@ -106,9 +113,12 @@ export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: Col
           </span>
         </div>
 
-        {/* 流动波形：两层叠加，底层慢/暗，上层快/亮 */}
+        {/*
+         * 波形在单列里不画：它是纯装饰，塞一条横带只会把「最近任务」
+         * 挤下去，而那块才是运营真正要看的。两列及以上照常显示。
+         */}
         <div
-          className="relative mt-2 min-h-11 flex-1 overflow-hidden"
+          className="relative mt-2 min-h-11 flex-1 overflow-hidden max-md:hidden"
           role="img"
           aria-label={
             busy
