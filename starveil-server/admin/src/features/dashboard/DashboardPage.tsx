@@ -113,6 +113,12 @@ export function DashboardPage() {
 
   const stats = query.data?.stats;
   const latest = query.data?.latest ?? [];
+  /*
+   * 宽屏一排 5 张、窄屏两排 10 张；后端固定给 10 条，这里按当前断点裁。
+   * 用 JS 判断而不是 CSS 隐藏：右上角的条数要和画面对得上，
+   * CSS 藏掉一半格子但 DOM 还在，数字就没法跟着变。
+   */
+  const shown = wide ? latest.slice(0, 5) : latest.slice(0, 10);
   const queue = query.data?.queue ?? { enabled: false, queued: 0, dead: 0 };
   const jobs = query.data?.jobs ?? [];
   const orderTrend = query.data?.orderTrend ?? [];
@@ -282,14 +288,28 @@ export function DashboardPage() {
       <Tile className="col-span-full md:col-span-3 xl:col-span-8">
         <div className="flex items-baseline gap-2">
           <Kicker dot="fg3">最近入库</Kicker>
-          <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">{latest.length} 条</span>
+          {/*
+           * 数字跟着实际渲染的格子走，不是后端返回的条数。
+           * 后端固定取 10 条（宽屏 5 张 + 窄屏两排 10 张共用一份数据），
+           * 直接把 latest.length 印上去，宽屏就会出现「10 条」配 5 张海报。
+           */}
+          <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">{shown.length} 条</span>
         </div>
-        {/* 一排 5 张，宽窄屏一致：这格本来就是"扫一眼最近进了什么"，不是轮播墙 */}
-        <div className="mt-3 grid min-h-0 flex-1 grid-cols-5 gap-[var(--sf-space-2)] [&>*]:aspect-[2/3]">
-          {latest.slice(0, 5).map((v) => (
+        {/*
+         * 宽屏一排 5 张、窄屏两排 10 张。
+         *
+         * 格子不再写 aspect-[2/3]：窗口拉高时固定比例会把海报卡在原高度，
+         * 下面空出一截。改成整格撑满，海报 object-cover 自己裁。
+         */}
+        <div
+          className={`mt-3 grid min-h-0 flex-1 grid-cols-5 gap-[var(--sf-space-2)] ${
+            wide ? '' : 'grid-rows-2'
+          }`}
+        >
+          {shown.map((v) => (
             <div
               key={v.id}
-              className="relative min-w-0 overflow-hidden rounded-poster bg-tile2"
+              className="relative h-full min-w-0 overflow-hidden rounded-poster bg-tile2"
               title={`${v.name}${v.updated_at ? ` · ${v.updated_at}` : ''}`}
             >
               {v.poster ? (
