@@ -128,12 +128,16 @@ func toGbookDTOs(rows []mysql.CommentItem) []dto.GbookResp {
 	return out
 }
 
-// toDanmuDTOs 转弹幕：客户端 `danmaku_time` 是秒（可带小数）。
+// toDanmuDTOs 转弹幕：`danmaku_time` 是秒（可带小数），`pending` 原样透传。
+//
+// 仓库那层把"是不是我自己的待审弹幕"算好了（要账号 id 与行上的 user_id 比对），
+// 这里只搬字段——映射层再算一次口径，就会和仓库的可见性条件各说各话。
 func toDanmuDTOs(rows []mysql.DanmakuItem) []dto.DanmuResp {
 	out := make([]dto.DanmuResp, 0, len(rows))
 	for _, d := range rows {
 		out = append(out, dto.DanmuResp{
-			ID: int(d.ID), Time: float64(d.AtSecond), Color: d.Color, Text: d.Content,
+			ID: int(d.ID), Time: d.Time, Type: d.Type, Color: d.Color, Text: d.Text,
+			UserName: d.UserName, SendTime: d.SendTime, Pending: d.Pending,
 		})
 	}
 	return out

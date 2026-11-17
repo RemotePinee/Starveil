@@ -100,6 +100,15 @@ object ApiPaths {
     const val COMMENT = "v1.comment"
     const val FEEDBACK = "v1.gbook"
 
+    // ---- 弹幕 --------------------------------------------------------------
+    /** 列表：keyset 分页（`after_time` / `after_id`），没有 page 参数。 */
+    const val DANMU = "v1.danmu"
+    /**
+     * 发送：表单必带 `client_msg_id`（幂等键），服务端靠它挡弱网重发与连点。
+     * 未登录回 HTTP 401，频控回 429，两者 body 仍是统一壳。
+     */
+    const val DANMU_ADD = "v1.danmu/add"
+
     // ---- 直投激励视频 -------------------------------------------------------
     /** 领会话：表单 `vod_id` / `episode_number`，回 `{token,seconds,video_url}`。 */
     const val AD_SESSION = "v1.ad/session"

@@ -6,6 +6,7 @@ import com.starveil.core.network.dto.AdSessionDto
 import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.AvatarDto
 import com.starveil.core.network.dto.BuyCardResultDto
+import com.starveil.core.network.dto.DanmuListDataDto
 import com.starveil.core.network.dto.DeviceLoginDto
 import com.starveil.core.network.dto.FavoriteDto
 import com.starveil.core.network.dto.GoldTipDto
@@ -400,10 +401,43 @@ interface StarveilApi : DeviceAuthApi {
     @FormUrlEncoded
     @POST(ApiPaths.AD_COMPLETE)
     suspend fun adComplete(@Field("token") token: String): ApiEnvelopeDto<AdCompleteDto>
+
+    /**
+     * 弹幕列表（`GET v1.danmu`）。keyset 分页：首屏 `after_time=0 & after_id=0`，
+     * 之后回传上一页最后一条的 `(danmaku_time, danmaku_id)`；`limit` 服务端默认 200、上限 500。
+     *
+     * `danmaku_time` 是秒（可带小数），客户端内部用毫秒，换算只在 `DefaultDanmuRepository` 做一次。
+     * 尾部三个参数给默认值：一是与 [listVod] 同一套写法（detekt 只数没有默认值的参数），
+     * 二是把契约默认值写在签名上，仓库层漏传时也是同一个语义。
+     */
+    @GET(ApiPaths.DANMU)
+    suspend fun danmuList(
+        @Query("vod_id") vodId: Int,
+        @Query("sid") sid: Int,
+        @Query("nid") nid: Int,
+        @Query("limit") limit: Int = DEFAULT_PAGE_LIMIT,
+        @Query("after_time") afterTime: Double = 0.0,
+        @Query("after_id") afterId: Int = 0,
+    ): ApiEnvelopeDto<DanmuListDataDto>
+
+    /**
+     * 发送弹幕（`POST v1.danmu/add`）。
+     *
+     * 字段用 [FieldMap]：`vod_id/sid/nid/text/color/at/client_msg_id`，其中 `client_msg_id`
+     * 是幂等键——没有它，弱网重发与连点会真的写出多条。
+     * 成功 `data` 为 null，泛型用 [Unit]，成功判定仍是壳里的 `code == 200`。
+     * 未登录回 HTTP 401（body 仍是壳），频控回 429，两者靠 `AppError.Http` 分开处理。
+     */
+    @FormUrlEncoded
+    @POST(ApiPaths.DANMU_ADD)
+    suspend fun danmuSend(@FieldMap fields: Map<String, String>): ApiEnvelopeDto<Unit>
 }
 
 /** 收藏模块 id，固定 1。 */
 private const val FAVORITE_MODULE_ID = "1"
+
+/** 弹幕列表的每页条数默认值：服务端默认 200，上限 500。 */
+private const val DEFAULT_PAGE_LIMIT = 200
 
 /** `ulog_type` / `type` 的影片取值：query 用数字，表单用字符串。 */
 private const val FAVORITE_TYPE_VOD = 2

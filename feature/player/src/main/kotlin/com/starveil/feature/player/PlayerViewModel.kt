@@ -80,7 +80,7 @@ class PlayerViewModel(
     private val danmuDispatcher = PlayerDanmuDispatcher(
         source = deps.danmuSource,
         scope = scope,
-        // nid 用 episodeIndex 原值：苹果CMS 弹幕表存的也是 0 起索引。
+        // nid 用 episodeIndex 原值：服务端 `v1.danmu` 的 nid 也是 0 起索引。
         // 后台列表里显示「源/集 0/215」的那条，对应客户端第 216 集（episodeIndex=215）。
         // 之前误按"1 起集号"加了 1，结果整体偏移一集，反而取不到。
         videoRef = { DanmuTarget(vod.id, session.sourceIndex, session.episodeIndex) },
@@ -113,6 +113,9 @@ class PlayerViewModel(
 
     /** 整集弹幕，DanmuLayer 按播放位置绘制。 */
     val danmu: StateFlow<List<DanmuItem>> = danmuDispatcher.items
+
+    /** 弹幕在途标记：发送键据此禁用，避免连点发出多条。 */
+    val danmuSending: StateFlow<Boolean> = danmuDispatcher.sending
 
     // ---- PlayerUiHost -------------------------------------------------------
 
@@ -304,9 +307,13 @@ class PlayerViewModel(
     /** 播放器已按 [PlayerUiState.pendingSeekMs] 定位完成，清标记避免重复 seek。 */
     fun onSeekConsumed() = edit { it.copy(pendingSeekMs = 0L) }
 
-    /** 发送弹幕；失败由 [PlayerDanmuDispatcher] 把后端原话透出来。 */
-    fun sendDanmu(text: String, colorHex: String = "") {
-        danmuDispatcher.send(content = text, atTimeMs = currentPositionMs, colorHex = colorHex)
+    /**
+     * 发送弹幕；失败由 [PlayerDanmuDispatcher] 把后端原话透出来。
+     *
+     * [type] 是展示方式（0 滚动 / 1 顶部 / 2 底部），面板三选一直接给到这里。
+     */
+    fun sendDanmu(text: String, colorHex: String = "", type: Int = DanmuItem.TYPE_SCROLL) {
+        danmuDispatcher.send(content = text, atTimeMs = currentPositionMs, colorHex = colorHex, type = type)
     }
 
     // ---- 解析 ---------------------------------------------------------------

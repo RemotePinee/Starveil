@@ -55,7 +55,8 @@ class PlayerActions(
     val onRetry: () -> Unit = {},
     val onUpgrade: () -> Unit = {},
     val onBuy: () -> Unit = {},
-    val onSendDanmu: (String, String) -> Unit = { _, _ -> },
+    /** 发弹幕：文本、颜色、展示方式（0 滚动 / 1 顶部 / 2 底部）。 */
+    val onSendDanmu: (String, String, Int) -> Unit = { _, _, _ -> },
 )
 
 /**
@@ -106,6 +107,8 @@ fun PlayerRoute(
 ) {
     val state = viewModel.state.collectAsStateWithLifecycle().value
     val danmu = viewModel.danmu.collectAsStateWithLifecycle().value
+    // 弹幕在途：发送键据此禁用，避免连点发出多条（回置在 PlayerDanmuDispatcher 里）
+    val danmuSending = viewModel.danmuSending.collectAsStateWithLifecycle().value
     // 播放位置独立于 UiState：每 500ms 变一次的值不能挂在整页状态上。
     // 这里拿到的只是 State 对象本身，什么时候读由下层决定（见 PlayerStage）。
     val position = viewModel.position.collectAsStateWithLifecycle()
@@ -159,6 +162,7 @@ fun PlayerRoute(
             position = position,
             cast = cast,
             danmu = danmu,
+            danmuSending = danmuSending,
             isResumed = isResumed,
             modifier = modifier,
             unlock = unlock,
@@ -199,6 +203,8 @@ fun PlayerScreen(
      * 全屏跟着全屏，不会变成整页"遥控器"。
      */
     cast: CastRepository? = null,
+    /** 弹幕是否在途：为 true 时弹幕面板的发送键禁用，避免连点发出多条。 */
+    danmuSending: Boolean = false,
 ) {
     // 页面级纯 UI 状态（弹层 / 弹幕偏好 / 控制层显隐 / 横滑预览 / 亮度）收进一个持有者：
     // 都是"换一下就要存一次盘没有意义"的东西，不进 ViewModel
@@ -269,7 +275,13 @@ fun PlayerScreen(
             ),
         )
         // 弹层在这里调用：它要读 immersive 决定弹层窗口要不要隐藏系统栏
-        PlayerSheets(state = state, actions = actions, page = page, immersive = immersive)
+        PlayerSheets(
+            state = state,
+            actions = actions,
+            page = page,
+            immersive = immersive,
+            danmuSending = danmuSending,
+        )
         PlayerCastLayer(
             PlayerCastContext(
                 state = state,

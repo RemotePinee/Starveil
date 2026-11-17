@@ -394,6 +394,7 @@ internal fun NavHostController.navigateSingleTop(route: String) {
 internal fun Context.showPlayerEvent(event: PlayerEvent) {
     val message = when (event) {
         is PlayerEvent.DanmuFailed -> event.message
+        PlayerEvent.DanmuNeedLogin -> "登录后才能发弹幕" // 能弹登录层的宿主会先拦掉，这里是兜底
         is PlayerEvent.AutoPlayNext -> "正在播放 ${event.episodeTitle}"
         is PlayerEvent.TrySeeBlocked -> "本集需要解锁"
         // 不把 errorCodeName（ERROR_CODE_IO_BAD_HTTP_STATUS 之类）甩给用户

@@ -15,18 +15,35 @@ data class DanmuItem(
     val lane: Int = 0,
     val atTimeMs: Long = 0L,
     /**
-     * 排轨优先级：0 = 本站用户弹幕（CMS），1 = 解析站官方弹幕。
+     * 排轨优先级：0 = 本站用户弹幕（`v1.danmu`），1 = 解析站官方弹幕。
      *
      * 用户弹幕大多是自己发的、要看得到，所以先占轨道；官方弹幕量大，只填剩余空位，
-     * 不能把 CMS 那批挤掉。
+     * 不能把本站那批挤掉。
      */
     val priority: Int = PRIORITY_USER,
     /** 弹幕颜色（`#RRGGBB` / `RRGGBB`）；null 用默认白。发送时选的颜色必须原样带到这里。 */
     val colorHex: String? = null,
+    /**
+     * 展示方式：0 滚动 / 1 顶部 / 2 底部（服务端 `danmaku_type`）。
+     *
+     * 映射、合并、渲染三处都按这个字段走：顶部/底部是固定停顿的居中弹幕，
+     * 不参与滚动轨道排布（见 [DanmuLayer]）。
+     */
+    val type: Int = TYPE_SCROLL,
+    /**
+     * 自己刚发、还没过审的弹幕：服务端只把它回给作者本人（`pending`）。
+     * 绘制层据此弱化，避免"我发了但别人看不见"被当成已经公开。
+     */
+    val pending: Boolean = false,
 ) {
     companion object {
         const val PRIORITY_USER = 0
         const val PRIORITY_OFFICIAL = 1
+
+        /** 展示方式，对应服务端 `danmaku_type`。 */
+        const val TYPE_SCROLL = 0
+        const val TYPE_TOP = 1
+        const val TYPE_BOTTOM = 2
     }
 }
 
@@ -81,8 +98,8 @@ interface ProgressSink {
  * 接口定义在本模块，:app 用 :core:data 的实现注入；feature 不直连仓库实现
  * （AGENTS.md 第 1 节依赖方向）。
  *
- * 三个坐标与 CMS 弹幕表一致：`vod_id` / `vod_sid`(播放源下标) / `vod_nid`(集下标)。
- * 这样 App 发的弹幕直接进 CMS 的弹幕库，网页播放器和后台「弹幕管理」看到的是同一份数据。
+ * 三个坐标就是 `v1.danmu` 的 `vod_id` / `sid`(播放源下标) / `nid`(集下标)。
+ * 弹幕只存在服务端自己这张表里，App 不再假设后台是哪套 CMS。
  */
 interface DanmuSource {
 
@@ -97,12 +114,18 @@ interface DanmuSource {
      */
     suspend fun fetchOfficial(url: String): AppResult<List<Danmu>> = AppResult.Success(emptyList())
 
-    /** 发送一条弹幕（写入 CMS 弹幕库）。 */
+    /**
+     * 发送一条弹幕（`v1.danmu/add`）：审核通过后对其他人可见，本人立即上屏。
+     *
+     * [type] 是展示方式（0 滚动 / 1 顶部 / 2 底部）。默认值只写在接口上：
+     * Kotlin 不允许 override 重复默认值，实现在 `:app` 的仓库适配器里。
+     */
     suspend fun send(
         target: DanmuTarget,
         content: String,
         atTimeMs: Long,
         colorHex: String,
+        type: Int = DanmuItem.TYPE_SCROLL,
     ): AppResult<Unit>
 }
 
@@ -164,9 +187,20 @@ sealed interface PlayerEvent {
     /** 播放器层面的错误（解码/网络），与线路解析失败区分开。 */
     data class PlaybackFailed(val message: String) : PlayerEvent
 
-    /** 弹幕发送失败；弹幕问题不改变播放状态，只提示一次。 */
-    /** 弹幕发送失败；弹幕问题不改变播放状态，只提示一次。 */
+    /**
+     * 弹幕发送失败；弹幕问题不改变播放状态，只提示一次。
+     *
+     * 未登录（HTTP 401）不走这里，见 [DanmuNeedLogin]。
+     */
     data class DanmuFailed(val message: String) : PlayerEvent
+
+    /**
+     * 发弹幕时发现没登录：宿主弹登录层（`LoginReason.COMMENT`），不要当成服务异常。
+     *
+     * 独立一条事件而不是复用 [DanmuFailed] 的文案，是因为两者后面的动作完全不同：
+     * 一个只提示，一个要把用户带去登录。
+     */
+    data object DanmuNeedLogin : PlayerEvent
 
     /** 播完自动接下一集：UI 提示"正在播下一集"，避免用户只看到一个转圈。 */
     data class AutoPlayNext(val episodeTitle: String) : PlayerEvent

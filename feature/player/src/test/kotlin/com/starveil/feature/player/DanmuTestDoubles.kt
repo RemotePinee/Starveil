@@ -9,7 +9,13 @@ import com.starveil.core.model.DanmuTarget
 data class DanmuLoadCall(val target: DanmuTarget, val atTimeMs: Long)
 
 /** 一次弹幕发送。 */
-data class DanmuSendCall(val target: DanmuTarget, val content: String, val atTimeMs: Long)
+data class DanmuSendCall(
+    val target: DanmuTarget,
+    val content: String,
+    val atTimeMs: Long,
+    /** 展示方式：0 滚动 / 1 顶部 / 2 底部。断言"面板选的那档真的下发了"就靠它。 */
+    val type: Int = 0,
+)
 
 /**
  * 弹幕出口替身：按窗口起点返回预设弹幕，未配置的窗口按"拉空"处理。
@@ -52,8 +58,9 @@ class FakeDanmuSource(private val windows: Map<Long, List<Danmu>> = emptyMap()) 
         content: String,
         atTimeMs: Long,
         colorHex: String,
+        type: Int,
     ): AppResult<Unit> {
-        sends += DanmuSendCall(target = target, content = content, atTimeMs = atTimeMs)
+        sends += DanmuSendCall(target = target, content = content, atTimeMs = atTimeMs, type = type)
         return sendResult
     }
 }

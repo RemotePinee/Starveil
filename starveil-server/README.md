@@ -51,7 +51,7 @@ CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflow
 | 面 | 现状 |
 |---|---|
 | 客户端接口 | 85 个 action（`v1.<domain>/<action>`，前缀 `/icciu_api.php/`），未注册 action 回 `9001` + HTTP 404 |
-| 弹幕接口 | 苹果CMS 兼容路径 `/api.php/danmaku/get_list`、`/api.php/danmaku/send`（成功码 `code==1`） |
+| 弹幕接口 | `v1.danmu`（列表，keyset 分页）与 `v1.danmu/add`（待审 + `client_msg_id` 幂等），统一走 `/icciu_api.php/` 前缀，成功码 `code==200` |
 | 后台接口 | 70 个 action（`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置 |
 | 后台前端 | `admin/`：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
 | 数据库 | MySQL，`migrations/` 里 20+ 个前向迁移（编号连续，校验和防改历史） |

@@ -49,7 +49,7 @@ func main() {
 
 	c.probeSmoke()
 	c.publicSmoke()
-	c.cmsSmoke()
+	c.danmakuSmoke()
 	if pw := env("ADMIN_PASSWORD", ""); pw != "" {
 		c.adminSmoke(env("ADMIN_USERNAME", "admin"), pw)
 	}
@@ -99,37 +99,69 @@ func (c *client) probeSmoke() {
 }
 
 /*
- * cmsSmoke 校验苹果CMS 兼容的弹幕接口：前缀 /api.php/，成功码 code==1（不是 200）。
+ * danmakuSmoke 校验弹幕列表：v1.danmu，走 /icciu_api.php/ 前缀，成功码 code==200。
  *
- * 探针没有真实影片 id，传占位值必然被参数校验拒（code 0）；
- * 原来断言 code==1，导致每次部署都在冒烟处中止、永远打不出「已上线」。
- * 现在只验「路由没掉 + 响应壳没变坏」：code 落在 0/1、msg 非空。
- * 真正的写入链路由手工用例覆盖，冒烟负责发现「接口挂了」。
+ * 探针没有真实影片 id：以前传占位值 vod_id=0，必然被参数校验拒（code 400），
+ * 而断言只接受 0/1，于是"每次部署都在冒烟处中止"和"接口真挂了"分不开。
+ * 现在先取一条真实影片再探：参数合法就一定 200（空列表 total=0 也是合法结果），
+ * 所以 code!=200 只可能是路由掉了或服务端出错。
  */
-func (c *client) cmsSmoke() {
-	status, body := c.rawGET("/api.php/danmaku/get_list?vod_id=0&nid=0&limit=1")
+func (c *client) danmakuSmoke() {
+	status, body := c.do(http.MethodGet, "v1.vod?limit=1", nil, false)
 	if status != http.StatusOK {
-		c.fail("弹幕 /api.php/", fmt.Sprintf("HTTP %d %s", status, body))
+		c.fail("弹幕 v1.danmu", "取影片列表失败: "+truncate(body, 120))
 		return
 	}
-	var resp struct {
-		Code int             `json:"code"`
-		Msg  string          `json:"msg"`
-		Info json.RawMessage `json:"info"`
-	}
-	if err := json.Unmarshal([]byte(body), &resp); err != nil {
-		c.fail("弹幕 /api.php/", "响应不是合法 JSON: "+truncate(body, 120))
+	vodID := firstVodID(body)
+	if vodID <= 0 {
+		c.fail("弹幕 v1.danmu", "影片列表为空，无法定位一集：先采一批影片再跑冒烟")
 		return
 	}
-	if resp.Code != 0 && resp.Code != 1 {
-		c.fail("弹幕 /api.php/", fmt.Sprintf("code=%d 不在 CMS 契约的 0/1 之内", resp.Code))
+	path := fmt.Sprintf("v1.danmu?vod_id=%d&sid=0&nid=0&limit=2", vodID)
+	status, body = c.do(http.MethodGet, path, nil, false)
+	if status != http.StatusOK {
+		c.fail("弹幕 v1.danmu", fmt.Sprintf("HTTP %d %s", status, truncate(body, 160)))
 		return
 	}
-	if resp.Msg == "" {
-		c.fail("弹幕 /api.php/", "响应缺少 msg")
+	var env envelope
+	if err := json.Unmarshal([]byte(body), &env); err != nil {
+		c.fail("弹幕 v1.danmu", "响应不是合法 JSON: "+truncate(body, 120))
 		return
 	}
-	ok("弹幕 /api.php/", "")
+	if env.Code != http.StatusOK {
+		c.fail("弹幕 v1.danmu", fmt.Sprintf("code=%d msg=%s", env.Code, env.Msg))
+		return
+	}
+	var data struct {
+		Total int               `json:"total"`
+		List  []json.RawMessage `json:"list"`
+	}
+	if err := json.Unmarshal(env.Data, &data); err != nil || data.List == nil {
+		c.fail("弹幕 v1.danmu", "data 不是 {total,list}: "+truncate(string(env.Data), 120))
+		return
+	}
+	if data.Total < 0 {
+		c.fail("弹幕 v1.danmu", fmt.Sprintf("total=%d 为负", data.Total))
+		return
+	}
+	ok("弹幕 v1.danmu", fmt.Sprintf("vod_id=%d total=%d", vodID, data.Total))
+}
+
+// firstVodID 从 v1.vod 的响应里取第一条的 vod_id；0 表示没有可用影片。
+func firstVodID(body string) int {
+	var env envelope
+	if err := json.Unmarshal([]byte(body), &env); err != nil {
+		return 0
+	}
+	var data struct {
+		List []struct {
+			VodID int `json:"vod_id"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(env.Data, &data); err != nil || len(data.List) == 0 {
+		return 0
+	}
+	return data.List[0].VodID
 }
 
 // adminSmoke 校验后台登录、总览与关键列表。
@@ -269,7 +301,7 @@ func (c *client) form(path string, values url.Values) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// rawGET 直连不带 /icciu_api.php/ 前缀的路径（探针、/api.php/ 弹幕）。
+// rawGET 直连不带 /icciu_api.php/ 前缀的路径（/livez、/readyz 两个探针）。
 func (c *client) rawGET(path string) (int, string) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.base+path, nil)
 	if err != nil {

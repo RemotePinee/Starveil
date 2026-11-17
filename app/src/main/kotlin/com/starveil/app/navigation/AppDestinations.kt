@@ -257,8 +257,9 @@ private fun NavGraphBuilder.playerDestination(
         val args = entry.arguments
         val memberEnabled = LocalMemberEnabled.current
         val fullscreenController = LocalFullscreenController.current
-        // 独立播放页固定横屏：观看记录直接点进来也是横屏（这里之前没人请求方向，
-        // 于是停在竖屏只露一条画面）。离开页面恢复竖屏。
+        // 未登录发弹幕要弹登录层，由 handlePlayerEvent 统一判（与评论共用 COMMENT 这一档）
+        val loginPrompt = LocalLoginPrompt.current
+        // 独立播放页固定横屏：观看记录点进来也是横屏；离开页面恢复竖屏。
         DisposableEffect(Unit) {
             context.applyPlayerFullscreen(true)
             onDispose { context.applyPlayerFullscreen(false) }
@@ -268,7 +269,7 @@ private fun NavGraphBuilder.playerDestination(
             vodId = args?.getInt(PLAYER_ARG_VOD_ID) ?: 0,
             sourceIndex = args?.getInt(ARG_SOURCE_INDEX) ?: 0,
             episodeIndex = args?.getInt(ARG_EPISODE_INDEX) ?: 0,
-            onEvent = { event -> nav.handlePlayerEvent(event, memberEnabled, context) },
+            onEvent = { event -> nav.handlePlayerEvent(event, memberEnabled, context, loginPrompt) },
             onPurchase = { vodId, episodeNumber, sourceIndex, sid ->
                 nav.navigate(
                     payRoute(

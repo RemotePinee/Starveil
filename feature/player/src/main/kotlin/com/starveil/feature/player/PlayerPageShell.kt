@@ -137,6 +137,7 @@ internal fun PlayerSheets(
     actions: PlayerActions,
     page: PlayerPageState,
     immersive: Boolean,
+    danmuSending: Boolean = false,
 ) {
     PlayerSheetHost(
         kind = page.sheet,
@@ -144,6 +145,7 @@ internal fun PlayerSheets(
         actions = actions,
         onDismiss = { page.sheet = null },
         immersive = immersive,
+        danmuSending = danmuSending,
         danmu = DanmuSettings(style = page.danmuPrefs.style(), events = page.danmuPrefs.events()),
     )
 }

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
-	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
@@ -207,40 +206,45 @@ func (h *ClientContent) addGbook(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, "留言已提交")
 }
 
-// danmaku 弹幕列表；accountID 用来把自己的待审弹幕也列出来。
+// danmaku 弹幕列表：{total, list}。
+//
+// 不要求登录（游客也要能看），但照样带上当前账号：自己的待审弹幕只有本人
+// 看得见，否则发完刷新一次就以为丢了，再发一遍——审核队列里堆满重复稿。
 func (h *ClientContent) danmaku(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	accountID, _ := h.accounts.currentAccountOrZero(r)
-	list, err := h.svc.Danmaku(r.Context(), atoi(q.Get("vod_id")), atoi(q.Get("episode_index")),
-		atoi(q.Get("limit")), accountID)
+	in, err := parseDanmakuList(r.URL.Query())
+	if err != nil {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	in.AccountID, _ = h.accounts.currentAccountOrZero(r)
+	list, total, err := h.svc.Danmaku(r.Context(), in)
 	if err != nil {
 		accountErrOrFail(w, r, "弹幕列表失败", err)
 		return
 	}
-	transport.OK(w, dto.DanmuListResp{List: toDanmuDTOs(list)})
+	transport.OK(w, dto.DanmuListResp{Total: total, List: toDanmuDTOs(list)})
 }
 
-// addDanmaku 写弹幕（待审）。IP 只用于冷却的兜底维度，账号维度优先。
+// addDanmaku 写弹幕（待审）。
+//
+// 参数非法一律 400，不给任何默认值兜底：vod_id / sid / nid 决定这条弹幕贴在哪
+// 一集哪一秒，猜一个值等于把它写到别处，却回一句"发送成功"。
+// IP 只用于发送冷却的兜底维度（账号维度优先），同时落库供后台审核追人。
 func (h *ClientContent) addDanmaku(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.accounts.currentAccount(w, r)
 	if !ok {
 		return
 	}
-	_ = r.ParseForm()
-	in := mysql.DanmakuSend{
-		VodID:     atoi(r.PostFormValue("vod_id")),
-		EpisodeNo: atoi(r.PostFormValue("episode_index")),
-		AccountID: id,
-		Content:   r.PostFormValue("content"),
-		At:        atoi(r.PostFormValue("at")),
-		Color:     r.PostFormValue("color"),
-		IP:        clientIP(r),
+	in, err := parseDanmakuForm(r, id)
+	if err != nil {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
 	}
 	if err := h.svc.AddDanmaku(r.Context(), in); err != nil {
 		contentErrOrFail(w, r, "发弹幕失败", err)
 		return
 	}
-	transport.OKMsg(w, "ok", nil)
+	transport.OKMsg(w, "弹幕已提交，审核通过后可见", nil)
 }
 
 // contentErrOrFail 把"发得太快"翻成 429 + 可读文案，其余错误走通用映射。

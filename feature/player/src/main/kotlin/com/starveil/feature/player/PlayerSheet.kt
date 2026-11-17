@@ -62,6 +62,7 @@ internal enum class PlayerSheetKind { Episodes, Speed, Danmu }
  * 按内容自适应高度。三个弹层共用同一个宿主，视觉只有一套。
  *
  * @param danmu 弹幕层的当前选择。[kind] 不是 [PlayerSheetKind.Danmu] 时可以为 null。
+ * @param danmuSending 弹幕是否在途：发送中禁掉发送键，避免连点。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +72,7 @@ internal fun PlayerSheetHost(
     actions: PlayerActions,
     onDismiss: () -> Unit,
     danmu: DanmuSettings? = null,
+    danmuSending: Boolean = false,
     immersive: Boolean = false,
 ) {
     if (kind == null) return
@@ -90,7 +92,12 @@ internal fun PlayerSheetHost(
             PlayerSheetKind.Episodes -> EpisodeSheet(state = state, actions = actions, onDismiss = onDismiss)
             PlayerSheetKind.Speed -> SpeedList(state = state, actions = actions, onDismiss = onDismiss)
             PlayerSheetKind.Danmu -> danmu?.let {
-                DanmuSheetContent(settings = it, onSend = actions.onSendDanmu)
+                DanmuSheetContent(
+                    settings = it,
+                    sending = danmuSending,
+                    onSend = { text, colorHex -> actions.onSendDanmu(text, colorHex, DanmuItem.TYPE_SCROLL) },
+                    onSendTyped = { text, colorHex, type -> actions.onSendDanmu(text, colorHex, type) },
+                )
             }
         }
         Spacer(Modifier.height(Spacing.md))

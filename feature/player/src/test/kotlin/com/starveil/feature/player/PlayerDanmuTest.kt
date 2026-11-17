@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,7 +36,7 @@ class PlayerDanmuTest {
         assertEquals(listOf(0L), source.loads.map { it.atTimeMs })
         assertEquals(7, source.loads.single().target.vodId)
         assertEquals(0, source.loads.single().target.sid)
-        // nid 用 episodeIndex 原值：苹果CMS 弹幕表存的就是 0 起索引。
+        // nid 用 episodeIndex 原值：弹幕表按 0 起索引存集号。
         // 后台显示的「源/集 0/215」对应客户端第 216 集（episodeIndex=215），
         // 加 1 会整体偏移一集，反而取不到。
         assertEquals(0, source.loads.single().target.nid)
@@ -153,6 +154,26 @@ class PlayerDanmuTest {
         assertEquals("你好", source.sends.single().content)
         assertEquals(12_000L, source.sends.single().atTimeMs)
         assertEquals(listOf("你好"), viewModel.danmu.value.map { it.text })
+        // 自己刚发的这条对服务端也是待审：标记要一路透传到绘制层，那里据此画淡
+        assertTrue(viewModel.danmu.value.single().pending)
+    }
+
+    @Test
+    fun `consecutive taps only send once while the first is in flight`() = runTest {
+        val source = FakeDanmuSource()
+        val viewModel = startedViewModel(source)
+        viewModel.onProgress(12_000L, DURATION_MS, true)
+        advanceUntilIdle()
+
+        // 两次点击都发生在第一次回包之前：第二次必须被在途锁丢掉，否则服务端收到两条
+        viewModel.sendDanmu("第一条")
+        viewModel.sendDanmu("第二条")
+        advanceUntilIdle()
+
+        assertEquals(listOf("第一条"), source.sends.map { it.content })
+        assertEquals(listOf("第一条"), viewModel.danmu.value.map { it.text })
+        // 回包后解锁：下一次点击还能发出去
+        assertFalse(viewModel.danmuSending.value)
     }
 
     @Test
@@ -168,6 +189,26 @@ class PlayerDanmuTest {
             assertTrue(awaitItem() is PlayerEvent.DanmuFailed)
         }
         assertTrue(viewModel.danmu.value.isEmpty())
+    }
+
+    @Test
+    fun `returning to a watched episode paints the cached scene without the network`() = runTest {
+        val source = FakeDanmuSource(mapOf(0L to listOf(fakeDanmu(1, 0L))))
+        val viewModel = startedViewModel(source)
+        viewModel.onProgress(0L, DURATION_MS, true)
+        advanceUntilIdle()
+        assertEquals(listOf("弹幕1"), viewModel.danmu.value.map { it.text })
+
+        // 换集：reset 清掉缓冲与退避，但整集缓存要留着；这一次网络也是挂的
+        viewModel.onPlaybackError("解码失败")
+        source.loadFailure = AppError.Network(null)
+        viewModel.onProgress(0L, DURATION_MS, true)
+
+        // 还没等网络回来，缓存的那一集已经先上屏（stale-while-revalidate）
+        assertEquals(listOf("弹幕1"), viewModel.danmu.value.map { it.text })
+        // 后台那次拉取失败也只能保住缓存内容，不能把人已经看到的画面抹掉
+        advanceUntilIdle()
+        assertEquals(listOf("弹幕1"), viewModel.danmu.value.map { it.text })
     }
 }
 

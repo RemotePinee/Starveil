@@ -340,7 +340,7 @@ class AppContainer(
 
     val commentRepository: CommentRepository = DefaultCommentRepository(api = apiClient.commentApi)
 
-    val danmuRepository: DanmuRepository = DefaultDanmuRepository(api = apiClient.cmsDanmakuApi)
+    val danmuRepository: DanmuRepository = DefaultDanmuRepository(api = apiClient.api)
 
     val topicRepository: TopicRepository = DefaultTopicRepository(
         api = apiClient.api,
@@ -398,16 +398,14 @@ class AppContainer(
             withContext(Dispatchers.IO) { danmuRepository.list(target) }
 
         override suspend fun send(
-            target: DanmuTarget,
-            content: String,
-            atTimeMs: Long,
-            colorHex: String,
+            target: DanmuTarget, content: String, atTimeMs: Long, colorHex: String, type: Int,
         ): AppResult<Unit> = withContext(Dispatchers.IO) {
-            danmuRepository.send(target, content, atTimeMs, colorHex)
+            danmuRepository.send(target, content, atTimeMs, colorHex, type)
         }
 
+        // 失败与"这一集没有官方弹幕"要能区分，所以不再把异常折成空列表
         override suspend fun fetchOfficial(url: String): AppResult<List<Danmu>> =
-            withContext(Dispatchers.IO) { AppResult.Success(apiClient.fetchOfficialDanmu(url)) }
+            withContext(Dispatchers.IO) { apiClient.fetchOfficialDanmu(url) }
     }
 
     /**

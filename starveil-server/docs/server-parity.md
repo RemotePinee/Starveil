@@ -69,7 +69,7 @@
 |---|---|---|
 | `v1.comment`（裸） | Comment::getIndex/postIndex | ⚠️ 实现成 `comment/index|add` |
 | `v1.gbook`（裸） | Gbook::getIndex/postIndex | ⚠️ 实现成 `gbook/index|add` |
-| `v1.danmu`（裸，插件另有 `/api.php`） | Danmu::getIndex/postIndex | ⚠️ 实现成 `danmu/index|add` |
+| `v1.danmu` | Danmu::getIndex/postIndex | ✅ 裸路径 `v1.danmu` 与 `v1.danmu/add` 两种别名 |
 | `v1.Payment/notify` | Payment::get/postNotify | ✅（已按工业级加固） |
 
 ## 三、后台配置项对照（插件 SettingsSchema）
@@ -133,7 +133,7 @@
 | 内容 | 直播（含分组） | LivePage | ✅ 但缺分组管理页 |
 | 内容 | 消息推送 | PushPage | ✅ |
 | 内容 | 卡密 | CardsPage | ❌ 无页面/无接口 |
-| 内容 | 弹幕库 | （macCMS 直连） | ❌ 只有表，无后台 |
+| 内容 | 弹幕库 | （无独立页面） | ❌ 只有表，无后台；客户端走 `v1.danmu` |
 | 内容 | 评论 / 留言审核 | （macCMS 直连） | ❌ 只有表，无后台 |
 | 交易 | 卡密 | CardsPage | ❌ |
 | 交易 | 支付 | PayPage | ❌ 渠道 CRUD |

@@ -10,7 +10,7 @@
 | Go | 见 `starveil-server/go.mod` | 编译 `cmd/api`、`cmd/migrate`、`tools/smoke` |
 | MySQL | 8.0+ | 库 `starveil`，utf8mb4 |
 | Redis | 7+ | 采集队列（可选；不配则采集页显示"未配置"，不影响客户端接口） |
-| Nginx | 1.20+ | 反代 `/icciu_api.php/`、`/api.php/`、`/admin/api/`，托管 `/admin/` 与上传目录 |
+| Nginx | 1.20+ | 反代 `/icciu_api.php/`、`/admin/api/`，托管 `/admin/` 与上传目录 |
 | Node | 22 | 只在构建机上用（打后台前端产物），服务器不需要 |
 
 ## 2. 目录约定（一套，不要再分叉）
@@ -131,7 +131,6 @@ sudo nginx -t && sudo systemctl reload nginx
 | location | 作用 | 漏了会怎样 |
 |---|---|---|
 | `/icciu_api.php/` | 客户端主接口（App 里写死的前缀） | App 所有接口 404 |
-| `/api.php/` | 弹幕接口（苹果CMS 兼容，成功码 `code==1`） | 播放页弹幕全挂，客户端仍在用 |
 | `/admin/api/` | 后台接口 | 后台登录 404 |
 | `/admin/` | 后台前端，alias 到 `admin/dist`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
 | `/assets/` | 后台资源兜底（正常构建走 `/admin/assets/`） | 换构建方式时白屏 |
@@ -173,7 +172,7 @@ BASE=http://127.0.0.1:8080 ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \
   SMOKE_SKIP_WRITE=1 go run ./tools/smoke
 ```
 
-冒烟覆盖：`/livez`、`/readyz`、客户端公共接口、`/api.php/danmaku/`、后台登录与关键列表。
+冒烟覆盖：`/livez`、`/readyz`、客户端公共接口、`v1.danmu`（先取一条真实影片再探一集弹幕）、后台登录与关键列表。
 只读是默认姿势——工具**不会注册账号**；要跑账号链路，用已有的测试账号显式开启：
 
 ```bash

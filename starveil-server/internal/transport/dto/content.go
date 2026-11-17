@@ -1,7 +1,7 @@
 package dto
 
 // 内容域：专题、直播、评论、留言、弹幕。
-// 对齐客户端 TopicDto / TopicDetailDto / LiveDto / LivePageDto / CommentDto / CmsDanmakuDto。
+// 对齐客户端 TopicDto / TopicDetailDto / LiveDto / LivePageDto / CommentDto / DanmuDto。
 
 // TopicResp 是专题列表条目（GET /icciu_api.php/v1.topic/topicList 的 list 元素）。
 //
@@ -97,14 +97,22 @@ type GbookResp struct {
 }
 
 // DanmuListResp —— GET /icciu_api.php/v1.danmu
+//
+// total 是**筛选后**的总数（这一集里当前账号可见的条数），不是本页条数：
+// 客户端拿它显示「共 N 条」，用本页条数顶替时越翻越少。
 type DanmuListResp struct {
-	List []DanmuResp `json:"list"`
+	Total int         `json:"total"`
+	List  []DanmuResp `json:"list"`
 }
 
-// DanmuResp 的字段名与客户端 CmsDanmakuRowDto 一致，两个入口共用一种弹幕条目。
+// DanmuResp 是 v1.danmu 的一条弹幕，字段名与客户端 DanmuDto 逐字对齐。
 //
 // `danmaku_time` 是**秒**且可带小数（客户端内部用毫秒，差 1000）；
 // `danmaku_send_time` 才是秒级时间戳，别混用。
+//
+// `pending` 为 true 表示这条是当前账号自己发的、还没过审：只有作者本人看得到，
+// 客户端据此显示「审核中」。它必须随行下发而不是由客户端猜——猜错的结果是
+// 用户把已过审的弹幕当待审，或者反过来源源不断重发。
 type DanmuResp struct {
 	ID       int     `json:"danmaku_id"`
 	Time     float64 `json:"danmaku_time"`
@@ -113,26 +121,5 @@ type DanmuResp struct {
 	Text     string  `json:"danmaku_text"`
 	UserName string  `json:"user_name"`
 	SendTime int64   `json:"danmaku_send_time"`
-}
-
-// DanmuCmsResp 是苹果CMS 弹幕接口（`/api.php/danmaku/get_list`）的响应。
-//
-// 不在 v1 响应壳里，成功码是 **code == 1**（不是 200）：
-// 客户端 CmsDanmakuListDto 直接按这个形状解析。
-type DanmuCmsResp struct {
-	Code int           `json:"code"`
-	Msg  string        `json:"msg"`
-	Info *DanmuCmsInfo `json:"info"`
-}
-
-// DanmuCmsInfo 是 CMS 弹幕的分页容器（字段名是 rows，不是 list）。
-type DanmuCmsInfo struct {
-	Total int         `json:"total"`
-	Rows  []DanmuResp `json:"rows"`
-}
-
-// DanmuCmsSendResp 是 CMS 发送弹幕的结果。
-type DanmuCmsSendResp struct {
-	Code int    `json:"code"`
-	Msg  string `json:"msg"`
+	Pending  bool    `json:"pending"`
 }

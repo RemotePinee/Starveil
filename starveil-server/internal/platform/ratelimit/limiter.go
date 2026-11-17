@@ -26,8 +26,6 @@ const (
 	ScopeFindPass Scope = "findpass"
 	// ScopeSmsSend 短信发送。
 	ScopeSmsSend Scope = "sms_send"
-	// ScopeDanmaku 弹幕发送。
-	ScopeDanmaku Scope = "danmaku"
 )
 
 // globalSubject 是全局配额共用的固定键。

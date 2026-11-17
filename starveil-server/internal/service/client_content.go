@@ -26,7 +26,7 @@ type ClientContentRepo interface {
 	AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error)
 	ListGbook(ctx context.Context, limit int) ([]mysql.CommentItem, error)
 	AddGbook(ctx context.Context, accountID int64, content string) (int64, error)
-	ListDanmaku(ctx context.Context, vodID, episodeNo, limit int, accountID int64) ([]mysql.DanmakuItem, error)
+	ListDanmaku(ctx context.Context, in mysql.DanmakuSend) ([]mysql.DanmakuItem, int, error)
 	AddDanmaku(ctx context.Context, in mysql.DanmakuSend) error
 
 	TrySee(ctx context.Context, vodID int) (int, bool, error)
@@ -224,25 +224,42 @@ func (s *ClientContentService) AddGbook(ctx context.Context, accountID int64, co
 	return s.repo.AddGbook(ctx, accountID, text)
 }
 
-// Danmaku 弹幕列表。
+// 弹幕的条数与长度口径：正文 200 字、缺省 200 条、上限 500 条。
+// 与 handler 里的夹取同值——那边按契约拒收非法参数（400），这边兜住内部调用方，
+// 写死两次比让两边各自漂移要好。
+const (
+	danmakuMaxText      = 200
+	danmakuDefaultLimit = 200
+	danmakuMaxLimit     = 500
+)
+
+// Danmaku 弹幕列表：vod_id + sid + nid 定位一集，keyset 游标翻页。
 //
 // accountID 语义同 Comments：自己的待审弹幕也要出现，过审后才轮到别人看见。
+// sid / nid 的合法性在 transport 层已按契约校验（400），这里只拦内部调用方的
+// 明显错值。
 func (s *ClientContentService) Danmaku(
-	ctx context.Context, vodID, episodeNo, limit int, accountID int64,
-) ([]mysql.DanmakuItem, error) {
-	if vodID <= 0 {
-		return nil, ErrWeakInput
+	ctx context.Context, in mysql.DanmakuSend,
+) ([]mysql.DanmakuItem, int, error) {
+	if in.VodID <= 0 || in.SID < 0 || in.NID < 0 {
+		return nil, 0, ErrWeakInput
 	}
-	if limit <= 0 || limit > 500 {
-		limit = 200
+	if in.Limit <= 0 {
+		in.Limit = danmakuDefaultLimit
 	}
-	return s.repo.ListDanmaku(ctx, vodID, episodeNo, limit, accountID)
+	if in.Limit > danmakuMaxLimit {
+		in.Limit = danmakuMaxLimit
+	}
+	return s.repo.ListDanmaku(ctx, in)
 }
 
 // AddDanmaku 发弹幕（待审）。
+//
+// 长度与颜色在 transport 层已按契约校验，这里只做兜底截断：入口多了之后，
+// 总有一条路径绕过了那层校验，而列宽（VARCHAR(200)）不会替你兜。
 func (s *ClientContentService) AddDanmaku(ctx context.Context, in mysql.DanmakuSend) error {
-	in.Content = trimLen(in.Content, 80)
-	if in.VodID <= 0 || len([]rune(in.Content)) < 1 || in.At < 0 {
+	in.Content = trimLen(in.Content, danmakuMaxText)
+	if in.VodID <= 0 || in.SID < 0 || in.NID < 0 || len([]rune(in.Content)) < 1 || in.At < 0 {
 		return ErrWeakInput
 	}
 	if err := s.guard.Cool(ctx, scopeCooldownDanmaku, in.AccountID, in.IP); err != nil {

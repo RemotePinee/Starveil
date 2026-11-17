@@ -27,8 +27,6 @@ type Deps struct {
 	Ready Readiness
 	// Admin 是后台路由；nil 表示未配置后台口令，整块不挂载。
 	Admin http.Handler
-	// Cms 是苹果CMS 弹幕兼容接口；nil 表示不挂。
-	Cms http.Handler
 	// Owner 解析客户端登录态，供 /upload/withdraw/ 归属校验使用。
 	Owner OwnerFunc
 }
@@ -74,11 +72,6 @@ func NewRouter(deps Deps) *http.ServeMux {
 	if deps.Dispatcher != nil {
 		// 前缀必须与客户端写死的入口一致，见 APIPrefix。
 		mux.Handle(APIPrefix, deps.Dispatcher)
-
-		// 苹果CMS 内置弹幕接口：客户端走 /api.php/danmaku/*，成功码是 code==1
-		if deps.Cms != nil {
-			mux.Handle("/api.php/", deps.Cms)
-		}
 
 		// 用户上传（头像、提现收款码）：自定义 handler 而不是 FileServer，
 		// 因为后者会把目录列成 HTML 索引，全站头像与收款码一览无余。

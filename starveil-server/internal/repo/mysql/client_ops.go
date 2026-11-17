@@ -168,75 +168,174 @@ func (r *AdminOpsRepo) AddGbook(ctx context.Context, accountID int64, content st
 	return res.LastInsertId()
 }
 
-// DanmakuItem 是弹幕。
+// danmakuDefaultLimit 是列表缺省条数。调用方（v1.danmu）已按契约夹过 1..500，
+// 这里的兜底只防 LIMIT 0——那会返回空列表，看起来像"这一集没有弹幕"。
+const danmakuDefaultLimit = 200
+
+// DanmakuItem 是 v1.danmu 列表的一行。列名沿用历史（早期对齐过 mac_danmaku），
+// 但这张表已经不再与 macCMS 同步，改名要动迁移，不值当。
+//
+// Pending 只对"当前账号自己的待审弹幕"为 true：客户端据此把它画成「审核中」，
+// 而不是让用户以为弹幕丢了。它不是 danmaku_status 的镜像——过审之后 status
+// 变成 1，这一行就该从「审核中」消失，而不是永远停在待审。
 type DanmakuItem struct {
-	ID       int64  `json:"id"`
-	Content  string `json:"content"`
-	AtSecond int    `json:"at"`
-	Color    string `json:"color"`
+	ID       int64
+	Time     float64
+	Type     int
+	Color    string
+	Text     string
+	UserName string
+	SendTime int64
+	Pending  bool
 }
 
-// ListDanmaku 取某集弹幕（列名对齐 mac_danmaku）。
+// DanmakuSend 是 v1.danmu 的入参：列表按 keyset 翻页，发送写一条待审弹幕。
 //
-// accountID 语义同 ListComments：未登录 0 时只看得到已过审的。
-func (r *AdminOpsRepo) ListDanmaku(
-	ctx context.Context, vodID, episodeNo, limit int, accountID int64,
-) ([]DanmakuItem, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT danmaku_id, danmaku_text, danmaku_time, danmaku_color
-FROM danmaku WHERE vod_id = ? AND vod_nid = ? AND `+danmakuVisibleSQL+`
-ORDER BY danmaku_time LIMIT ?`, vodID, episodeNo, accountID, limit)
+// 合成结构体而不是位置参数：定位一集要 vod_id + sid + nid 三个值，把 sid 与 nid
+// 传反不会报错，只会在别的集上冒出一条弹幕。列表与发送共用同一组定位字段，
+// 拆成两个结构只会让"改了一边忘了另一边"更难发现。
+type DanmakuSend struct {
+	// 定位一集：sid 是线路，nid 是集下标（0 表示第一集）。
+	VodID int
+	SID   int
+	NID   int
+
+	// 发送字段。
+	AccountID   int64
+	Content     string
+	At          float64 // 出现时间点（秒，可带小数）
+	Type        int     // 0 滚动 / 1 顶部 / 2 底部（枚举见 danmaku_moderation.go）
+	Color       string
+	ClientMsgID string
+	IP          string
+
+	// 列表字段：keyset 游标（上一页最后一条的 time / id）与条数。
+	Limit     int
+	AfterTime float64
+	AfterID   int64
+}
+
+// danmakuEpisodeWhere 拼列表与计数共用的 WHERE 与参数。
+//
+// 条件顺序照着 idx_danmaku_ep_timeline（vod_id, vod_sid, vod_nid, danmaku_time,
+// danmaku_id）写：前置等值列、后置范围列，索引才能直接给出顺序。少了 vod_sid
+// 就会串集——同一部剧的多条线路共用 vod_nid，只按 vod_id + nid 取会把别的线路
+// 的弹幕画到当前画面上。
+func danmakuEpisodeWhere(in DanmakuSend) (string, []any) {
+	return "WHERE vod_id = ? AND vod_sid = ? AND vod_nid = ? AND " + danmakuVisibleSQL,
+		[]any{in.VodID, in.SID, in.NID, in.AccountID}
+}
+
+// danmakuListSQL 拼列表 SQL 与参数：keyset 分页，不用 OFFSET。
+//
+// 排序键显式写 `danmaku_time, danmaku_id`：只写 time 时，同一时间点上的多行顺序
+// 由优化器决定，上一页的末条会在下一页重复出现（或整条漏掉）；客户端只按 id
+// 去重，重复的那条会在画面上叠两层。
+func danmakuListSQL(in DanmakuSend) (string, []any) {
+	cond, args := danmakuEpisodeWhere(in)
+	query := `SELECT danmaku_id, danmaku_time, danmaku_type, COALESCE(danmaku_color,'#FFFFFF'),
+ danmaku_text, user_name, danmaku_send_time, user_id, danmaku_status
+FROM danmaku ` + cond + `
+ AND (danmaku_time > ? OR (danmaku_time = ? AND danmaku_id > ?))
+ORDER BY danmaku_time, danmaku_id LIMIT ?`
+	return query, append(args, in.AfterTime, in.AfterTime, in.AfterID, in.Limit)
+}
+
+// ListDanmaku 取某集弹幕与筛选后的总数。
+//
+// count 与 list 各一条 SQL、共用同一个可见性条件：客户端读 total 显示「共 N 条」，
+// 拿本页条数顶替时翻页会越翻越少；两条条件不一致则会出现「列表里有我自己待审
+// 那一条、总数说没有」。total 不受 keyset 游标影响，它是这一集的总量。
+func (r *AdminOpsRepo) ListDanmaku(ctx context.Context, in DanmakuSend) ([]DanmakuItem, int, error) {
+	if in.Limit <= 0 {
+		in.Limit = danmakuDefaultLimit
+	}
+	cond, args := danmakuEpisodeWhere(in)
+	var total int
+	if err := r.db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM danmaku "+cond, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("mysql: 统计弹幕失败: %w", err)
+	}
+	query, qArgs := danmakuListSQL(in)
+	rows, err := r.db.db.QueryContext(ctx, query, qArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询弹幕失败: %w", err)
+		return nil, 0, fmt.Errorf("mysql: 查询弹幕失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := make([]DanmakuItem, 0, limit)
+	out := make([]DanmakuItem, 0, in.Limit)
 	for rows.Next() {
-		var d DanmakuItem
-		var at float64
-		if err := rows.Scan(&d.ID, &d.Content, &at, &d.Color); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描弹幕失败: %w", err)
+		var (
+			d      DanmakuItem
+			userID int64
+			status int
+		)
+		if err := rows.Scan(&d.ID, &d.Time, &d.Type, &d.Color, &d.Text, &d.UserName,
+			&d.SendTime, &userID, &status); err != nil {
+			return nil, 0, fmt.Errorf("mysql: 扫描弹幕失败: %w", err)
 		}
-		d.AtSecond = int(at)
+		d.Pending = in.AccountID > 0 && userID == in.AccountID && status != DanmakuStatusPublished
 		out = append(out, d)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
-// DanmakuSend 是客户端发弹幕（v1.danmu/add）的入参。
+// AddDanmaku 写一条待审弹幕。
 //
-// 收成结构体而不是继续加位置参数：字段已经到 7 个，把 at 与 episodeNo 传反
-// 不会报错，只会在别的集上冒出一条弹幕。IP 只用于发送冷却的兜底维度
-// （账号为 0 时按 IP 计），不落库——这张表没有可靠的 IP 列。
-type DanmakuSend struct {
-	VodID     int
-	EpisodeNo int
-	AccountID int64
-	Content   string
-	At        int
-	Color     string
-	IP        string
-}
-
-// AddDanmaku 写弹幕（待审）；颜色缺省用 #FFFFFF（与 macCMS 默认一致）。
+// 用户名字段由子查询回填：这条 App 路径历史上漏写 user_name，弹幕在后台审核列表
+// 里全是「无名氏」，运营没法追人。随后按快照存下来——用户改名之后，历史弹幕
+// 保留当时的名字，审计要的是"发的时候是谁"，不是"现在叫什么"。
 //
-// 状态与 AddDanmakuPending 保持一致：这条路径曾是免审直发——danmaku_status
-// 硬写 1，谁都能让文字立刻出现在弹幕区，审核队列根本看不到。待审后由后台
-// danmaku_status 筛选逐条放行，与 /api.php/danmaku/send 同一条口径。
+// ON DUPLICATE KEY UPDATE 让重复提交变成无操作：唯一键是 0042 加的
+// (user_id, dedupe_key)，dedupe_key 是生成列，client_msg_id 为空或匿名时取 NULL，
+// 所以不发幂等键的老客户端行为不变。更新成自身而不是 INSERT IGNORE：
+// IGNORE 会把其它约束错误一起吞掉。
 func (r *AdminOpsRepo) AddDanmaku(ctx context.Context, in DanmakuSend) error {
-	color := in.Color
-	if len(color) != 7 || color[0] != '#' {
-		color = "#FFFFFF"
+	args := []any{
+		in.VodID, in.SID, in.NID, in.AccountID, in.AccountID,
+		in.At, danmakuTypeOrScroll(in.Type), danmakuColorOrDefault(in.Color),
+		in.Content, in.ClientMsgID, in.IP, time.Now().Unix(), DanmakuStatusPending,
 	}
-	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO danmaku
- (vod_id, vod_sid, vod_nid, user_id, danmaku_time, danmaku_color, danmaku_text,
-  danmaku_send_time, danmaku_status)
- VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?)`,
-		in.VodID, in.EpisodeNo, in.AccountID, in.At, color, in.Content,
-		time.Now().Unix(), DanmakuStatusPending); err != nil {
+	if _, err := r.db.db.ExecContext(ctx, danmakuInsertSQL, args...); err != nil {
 		return fmt.Errorf("mysql: 写弹幕失败: %w", err)
 	}
 	return nil
+}
+
+// danmakuInsertSQL 是写待审弹幕的唯一语句。
+//
+// vod_sid 必须写真实线路：写死 0 时列表按 vod_sid 精确匹配，于是 App 发的弹幕
+// 在 sid 非 0 的剧集上一条都查不到——写入成功、回显为空，看起来像发送失败。
+// danmaku_type 必须进列清单：v1.danmu/add 的 type 决定顶部/底部，漏写就恒取
+// 列默认值 0（滚动），客户端选的"顶部弹幕"会照旧飘过去，而用户说不清哪里不对。
+const danmakuInsertSQL = `INSERT INTO danmaku
+ (vod_id, vod_sid, vod_nid, user_id, user_name, danmaku_time, danmaku_type,
+  danmaku_color, danmaku_text, client_msg_id, danmaku_ip, danmaku_send_time,
+  danmaku_status)
+ VALUES (?,?,?,?, COALESCE((SELECT username FROM account WHERE id = ?), ''),
+         ?,?,?,?,?,?,?,?)
+ ON DUPLICATE KEY UPDATE danmaku_id = danmaku_id`
+
+// danmakuColorOrDefault 兜住非法颜色：写库前的最后一道，返回 #RRGGBB 原值或默认白。
+//
+// 校验（400）在 transport 层做；这里只防"绕过接口的调用方"把客户端颜色字段
+// 原样塞进来——列里出现 "#fff" 这种半截值，播放器画出来是一层白影。
+func danmakuColorOrDefault(color string) string {
+	if len(color) != 7 && len(color) != 9 || len(color) == 0 || color[0] != '#' {
+		return "#FFFFFF"
+	}
+	return color
+}
+
+// danmakuTypeOrScroll 兜住非法类型：只放行 0/1/2，其余落回滚动。
+//
+// 与颜色同一套理由：400 的判定在 transport 层，这里只防绕过接口的内部调用方。
+// 不回错而回落，是因为枚举多一档时客户端要么当滚动画、要么整条不画——后者
+// 看起来就是"弹幕丢了"，而按滚动发出去至少还在画面上。
+func danmakuTypeOrScroll(t int) int {
+	if t < DanmakuTypeScroll || t > DanmakuTypeBottom {
+		return DanmakuTypeScroll
+	}
+	return t
 }
 
 // TrySee 读取试看配置与影片级开关。
@@ -260,96 +359,4 @@ func (r *AdminOpsRepo) TrySee(ctx context.Context, vodID int) (int, bool, error)
 		seconds = minutes * 60
 	}
 	return seconds, seconds > 0, nil
-}
-
-// DanmakuRow 是 CMS 弹幕接口的一行（字段名与 mac_danmaku 一致）。
-type DanmakuRow struct {
-	ID       int     `json:"danmaku_id"`
-	Time     float64 `json:"danmaku_time"`
-	Type     int     `json:"danmaku_type"`
-	Color    string  `json:"danmaku_color"`
-	Text     string  `json:"danmaku_text"`
-	UserName string  `json:"user_name"`
-	SendTime int64   `json:"danmaku_send_time"`
-}
-
-// DanmakuQuery 是 CMS 弹幕列表的筛选条件。
-//
-// 用结构体而不是位置参数：分页把它从 4 个涨到 6 个，再往下长就只能靠背顺序，
-// 把 sid 和 nid 传反也不会报错，只会返回空列表。
-type DanmakuQuery struct {
-	VodID int
-	SID   int
-	NID   int
-	Page  int
-	Limit int
-	// AccountID 是当前登录账号（未登录 0），用来让作者看到自己的待审弹幕。
-	AccountID int64
-}
-
-// ListDanmakuBySource 分页取某集弹幕，返回当页数据与总数（CMS 接口用）。
-//
-// count 与 list 各一条独立 SQL：客户端读 info.total 显示「共 N 条」，
-// 拿本页条数顶替时，翻到第二页数字会莫名其妙变小。
-// 两条 SQL 用同一个可见性条件，否则会出现"列表有自己的待审那条、总数说没有"。
-func (r *AdminOpsRepo) ListDanmakuBySource(ctx context.Context, q DanmakuQuery) ([]DanmakuRow, int, error) {
-	if q.Page <= 0 {
-		q.Page = 1
-	}
-	var total int
-	if err := r.db.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM danmaku
-WHERE vod_id = ? AND vod_sid = ? AND vod_nid = ? AND `+danmakuVisibleSQL,
-		q.VodID, q.SID, q.NID, q.AccountID).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("mysql: 统计弹幕失败: %w", err)
-	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT danmaku_id, danmaku_time, danmaku_type,
- COALESCE(danmaku_color,'#FFFFFF'), danmaku_text, user_name, danmaku_send_time
-FROM danmaku WHERE vod_id = ? AND vod_sid = ? AND vod_nid = ? AND `+danmakuVisibleSQL+`
-ORDER BY danmaku_time LIMIT ? OFFSET ?`,
-		q.VodID, q.SID, q.NID, q.AccountID, q.Limit, (q.Page-1)*q.Limit)
-	if err != nil {
-		return nil, 0, fmt.Errorf("mysql: 查询弹幕失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	out := make([]DanmakuRow, 0, q.Limit)
-	for rows.Next() {
-		var d DanmakuRow
-		if err := rows.Scan(&d.ID, &d.Time, &d.Type, &d.Color, &d.Text, &d.UserName, &d.SendTime); err != nil {
-			return nil, 0, fmt.Errorf("mysql: 扫描弹幕失败: %w", err)
-		}
-		out = append(out, d)
-	}
-	return out, total, rows.Err()
-}
-
-// DanmakuInsert 是 CMS 发送弹幕的参数。
-type DanmakuInsert struct {
-	VodID  int
-	VodSid int
-	VodNid int
-	Time   float64
-	Type   int
-	Color  string
-	Text   string
-}
-
-// AddDanmakuFull 按 CMS 字段写弹幕。
-//
-// 状态同样走待审：这条路径写 user_id=0 的匿名弹幕，若直发就等于给
-// "不登录也能往任意剧集塞字"留了口子。
-func (r *AdminOpsRepo) AddDanmakuFull(ctx context.Context, in DanmakuInsert) error {
-	color := in.Color
-	if len(color) != 7 || color[0] != '#' {
-		color = "#FFFFFF"
-	}
-	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO danmaku
- (vod_id, vod_sid, vod_nid, user_id, danmaku_time, danmaku_type, danmaku_color, danmaku_text,
-  danmaku_send_time, danmaku_status)
- VALUES (?,?,?, 0, ?,?,?,?, ?, ?)`,
-		in.VodID, in.VodSid, in.VodNid, in.Time, in.Type, color, in.Text,
-		time.Now().Unix(), DanmakuStatusPending); err != nil {
-		return fmt.Errorf("mysql: 写弹幕失败: %w", err)
-	}
-	return nil
 }

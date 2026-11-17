@@ -1,16 +1,15 @@
 # 客户端接口清单
 
-客户端要连三个入口，其中两个前缀不同。本文说明：用了哪些接口、分别由谁提供、升级时哪一部分会断。
+客户端只连一个接口前缀（`/icciu_api.php/`），外加一个交给系统浏览器的 H5 支付页。本文说明：用了哪些接口、分别由谁提供、升级时哪一部分会断。
 
-## 0. 三个入口
+## 0. 两个入口
 
 | 入口 | 前缀 | 提供方 | 契约强度 |
 |---|---|---|---|
 | 插件接口 | `/icciu_api.php/` | 本仓库的 `server/starveilapi` | **强**：随本仓库演进，改字段必须两端同 PR |
-| 苹果 CMS 原生 | `/api.php/` | macCMS 本体 | **弱**：客户端唯一的 CMS 原生依赖，见 §2 |
 | H5 支付页 | `/icciu_api.php/v1.user/pay` | 插件 | 中：交给系统浏览器，302 跳网关 |
 
-两个前缀不是同一个 Retrofit 实例（`ApiClient` 里 `retrofit` 与 `cmsRetrofit`），因为成功判定不同：插件接口看 `code == 200`，CMS 原生看 `code == 1`。
+`ApiClient` 只有一个 Retrofit 实例，成功判定也只剩一种：`code == 200`。苹果CMS 原生前缀 `/api.php/` 已删除——弹幕原来是那儿唯一的使用者，现在走 `v1.danmu`（见 §2）。
 
 ## 1. 插件接口（客户端实际调用）
 
@@ -97,6 +96,7 @@
 | `v1.zhibo` | GET | `StarveilApi` | 直播列表 |
 | `v1.comment` | GET/POST | `CommentApi` | 与 macCMS `mac_comment` 共用（mid=1） |
 | `v1.gbook` | POST | `GbookApi` | 留言 / 反馈 |
+| `v1.danmu` | GET/POST | `StarveilApi` | 弹幕列表 / 发送：`vod_id`+`sid`+`nid` 定位一集，keyset 翻页，详见 §2 |
 
 ### 1.7 积分与任务
 
@@ -107,25 +107,20 @@
 | `v1.user/shareInfo` | GET | `PointsApi` | 分享信息 |
 | `v1.user/shareScore` | POST | `PointsApi` | 每日分享奖励 |
 
-## 2. 苹果 CMS 原生接口（唯一的弱契约）
+## 2. 弹幕：v1.danmu（不再有 CMS 兼容壳）
 
-客户端只用两个 CMS 原生接口，都在 `CmsDanmakuApi`：
+弹幕已经并进 v1 家族，服务端删掉了苹果CMS 兼容的 `/api.php/danmaku/*`：整套接口只剩一个前缀、一种成功码（`code == 200`）。
 
 | 路径 | 方法 | 说明 |
 |---|---|---|
-| `/api.php/danmaku/get_list` | GET | 拉弹幕（`vod_id` / `sid` / `nid` / `limit`） |
-| `/api.php/danmaku/send` | POST | 发弹幕（`vod_id` / `sid` / `nid` / `time` / `text` / `type` / `color`） |
+| `v1.danmu` | GET | 拉弹幕：`vod_id`（必填）/ `sid`（默认 0）/ `nid`（必填，0 是第一集）；`limit` 默认 200、上限 500；`after_time` + `after_id` 是 keyset 游标（**不是 offset**） |
+| `v1.danmu/add` | POST | 发弹幕：`vod_id` / `sid` / `nid` / `text`（1..200 字）/ `color`（`#RRGGBB`，缺省 `#FFFFFF`）/ `at`（秒，可带小数）/ `type`（0 滚动 / 1 顶部 / 2 底部，缺省 0）/ `client_msg_id`（幂等键，可选） |
 
-成功码是 `code == 1`，不是插件那套的 `200`。
+列表回 `{total, list}`：`total` 是这一集里**当前账号可见**的条数；每行带 `pending`，为 `true` 表示这条是作者自己发的、还没过审（只有本人看得到，其余人刷不到）。`danmaku_time` 是秒、可带小数，客户端内部用毫秒，换算只在仓库层做一次。
 
-**这是客户端唯一依赖 macCMS 本体的地方，也是唯一可能被 CMS 侧改坏的地方。** 以下情况会让弹幕失效，其它功能不受影响：
+发送一律待审（成功文案是「弹幕已提交，审核通过后可见」）：未登录 `401`、发得太快 `429`、参数非法（`vod_id<=0`、`nid<0`、`text` 空或超 200 字、`color` 非法）`400`。同一个 `client_msg_id` 视为同一条，弱网重放不会入库两遍。
 
-- 站点关闭或重写了 `api.php`
-- 换主题时改了弹幕路由
-- 其它插件占用同名路由
-- macCMS 大版本升级改了响应结构
-
-弹幕数据在 `mac_danmaku` 表，与插件的 `cuican_*` 表无关。
+服务端不再有"依赖 macCMS 本体"的接口，弹幕数据在自有库的 `danmaku` 表。
 
 ## 3. 清单之外没有预留
 

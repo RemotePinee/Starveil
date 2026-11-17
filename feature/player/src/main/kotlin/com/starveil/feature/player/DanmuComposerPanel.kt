@@ -117,17 +117,28 @@ internal class DanmuSettings(
  * 面板画在播放器内部时，详情页的 16:9 小窗里会被压成一条。
  *
  * 字号、行数、区域、不透明度都是本地显示偏好，立刻作用到弹幕层；
- * 颜色只在发送时随弹幕带给后端（CMS 弹幕表里的 `danmaku_color`）。
+ * 颜色与展示方式只在发送时随弹幕带给后端（`v1.danmu/add` 的 `color` / `type`）。
+ *
+ * [sending] 是发送在途标记，由上层（`PlayerViewModel.danmuSending`）回置：
+ * 发送中禁掉发送键，才能挡住连点产生的多条弹幕。
+ *
+ * [onSendTyped] 是带展示方式（滚动/顶部/底部）的发送口子，默认退回 [onSend]：
+ * 面板的三选一先自己记住，调用方接上三参数后才真正下发给服务端。
  */
 @Composable
-internal fun DanmuSheetContent(settings: DanmuSettings, onSend: (String, String) -> Unit) {
+internal fun DanmuSheetContent(
+    settings: DanmuSettings,
+    sending: Boolean,
+    onSend: (String, String) -> Unit,
+    onSendTyped: (String, String, Int) -> Unit = { text, colorHex, _ -> onSend(text, colorHex) },
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = Spacing.lg, end = Spacing.lg, bottom = Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        ComposerInputRow(settings = settings, onSend = onSend)
+        ComposerInputRow(settings = settings, sending = sending, onSend = onSendTyped)
         OptionRow(label = "字体大小") {
             FontSizeChip(
                 label = "默认",
@@ -174,12 +185,79 @@ internal fun DanmuSheetContent(settings: DanmuSettings, onSend: (String, String)
     }
 }
 
+/**
+ * 输入区：展示方式三选一 + 输入行。
+ *
+ * 展示方式与输入文本一样是"这一次发送"的临时选择，不写进显示偏好（[DanmuStyle]）：
+ * 关掉面板再打开回到默认滚动，和清空输入框同一个道理。
+ */
+@Composable
+private fun ComposerInputRow(
+    settings: DanmuSettings,
+    sending: Boolean,
+    onSend: (String, String, Int) -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var type by rememberSaveable { mutableStateOf(DanmuItem.TYPE_SCROLL) }
+    val color = currentColor(settings)
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        TypeRow(selected = type, onSelect = { type = it })
+        InputLine(
+            ComposerRowArgs(
+                text = text,
+                onTextChange = { text = it },
+                color = color,
+                sending = sending,
+                onSend = {
+                    onSend(text.trim(), colorHexOf(color), type)
+                    text = ""
+                },
+            ),
+        )
+    }
+}
+
+/** 展示方式选项：文案短到一个胶囊放得下，值与 `DanmuItem.TYPE_*` 一一对应。 */
+private class DanmuTypeOption(val label: String, val type: Int)
+
+private val DANMU_TYPE_OPTIONS = listOf(
+    DanmuTypeOption(label = "滚动", type = DanmuItem.TYPE_SCROLL),
+    DanmuTypeOption(label = "顶部", type = DanmuItem.TYPE_TOP),
+    DanmuTypeOption(label = "底部", type = DanmuItem.TYPE_BOTTOM),
+)
+
+/** 展示方式三选一：三个短词横排，样式复用档位胶囊（选中态是主色实底）。 */
+@Composable
+private fun TypeRow(selected: Int, onSelect: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        DANMU_TYPE_OPTIONS.forEach { option ->
+            FontSizeChip(
+                label = option.label,
+                selected = selected == option.type,
+                onClick = { onSelect(option.type) },
+            )
+        }
+    }
+}
+
+/**
+ * 输入行的入参包。
+ *
+ * 收成对象不是审美问题：detekt 的 LongParameterList 阈值是 5，函数签名一到 5 个就红，
+ * 而这一行天然要 text / onTextChange / color / sending / onSend 五样。
+ * 都是这一行自己的状态、没有共享语义，所以就地打包，不往上提成面板级参数。
+ */
+private data class ComposerRowArgs(
+    val text: String,
+    val onTextChange: (String) -> Unit,
+    val color: Color,
+    val sending: Boolean,
+    val onSend: () -> Unit,
+)
+
 /** 输入行：当前颜色小圆点 + 输入胶囊 + 发送。 */
 @Composable
-private fun ComposerInputRow(settings: DanmuSettings, onSend: (String, String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val colors = starveilExtraColors.danmuColors
-    val color = colors.getOrElse(settings.style.colorIndex) { colors.first() }
+private fun InputLine(args: ComposerRowArgs) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -189,7 +267,7 @@ private fun ComposerInputRow(settings: DanmuSettings, onSend: (String, String) -
             modifier = Modifier
                 .size(SwatchDot)
                 .clip(AppShape.full)
-                .background(color),
+                .background(args.color),
         )
         Box(
             modifier = Modifier
@@ -200,16 +278,20 @@ private fun ComposerInputRow(settings: DanmuSettings, onSend: (String, String) -
                 .padding(horizontal = Spacing.md),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Field(text = text, onTextChange = { text = it })
+            Field(text = args.text, onTextChange = args.onTextChange)
         }
         SendButton(
-            enabled = text.isNotBlank(),
-            onClick = {
-                onSend(text.trim(), colorHexOf(color))
-                text = ""
-            },
+            enabled = args.text.isNotBlank() && !args.sending,
+            onClick = args.onSend,
         )
     }
+}
+
+/** 当前选中的颜色：偏好里存了旧下标时回落到第一格，面板不能因此崩。 */
+@Composable
+private fun currentColor(settings: DanmuSettings): Color {
+    val colors = starveilExtraColors.danmuColors
+    return colors.getOrElse(settings.style.colorIndex) { colors.first() }
 }
 
 /** 输入框本体：占位文案在没内容时顶上来，光标走主色。 */
@@ -335,6 +417,10 @@ private fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** 色块 → 后端要的 6 位十六进制（不带 `#`）。 */
+/**
+ * 色块 → 服务端要的 `#RRGGBB`。
+ *
+ * 合法性由选择器保证：仓库层因此不再补井号，服务端那只 `COALESCE` 只是最后的兜底。
+ */
 private fun colorHexOf(color: Color): String =
-    String.format(Locale.ROOT, "%06X", color.toArgb() and 0xFFFFFF)
+    "#" + String.format(Locale.ROOT, "%06X", color.toArgb() and 0xFFFFFF)

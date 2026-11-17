@@ -196,7 +196,11 @@ func (g *ContentGuard) Cool(ctx context.Context, scope ratelimit.Scope, accountI
 	}}
 	wait, err := g.lim.Allow(ctx, rules...)
 	if err != nil {
-		// 频控是附加防线：它挂掉时正确行为是继续走业务校验，而不是把发送打死。
+		// 这是**刻意的 fail-open**，不是漏写：频控只是附加防线，它挂掉时正确行为是继续
+		// 走业务校验，而不是把发送打死。理由是同一条：所有写入（评论/留言/弹幕）
+		// 都落 pending 待审，放行最多让审核队列多几条；fail-closed 则会让全站互动区
+		// 在缓存抖动时一起不可用，而且用户看到的是"发不出去"——比多几条待审难排查得多。
+		// 如果以后要收紧，别改这里的方向：让 Allow 自己降级成固定窗口计数即可。
 		// 但必须留日志——静默吞掉等于"没有冷却"却没人知道。
 		applog.From(ctx).Warn("发送冷却检查失败，按放行处理", "err", err.Error())
 		return nil

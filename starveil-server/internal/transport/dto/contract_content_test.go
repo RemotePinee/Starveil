@@ -144,45 +144,41 @@ func contentCases() []contractCase {
 			probe: new(string),
 		},
 		{
-			file: "api.danmaku.get_list",
-			desc: "CMS 弹幕列表：不走 v1 响应壳，成功码 code == 1，分页容器字段是 rows 不是 list",
-			value: dto.DanmuCmsResp{
-				Code: 1,
-				Msg:  "success",
-				Info: &dto.DanmuCmsInfo{
-					Total: 2,
-					Rows: []dto.DanmuResp{
-						{
-							ID:       7001,
-							Time:     12.5,
-							Type:     0,
-							Color:    "#FFFFFF",
-							Text:     "名场面",
-							UserName: "追剧的猫",
-							SendTime: 1763318400,
-						},
-						{
-							ID:       7002,
-							Time:     88.25,
-							Type:     1,
-							Color:    "#FF6600",
-							Text:     "前方高能",
-							UserName: "游客",
-							SendTime: 1763232000,
-						},
+			file: "v1.danmu.list",
+			desc: "弹幕列表：{total,list} 壳；pending 表示「这条是我自己待审的」，" +
+				"客户端据此显示审核中而不是重发",
+			value: dto.DanmuListResp{
+				Total: 1234,
+				List: []dto.DanmuResp{
+					{
+						ID:       7001,
+						Time:     12.5,
+						Type:     0,
+						Color:    "#FFFFFF",
+						Text:     "名场面",
+						UserName: "追剧的猫",
+						SendTime: 1763318400,
+						Pending:  false,
+					},
+					{
+						ID:       7002,
+						Time:     88.25,
+						Type:     1,
+						Color:    "#FF6600",
+						Text:     "前方高能",
+						UserName: "游客",
+						SendTime: 1763232000,
+						Pending:  true,
 					},
 				},
 			},
-			probe: &dto.DanmuCmsResp{},
+			probe: &dto.DanmuListResp{},
 		},
 		{
-			file: "api.danmaku.send",
-			desc: "CMS 发送弹幕：成功码同样是 code == 1，失败原因放在 msg",
-			value: dto.DanmuCmsSendResp{
-				Code: 1,
-				Msg:  "success",
-			},
-			probe: &dto.DanmuCmsSendResp{},
+			file:  "v1.danmu.add",
+			desc:  "发弹幕：data 为 null，提示语在 msg（「审核通过后可见」）",
+			value: nil,
+			probe: nil,
 		},
 	}
 }

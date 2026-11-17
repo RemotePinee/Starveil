@@ -10,7 +10,7 @@
 
 | 项 | 值 |
 |---|---|
-| 前缀 | `https://{host}/icciu_api.php/`（`ApiPaths.PREFIX`）；弹幕走 `https://{host}/api.php/`（另一套） |
+| 前缀 | `https://{host}/icciu_api.php/`（`ApiPaths.PREFIX`）——弹幕 `v1.danmu` 也在这下面，没有第二套前缀 |
 | 路径形态 | `v1.<domain>/<action>`，方法名大小写不敏感，后端按 action 前缀反射分发 `get*/post*/delete*` |
 | 响应壳 | `{ code: Int, msg: String, data: T? }`，`code == 200` 为成功；业务码沿用旧值（401 未登录、403 禁登、900x 参数/风控） |
 | 签名 | 每个请求带 `apikey` / `keytime`（`ApiSignatureInterceptor`）——**后端不校验，客户端仍发，勿当安全机制** |
@@ -116,14 +116,14 @@
 | POST | `v1.main/messageRead` | body `MessageReadDto` | `Unit` | 批量已读 |
 | GET | `v1.main/version` | – | `VersionDto` | `code=0` 表示未配置 |
 
-## 8. 弹幕（2，走 macCMS 内置接口）
+## 8. 弹幕（2，v1 家族）
 
 | 方法 | 路径 | 参数 | 响应 |
 |---|---|---|---|
-| GET | `/api.php/danmaku/get_list` | `vod_id`,`sid`,`nid`,`limit=2000` | `CmsDanmakuListDto`（成功码 `code==1`） |
-| POST | `/api.php/danmaku/send` | `vod_id`,`sid`,`nid`,`time`,`text`,`type`,`color` | `CmsDanmakuSendDto` |
+| GET | `v1.danmu` | `vod_id`（必填）,`sid`=0,`nid`（必填）,`limit`=200（≤500）,`after_time`,`after_id` | `DanmuListDto`（`{total,list}`，每行带 `pending`） |
+| POST | `v1.danmu/add` | `vod_id`,`sid`,`nid`,`text`（1..200 字）,`color`,`at`,`type`=0（0 滚动 / 1 顶部 / 2 底部，其它值 400）,`client_msg_id` | `Unit`（待审；未登录 401、频控 429、参数非法 400） |
 
-> 注意：这两条**不属于 `/icciu_api.php/`**，是 macCMS 核心接口。独立后端要自己实现同样的 `/api.php/danmaku/*` 形状（含 `code==1` 语义），否则客户端弹幕全废。
+> 翻页是 keyset（`after_time` + `after_id` 上一页末条），不是 offset：弹幕持续增长，offset 会在新弹幕插入后重复或漏条。苹果CMS 兼容的 `/api.php/danmaku/*` 已从服务端删除。
 
 ---
 
@@ -153,6 +153,6 @@
 | 5 会员订单支付 | M2 | `member_group` / `order` / `card_key` |
 | 6 广告 | M2（纯自有） | `cuican_ad_session` |
 | 7 运营内容 | M4 | `cuican_*` |
-| 8 弹幕 | M4（新实现） | `cuican_danmu` + `/api.php` 兼容层 |
+| 8 弹幕 | M4（新实现） | `danmaku`（`v1.danmu`，无 CMS 兼容层） |
 
 下一步：按本清单生成 `api/openapi.yaml`（M0 产物），再按第 2 节采集协议写 worker。

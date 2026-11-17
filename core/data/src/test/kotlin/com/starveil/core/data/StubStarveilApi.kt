@@ -7,6 +7,7 @@ import com.starveil.core.network.dto.AdSessionDto
 import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.AvatarDto
 import com.starveil.core.network.dto.BuyCardResultDto
+import com.starveil.core.network.dto.DanmuListDataDto
 import com.starveil.core.network.dto.FavoriteDto
 import com.starveil.core.network.dto.GoldTipDto
 import com.starveil.core.network.dto.GroupUpgradeDto
@@ -157,6 +158,17 @@ open class StubStarveilApi : StarveilApi {
         unused()
 
     override suspend fun adComplete(token: String): ApiEnvelopeDto<AdCompleteDto> = unused()
+
+    override suspend fun danmuList(
+        vodId: Int,
+        sid: Int,
+        nid: Int,
+        limit: Int,
+        afterTime: Double,
+        afterId: Int,
+    ): ApiEnvelopeDto<DanmuListDataDto> = unused()
+
+    override suspend fun danmuSend(fields: Map<String, String>): ApiEnvelopeDto<Unit> = unused()
 
     private fun unused(): Nothing = throw UnsupportedOperationException("not used in this test")
 }

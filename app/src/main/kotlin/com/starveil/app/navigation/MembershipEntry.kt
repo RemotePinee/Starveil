@@ -2,6 +2,8 @@ package com.starveil.app.navigation
 
 import android.content.Context
 import androidx.navigation.NavHostController
+import com.starveil.core.designsystem.LoginPrompt
+import com.starveil.core.designsystem.LoginReason
 import com.starveil.feature.home.HomeShortcut
 import com.starveil.feature.live.LIVE_ROUTE
 import com.starveil.feature.pay.payRoute
@@ -36,15 +38,20 @@ internal fun NavHostController.openHomeShortcut(
     }
 }
 
-/** 播放器事件：会员关闭时"开通会员"只提示，不跳已隐藏的会员页。 */
+/**
+ * 播放器事件：会员关闭时"开通会员"只提示，不跳已隐藏的会员页；
+ * 发弹幕遇到未登录（[PlayerEvent.DanmuNeedLogin]）走登录层，不要当成服务异常。
+ */
 internal fun NavHostController.handlePlayerEvent(
     event: PlayerEvent,
     memberEnabled: Boolean,
     context: Context,
+    loginPrompt: LoginPrompt,
 ) {
     when {
         event is PlayerEvent.RequestUpgrade && memberEnabled -> navigate(payRoute())
         event is PlayerEvent.RequestUpgrade -> context.showMemberClosed()
+        event is PlayerEvent.DanmuNeedLogin -> loginPrompt.show(LoginReason.COMMENT)
         else -> context.showPlayerEvent(event)
     }
 }

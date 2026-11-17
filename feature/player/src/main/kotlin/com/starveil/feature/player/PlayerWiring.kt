@@ -90,7 +90,7 @@ internal fun playerActions(viewModel: PlayerViewModel, engine: Media3Player): Pl
     onRetry = viewModel::onRetryClick,
     onUpgrade = viewModel::onUpgradeClick,
     onBuy = viewModel::onBuyClick,
-    onSendDanmu = { text, colorHex -> viewModel.sendDanmu(text, colorHex) },
+    onSendDanmu = { text, colorHex, type -> viewModel.sendDanmu(text, colorHex, type) },
 )
 
 /** 拖动进度：页面状态与播放器位置必须同时更新，否则下一次采样会把指针拽回去。 */

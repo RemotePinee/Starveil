@@ -1,7 +1,11 @@
 package com.starveil.core.network
 
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import com.starveil.core.common.AppError
+import com.starveil.core.common.AppResult
+import kotlinx.serialization.SerializationException
 import com.starveil.core.model.ParseHostPolicy
 import com.starveil.core.model.ParseRules
 import com.starveil.core.model.PlayStream
@@ -63,10 +67,9 @@ class StarveilCookieJar : CookieJar {
      *
      * 曾经有过一份 `SessionCookiePolicy`（只给 22 个 `v1.*` 路径带 cookie），但它与后端
      * 实际的登录闸门对不上：`v1.user/videoProgressList`、`v1.upload/withdraw`、
-     * `v1.ad/session|progress|complete` 都要登录却不在表里，而 `/api.php/danmaku/send`
-     * 根本不在这套路径命名空间（macCMS 自带接口，靠 cookie 认人，见插件 `Auth/Session.php`
-     * 头部注释的教训）。按白名单分流会让这些请求静默变成游客请求——403 或空数据，
-     * 编译器与后端都不会报"白名单漏了一个"。因此保留全量发送。
+     * `v1.ad/session|progress|complete`、`v1.danmu/add` 都要登录却不在表里
+     * （见插件 `Auth/Session.php` 头部注释的教训）。按白名单分流会让这些请求静默变成
+     * 游客请求——403 或空数据，编译器与后端都不会报"白名单漏了一个"。因此保留全量发送。
      */
     override fun loadForRequest(url: HttpUrl): List<Cookie> = store[url.host].orEmpty()
 
@@ -133,9 +136,6 @@ class ApiClient(
     private val cookieJar: StarveilCookieJar = StarveilCookieJar(),
     enableLogging: Boolean = false,
 ) {
-    /** 站点根地址（带 scheme，不含路径）。 */
-    private val origin: String = host.trim().trimEnd('/')
-
     /** 后端主机名（不含 path），用于 cookie 归属。 */
     private val baseHost: String = host.trim()
         .removePrefix("https://")
@@ -182,20 +182,6 @@ class ApiClient(
         .client(okHttpClient)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
-
-    /**
-     * CMS 内置接口（`/api.php/...`）：弹幕库在 CMS 里，与 `v1.*` 不是同一个路径前缀，
-     * 也不带签名参数，所以单独一个 Retrofit 实例，共用同一个 OkHttp（cookie 与 UA 一致）。
-     */
-    private val cmsRetrofit: Retrofit = Retrofit.Builder()
-        .baseUrl(origin + "/api.php/")
-        .client(okHttpClient)
-        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-        .build()
-
-    /** CMS 弹幕：网页播放器与后台「弹幕管理」读的同一张表。 */
-    val cmsDanmakuApi: CmsDanmakuApi = cmsRetrofit.create(CmsDanmakuApi::class.java)
-
     val api: StarveilApi = retrofit.create(StarveilApi::class.java)
 
     /** 分类接口，见 [VodTypeApi] 注释。 */
@@ -265,20 +251,31 @@ class ApiClient(
      * 地址由解析结果给出，不在固定 host 上，所以不走 Retrofit，直接用同一个 OkHttp 实例。
      * 但"解析站给的"不等于可信：入场先过 [ParseHostPolicy]，只放行 https 且非内网的地址，
      * 否则被控的解析站能让设备去请求任意地址（含内网），而且用的是带签名拦截器的同一个 client。
-     * 失败返回空列表：弹幕挂了不能影响播放（解析站自己也是这个口径）。
+     *
+     * 返回 [AppResult] 而不是空列表：空列表的语义是"这一集没有官方弹幕"，
+     * 以前两者混在一起，上层永远分不清"拉不到"和"本来就没有"。调用方仍然只把成功当有内容。
      */
-    fun fetchOfficialDanmu(url: String): List<com.starveil.core.model.Danmu> {
-        // 不合格直接回空、不抛：弹幕是可选功能，地址不可信时宁可没有弹幕
-        if (!ParseHostPolicy.permits(url)) return emptyList()
+    fun fetchOfficialDanmu(url: String): AppResult<List<com.starveil.core.model.Danmu>> {
+        // 地址不合格按失败回，不抛异常：弹幕是可选功能，不能因为一个地址把播放拖下水
+        if (!ParseHostPolicy.permits(url)) return AppResult.Failure(AppError.Unknown(null))
         val request = okhttp3.Request.Builder().url(url).build()
-        return runCatching {
-            okHttpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use emptyList()
-                val body = response.body?.string().orEmpty()
-                json.decodeFromString<com.starveil.core.network.dto.OfficialDanmuListDto>(body)
-                    .toDomain()
-            }
-        }.getOrDefault(emptyList())
+        return try {
+            okHttpClient.newCall(request).execute().use { response -> decodeOfficialDanmu(response) }
+        } catch (io: IOException) {
+            AppResult.Failure(AppError.Network(io))
+        } catch (serialization: SerializationException) {
+            // 解析站回的不是约定 JSON：归"解析"而不是"网络"，两者在 UI 上提示不同
+            AppResult.Failure(AppError.Serialization(serialization))
+        }
+    }
+
+    /** 单次响应 → 弹幕列表；HTTP 非 2xx 走 [AppError.Http]，由 [fetchOfficialDanmu] 统一收敛。 */
+    private fun decodeOfficialDanmu(response: okhttp3.Response): AppResult<List<com.starveil.core.model.Danmu>> {
+        if (!response.isSuccessful) return AppResult.Failure(AppError.Http(response.code, response.message))
+        val body = response.body?.string().orEmpty()
+        return AppResult.Success(
+            json.decodeFromString<com.starveil.core.network.dto.OfficialDanmuListDto>(body).toDomain(),
+        )
     }
 
     /** JSON 响应 → 流；字段缺失或不是 JSON 时返回 null，交给正则兜底。 */

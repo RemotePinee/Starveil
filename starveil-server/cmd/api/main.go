@@ -321,16 +321,9 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		}
 		adminHandler = h
 	}
-
-	var cmsDanmaku http.Handler
-	if a.db != nil {
-		// 弹幕写接口要登录态与频控：注入账号处理器与同一个限流器
-		cmsDanmaku = handlers.NewCmsDanmaku(service.NewCmsDanmakuService(
-			mysql.NewAdminOpsRepo(a.db), service.NewContentGuard(limiter)), accounts, limiter)
-	}
 	mux := transport.NewRouter(transport.Deps{
 		Logger: logger, Dispatcher: dispatcher, Ready: ready,
-		Admin: adminHandler, Cms: cmsDanmaku, Owner: accountOwner(accounts),
+		Admin: adminHandler, Owner: accountOwner(accounts),
 	})
 	return mux, limiter, nil
 }

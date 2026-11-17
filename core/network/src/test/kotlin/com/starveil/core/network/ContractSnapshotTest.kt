@@ -5,9 +5,8 @@ import com.starveil.core.network.dto.AdProgressDto
 import com.starveil.core.network.dto.AdSessionDto
 import com.starveil.core.network.dto.AvatarDto
 import com.starveil.core.network.dto.BuyCardResultDto
-import com.starveil.core.network.dto.CmsDanmakuListDto
-import com.starveil.core.network.dto.CmsDanmakuSendDto
 import com.starveil.core.network.dto.CommentListDto
+import com.starveil.core.network.dto.DanmuListDataDto
 import com.starveil.core.network.dto.DeviceLoginDto
 import com.starveil.core.network.dto.FavoriteDto
 import com.starveil.core.network.dto.GoldTipDto
@@ -85,19 +84,19 @@ private val FIXTURE_NAMES = listOf(
     "v1.user.goldTip", "v1.user.goldWithdrawApply", "v1.user.buypopedom",
     "v1.upload.user", "v1.upload.withdraw", "v1.ad.session", "v1.ad.progress", "v1.ad.complete",
     "v1.comment.get", "v1.comment.post", "v1.gbook.get", "v1.gbook.post",
-    "api.danmaku.get_list", "api.danmaku.send",
+    "v1.danmu.list", "v1.danmu.add",
 )
 
 /** data 为 null 的接口：客户端都用 `ApiEnvelopeDto<Unit>` 或可空泛型接，null 就是合法响应。 */
 private val NULL_DATA_FIXTURES = listOf(
     "v1.main.messageRead", "v1.vod.videoProgress.post", "v1.auth.registerSms",
     "v1.auth.findpasssms", "v1.user.index", "v1.user.ulog.post", "v1.user.ulog.delete",
-    "v1.comment.post",
+    "v1.comment.post", "v1.danmu.add",
 )
 
 /** 域列表必须和 Go 侧 contractDomains 一致，否则一边找得到、一边找不到。 */
 private val CONTRACT_DOMAINS = listOf(
-    "api.danmaku",
+    "v1.danmu",
     "v1.ad", "v1.auth", "v1.comment", "v1.gbook", "v1.main",
     "v1.topic", "v1.upload", "v1.user", "v1.vod", "v1.zhibo",
 )
@@ -576,16 +575,20 @@ class ContractSnapshotContentTest {
     }
 
     @Test
-    fun danmakuParses() {
-        val list = fixture<CmsDanmakuListDto>("api.danmaku.get_list")
-        // CMS 弹幕成功码是 1，不是 200。
-        assertEquals(1, list.code)
-        assertEquals(2, list.info?.total)
-        val rows = list.info!!.rows
-        assertEquals(12.5, rows[0].time, 0.0)
-        assertEquals(88.25, rows[1].time, 0.0)
-        assertEquals(1763318400L, rows[0].sendTime)
-        assertEquals("前方高能", rows[1].text)
-        assertEquals(1, fixture<CmsDanmakuSendDto>("api.danmaku.send").code)
+    fun danmuParses() {
+        // 快照是接口的 data 部分：分页线索是 list 最后一条的 (danmaku_time, danmaku_id)，没有 page。
+        val data = fixture<DanmuListDataDto>("v1.danmu.list")
+        assertEquals(1234, data.total)
+        assertEquals(2, data.list.size)
+        assertEquals(7001, data.list[0].id)
+        assertEquals(12.5, data.list[0].time, 0.0)
+        assertEquals(88.25, data.list[1].time, 0.0)
+        assertEquals(1763318400L, data.list[0].sendTime)
+        assertEquals("前方高能", data.list[1].text)
+        // danmaku_type / pending 以前被丢弃，现在一路带到 Danmu.type 与"未过审也算本人可见"
+        assertEquals(1, data.list[1].type)
+        assertTrue(data.list[1].pending)
+        // 发送成功 data 为 null，成功只看响应壳的 code（客户端用 ApiEnvelopeDto<Unit> 接）
+        assertEquals("null", fixtureElement("v1.danmu.add").toString())
     }
 }

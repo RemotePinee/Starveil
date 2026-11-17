@@ -29,8 +29,13 @@ import kotlin.math.abs
  */
 private const val SPEED_SCREEN_PER_SECOND = 0.275f
 
-/** 一条弹幕横穿整屏的耗时（秒），由屏宽速度取倒数。 */
-private const val TRAVEL_SECONDS = 1f / SPEED_SCREEN_PER_SECOND
+/**
+ * 一条弹幕横穿整屏的耗时（秒），由屏宽速度取倒数。
+ *
+ * [LaidDanmu] 的排布也读它：屏内条数上限要知道每条弹幕什么时候离场，
+ * 而"离场"就是"穿完一屏 + 自己那条尾巴"，穿屏时长与屏宽无关，是个常数。
+ */
+internal const val TRAVEL_SECONDS = 1f / SPEED_SCREEN_PER_SECOND
 
 /**
  * 行高与行间距：优酷 `lineHeight = 24 × density`、`lineSpace = lineHeight + 6 × density`，
@@ -45,6 +50,14 @@ private val LINE_SPACE_DP = Spacing.danmuLineGap
  * （`b()` 里 `上一条右边缘 + 40.0f > 屏宽` 即换行），不按 dp 缩放。
  */
 private const val LANE_EDGE_BUFFER_PX = 40f
+
+/**
+ * 待审弹幕的不透明度（百分比）：55。
+ *
+ * 自己刚发、还没过审的弹幕服务端只回给作者本人（`DanmuItem.pending`），
+ * 用半透明把"别人还看不到"直接画出来；比弹一条提示好，不打断观看。
+ */
+private const val PENDING_ALPHA_PERCENT = 55
 
 /**
  * 每轨速度系数（优酷 `uniformSpeed × random(0.85~1.15)` 的确定性版本）。
@@ -64,7 +77,8 @@ private const val RESYNC_THRESHOLD_MS = 400L
 /** 行数硬上限。 */
 internal const val DANMU_MAX_LANES = 6
 
-private const val MIN_LANES = 1
+/** 行数下限。顶部/底部固定弹幕的槽数也取这个值（见 `LaidDanmu` 的 FIXED_SLOT_COUNT）。 */
+internal const val MIN_LANES = 1
 
 /** 默认 3 行。 */
 internal const val DANMU_DEFAULT_LANES = 3
@@ -89,7 +103,15 @@ private class DanmuLayoutWindow(
     val topInsetPx: Float,
     /** 行距（像素）：优酷 lineHeight 24dp + lineSpace 6dp。 */
     val laneStepPx: Float,
-)
+) {
+    /**
+     * 底部安全区（像素）：顶部内边距 + 一个行距。
+     *
+     * 底部弹幕不能贴着画布底边——控制条与手势区都压在那一块。用与顶部同一套几何推导，
+     * 不写死像素：行距跟着字号与密度走，底部留白自动跟着变。
+     */
+    val bottomSafePx: Float get() = topInsetPx + laneStepPx
+}
 
 /** 一屏排布结果。 */
 private class DanmuScene(
@@ -143,8 +165,10 @@ private class DanmuRenderSpec(
 /**
  * 自绘弹幕层。
  *
- * - [layoutDanmu] 决定哪条弹幕进哪条轨道（按真实文字宽度算占用时长）；
- * - 本层按播放位置算横坐标、按用户选的行数分行、每条用各自颜色画。
+ * - [layoutDanmu] 决定哪条弹幕进哪条轨道（按真实文字宽度算占用时长），
+ *   顶部/底部固定弹幕另走槽位表，不挤滚动轨道；
+ * - 本层按播放位置算横坐标（滚动）或水平居中（顶部/底部）、按用户选的行数分行、
+ *   每条用各自颜色画；待审弹幕（`DanmuItem.pending`）画得更淡。
  *
  * 行数严格等于用户选择；行距在**绘制阶段**按真实画布高度算，避免起播第一帧
  * 约束未落定时算出错误行距（表现为"刚播少一行，拖进度后才正常"）。
@@ -244,13 +268,18 @@ private fun rememberDanmuScene(
                 measureWidth = { text -> paint.measureText(text) },
             ),
         )
-        // 退出窗口要把整条文本走完算进去，否则长弹幕会在左边缘被提前移除
-        val widestText = laid.maxOfOrNull { paint.measureText(it.text) } ?: 0f
-        val travelMs = if (speedPxPerSecond > 0f) {
+        // 退出窗口要把整条文本走完算进去，否则长弹幕会在左边缘被提前移除。
+        // 宽度用排布时量好的值：这里再 measureText 一遍就是白量（原来是每场景一次，
+        // 逐帧那条路径已经不再测量了），也保证两处的宽度是同一个数。
+        val widestText = laid.maxOfOrNull { it.width } ?: 0f
+        val scrollMs = if (speedPxPerSecond > 0f) {
             ((widthPx + widestText) / speedPxPerSecond * 1_000f).toLong()
         } else {
             (TRAVEL_SECONDS * 1_000).toLong()
         }
+        // 固定弹幕停留 4 秒，比滚动穿屏还长一点：窗口至少覆盖到停留结束，
+        // 否则顶部/底部弹幕会在最后几十毫秒被二分窗口提前剔掉（表现为"闪一下就没"）
+        val travelMs = maxOf(scrollMs, FIXED_DWELL_MS)
         DanmuScene(items = laid, travelMs = travelMs, motion = motion)
     }
 }
@@ -280,25 +309,55 @@ private fun DrawScope.drawDanmu(
     paint.alpha = textAlpha
 }
 
-/** 单条：算入场横坐标，仍在屏内才画。 */
+/** 单条：滚动算入场横坐标，顶部/底部居中；仍在屏内才画。 */
 private fun DrawScope.drawOne(
     drawer: DanmuDrawer,
     index: Int,
     paint: Paint,
 ) {
-    val motion = drawer.scene.motion
     val item = drawer.scene.items[index]
+    paint.color = item.colorHex?.let { drawer.colorTable[it] } ?: drawer.fallbackColor
+    // 待审（自己刚发、别人还看不到）画淡：滚动与固定两种都必须弱化
+    paint.alpha = if (item.pending) drawer.textAlpha * PENDING_ALPHA_PERCENT / 100 else drawer.textAlpha
+    if (item.type == DanmuItem.TYPE_SCROLL) {
+        drawScrolling(drawer, item, paint)
+    } else {
+        drawFixed(drawer, item, paint)
+    }
+}
+
+/** 滚动弹幕：从右边缘进场、匀速飘出左边缘，只画还在屏内的那一段。 */
+private fun DrawScope.drawScrolling(drawer: DanmuDrawer, item: LaidDanmu, paint: Paint) {
+    val motion = drawer.scene.motion
     val age = drawer.positionMs - item.atTimeMs
     // 每轨速度带 ±15% 抖动（优酷 uniformSpeed × random(0.85~1.15)，同轨复用同一速度）：
     // 同一秒涌入的多条弹幕不会一直并排成"柱"，会自然错开
     val laneSpeed = motion.speedPxPerSecond * laneSpeedFactor(item.lane)
     val x = size.width - age / 1_000f * laneSpeed
-    val textWidth = paint.measureText(item.text)
-    if (x > size.width || x + textWidth < 0f) return
-    val baseline = motion.window.topInsetPx + motion.textSizePx +
-        motion.window.laneStepPx * item.lane
-    paint.color = item.colorHex?.let { drawer.colorTable[it] } ?: drawer.fallbackColor
-    paint.alpha = drawer.textAlpha
+    // 宽度直接用排布时量好的 [LaidDanmu.width]：绘制路径每帧不得再做文本测量
+    if (x > size.width || x + item.width < 0f) return
+    val baseline = motion.window.topInsetPx + motion.textSizePx + motion.window.laneStepPx * item.lane
+    drawContext.canvas.nativeCanvas.drawText(item.text, x, baseline, paint)
+}
+
+/**
+ * 顶部 / 底部弹幕：水平居中，垂直位置按槽位从顶部往下 / 从底部往上排。
+ *
+ * 停留时长在这里卡死（[FIXED_DWELL_MS]）：排布只负责"这一槽什么时候空出来"，
+ * 真正的可见窗口由绘制判，到点直接消失。不做淡出——淡出每帧要改 alpha，收益不值。
+ */
+private fun DrawScope.drawFixed(drawer: DanmuDrawer, item: LaidDanmu, paint: Paint) {
+    val motion = drawer.scene.motion
+    val window = motion.window
+    val age = drawer.positionMs - item.atTimeMs
+    if (age < 0L || age > FIXED_DWELL_MS) return
+    val x = (size.width - item.width) / 2f
+    val baseline = if (item.type == DanmuItem.TYPE_BOTTOM) {
+        size.height - window.bottomSafePx - window.laneStepPx * item.lane
+    } else {
+        // 顶部：第一条基线压在顶部内边距之下一个字号处，往下每条再加一个行距
+        window.topInsetPx + motion.textSizePx + window.laneStepPx * item.lane
+    }
     drawContext.canvas.nativeCanvas.drawText(item.text, x, baseline, paint)
 }
 

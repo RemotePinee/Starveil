@@ -29,6 +29,8 @@ import com.adamglin.phosphoricons.fill.Play
 import com.starveil.app.AppContainer
 import com.starveil.app.ads.RewardRequestContext
 import com.starveil.core.common.ad.AdSlot
+import com.starveil.core.designsystem.LocalLoginPrompt
+import com.starveil.core.designsystem.LoginReason
 import com.starveil.core.designsystem.component.LocalRewardAd
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.IconSize
@@ -253,6 +255,8 @@ private fun InlinePlayerRoute(
     } else {
         Modifier.fillMaxWidth().aspectRatio(PLAYER_ASPECT_RATIO)
     }
+    // 未登录发弹幕：内嵌播放器也要能弹登录层，否则用户在详情页点发送只会看到一句失败提示
+    val loginPrompt = LocalLoginPrompt.current
     // 方向切换是 Activity 的事；"收起详情正文"要等真的横过来（fillStage 为真）再通知，
     // 由 LaunchedEffect 跟着转屏走，而不是只在点击那一刻判断一次
     LaunchedEffect(fillStage) { callbacks.onFullscreenChange(fillStage) }
@@ -299,6 +303,7 @@ private fun InlinePlayerRoute(
                     )
 
                     PlayerEvent.RequestUpgrade -> callbacks.onUpgrade()
+                    PlayerEvent.DanmuNeedLogin -> loginPrompt.show(LoginReason.COMMENT)
                     else -> context.showPlayerEvent(event)
                 }
             },

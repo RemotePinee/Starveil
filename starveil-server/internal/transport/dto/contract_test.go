@@ -126,8 +126,7 @@ func TestContract(t *testing.T) {
 // contractDomains 是后端注册的接口域，用来把用例文件名切成「域 + action」。
 // 精确相等的先匹配，所以 v1.vod 不会抢走 v1.vod.detail。
 var contractDomains = []string{ //nolint:gochecknoglobals // 只读查找表
-	"api.danmaku",
-	"v1.ad", "v1.auth", "v1.comment", "v1.gbook", "v1.main",
+	"v1.ad", "v1.auth", "v1.comment", "v1.danmu", "v1.gbook", "v1.main",
 	"v1.topic", "v1.upload", "v1.user", "v1.vod", "v1.zhibo",
 }
 
