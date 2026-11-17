@@ -135,21 +135,15 @@ export function DashboardPage() {
   const regions = query.data?.regions ?? [];
   const regionTotal = query.data?.regionTotal ?? 0;
 
+
   /*
-   * hero 卡底部那排小方块是「近 14 天每日入库部数」：接口没回来时也要画满 14 根，
-   * 否则数据到达时条数从 1 变 14，看起来像布局跳变；高度留 6% 下限，
-   * 0 入库的那天不会缩成一条缝。
-   *
-   * 按「部数」而不是「集数」：集数是成批写进来的（一次采集给一部片写几十集），
-   * 用它做峰值会让最后一根柱子冲到天花板，看不出入库节奏。
-   * 所有柱子同色——原来最后两根用 tomato 只是"最近两天"的强调，没有图例，
-   * 所有柱子同色——原来最后两根用 tomato 只是"最近两天"的强调，没有图例，
-   * 很容易被读成"待处理"或"异常"；"待处理"已经由底部那行红字单独表达。
+   * 近 14 天每日入库部数。按「部数」而不是「集数」：集数是成批写进来的，
+   * 用它做峰值会让最高那根冲到天花板，看不出入库节奏。
    */
   const inboundPoints =
     trend.length > 0
       ? trend.map((t) => ({ label: t.day, value: t.vods }))
-      : [{ label: '—', value: 0 }];
+      : [{ label: "—", value: 0 }];
   const vodToday = stats?.vod_today ?? 0;
   const pending = stats?.pending_review ?? 0;
   const episodes = stats?.episode_total ?? 0;
@@ -230,8 +224,17 @@ export function DashboardPage() {
             </span>
           </div>
 
-          {/* 单列（<768）不放柱子：卡片只有 664px 宽却要摆 14 根，会被压成细线。 */}
-          <div className="mt-4 h-(--sf-chart-h) min-h-0 flex-1 xl:h-auto max-md:hidden">
+          {/*
+           * 底部是近 14 天的每日入库柱状。
+           * 数据量与今天同量级时柱子比例正常；只把这一天特别高的显示出来，
+           * 精确值靠 tooltip。
+           */}
+          {/*
+           * 出血容器：-mx-4 抵消卡片的 px-4，图表因此拿到卡片全宽；
+           * 曲线与渐变靠图表内部的负 margin 再压出内边距，点与悬停竖线仍留在内容区。
+           * -mb-3 抵消 py-3，填充才能落到卡片底边。
+           */}
+          <div className="-mx-4 -mb-3 mt-4 min-h-0 flex-1">
             <InboundBars points={inboundPoints} />
           </div>
         </div>

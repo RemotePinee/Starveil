@@ -165,3 +165,33 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/*
+ * 图表左右边缘渐隐。
+ *
+ * 曲线与面积在卡片边界处硬切会显得像被裁掉，尤其面积填充到边缘时
+ * 会留下一条生硬的直线。用 mask 让两端淡出，视觉上像"延伸出去"，
+ * 淡出带必须窄于卡片内边距（16px）：
+ * 曲线现在会压进内边距，最左/最右的数据点就落在 16px 处，
+ * 带子一宽（原来的 4%≈25px）最先淡掉的就是这个点本身。
+ * 2% 在 280–640px 的各种卡片宽度下只占 6–13px，正好只吃掉压出去的那一截。
+ *
+ * mask 只看 alpha 通道，颜色本身没有意义——写 white 更直白：白=完全不透明。
+ * mask 只看 alpha 通道，颜色本身没有意义——写 white 更直白：白=完全不透明。
+ */
+.chart-edge-fade {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    white 2%,
+    white 98%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    white 2%,
+    white 98%,
+    transparent 100%
+  );
+}

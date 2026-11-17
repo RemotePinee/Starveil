@@ -11,7 +11,12 @@ export type QueueStatus = {
   enabled: boolean;
   queued: number;
   dead: number;
-  last?: { imported?: number };
+  /**
+   * 最近一次完成任务的快照（server 侧 starveil:collect:last）。
+   * at 是那次完成的时间，卡片上要跟数字一起显示——只说「最近 +80」
+   * 而不说什么时候，运营没法判断这个数是不是刚采的。
+   */
+  last?: { imported?: number; at?: string };
 };
 
 /**

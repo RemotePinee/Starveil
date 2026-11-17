@@ -26,6 +26,7 @@
   --color-onimage: var(--sf-on-image);
   /* 图片上的遮罩：见 tokens.css 里为什么固定用黑 */
   --color-scrim: var(--sf-scrim);
+  --color-olive: var(--sf-olive);
 
   --radius-phone: var(--sf-radius-phone);
   --radius-control: var(--sf-radius-control);
