@@ -86,7 +86,7 @@ export function CollectPage() {
    *   all  → 0    不限制，按页数全量
    * 之前的表单只能填页数，等于永远全量；增量是采集最常用的场景，必须有。
    */
-  async function enqueue(pagesArg: number, scope: CollectScope) {
+  async function enqueue(pagesArg: number, scope: CollectScope, ids?: number[]) {
     const hours = scope === 'day' ? 24 : scope === 'week' ? 168 : 0;
     setBusy(true);
     setError('');
@@ -97,6 +97,8 @@ export function CollectPage() {
         source_url: source.trim(),
         pages: pagesArg,
         recent_hours: hours,
+        // 非空表示「只采这几部」，后端走 ac=detail&ids=
+        ids: ids ?? [],
       });
       setNotice(scope === 'all' ? '已入队，worker 会在后台处理' : '已入队（只采最近更新）');
       setPreviewing(false);
@@ -284,7 +286,7 @@ export function CollectPage() {
           sourceID={Number(sourceID)}
           sourceName={sources.find((s) => String(s.id) === sourceID)?.name ?? '采集源'}
           onClose={() => setPreviewing(false)}
-          onCollect={(p, scope) => void enqueue(p, scope)}
+          onCollect={(p, scope, ids) => void enqueue(p, scope, ids)}
           busy={busy}
         />
       ) : null}

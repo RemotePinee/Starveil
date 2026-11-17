@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
-import { PageSkeleton } from '@/components/ui/PageSkeleton';
 
 /**
  * 采集预览弹窗：先看源站目录，再决定采什么。
@@ -50,13 +49,16 @@ export function CollectPreviewModal({
   sourceID: number;
   sourceName: string;
   onClose: () => void;
-  onCollect: (pages: number, scope: CollectScope) => void;
+  /** ids 非空时表示「只采这几部」，pages/scope 被忽略。 */
+  onCollect: (pages: number, scope: CollectScope, ids?: number[]) => void;
   busy: boolean;
 }) {
   const [page, setPage] = useState(1);
   const [wd, setWd] = useState('');
   const [keyword, setKeyword] = useState('');
   const [pages, setPages] = useState('1');
+  // 勾选的源站影片 id：采选中用它，走 ac=detail&ids=
+  const [picked, setPicked] = useState<Set<number>>(new Set());
 
   // 换源或换关键字都从第一页看起
   useEffect(() => setPage(1), [sourceID, keyword]);
@@ -107,9 +109,10 @@ export function CollectPreviewModal({
           </span>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4">
           {query.isPending ? (
-            <PageSkeleton />
+            // 弹窗里不用 PageSkeleton：那是概览页的 12 列栅格，放进来是几块大方块
+            <p className="p-6 text-center text-xs text-fg3">正在拉取源站目录…</p>
           ) : query.error ? (
             <p className="p-4 text-xs text-tomato">{errorText(query.error, '拉取源站目录失败')}</p>
           ) : !data || data.list.length === 0 ? (
@@ -118,6 +121,21 @@ export function CollectPreviewModal({
             <table className="tbl tbl-fixed">
               <thead>
                 <tr>
+                  <th scope="col" style={{ width: 40 }}>
+                    <input
+                      type="checkbox"
+                      aria-label="全选本页"
+                      checked={!!data && data.list.length > 0 && data.list.every((r) => picked.has(r.vod_id))}
+                      onChange={(e) => {
+                        const next = new Set(picked);
+                        for (const r of data?.list ?? []) {
+                          if (e.target.checked) next.add(r.vod_id);
+                          else next.delete(r.vod_id);
+                        }
+                        setPicked(next);
+                      }}
+                    />
+                  </th>
                   <th scope="col">名称</th>
                   <th scope="col" style={{ width: 160 }}>分类</th>
                   <th scope="col" style={{ width: 90 }}>绑定</th>
@@ -128,6 +146,19 @@ export function CollectPreviewModal({
               <tbody>
                 {(data?.list ?? []).map((row) => (
                   <tr key={row.vod_id}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        aria-label={`选择 ${row.name}`}
+                        checked={picked.has(row.vod_id)}
+                        onChange={(e) => {
+                          const next = new Set(picked);
+                          if (e.target.checked) next.add(row.vod_id);
+                          else next.delete(row.vod_id);
+                          setPicked(next);
+                        }}
+                      />
+                    </td>
                     <td>{row.name}</td>
                     <td>{row.type_name || '—'}</td>
                     {/* 未绑定的条目采不进来：在这里就说清楚，别让运营以为漏采 */}
@@ -146,14 +177,14 @@ export function CollectPreviewModal({
         </div>
 
         <div className="flex items-center gap-2 border-t border-line/60 px-4 py-3">
-          <label className="flex items-center gap-1.5 text-xs text-fg3" htmlFor="preview-pages">
+          <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-fg3" htmlFor="preview-pages">
             抓取页数
             <input
               className="ctl w-20" id="preview-pages" inputMode="numeric"
               value={pages} onChange={(e) => setPages(e.target.value)}
             />
           </label>
-          <span className="text-xs text-fg3">
+          <span className="shrink-0 text-xs whitespace-nowrap text-fg3">
             {data ? `第 ${data.page} / ${pageCount} 页` : ''}
           </span>
 
@@ -172,6 +203,13 @@ export function CollectPreviewModal({
             下一页
           </button>
 
+          <button
+            type="button" className="btn btn-ghost"
+            disabled={busy || picked.size === 0}
+            onClick={() => onCollect(Number(pages) || 1, 'all', [...picked])}
+          >
+            采选中（{picked.size}）
+          </button>
           <button
             type="button" className="btn btn-ghost"
             disabled={busy} onClick={() => onCollect(Number(pages) || 1, 'day')}

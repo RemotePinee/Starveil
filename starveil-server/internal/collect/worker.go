@@ -344,6 +344,16 @@ func decideRetry(attempts int, err error) (retry, dead bool) {
 
 // run 抓取并写库，返回成功入库的影片数。
 func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err error) {
+	// 指定了 ids 就是「只采这几部」，不走分页条件
+	if len(job.IDs) > 0 {
+		var items []SourceItem
+		items, err = w.fetcher.FetchByIDs(ctx, job.SourceURL, job.APIType, job.IDs, job.Param)
+		if err != nil {
+			return 0, 0, err
+		}
+		imported, skipped, err = w.importList(ctx, job.SourceID, items)
+		return imported, skipped, err
+	}
 	for page := 1; page <= pageCount(job); page++ {
 		var items []SourceItem
 		var pg SourcePage

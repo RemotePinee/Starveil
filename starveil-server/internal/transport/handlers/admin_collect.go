@@ -60,6 +60,8 @@ type enqueueRequest struct {
 	Keyword string `json:"keyword"`
 	// PageFrom 起始页（1 起），0 与 1 等价。
 	PageFrom int `json:"page_from"`
+	// IDs 只采这几部（源站影片 id）；非空时忽略其它采集条件。
+	IDs []int `json:"ids"`
 }
 
 // Enqueue 入队一次采集：{source_id | source_url, pages}。
@@ -80,6 +82,7 @@ func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 		RecentHours: in.RecentHours,
 		Keyword:     in.Keyword,
 		PageFrom:    in.PageFrom,
+		IDs:         in.IDs,
 		EnqueuedAt:  time.Now(),
 	}
 	if err := h.queue.Enqueue(job); err != nil {

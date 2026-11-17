@@ -211,6 +211,35 @@ func (f *Fetcher) FetchPageWith(ctx context.Context, base string, apiType, page,
 	return items, pg, err
 }
 
+// FetchByIDs 按源站影片 id 精确拉取（ac=detail&ids=）。
+//
+// 与分页采集的区别：这是「我要这几部」，源站按 ids 回详情，
+// 不受页码、更新时间、关键字影响。
+func (f *Fetcher) FetchByIDs(ctx context.Context, base string, apiType int, ids []int, extra string) ([]SourceItem, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, strconv.Itoa(id))
+	}
+	param := extra
+	if param != "" {
+		param += "&"
+	}
+	param += "ids=" + strings.Join(parts, ",")
+	items, _, _, err := f.fetchOnce(ctx, base, apiFormat(apiType), "detail", 1, 0, param)
+	return items, err
+}
+
+// apiFormat 把 api_type 收敛成 fetchOnce 认识的格式串；自动模式按 json 试。
+func apiFormat(apiType int) string {
+	if NormalizeAPIType(apiType) == APITypeXML {
+		return "xml"
+	}
+	return "json"
+}
+
 // FetchTypes 拉分类列表（ac=list）。
 //
 // 苹果CMS 的分类只随 ac=list 返回：JSON 在 class[]，XML 在 <class>。

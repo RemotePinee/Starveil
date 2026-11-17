@@ -28,6 +28,10 @@ type Job struct {
 	// Keyword 只采片名/简介含该词的条目（苹果CMS 的 wd 参数）。
 	// 空表示不筛选。
 	Keyword string `json:"keyword,omitempty"`
+	// IDs 只采指定的源站影片 id（苹果CMS 的 ac=detail&ids=）。
+	// 非空时忽略 Pages / PageFrom / RecentHours / Keyword：这是"采这几部"，
+	// 不是"按条件扫一批"。
+	IDs []int `json:"ids,omitempty"`
 	// PageFrom 起始页码（1 起）。运营想「从上次断的地方接着采」时用；
 	// 0 与 1 等价，都从第一页开始。
 	PageFrom   int       `json:"page_from,omitempty"`
