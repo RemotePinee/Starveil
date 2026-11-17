@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -84,15 +85,17 @@ func (s *AccountService) CreateOrder(
 	if err != nil {
 		return mysql.OrderRow{}, err
 	}
+	// 金额只带整数分：元值由仓库层从分反算（单向），服务层不再把
+	// float64(cents)/100 塞回 Amount——那条"元 → 分 → 元"的往返是浮点误差的来源。
 	order := mysql.OrderRow{
-		OrderNo:   NewOrderNo(s.now()),
-		AccountID: accountID,
-		Amount:    float64(plan.PriceCents) / 100,
-		Payment:   channel,
-		Plan:      plan.Period,
-		PlanID:    plan.ID,
-		Days:      plan.Days,
-		GroupID:   plan.GroupID,
+		OrderNo:    NewOrderNo(s.now()),
+		AccountID:  accountID,
+		PriceCents: plan.PriceCents,
+		Payment:    channel,
+		Plan:       plan.Period,
+		PlanID:     plan.ID,
+		Days:       plan.Days,
+		GroupID:    plan.GroupID,
 	}
 	id, err := s.repo.CreateOrder(ctx, order)
 	if err != nil {
@@ -262,19 +265,37 @@ func (s *AccountService) Order(ctx context.Context, accountID int64, orderNo str
 }
 
 // RedeemCard 核销卡密并延长会员。
-func (s *AccountService) RedeemCard(ctx context.Context, accountID int64, cardNo, cardPwd string) (string, int, time.Time, error) {
+//
+// 两道频控，顺序固定「先冷却、后失败计数」：
+//   - 冷却（10 秒一次）：挡住脚本连点与"换一张卡再试"的批量探测；
+//   - 失败计数（1 分钟 5 次）：冷却挡不住"每 10 秒试一次"的慢速爆破，而卡号
+//     印在卡上、口令空间不大，慢慢试就是可行的攻击面。
+//
+// ip 只在 accountID<=0（游客）时被 Cool 用上，登录用户按账号计数。
+func (s *AccountService) RedeemCard(
+	ctx context.Context, accountID int64, cardNo, cardPwd, ip string,
+) (string, int, time.Time, error) {
 	cardNo = strings.TrimSpace(cardNo)
 	cardPwd = strings.TrimSpace(cardPwd)
 	if cardNo == "" || cardPwd == "" {
 		return "", 0, time.Time{}, ErrWeakInput
 	}
+	if err := s.cool.Cool(ctx, scopeCooldownCard, accountID, ip); err != nil {
+		return "", 0, time.Time{}, err
+	}
+	if err := s.cardFailBlocked(ctx, accountID); err != nil {
+		return "", 0, time.Time{}, err
+	}
 	kind, value, expires, err := s.repo.RedeemCard(ctx, accountID, cardNo, cardPwd, s.now())
 	if err != nil {
 		if isCardRejected(err) {
+			s.recordCardFailure(ctx, accountID, err)
 			return "", 0, time.Time{}, ErrCardInvalid
 		}
 		return "", 0, time.Time{}, fmt.Errorf("service: 核销卡密失败: %w", err)
 	}
+	// 核销成功就清掉失败计数：前几次可能只是手误，这一张才是对的。
+	s.guard.Reset(ctx, cardFailRules(accountID)...)
 	return kind, value, expires, nil
 }
 
@@ -307,7 +328,10 @@ func (s *AccountService) ApplyWithdraw(ctx context.Context, in mysql.WithdrawRow
 	if err != nil {
 		return 0, fmt.Errorf("service: 读取账号失败: %w", err)
 	}
-	in.Points = in.Amount * float64(goldPerYuan)
+	// 兑换步长按整积分：1.55 元 × 10 = 15.5 积分落进流水后，"为什么扣了 15.5"
+	// 对用户和客服都解释不清，而半积分只能靠下次提现凑整。向下取整而不是四舍五入：
+	// 宁少不多——多扣的半分是用户的，少扣的半分是我们自己的。
+	in.Points = math.Floor(in.Amount * float64(goldPerYuan))
 	if profile.Points < in.Points {
 		return 0, ErrInsufficientPoints
 	}

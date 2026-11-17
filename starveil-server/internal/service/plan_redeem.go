@@ -10,6 +10,10 @@ import (
 
 // 积分兑换会员：价目表里的每一档套餐都可以标一个积分价，兑换与现金支付
 // 买的是同一档东西（同一个 group、同样的 member_plan.days 天）。
+//
+// 路由名沿用旧的 `v1.user/group`（客户端契约固定）：语义早已从「按整月升级会员组」
+// 改成「按套餐兑换」，请求里只有 plan_id，积分价与天数全取自 member_plan。
+// 别把这个名字当成旧接口顺手删掉，也别照着旧模型改回去。
 
 // ErrPlanNotRedeemable 表示这档套餐不开放积分兑换（points_price = 0）。
 //
@@ -20,8 +24,8 @@ var ErrPlanNotRedeemable = errors.New("service: 该套餐不支持积分兑换")
 
 // RedeemPlan 用积分兑换某个套餐；返回兑换后的积分余额。
 //
-// 只认 published 且 points_price > 0 的套餐（PlanByID 已经带了 status 过滤）；
-// 价格、天数、归入的会员组全部取自服务端那条 member_plan，请求里只有 plan_id。
+// 只认 published 且 points_price > 0 的套餐；PlanByID 已经带了套餐状态与
+// 所属组状态的过滤：组下架时它的套餐同样兑换不了，避免兑到一档归入停用组的会员。
 func (s *AccountService) RedeemPlan(ctx context.Context, accountID int64, planID int) (float64, error) {
 	if accountID <= 0 || planID <= 0 {
 		return 0, ErrWeakInput

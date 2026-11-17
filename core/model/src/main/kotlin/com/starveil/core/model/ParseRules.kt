@@ -23,6 +23,11 @@ object ParseRules {
     /** 模板里连续点号被压成单个点。 */
     private const val DOUBLE_DOT = ".."
 
+    /** 解析模板允许的协议头。只认这两个：别的 scheme 不是解析站。 */
+    private const val HTTP_SCHEME = "http://"
+
+    private const val HTTPS_SCHEME = "https://"
+
     /**
      * 播放地址嗅探后缀。命中即视为拿到真实播放地址。
      * `/m3u8?` 单独列出是因为带鉴权参数的地址不以 .m3u8 结尾。
@@ -38,19 +43,36 @@ object ParseRules {
     private val STREAM_TYPES = setOf("dash", "m3u8", "mp4", "flv", "hls")
 
     /**
-     * 拼接解析线路的请求地址。
+     * 拼接解析线路的请求地址；模板非法时返回 null。
      *
-     * ：`parseUrls[index] + url + "&apikey=" + sign + "&keytime=" + keyTime`。
-     * 模板自带 `?`，所以这里用 `&` 续接。
+     * **不带任何客户端签名**：模板由后台配置、可被换成任何域名，把我们自己的
+     * `apikey` / `keytime` 拼进去等于每个第三方解析站都收到一份客户端凭据。
+     * 解析站的鉴权用模板自己的 key——它写在 `parse_url` 里，这里原样保留，
+     * 既不补也不改（以前是模板 + url + apikey + keytime 四段拼接）。
+     *
+     * 校验只做最小一档：scheme 必须是 http/https，host 不能为空。
+     * `file:` / `javascript:` / `data:` 在这里被挡掉——它们不是"解析站"，而是能让
+     * WebView 读本地文件或执行脚本的载荷。
+     *
+     * **内网防护在服务端做，不在这里**：Java 侧判内网要同时处理 IPv6、十进制 IP、
+     * DNS 重绑定，写不全就是误伤 + 假安全，所以这条防线不放在客户端。
      */
-    fun buildParseUrl(
-        template: String,
-        vodUrl: String,
-        apiKey: String,
-        keyTime: String,
-    ): String {
-        val raw = "$template$vodUrl&apikey=$apiKey&keytime=$keyTime"
+    fun buildParseUrl(template: String, vodUrl: String): String? {
+        val base = template.trim()
+        if (!isHttpTemplate(base)) return null
+        val raw = "$base$vodUrl"
         return if (usesJsonEndpoint(raw)) raw.replaceFirst(DOUBLE_DOT, ".") else raw
+    }
+
+    /** 模板必须以 http/https 开头且带非空 host；其余 scheme 与裸路径一律非法。 */
+    private fun isHttpTemplate(template: String): Boolean {
+        val lower = template.lowercase()
+        val rest = when {
+            lower.startsWith(HTTPS_SCHEME) -> template.substring(HTTPS_SCHEME.length)
+            lower.startsWith(HTTP_SCHEME) -> template.substring(HTTP_SCHEME.length)
+            else -> return false
+        }
+        return rest.substringBefore('/').substringBefore('?').substringBefore('#').isNotEmpty()
     }
 
     /**

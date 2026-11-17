@@ -13,6 +13,7 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
+	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
@@ -153,13 +154,82 @@ func (s *AccountService) deliverSms(ctx context.Context, phone, code string) err
 	return nil
 }
 
-// DeviceLogin 设备登录：同一 token 复用账号，首次自动建号并下发 cookie。
+// 设备登录的两道闸。
+//
+// 这个接口没有口令也没有验证码，客户端只要带一个 16–64 位的 token 就能拿到登录态，
+// 而 token 由客户端自己生成，服务端无从判断它是不是"真设备"。旧实现于是变成了
+// 一个公开的建号接口：脚本每次换一个随机 token，就落一个账号，
+// 运营侧「新增用户」全是垃圾，还把账号表撑起来。
+//
+//  1. 单 IP 10 秒一次：脚本连发是主要形态，先把它压到接近人手的速度；
+//  2. 单 IP 每小时最多建 deviceSignupLimit 个新号：老设备（token 已绑定）不计数，
+//     正常用户换机、重装、卸载重登都碰不到这条线。
+const (
+	// deviceLoginWindow 是单 IP 的登录间隔。
+	deviceLoginWindow = 10 * time.Second
+
+	// deviceSignupWindow 与 deviceSignupLimit 是建号上限的窗口与阈值。
+	//
+	// 取 10 的理由：一个真实用户一小时内换设备加重装，最多建 2–3 个号，留三倍余量；
+	// 而同一出口 IP 后面（校园网、公司 NAT、运营商 CGNAT）同时来十几个新人也要放行。
+	// 再往上放宽就等于没限——脚本一小时刷几百个号照样过，这条上限也就白加了。
+	deviceSignupWindow = time.Hour
+	deviceSignupLimit  = 10
+)
+
+// scopeDeviceLogin 是设备登录的频控场景。
+//
+// 与 throttle.go 里那组 cooldown_* 分开：那组是"内容冷却"（同一账号 10 秒一条，
+// 文案走「发送/下单太频繁」）；这里是登录尝试的配额，和 LoginRules 共用同一把
+// limiter（AccountService.guard），被拦时回的是「请求过于频繁」，handler 映射 429。
+const scopeDeviceLogin ratelimit.Scope = "device_login"
+
+// ErrDeviceLoginLimited 表示这个 IP 建号太快，本次登录被拒。
+//
+// 单独一类错误，且**不打 error 级日志**：这是限速命中，不是故障。批量脚本会立刻
+// 重试，每个被拒的请求记一行日志就等于把日志盘写满，还把真正的故障埋掉。
+// 文案也不说"这个 IP 建了几个号"——那等于告诉脚本该把节奏调到多少。
+var ErrDeviceLoginLimited = errors.New("service: 设备登录过于频繁，请稍后再试")
+
+// DeviceRegistrar 是仓库可选实现的「带来源 IP 的设备建号」能力。
+//
+// 不写进 AccountRepo：单测里的 fake 大量用「嵌入 AccountRepo 接口 + 只实现用到的方法」
+// 的写法，主接口每长一个方法，这些 fake 都得补一个与它无关的实现。
+// 生产装配（*mysql.AccountRepo）必须有它；没有时 DeviceLoginFrom 退回老路径，
+// 只是少了 IP 维度的建号上限——老路径本身不写 registered_ip，按 IP 统计也就无从谈起。
+type DeviceRegistrar interface {
+	FindOrCreateByDeviceIP(
+		ctx context.Context, token, ip string, limit int, since time.Time,
+	) (int64, error)
+}
+
+// DeviceLogin 设备登录（拿不到来源 IP 的入口）。
+//
+// 只留给还取不到 r.RemoteAddr 的调用方。没有 IP 就没有 IP 维度：
+// 频控与建号上限都只能跳过（见 guardDeviceLogin 里关于空 IP 的说明），
+// 换随机 token 批量建号挡不住。能拿到请求的地方应当调 DeviceLoginFrom。
 func (s *AccountService) DeviceLogin(ctx context.Context, token string) (Session, error) {
+	return s.DeviceLoginFrom(ctx, token, "")
+}
+
+// DeviceLoginFrom 设备登录：同一 token 复用账号，首次自动建号并下发 cookie。
+//
+// 频控与建号上限都排在查库之前：拦的是"批量刷"这件事本身，
+// 等账号落库再判断，垃圾数据已经在表里了。
+func (s *AccountService) DeviceLoginFrom(ctx context.Context, token, ip string) (Session, error) {
 	token = strings.TrimSpace(token)
 	if len(token) < 16 || len(token) > 64 {
+		// 长度校验在最前面：非法输入不该占用频控额度，
+		// 否则一个坏请求就能把同一出口 IP 后面的正常用户挡 10 秒。
 		return Session{}, ErrWeakInput
 	}
-	id, err := s.repo.FindOrCreateByDevice(ctx, token)
+	if err := s.guardDeviceLogin(ctx, ip); err != nil {
+		return Session{}, err
+	}
+	id, err := s.deviceAccount(ctx, token, ip)
+	if errors.Is(err, mysql.ErrDeviceSignupLimited) {
+		return Session{}, ErrDeviceLoginLimited
+	}
 	if err != nil {
 		return Session{}, fmt.Errorf("service: 设备登录失败: %w", err)
 	}
@@ -177,6 +247,37 @@ func (s *AccountService) DeviceLogin(ctx context.Context, token string) (Session
 		UserCheck: account.UserCheck(salt, name, id),
 		Profile:   profile,
 	}, nil
+}
+
+// guardDeviceLogin 按 IP 限次：10 秒一次。
+//
+// ip 为空时必须整条跳过，不能把空串交给 ratelimit.IP：subjectOr 会把它折叠成
+// "ip:unknown"，全站设备登录共用一把钥匙，10 秒里只放行一个人——
+// 那比不设限更糟（一次批量刷就能把正常用户全挡在门外）。
+func (s *AccountService) guardDeviceLogin(ctx context.Context, ip string) error {
+	if ip == "" {
+		return nil
+	}
+	rules := []ratelimit.Rule{{
+		Key:    ratelimit.IP(scopeDeviceLogin, ip),
+		Policy: ratelimit.Policy{Limit: 1, Window: deviceLoginWindow},
+	}}
+	if err := s.checkThrottle(ctx, rules); err != nil {
+		return err
+	}
+	s.guard.Count(ctx, rules...)
+	return nil
+}
+
+// deviceAccount 取/建设备账号：仓库支持带 IP 的实现时按 IP 限建号，否则退回老实现。
+func (s *AccountService) deviceAccount(ctx context.Context, token, ip string) (int64, error) {
+	if ip != "" {
+		if reg, ok := s.repo.(DeviceRegistrar); ok {
+			return reg.FindOrCreateByDeviceIP(
+				ctx, token, ip, deviceSignupLimit, s.now().Add(-deviceSignupWindow))
+		}
+	}
+	return s.repo.FindOrCreateByDevice(ctx, token)
 }
 
 // FindPass 用验证码重置口令并直接登录。

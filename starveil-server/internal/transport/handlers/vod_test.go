@@ -47,7 +47,7 @@ func (f *fakeReader) Categories(context.Context) ([]vod.Category, error) {
 func newTestServer(t *testing.T, reader *fakeReader) http.Handler {
 	t.Helper()
 	d := transport.NewDispatcher()
-	NewVod(service.NewVodService(reader)).Register(d)
+	NewVod(nil, service.NewVodService(reader), nil).Register(d)
 	return d
 }
 

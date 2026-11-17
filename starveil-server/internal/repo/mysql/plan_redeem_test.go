@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,14 +42,14 @@ func TestPlanRedeemReason(t *testing.T) {
 	}
 }
 
-// TestRedeemPointsDelta 断言扣分参数：负数、按积分价、ref 留空。
+// TestRedeemPointsDelta 断言扣分参数：负数、按积分价、ref 带套餐 id 与纳秒。
 //
-// ref 留空是必须的：points_ledger 上有 uk_award(account_id, reason, ref)，
-// 写 plan id 会让同一账号第二次兑换同一档套餐撞唯一键 → 整笔事务回滚，
-// 表现是「续费报服务异常」。MySQL 允许多个 NULL，所以空串要由 nullIfEmpty 转 NULL。
+// ref 不能留空：落库为 NULL 的话，points_ledger 里就只剩 reason=plan_redeem 与时间，
+// 事后问「这 500 积分换的是哪一档」再也答不上来（会员变更是累加到期时间的，反推不出档位）。
 func TestRedeemPointsDelta(t *testing.T) {
 	plan := PlanPrice{ID: 7, GroupID: 3, Days: 30, PointsPrice: 500}
-	d := redeemPointsDelta(10086, plan)
+	at := time.Unix(1763318400, 123456789)
+	d := redeemPointsDelta(10086, plan, at)
 	if d.accountID != 10086 {
 		t.Fatalf("账号写错: %d", d.accountID)
 	}
@@ -58,8 +59,38 @@ func TestRedeemPointsDelta(t *testing.T) {
 	if d.reason != planRedeemReason {
 		t.Fatalf("事由写错: %q", d.reason)
 	}
-	if d.ref != "" {
-		t.Fatalf("ref 必须留空（落库为 NULL），实际 %q", d.ref)
+	if d.ref != planRedeemRef(plan.ID, at) || d.ref == "" {
+		t.Fatalf("ref 必须是 plan:<套餐id>:<纳秒>，实际 %q", d.ref)
+	}
+}
+
+// TestPlanRedeemRefIsUniqueAndTraceable 锁住兑换单号的两条性质：
+//   - 同账号同套餐连续兑换两次，单号不同——相同就会撞 uk_award，
+//     第二笔（续费）整笔事务回滚，表现是「续费报服务异常」；
+//   - 单号里能直接读出套餐 id——这才是 ref 存在的意义。
+//
+// 两次单号只差 1 微秒：秒级时间戳在这个粒度上完全相同，所以精度必须是纳秒。
+func TestPlanRedeemRefIsUniqueAndTraceable(t *testing.T) {
+	base := time.Unix(1763318400, 0)
+	first := planRedeemRef(7, base)
+	second := planRedeemRef(7, base.Add(time.Microsecond))
+	if first == second {
+		t.Fatalf("两次兑换的单号不能相同: %q", first)
+	}
+	for _, ref := range []string{first, second} {
+		parts := strings.Split(ref, ":")
+		if len(parts) != 3 || parts[0] != "plan" {
+			t.Fatalf("单号格式必须是 plan:<id>:<纳秒>，实际 %q", ref)
+		}
+		if got, err := strconv.Atoi(parts[1]); err != nil || got != 7 {
+			t.Fatalf("单号里的套餐 id 必须能解析出 7，实际 %q（%v）", ref, err)
+		}
+		if _, err := strconv.ParseInt(parts[2], 10, 64); err != nil {
+			t.Fatalf("单号里的时间戳必须能解析，实际 %q（%v）", ref, err)
+		}
+		if len(ref) > 64 {
+			t.Fatalf("单号超出 points_ledger.ref 的 VARCHAR(64): %d", len(ref))
+		}
 	}
 }
 

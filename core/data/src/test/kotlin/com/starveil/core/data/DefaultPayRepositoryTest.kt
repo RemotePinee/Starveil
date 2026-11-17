@@ -2,6 +2,7 @@ package com.starveil.core.data
 
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
+import com.starveil.core.model.PayOrderState
 import com.starveil.core.model.PayPlan
 import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.GroupUpgradeDto
@@ -23,22 +24,30 @@ import java.io.IOException
 /**
  * 支付仓库：成功 / 业务失败 / 网络失败 / 空数据四条主路径，外加下单拼 H5 地址。
  *
- * 价格折算是的整数除法，所以夹具里日卡 9 积分
- * 折不出元，必须被过滤掉而不是变成 ¥0 套餐。
+ * 价目表只认 `member_plan` 行；只有 `group_points_*` 的响应必须落成空列表，
+ * 而不是被客户端折算成"看起来能买"的档位。
  */
 class DefaultPayRepositoryTest {
 
     @Test
-    fun `plans maps paid group tiers and drops zero price tiers`() = runTest {
-        val repository = DefaultPayRepository(FakePayApi(groups = { success(groupCatalog()) }), TEST_HOST)
+    fun `plans maps member plan rows and keeps the real plan ids`() = runTest {
+        val repository = DefaultPayRepository(FakePayApi(groups = { success(planCatalog()) }), TEST_HOST)
 
         val plans = (repository.plans() as AppResult.Success).value
 
-        // 回退分支（老后端只有 points 字段）不再产出可下单的 planId，一律 0；
-        // 价格映射仍要正确，否则价目表会显示错档
-        assertEquals(listOf(0, 0, 0), plans.map { it.id })
-        assertEquals(listOf(7.0, 30.0, 360.0), plans.map { it.priceYuan })
+        // 真实 plan_id 必须原样带出来：下单靠它，不能拿数组下标当 id
+        assertEquals(listOf(3, 4), plans.map { it.id })
+        assertEquals(listOf(30.0, 360.0), plans.map { it.priceYuan })
         assertTrue(plans.all { it.groupId == 3 })
+    }
+
+    @Test
+    fun `plans is empty when the group only has the retired points fields`() = runTest {
+        // group_points_* 是已随服务端下线的老口径：客户端不再回退造 id=0 的档位，
+        // 空数组的语义就是「后台未配置套餐」，页面走空态
+        val repository = DefaultPayRepository(FakePayApi(groups = { success(groupCatalog()) }), TEST_HOST)
+
+        assertEquals(emptyList<PayPlan>(), (repository.plans() as AppResult.Success).value)
     }
 
     @Test
@@ -77,12 +86,13 @@ class DefaultPayRepositoryTest {
     @Test
     fun `pay orders the plan price and builds the h5 payment url`() = runTest {
         val order = OrderDto(orderCode = "PAY1", orderPrice = "30", orderPoints = 300)
+        // 不提供 groups：下单路径只要还拉一次价目表，这里就直接失败
         val api = FakePayApi(
-            groups = { success(planCatalog()) },
             order = { ApiEnvelopeDto(code = 200, msg = "下单成功", data = order) },
         )
 
-        val result = DefaultPayRepository(api, TEST_HOST).pay(planId = 3, paymentCode = "alipay")
+        val result = DefaultPayRepository(api, TEST_HOST)
+            .pay(planId = 3, priceText = "30", paymentCode = "alipay")
 
         val payOrder = (result as AppResult.Success).value
         assertEquals("30", api.lastPrice)
@@ -96,13 +106,26 @@ class DefaultPayRepositoryTest {
     }
 
     @Test
+    fun `pay does not refetch the price table`() = runTest {
+        val api = FakePayApi(
+            order = { ApiEnvelopeDto(code = 200, msg = "下单成功", data = OrderDto(orderCode = "PAY3")) },
+        )
+
+        val result = DefaultPayRepository(api, TEST_HOST)
+            .pay(planId = 3, priceText = "30", paymentCode = "alipay")
+
+        // 页面已经拿着选中的套餐价：多一次价目表往返只会在它抖动时让用户下不了单
+        assertTrue(result is AppResult.Success)
+        assertEquals(0, api.groupCalls)
+    }
+
+    @Test
     fun `pay sends the plan id, not the amount, as the order key`() = runTest {
         val api = FakePayApi(
-            groups = { success(planCatalog()) },
             order = { ApiEnvelopeDto(code = 200, msg = "下单成功", data = OrderDto(orderCode = "PAY2")) },
         )
 
-        DefaultPayRepository(api, TEST_HOST).pay(planId = 4, paymentCode = "wxpay")
+        DefaultPayRepository(api, TEST_HOST).pay(planId = 4, priceText = "360", paymentCode = "wxpay")
 
         // 年卡：套餐 id 4、展示价 360。带上去的必须是 id，金额只供服务端比对是否过期
         assertEquals(4, api.lastPlanId)
@@ -114,18 +137,17 @@ class DefaultPayRepositoryTest {
     fun `pay turns 409 into a price-changed error instead of a generic http error`() = runTest {
         // 错误体不是响应壳：apiCall 只能落到 AppError.Http(409)
         val plain = FakePayApi(
-            groups = { success(planCatalog()) },
             order = { throw HttpException(Response.error<Any>(409, PRICE_MISMATCH_HTTP_BODY)) },
         )
-        val plainError = (DefaultPayRepository(plain, TEST_HOST).pay(3, "alipay") as AppResult.Failure).error
+        val plainError =
+            (DefaultPayRepository(plain, TEST_HOST).pay(3, "30", "alipay") as AppResult.Failure).error
 
         // 错误体是 {code,msg} 壳时 apiCall 先折成 Business(409)；两种落法文案必须一致
         val enveloped = FakePayApi(
-            groups = { success(planCatalog()) },
             order = { throw HttpException(Response.error<Any>(409, PRICE_MISMATCH_ENVELOPE_BODY)) },
         )
         val envelopedError =
-            (DefaultPayRepository(enveloped, TEST_HOST).pay(3, "alipay") as AppResult.Failure).error
+            (DefaultPayRepository(enveloped, TEST_HOST).pay(3, "30", "alipay") as AppResult.Failure).error
 
         assertTrue(plainError is AppError.Business)
         assertEquals(409, (plainError as AppError.Business).code)
@@ -158,10 +180,9 @@ class DefaultPayRepositoryTest {
         val status = (DefaultPayRepository(api, TEST_HOST).orderStatus("PAY1") as AppResult.Success).value
 
         assertEquals("PAY1", api.lastOrderCode)
+        assertEquals(PayOrderState.PAID, status.state)
         assertTrue(status.isPaid)
         assertEquals("30.00", status.priceYuan)
-        assertEquals(300, status.points)
-        assertEquals(1574183899L, status.payTime)
     }
 
     @Test
@@ -220,8 +241,13 @@ private class FakePayApi(
     var lastPayment: String? = null
     var lastOrderCode: String? = null
     var lastRedeemPlanId: Int? = null
+    var groupCalls: Int = 0
+        private set
 
-    override suspend fun memberGroups(): ApiEnvelopeDto<MemberGroupCatalogDto> = groups()
+    override suspend fun memberGroups(): ApiEnvelopeDto<MemberGroupCatalogDto> {
+        groupCalls += 1
+        return groups()
+    }
 
     override suspend fun createOrder(
         planId: Int,
@@ -248,7 +274,7 @@ private class FakePayApi(
 private fun success(catalog: MemberGroupCatalogDto) =
     ApiEnvelopeDto(code = 200, msg = "success", data = catalog)
 
-/** 日卡 9 积分（折不出元）+ 周/月/年三档，与线上价目表同形。 */
+/** 只有老口径 group_points_* 的价目表：没有 member_plan 行，客户端不再据此造档位。 */
 private fun groupCatalog() = MemberGroupCatalogDto(
     list = mapOf(
         "3" to MemberGroupDto(
@@ -264,11 +290,10 @@ private fun groupCatalog() = MemberGroupCatalogDto(
 )
 
 /**
- * 新口径价目表：带 `member_plan` 真实套餐 id。
+ * 带 `member_plan` 真实套餐 id 的价目表，映射与下单用例都用它。
  *
- * 下单用例必须用它——只有 points 字段的回退分支不再产出可下单的 planId
- * （见 PayMapper.toPlans 的注释），拿它测下单等于测一条死路径。
- * 月卡 id=3 价 30、年卡 id=4 价 360，与上面 groupCatalog 的积分档位一一对应。
+ * 月卡 id=3 价 30、年卡 id=4 价 360，与上面 groupCatalog 的积分档位一一对应，
+ * 便于对照"同一份后台配置在新旧口径下的差别"。
  */
 private fun planCatalog() = MemberGroupCatalogDto(
     list = mapOf(

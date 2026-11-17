@@ -45,12 +45,14 @@ interface PayRepository {
      * 2. 拼 `{host}/icciu_api.php/v1.user/pay?payment={paymentCode}&order_code={orderCode}`
      * 交给 WebView 打开。
      *
-     * [planId] 是 [PayPlan.id]，即后端的 `member_plan.id`：金额由服务端按套餐定，
-     * 客户端只把本地展示价 [PayPlan.priceText] 一起发上去供服务端比对是否过期。
-     * 仍要先拉一次价目表，是因为没有展示价就没法和套餐实价对齐；价格已被后台改过时
-     * 服务端回 409，这里折成一句「价格已变化，请刷新后重试」，不当成服务异常。
+     * [planId] 是 [PayPlan.id]，即后端的 `member_plan.id`：金额由服务端按套餐定。
+     * [priceText] 是页面上给用户看的展示价（[PayPlan.priceText]），随单发给服务端比对
+     * 是否过期——过期时服务端回 409，这里折成「价格已变化，请刷新后重试」。
+     *
+     * **不再先拉一次价目表**：页面手上已经有选中的套餐，多一次往返只会在价目表接口
+     * 抖动时把"下不了单"变成用户的实际体验。
      */
-    suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder>
+    suspend fun pay(planId: Int, priceText: String, paymentCode: String): AppResult<PayOrder>
 
     /**
      * 卡密兑换（`POST v1.user/buy`）。
@@ -160,14 +162,15 @@ class DefaultPayRepository(
         snapshot?.write(PageSnapshotStore.KEY_PAY_PLANS, serializer<MemberGroupCatalogDto>(), catalog)
     }
 
-    override suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder> {
-        // plan_id 是服务端定价的唯一依据（member_plan.id）。老后端回退出来的价目
-        // 没有真实 id（见 PayMapper.toPlans），用 0 下单会被服务端拒，这里提前挡掉，
-        // 免得用户点了支付才看到一条服务端错误。
+    override suspend fun pay(planId: Int, priceText: String, paymentCode: String): AppResult<PayOrder> {
+        // 不再为了一次下单重拉价目表：页面手上就有选中的套餐与展示价（[PayPlan.priceText]），
+        // 多跑一次 `plans()` 只会让"价目表接口抖动"变成"下不了单"。
+        // `price` 仍然照发：服务端用它比对客户端展示价是否过期，不一致回 409。
+        //
+        // `planId <= 0` 是**防御**：老后端的积分档位已随 `PayMapper.toPlans` 的回退分支
+        // 一起删掉，现在不会再有 id=0 的套餐被传到这，留着只为挡住将来别的入口拼错 id。
         if (planId <= 0) return businessFailure(0, PLAN_INCOMPLETE_MESSAGE)
-        return plans()
-            .flatMap { plans -> plans.planOf(planId) }
-            .flatMap { plan -> createOrder(planId, plan.priceText, paymentCode) }
+        return createOrder(planId, priceText, paymentCode)
     }
 
     override suspend fun buyCard(code: String): AppResult<Unit> =
@@ -250,18 +253,6 @@ class DefaultPayRepository(
 }
 
 /**
- * 套餐编号 -> 套餐。本地失败没有后端业务码，`code` 统一填 0
- * （[AppError.Business] 的 code 只用于展示）。
- *
- * 查不到就是失败，不要退化成空价格串下发：那等于把"价格校验"整个关掉，
- * 换成后端替用户猜一个套餐，用户扣的钱和页面上看到的可能对不上。
- */
-private fun List<PayPlan>.planOf(planId: Int): AppResult<PayPlan> =
-    firstOrNull { it.id == planId }
-        ?.let { AppResult.Success(it) }
-        ?: businessFailure(0, "套餐已下架，请刷新后重试")
-
-/**
  * 把 409 折成「价格已变化」。
  *
  * 服务端发现客户端展示价与套餐实价不一致时回 HTTP 409——语义是"刷新一下再点"，
@@ -284,7 +275,7 @@ private const val PRICE_CHANGED_CODE = 409
 
 private const val PRICE_CHANGED_MESSAGE = "价格已变化，请刷新后重试"
 
-/** 老后端回退出来的价目没有真实套餐 id：下单与兑换前都用这一句拦住用户。 */
+/** 没有真实套餐 id 的档位不能下单/兑换：本地先挡掉，不发一条服务端必然拒绝的请求。 */
 private const val PLAN_INCOMPLETE_MESSAGE = "套餐信息不完整，请刷新后重试"
 
 

@@ -1,0 +1,38 @@
+-- 0057_reconcile_diff_collate.sql
+--
+-- 为什么要有这条迁移：0052 建 reconcile_diff 时只写了 `DEFAULT CHARSET=utf8mb4`，
+-- 没写 COLLATE（与 0001-0033 里踩过、0034 才修掉的是同一个坑）。
+-- 不写 COLLATE 时表的排序规则取**服务器默认值**：
+--   MySQL 8.0/8.4 → utf8mb4_0900_ai_ci
+--   MySQL 5.7     → utf8mb4_general_ci
+-- 而 0034 已经把全部业务表（含 `order`）显式钉在 utf8mb4_unicode_ci 上
+-- （理由见 0034 文件头：5.7 上没有 0900_ai_ci，unicode_ci 是唯一能同时跑 5.7/8.0 的选择）。
+-- 于是 reconcile_diff 与 order 在 8.0 上是两套排序规则。
+--
+-- 这不是"匹配差不多"的问题，是直接报错。reconcile_diff.order_no 一旦去 JOIN
+-- `order`.order_no（后台要对着一笔差异点开那张订单，这正是这张表存在的意义），
+-- MySQL 直接拒绝：
+--   ERROR 1267 (HY000): Illegal mix of collations
+--   (utf8mb4_0900_ai_ci,IMPLICIT) and (utf8mb4_unicode_ci,IMPLICIT) for operation '='
+-- 也就是说：在 8.0 的机器上，对账差异表永远 join 不回订单表；在 5.7 的机器上
+-- 又是另一套（general_ci vs unicode_ci），同一个查询在两台机器上行为不同。
+--
+-- 为什么不直接改 0052：迁移器按文件校验和只前向执行（见 internal/platform/migrate），
+-- 已应用的 0052 一旦被改，校验和对不上，线上库启动时会被判成"历史迁移被篡改"
+-- 并直接拒绝启动。历史迁移一个字都不能动，只能再补一个文件把排序规则修正回来。
+--
+-- 为什么用 CONVERT 而不是 ALTER ... COLLATE：
+--   ALTER TABLE reconcile_diff COLLATE = utf8mb4_unicode_ci 只改**表的默认值**，
+--   已有列上被隐式继承的排序规则保持 0900_ai_ci 不变，JOIN 照样报 1267。
+--   CONVERT TO CHARACTER SET ... COLLATE ... 会把每一列真正转一遍。
+--
+-- 执行代价：整表重建，过程中持写锁。这张表只存"对不上的订单"，量级通常几十到几千行，
+-- 且是 0052 才建的新表；与 0034 里那些千万级业务表的重建不是一个量级。
+--
+-- 以后新建表一律显式写 `DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`：
+-- 跟着服务器默认值走，同一份 SQL 在不同机器上语义不同，这类问题不会在编译、
+-- 单元测试或联调时报错，只会在某个 JOIN 上突然炸出来。
+--
+-- 只前向。回退需要再写一个 CONVERT 回去的迁移。
+
+ALTER TABLE `reconcile_diff` CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

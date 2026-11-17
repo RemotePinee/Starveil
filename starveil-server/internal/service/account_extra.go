@@ -225,7 +225,10 @@ func (s *AccountService) syncTaskProgress(ctx context.Context, id int64, action 
 	}
 }
 
-// Groups 返回可升级的会员组。
+// Groups 返回可升级的会员组（只有上架的组，见仓库的 listGroupsSQL）。
+//
+// 过滤放在仓库查询里而不是这里：组下架时它的套餐必须一起从价目表消失，
+// 否则用户点进去下单/兑换才会被 PlanByID 拒掉——那已经是"看得见、买不到"了。
 func (s *AccountService) Groups(ctx context.Context) ([]mysql.GroupRow, error) {
 	list, err := s.repo.ListGroups(ctx)
 	if err != nil {

@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -113,9 +115,9 @@ func (h *Account) redeemCard(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	kind, value, expires, err := h.svc.RedeemCard(r.Context(), id,
-		r.PostFormValue("card_no"), r.PostFormValue("card_pwd"))
+		r.PostFormValue("card_no"), r.PostFormValue("card_pwd"), clientIP(r))
 	if err != nil {
-		transport.Fail(w, accountErrCode(err))
+		cardErrOrFail(w, r, err)
 		return
 	}
 	// 客户端 BuyCardResultDto：membership_end 是秒级时间戳，card_value 是卡面值
@@ -123,6 +125,60 @@ func (h *Account) redeemCard(w http.ResponseWriter, r *http.Request) {
 		Msg: "兑换成功", CardType: kind, CardValue: value,
 		MembershipEnd: dto.UnixSeconds(expires),
 	})
+}
+
+// cardErrOrFail 让卡密核销的两道频控都落到 429。
+//
+// accountErrCode 不认识这两种错误（ContentThrottleError 与 ThrottleError 都会落到
+// 9500），客户端只能弹"服务器繁忙"，用户不知道等一会儿再来就行。
+// 文案也不复用 ContentThrottleError.UserMessage()：它的动作词表只认"下单"，
+// 卡密落进去会显示成"发送太频繁"，而这里根本没有"发送"这个动作。
+func cardErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
+	var cool *service.ContentThrottleError
+	if errors.As(err, &cool) {
+		transport.FailMsg(w, apierr.TooManyRequests,
+			fmt.Sprintf("核销太频繁，请 %d 秒后再试", ceilSeconds(cool.RetryAfter)))
+		return
+	}
+	var attempts *service.ThrottleError
+	if errors.As(err, &attempts) {
+		transport.FailMsg(w, apierr.TooManyRequests,
+			fmt.Sprintf("卡密错误次数过多，请 %d 分钟后再试", ceilMinutes(attempts.RetryAfter)))
+		return
+	}
+	// 其余仍按原来的分流：卡密无效/参数问题是 400，仓库层错误才 500。
+	// 不能用 accountErrOrFail 收尾——它只认 ErrWeakInput，会把 ErrCardInvalid
+	// 一起打成 500，用户看到"服务异常"而不是"卡密无效"。
+	code := accountErrCode(err)
+	if code == apierr.Internal {
+		failInternal(w, r, "卡密核销失败", err)
+		return
+	}
+	if errors.Is(err, service.ErrCardInvalid) {
+		// 通用文案是"参数错误"，用户看着像自己点错了；卡密只有"无效/已用"两种坏结果，
+		// 直接说清楚，省一次猜。
+		transport.FailMsg(w, code, "卡密无效或已被使用")
+		return
+	}
+	transport.Fail(w, code)
+}
+
+// ceilSeconds / ceilMinutes 把剩余等待向上取整成用户能执行的数字。
+//
+// 向下取整会出现"请 0 秒后再试"；恰好 61 秒时说"1 分钟后再来"又会立刻被拦第二次，
+// 用户会以为系统坏了。
+func ceilSeconds(d time.Duration) int {
+	if n := int((d + time.Second - 1) / time.Second); n > 1 {
+		return n
+	}
+	return 1
+}
+
+func ceilMinutes(d time.Duration) int {
+	if n := int((d + time.Minute - 1) / time.Minute); n > 1 {
+		return n
+	}
+	return 1
 }
 
 func (h *Account) applyWithdraw(w http.ResponseWriter, r *http.Request) {
@@ -158,4 +214,31 @@ func (h *Account) withdraws(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, map[string]any{"list": list})
+}
+
+// ForceSettle 特批补发：{order_no, trade_no?, operator?}。
+//
+// 处置对象是日对账里的 missing_paid：30 分钟关单之后平台再补回调会被当成终态拒绝，
+// "钱到了但权益没发"只能人工核对账单后点这里补发。
+// 路由行由装配方加（建议 "orders/force-settle": {http.MethodPost: r.manage.ForceSettle}），
+// 本文件只保证签名是 AdminHandler 需要的 func(http.ResponseWriter, *http.Request)。
+func (h *AdminManage) ForceSettle(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		OrderNo  string `json:"order_no"`
+		TradeNo  string `json:"trade_no"`
+		Operator string `json:"operator"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	applied, err := h.svc.ForceSettle(r.Context(), in.OrderNo, in.TradeNo, in.Operator)
+	if err != nil {
+		failValidateOrInternal(w, r, "特批补发失败", err)
+		return
+	}
+	if !applied {
+		transport.FailMsg(w, apierr.ParamInvalid, "订单已处理，未改动")
+		return
+	}
+	transport.OKMsg(w, "已补发权益", map[string]any{"order_no": in.OrderNo})
 }

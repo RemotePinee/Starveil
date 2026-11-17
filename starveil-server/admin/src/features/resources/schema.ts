@@ -158,7 +158,9 @@ export const RESOURCES: Record<string, ResourceConfig> = {
         path: 'orders/status',
         body: (row) => ({ order_no: row.order_no, status: 'paid' }),
         when: (row) => row.status === 'pending',
-        confirm: '确认把这笔订单标记为已支付？不会补发权益。',
+        // 后端 SetOrderStatus('paid') 与支付回调走同一条 SettleOrder：会同时发权益。
+        // 旧文案写"不会补发权益"与实现相反，运营照着点会以为只是改状态。
+        confirm: '确认把这笔订单标记为已支付？会同时给用户补发会员时长。',
       },
       {
         label: '关闭订单',
@@ -166,6 +168,15 @@ export const RESOURCES: Record<string, ResourceConfig> = {
         body: (row) => ({ order_no: row.order_no, status: 'closed' }),
         when: (row) => row.status === 'pending',
         confirm: '确认关闭这笔待支付订单？',
+      },
+      {
+        // 关单后才到账的单：日对账会把它记成 missing_paid，运营在这里人工确认到账并补权益。
+        // 与回调走同一条发放路径（按订单的 grant 区间加天数），审计记 admin:force-settle。
+        label: '特批补发',
+        path: 'orders/force-settle',
+        body: (row) => ({ order_no: row.order_no }),
+        when: (row) => row.status === 'closed' || row.status === 'failed',
+        confirm: '确认这笔钱已经到账？补发会立刻给用户加会员时长，不可撤销。',
       },
     ],
   },

@@ -52,7 +52,7 @@ func (r *AccountRepo) RedeemPlan(
 	if err := lockAccountTx(ctx, tx, accountID); err != nil {
 		return 0, err
 	}
-	balance, err := addPointsTx(ctx, tx, redeemPointsDelta(accountID, plan))
+	balance, err := addPointsTx(ctx, tx, redeemPointsDelta(accountID, plan, now))
 	if err != nil {
 		return 0, err
 	}
@@ -67,18 +67,33 @@ func (r *AccountRepo) RedeemPlan(
 
 // redeemPointsDelta 把套餐翻译成一条扣分流水。
 //
-// ref 刻意留空（落库为 NULL），不写 plan id：points_ledger 上有
+// ref 写 plan:<套餐 id>:<纳秒时间戳>，不写裸 plan id：points_ledger 上有
 // uk_award(account_id, reason, ref)（迁移 0026），同一账号第二次兑换同一档套餐
-// 会撞上唯一键，整笔事务回滚——续费直接变成「服务异常」。
-// MySQL 允许多个 NULL 但不允许多个空串（nullIfEmpty 负责转换），
-// 「没有关联单号」的扣分统一写 NULL 正是 0026 给出的口径；
-// 这笔积分花在什么套餐上由 reason=plan_redeem 与后端同一时刻的会员变更表达。
-func redeemPointsDelta(accountID int64, plan PlanPrice) pointsDelta {
+// （也就是续费）会撞唯一键，整笔事务回滚——续费直接变成「服务异常」。
+//
+// 为什么精度要到纳秒：日期、秒这些粗粒度同样会撞键。第一笔兑换成功之后，
+// 用户马上续一个月是很正常的动作，两笔可能落在同一秒里；纳秒是 time.Now 能给到的
+// 最高精度，同一账号的两次独立请求撞上同一纳秒在单进程上不会发生。
+//
+// 为什么不能干脆留空（落 NULL，旧写法）：points_ledger 里就只剩 reason=plan_redeem
+// 与时间，事后问「这 500 积分换的是哪一档」只能靠会员变更记录反推，而会员变更是
+// 累加到期时间的，根本反推不出档位。单号里带上套餐 id，这笔账才对得上。
+func redeemPointsDelta(accountID int64, plan PlanPrice, at time.Time) pointsDelta {
 	return pointsDelta{
 		accountID: accountID,
 		delta:     -float64(plan.PointsPrice),
 		reason:    planRedeemReason,
+		ref:       planRedeemRef(plan.ID, at),
 	}
+}
+
+// planRedeemRef 生成积分兑换的流水单号：plan:<套餐 id>:<纳秒时间戳>。
+//
+// 前缀 plan: 让它和卡密、订单的 ref 一眼分得开；套餐 id 放中间，
+// 对账时按 : 切开第二段就是档位，不必再回表关联 order。
+// 长度固定远小于 points_ledger.ref 的 VARCHAR(64)。
+func planRedeemRef(planID int, at time.Time) string {
+	return fmt.Sprintf("plan:%d:%d", planID, at.UnixNano())
 }
 
 // redeemMembership 把套餐翻译成发放请求。

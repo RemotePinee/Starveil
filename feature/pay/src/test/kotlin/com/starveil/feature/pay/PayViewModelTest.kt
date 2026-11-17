@@ -4,6 +4,7 @@ import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.model.CardRedeem
 import com.starveil.core.model.CardType
+import com.starveil.core.model.PayOrderState
 import com.starveil.core.model.PayPeriod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -56,9 +57,10 @@ class PayViewModelTest {
         viewModel.submit()
 
         val event = viewModel.events.first()
-        assertTrue(event is PayEvent.OpenPayment)
         assertEquals("https://pay.test/h5", (event as PayEvent.OpenPayment).url)
         assertEquals(1, repository.lastPlanId)
+        // 价格来自页面选中的套餐（weekPlan = 7 元），不再由仓库重跑一次价目表
+        assertEquals("7", repository.lastPrice)
         assertEquals("wechat", repository.lastPaymentCode)
         assertFalse(viewModel.state.value.isSubmitting)
     }
@@ -238,6 +240,21 @@ class PayViewModelTest {
     }
 
     @Test
+    fun `returning from payment reports refunded and closed orders without success`() = runTest {
+        val refunded = viewModel(FakePayRepository(orderStatusResult = AppResult.Success(refundedOrderStatus())))
+            .afterReturn()
+        // 退款单以前落到"其它值即已支付"，用户会看到"会员已开通"但钱已经退回
+        assertEquals("订单已退款，如需继续观看请重新购买", refunded.lastOrderMessage)
+        assertFalse(refunded.membershipActivated)
+        assertEquals(PayOrderState.REFUNDED, refunded.orderStatus?.state)
+
+        val closed = viewModel(FakePayRepository(orderStatusResult = AppResult.Success(closedOrderStatus())))
+            .afterReturn()
+        assertEquals("订单已关闭", closed.lastOrderMessage)
+        assertFalse(closed.membershipActivated)
+    }
+
+    @Test
     fun `returning from payment without a pending order queries nothing`() = runTest {
         val repository = FakePayRepository()
         val viewModel = viewModel(repository)
@@ -269,16 +286,31 @@ class PayViewModelTest {
         assertNull(state.pendingOrderCode)
     }
 
-    private fun viewModel(
-        repository: FakePayRepository = FakePayRepository(),
-        userRepository: FakeUserRepository = FakeUserRepository(),
-        authRepository: FakePayAuthRepository = FakePayAuthRepository(),
-        args: PayArgs = PayArgs(),
-    ) = PayViewModel(
-        payRepository = repository,
-        startupRepository = FakeStartupRepository(),
-        userRepository = userRepository,
-        authRepository = authRepository,
-        args = args,
-    )
+}
+
+/**
+ * 构造待测 ViewModel。
+ *
+ * 放类外而不是类内：detekt 的 LargeClass 按类体行数算（上限 200），
+ * 这个 12 行的工厂留在类里会把测试类顶过线。Kotlin 在成员作用域找不到同名函数时
+ * 会解析到文件级声明，所以类内调用点不用改。
+ */
+private fun viewModel(
+    repository: FakePayRepository = FakePayRepository(),
+    userRepository: FakeUserRepository = FakeUserRepository(),
+    authRepository: FakePayAuthRepository = FakePayAuthRepository(),
+    args: PayArgs = PayArgs(),
+) = PayViewModel(
+    payRepository = repository,
+    startupRepository = FakeStartupRepository(),
+    userRepository = userRepository,
+    authRepository = authRepository,
+    args = args,
+)
+
+/** 走一遍"下单 → 回跳查单"，返回结算后的状态。 */
+private suspend fun PayViewModel.afterReturn(): PayUiState {
+    submit()
+    onReturnedFromPayment()
+    return state.value
 }

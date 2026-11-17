@@ -3,7 +3,6 @@ package handlers
 import (
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
@@ -69,34 +68,23 @@ func submitEndpoint(apiURL string) string {
 	return strings.TrimRight(u, "/") + "/submit.php"
 }
 
-// epayEnv 是易支付的商户参数，键名与 internal/platform/config 的 EPAY_* 逐字一致。
-type epayEnv struct {
-	PID       string
-	Key       string
-	API       string
-	NotifyURL string
-	ReturnURL string
-	SiteName  string
-}
-
-// loadEpayEnv 读商户参数。
+// cashierTarget 校验商户参数并拼出 302 目标；返回空串 + 文案表示不能跳转。
 //
-// 为什么不走 service.PaymentService：那条链路只服务回调与查单（handlers.Payment），
-// 装配在 cmd/api/main.go 里，客户端 handler 拿不到；两边读同一组环境变量，
-// 键名与默认值要改就一起改（config.Config 里有同一份）。
-func loadEpayEnv() epayEnv {
-	site := os.Getenv("EPAY_SITENAME")
-	if site == "" {
-		site = "Starveil"
+// NotifyURL 必须非空：易支付对空值直接跳过签名，收银台照样能收钱，但支付结果
+// 一个回调都收不到——用户付了钱、会员不开，是这套流程里最贵的一种故障。
+// 宁可当场告诉运营"回调地址没配"，也不要把他送去一个收不了款的页面。
+func cashierTarget(cfg service.PaymentConfig, orderNo, payType string, cents int64) (string, string) {
+	if !cfg.Enabled() {
+		return "", "支付通道未配置"
 	}
-	return epayEnv{
-		PID:       os.Getenv("EPAY_PID"),
-		Key:       os.Getenv("EPAY_KEY"),
-		API:       os.Getenv("EPAY_API"),
-		NotifyURL: os.Getenv("EPAY_NOTIFY_URL"),
-		ReturnURL: os.Getenv("EPAY_RETURN_URL"),
-		SiteName:  site,
+	if strings.TrimSpace(cfg.NotifyURL) == "" {
+		return "", "支付回调地址未配置（EPAY_NOTIFY_URL）：这笔钱收不到到账通知，请联系技术补上再发起支付"
 	}
+	return CashierURL(CashierRequest{
+		PID: cfg.PID, Key: cfg.Key, API: cfg.API, NotifyURL: cfg.NotifyURL,
+		ReturnURL: cfg.ReturnURL, SiteName: cfg.SiteName,
+		OrderNo: orderNo, PayType: payType, Subject: paySubject, Cents: cents,
+	}), ""
 }
 
 // payInfo 是 v1.user/pay：**302 跳收银台，不是 JSON**。
@@ -124,16 +112,11 @@ func (h *Account) payInfo(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "订单已支付或已关闭")
 		return
 	}
-	cfg := loadEpayEnv()
-	if cfg.PID == "" || cfg.Key == "" || cfg.API == "" {
-		transport.FailMsg(w, apierr.ParamInvalid, "支付通道未配置")
+	target, why := cashierTarget(h.payCfg, order.OrderNo, order.Payment, order.AmountCents)
+	if why != "" {
+		transport.FailMsg(w, apierr.ParamInvalid, why)
 		return
 	}
-	target := CashierURL(CashierRequest{
-		PID: cfg.PID, Key: cfg.Key, API: cfg.API, NotifyURL: cfg.NotifyURL,
-		ReturnURL: cfg.ReturnURL, SiteName: cfg.SiteName,
-		OrderNo: order.OrderNo, PayType: order.Payment, Subject: paySubject, Cents: order.AmountCents,
-	})
 	http.Redirect(w, r, target, http.StatusFound)
 }
 

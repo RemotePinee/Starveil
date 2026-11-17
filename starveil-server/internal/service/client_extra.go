@@ -49,15 +49,15 @@ func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, si
 	}
 	if open {
 		// 已解锁/免费：按常规 6 小时签发
-		info.URL = s.signedCDN(ctx, url, 0)
+		info.URL = s.SignEpisodeURL(ctx, url, 0)
 		info.AlreadyOpen = true
 		return info, nil
 	}
 	// 未解锁：先定试看窗口，再按窗口长度签地址——
 	// CDN 到点直接 403，等于服务端替客户端兜底，抓包也拿不到更长的片子。
-	info = s.withTrySee(ctx, info)
+	info = s.withTrySee(ctx, vodID, info)
 	if info.TrySeeSecs > 0 {
-		info.URL = s.signedCDN(ctx, url, info.TrySeeSecs/60)
+		info.URL = s.SignEpisodeURL(ctx, url, info.TrySeeSecs/60)
 	}
 	return info, nil
 }
@@ -83,7 +83,34 @@ func (s *AccountService) canPlay(ctx context.Context, accountID int64, vodID, ni
 	return false, nil
 }
 
-// signedCDN 给播放地址加 CDN 防盗链签名。
+// cdnConfig 是一次请求内固定下来的 CDN 防盗链配置。
+//
+// 为什么要有这一层：详情页要按集签名，如果每集都去 setting 表读 5 个键，
+// 几百集就是上千次查询——比"逐集查解锁"还糟。这里一次读齐，之后纯内存签名。
+type cdnConfig struct {
+	enabled  bool
+	key      string
+	signType string
+	domain   string
+	rev      int
+	// now 在装配时取一次：同一响应里所有地址共用一个过期时间基准，
+	// 也顺手省掉 N 次 time.Now。
+	now time.Time
+}
+
+// loadCDNConfig 一次读完签名配置；值全在内存里，签名时不再查库。
+func (s *AccountService) loadCDNConfig(ctx context.Context) cdnConfig {
+	return cdnConfig{
+		enabled:  settingOr(ctx, s, "cdn_enabled") != 0,
+		key:      settingOrString(ctx, s, "cdn_sign_key"),
+		signType: settingOrString(ctx, s, "cdn_sign_type"),
+		domain:   settingOrString(ctx, s, "cdn_domain"),
+		rev:      settingOr(ctx, s, "cdn_sign_rev"),
+		now:      s.now(),
+	}
+}
+
+// sign 给单条播放地址加 CDN 防盗链签名。
 //
 // 客户端（Media3Player.onAuthExpired）明确按"地址里的 t 过期 → 403 → 重新拉地址"
 // 这套逻辑写的，所以签名由服务端生成，有效期 6 小时与客户端注释一致：
@@ -96,29 +123,30 @@ func (s *AccountService) canPlay(ctx context.Context, accountID int64, vodID, ni
 // trialMinutes > 0 表示这是"试看地址"：有效期收紧到该分钟数（+30s 播放起播余量），
 // CDN 到点直接 403 —— 这才是抓包也绕不过的试看；
 // trialMinutes == 0 时按常规 6 小时签发（已解锁/免费）。
-func (s *AccountService) signedCDN(ctx context.Context, raw string, trialMinutes int) string {
-	if raw == "" || settingOr(ctx, s, "cdn_enabled") == 0 {
-		return raw
-	}
-	key := settingOrString(ctx, s, "cdn_sign_key")
-	if key == "" {
+func (c cdnConfig) sign(raw string, trialMinutes int) string {
+	if raw == "" || !c.enabled || c.key == "" {
 		return raw
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return raw
 	}
-	applyCDNHost(ctx, s, u)
+	applyCDNHost(u, c.domain)
 
-	expire := s.now().Add(cdnTTL(trialMinutes)).Unix()
+	expire := c.now.Add(cdnTTL(trialMinutes)).Unix()
 	q := u.Query()
-	signCDNQuery(q, settingOrString(ctx, s, "cdn_sign_type"), key, u.EscapedPath(), expire)
+	signCDNQuery(q, c.signType, c.key, u.EscapedPath(), expire)
 	// 密钥轮换用：rev 参与缓存 key，改一次旧签名地址立即失效
-	if rev := settingOr(ctx, s, "cdn_sign_rev"); rev > 0 {
-		q.Set("rev", strconv.Itoa(rev))
+	if c.rev > 0 {
+		q.Set("rev", strconv.Itoa(c.rev))
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+// signedCDN 是单条地址的签名入口（单集接口用）；详情页走 loadCDNConfig 一次读配置。
+func (s *AccountService) signedCDN(ctx context.Context, raw string, trialMinutes int) string {
+	return s.loadCDNConfig(ctx).sign(raw, trialMinutes)
 }
 
 // cdnTTL 是签名有效期：常规 6 小时；试看地址收紧到该分钟数（+30s 起播余量）。
@@ -130,8 +158,7 @@ func cdnTTL(trialMinutes int) time.Duration {
 }
 
 // applyCDNHost 把地址域名换成配置的 CDN 域名；没配就保持原域名。
-func applyCDNHost(ctx context.Context, s *AccountService, u *url.URL) {
-	domain := settingOrString(ctx, s, "cdn_domain")
+func applyCDNHost(u *url.URL, domain string) {
 	host := strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
 	if host != "" {
 		u.Host = host
@@ -166,18 +193,15 @@ func settingOrString(ctx context.Context, s *AccountService, key string) string 
 	return v
 }
 
-// withTrySee 给未解锁的地址补上试看信息；不给试看时清空地址。
+// withTrySee 给未解锁的单集补上试看信息；不给试看时清空地址。
 //
-// 试看时长与客户端约定一致（TrySeeDto）：先取 trysee_minutes，为 0 再取
-// cdn_trysee_minutes——客户端注释里写的就是"后端按 cdn_trysee_minutes × 60"。
-// 试看窗口由客户端按 try_see_seconds 截断；为 0 且需要积分时直接不下发地址。
-func (s *AccountService) withTrySee(ctx context.Context, info PlayInfo) PlayInfo {
-	trySee := settingOr(ctx, s, "trysee_minutes")
-	if trySee == 0 {
-		trySee = settingOr(ctx, s, "cdn_trysee_minutes")
-	}
+// 试看窗口只从 resolveTrySee 取：它是影片级与全局配置的唯一口径，
+// 详情页与单集接口共用同一份，否则两边会算出不同的分钟数——
+// 详情按影片级给 2 分钟、这里按全局给 5 分钟，用户看到的就是"试看时长忽长忽短"。
+func (s *AccountService) withTrySee(ctx context.Context, vodID int, info PlayInfo) PlayInfo {
+	minutes := s.resolveTrySee(ctx, vodID)
 	info.Locked = true
-	info.TrySeeSecs = trySee * 60
+	info.TrySeeSecs = minutes * 60
 	info.Points = settingOr(ctx, s, "episode_points")
 	if info.TrySeeSecs == 0 && info.Points > 0 {
 		info.URL = ""
@@ -224,16 +248,19 @@ func (s *AccountService) unlockAsVIP(ctx context.Context, accountID int64, vodID
 //
 // 没配 `episode_points`（付费墙开着、单价却是 0）时返回 ErrEpisodeSaleOff 而不是参数错误：
 // 这是运营侧的配置缺口，用户重试多少次都不会好，文案要能说清"暂未开放"。
+//
+// 三态要分开：`UnlockAlreadyOpen` 是"之前买过/并发重复提交"，用户本来就能看，
+// 报积分不足会让人以为余额不够而反复充值。
 func (s *AccountService) unlockByPoints(ctx context.Context, accountID int64, vodID, nid int) (PlayInfo, error) {
 	cost := settingOr(ctx, s, "episode_points")
 	if cost <= 0 {
 		return PlayInfo{}, ErrEpisodeSaleOff
 	}
-	ok, balance, err := s.repo.UnlockWithPoints(ctx, accountID, vodID, nid, cost)
+	outcome, balance, err := s.repo.UnlockWithPoints(ctx, accountID, vodID, nid, cost)
 	if err != nil {
 		return PlayInfo{}, fmt.Errorf("service: 解锁失败: %w", err)
 	}
-	if !ok {
+	if outcome == mysql.UnlockInsufficient {
 		return PlayInfo{}, ErrInsufficientPoints
 	}
 	return PlayInfo{AlreadyOpen: true, Episode: nid, Points: int(balance)}, nil

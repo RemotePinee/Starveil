@@ -11,6 +11,8 @@
 | 启动配置字段名与 `StartupDto` 一致 | ✅ | `v1.main/startup` 返回 `force_login`/`vip_purchase`/`payments`；`TestStartupMapsToClientContract` |
 | 弹幕走 `v1.danmu`（不再有 CMS 兼容壳） | ✅ | `code==200`，`data.{total,list}` 与客户端 `DanmuDto` 对齐；参数非法 400、未登录 401、频控 429、`client_msg_id` 幂等 |
 | 支付回调 | ✅（协议层） | 验签 → 金额 → **主动查单** → 幂等 → 发权益；4 个流程测试 |
+| 订单查询接口已开通（`api.php?act=order`） | ⚠️ **必须人工确认** | 拿一个**不存在的单号**查一次，返回结构正确的 JSON（`code:1` + `data`）才算开通；返回 HTML/404、或 `code:0` 说明定制版没开——此时回调会被一律判 `reject:query-failed`（用户付了钱拿不到权益），日对账也一条都跑不动 |
+| 单日超过 2000 单的日对账能续跑 | ✅ | 调度器在 `remaining=true` 时不写"已核完"标记，下一分钟带游标继续；`TestDailyReconcileKeepsGoingWhenTruncated`、`TestDailyReconcileReportsRemainingWhenTruncated` |
 | 服务端定价（不接受客户端金额） | ✅ | `POST v1.user/order` 只认 `plan_id`：金额/天数/会员组全取 `member_plan`（published），客户端 `price` 不符回 409；`TestCreateOrderPricesFromServerPlan` |
 | 订单超时关单 | ✅ | 调度器每分钟关 30 分钟前的 `pending` 单；`TestCloseExpiredOrdersSQLOnlyTouchesPending`、`TestSettleSkipRefusesClosed` |
 | 回调丢失兜底（主动查单 reconcile） | ✅ | 调度器每分钟查一次 2 分钟～7 天前的 `pending` 单，平台已支付则按回调同路径结算，审计写 `accept:reconcile`；`TestReconcileSettlesPaidOrder`、`TestReconcileWindowExcludesFreshOrders` |

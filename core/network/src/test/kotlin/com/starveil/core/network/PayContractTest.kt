@@ -1,6 +1,6 @@
 package com.starveil.core.network
 
-import com.starveil.core.model.PayPeriod
+import com.starveil.core.model.PayOrderState
 import com.starveil.core.model.CardType
 import com.starveil.core.network.mapper.toDomain
 import com.starveil.core.network.mapper.toPlans
@@ -44,26 +44,17 @@ class PayContractTest {
     }
 
     @Test
-    fun `member groups fixture keeps four tiers of the paid group`() = runTest {
+    fun `member groups without member plan rows yield no plans`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_user_groups.json")))
 
         val catalog = requireNotNull(api.memberGroups().data)
-        val plans = catalog.list.getValue("3").toPlans()
+        val vip = catalog.list.getValue("3")
 
-        val request = server.takeRequest()
-        assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.user/groups", pathOf(request))
-        // 价目表是"组 -> 四个时长价"，不是套餐数组；取键 "3" 的 VIP 会员组
-        assertEquals(4, plans.size)
-        assertEquals(listOf(1.0, 7.0, 30.0, 360.0), plans.map { it.priceYuan })
-        // 老口径（只有 points 字段）回退出来的 id 一律 0：它不是 member_plan.id，
-        // 拿来下单会买到别的档，仓库层会直接拒（见 PayMapper.toPlans）
-        assertEquals(listOf(0, 0, 0, 0), plans.map { it.id })
-        // 老口径不下载 points_price：没有套餐行就没有积分价，一律 0（不支持兑换）
-        assertEquals(listOf(0, 0, 0, 0), plans.map { it.pointsPrice })
-        assertTrue(plans.none { it.redeemable })
-        assertEquals(PayPeriod.MONTH, plans[2].period)
-        assertEquals(3, plans[2].groupId)
+        assertEquals("/icciu_api.php/v1.user/groups", pathOf(server.takeRequest()))
+        // 只有 group_points_* 的老口径已经随服务端下线：没有 member_plan 行就没有可下单的套餐，
+        // 页面走「后台未配置套餐」的空态，客户端不再编造 id=0 的档位
+        assertEquals(0, vip.plans.size)
+        assertTrue(vip.toPlans().isEmpty())
     }
 
     @Test
@@ -81,7 +72,6 @@ class PayContractTest {
         assertEquals("plan_id=3&payment=alipay&price=30", request.body.readUtf8())
         assertEquals("PAY20191120011606512230", order.orderCode)
         assertEquals("30", order.priceYuan)
-        assertEquals(300, order.points)
         assertEquals(payUrl, order.payUrl)
     }
 
@@ -197,12 +187,12 @@ class PayContractTest {
             request.requestUrl?.queryParameter("order_code"),
         )
         assertEquals(1, status.orderStatus)
+        // 四态由模型解析：退款单（2）不能落到"已支付"
+        assertEquals(PayOrderState.PAID, status.state)
         assertTrue(status.isPaid)
         assertEquals("PAY20191120011606512230", status.orderCode)
         assertEquals("30.00", status.priceYuan)
-        assertEquals(300, status.points)
         assertEquals("alipay", status.payType)
-        assertEquals(1574183899L, status.payTime)
     }
 
     @Test

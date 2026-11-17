@@ -3,6 +3,7 @@ import { ApiError } from '@/lib/api';
 import {
   REFUND_STATUS_OPTIONS,
   canConfirmRefund,
+  canReopenRefund,
   refundBadgeClass,
   refundRequestErrorText,
   refundStatusText,
@@ -47,6 +48,14 @@ describe('退款徽标与可操作状态', () => {
     expect(canConfirmRefund('success')).toBe(false);
     expect(canConfirmRefund('failed')).toBe(false);
   });
+
+  it('只有 failed 能重新发起，processing 不给（钱可能已经在退）', () => {
+    expect(canReopenRefund('failed')).toBe(true);
+    expect(canReopenRefund('processing')).toBe(false);
+    expect(canReopenRefund('requested')).toBe(false);
+    expect(canReopenRefund('success')).toBe(false);
+    expect(canReopenRefund('')).toBe(false);
+  });
 });
 
 describe('发起退款表单校验', () => {
@@ -62,9 +71,25 @@ describe('发起退款表单校验', () => {
 });
 
 describe('发起退款错误文案', () => {
-  it('已退过款要原样告诉人，不能折成「请重试」', () => {
+  it('处理中的单要指去商户后台，不能折成「请重试」', () => {
+    const running = new ApiError(
+      400,
+      'service: 订单 202611160001 的退款正在处理中（需在商户后台完成退款后点确认）',
+    );
+    expect(refundRequestErrorText(running)).toBe(
+      '该订单有一笔退款正在处理中：请先到商户后台完成退款，再回来点「确认已退款」',
+    );
+  });
+
+  it('已退款完成与已退过款是两句不同的话，各自给出下一步', () => {
+    const done = new ApiError(400, 'service: 订单 202611160001 已退款完成，不能重复退款');
+    expect(refundRequestErrorText(done)).toBe(
+      '该订单已经退款完成，不能再退一次（钱已退回，无需重复操作）',
+    );
     const dup = new ApiError(400, 'service: 订单 202611160001 已退过款');
-    expect(refundRequestErrorText(dup)).toBe('该订单已经退过款，同一订单只能退一次');
+    expect(refundRequestErrorText(dup)).toBe(
+      '该订单已经退过款，或退款单刚被其它操作改过：刷新列表确认最新状态再操作',
+    );
   });
 
   it('其余后端业务文案照旧透出', () => {

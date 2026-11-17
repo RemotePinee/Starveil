@@ -29,7 +29,15 @@ type PlanPrice struct {
 	PointsPrice int
 }
 
-// planByIDSQL 只认已上架套餐：draft（后台还没配完）与 offline（停售）都不能卖。
+// planByIDSQL 只认「上架套餐 + 上架组」：draft（后台还没配完）与 offline（停售）都不能卖。
+//
+// 组的状态也必须一起判：套餐只是价格与天数，真正的权益是「归入哪个会员组」。
+// 组下架后它的套餐如果还能下单，用户付完钱只会得到一条指向停用组的会员记录，
+// 权限位一条都不会生效——「到期时间有了、会员组是空的」正是这么来的。
+//
+// 用 EXISTS 而不是 JOIN：组状态与套餐状态必须在同一时刻判定（两次查询之间运营
+// 点一下下架，就会出现「按上架套餐建单、按已下架组发权益」），而子查询也不会把
+// account_group.id 带进外层，id / status 这些同名列不用逐处加表名前缀。
 //
 // 价格在库里是 DECIMAL(10,2) 的「元」（迁移 0041 把 price_cents 换成了 price_yuan）。
 // 这里用 DECIMAL 运算换成分再转整数，不在 Go 里乘 100：29.90 的 float64 是
@@ -39,12 +47,14 @@ type PlanPrice struct {
 // 积分价存在与否都不改变金额的换算口径，不能因为多了这一列就放松上式。
 const planByIDSQL = `SELECT id, group_id, period, days,
  CAST(ROUND(price_yuan * 100) AS SIGNED), points_price FROM member_plan
- WHERE id = ? AND status = 'published'`
+ WHERE id = ? AND status = 'published'
+   AND EXISTS (SELECT 1 FROM account_group g
+               WHERE g.id = member_plan.group_id AND g.status = 'published')`
 
-// PlanByID 按 id 取已上架套餐；不存在与已下架都返回 ErrNotFound。
+// PlanByID 按 id 取已上架套餐（且它归入的组也上架）；其余情况一律 ErrNotFound。
 //
-// 已下架也归到 ErrNotFound：调用方对这两种情况的处理完全一样（让用户刷新价目表），
-// 区分开只会多一个没人用的错误分支。
+// 不存在、套餐已下架、组已下架都归到 ErrNotFound：调用方对这三种情况的处理完全一样
+// （让用户刷新价目表），区分开只会多两个没人用的错误分支。
 func (r *AccountRepo) PlanByID(ctx context.Context, id int) (PlanPrice, error) {
 	var p PlanPrice
 	err := r.db.db.QueryRowContext(ctx, planByIDSQL, id).Scan(

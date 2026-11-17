@@ -338,25 +338,46 @@ func danmakuTypeOrScroll(t int) int {
 	return t
 }
 
-// TrySee 读取试看配置与影片级开关。
+// TrySee 读取试看配置与影片级开关，单位秒。
+//
+// 优先级与 service.resolveTrySee 一致：vod.try_see_seconds > trysee_minutes >
+// cdn_trysee_minutes。旧实现用 `key_name IN (...) ORDER BY key_name LIMIT 1` 取值，
+// 字母序把 cdn_trysee_minutes 排在 trysee_minutes 前面，CDN 值反而盖掉了运营配的
+// 主值——顺序必须写在代码里，不能交给排序规则。
 func (r *AdminOpsRepo) TrySee(ctx context.Context, vodID int) (int, bool, error) {
-	var minutes int
-	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT COALESCE(CAST(value AS SIGNED),0) FROM setting WHERE key_name IN ('trysee_minutes','cdn_trysee_minutes') ORDER BY key_name LIMIT 1").
-		Scan(&minutes); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, false, fmt.Errorf("mysql: 读取试看配置失败: %w", err)
+	seconds, err := r.trySeeGlobalSeconds(ctx)
+	if err != nil {
+		return 0, false, err
 	}
-	var trySee int
+	var filmLevel int
 	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT COALESCE(try_see_seconds,0) FROM vod WHERE id = ?", vodID).Scan(&trySee); err != nil {
+		`SELECT COALESCE(try_see_seconds,0) FROM vod WHERE id = ?`, vodID).Scan(&filmLevel); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, false, ErrNotFound
 		}
 		return 0, false, fmt.Errorf("mysql: 读取影片试看失败: %w", err)
 	}
-	seconds := trySee
-	if seconds == 0 {
-		seconds = minutes * 60
+	if filmLevel > 0 {
+		seconds = filmLevel
 	}
 	return seconds, seconds > 0, nil
+}
+
+// trySeeGlobalSeconds 取全局试看窗口（秒）：trysee_minutes 为 0 才回落到 cdn_trysee_minutes。
+func (r *AdminOpsRepo) trySeeGlobalSeconds(ctx context.Context) (int, error) {
+	for _, key := range []string{"trysee_minutes", "cdn_trysee_minutes"} {
+		var v int
+		err := r.db.db.QueryRowContext(ctx,
+			`SELECT COALESCE(CAST(value AS SIGNED),0) FROM setting WHERE key_name = ?`, key).Scan(&v)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("mysql: 读取试看配置失败: %w", err)
+		}
+		if v > 0 {
+			return v * 60, nil
+		}
+	}
+	return 0, nil
 }

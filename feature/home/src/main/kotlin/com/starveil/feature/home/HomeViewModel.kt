@@ -31,9 +31,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,9 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * 首页状态持有者。只调仓库，不发 HTTP（AGENTS.md 第 3 节）。
  *
- * 加载顺序：先取启动配置（决定皮肤与列数），再取列表。启动配置失败不阻断首页——
- * 在关键字段缺失时直接退出进程，
- * 降级成默认皮肤继续跑。
+ * 加载顺序：先取启动配置（决定皮肤与列数）再取列表；启动配置拿不到就降级成默认皮肤，不阻断首页。
  */
 class HomeViewModel(
     private val repository: VodRepository,
@@ -51,12 +52,8 @@ class HomeViewModel(
     private val continueWatchingRepository: ContinueWatchingRepository,
     /** 专题列表；默认空实现，其它入口构造本 VM 时不必提供。 */
     private val topicRepository: TopicRepository = EmptyTopicRepository,
-    /** 直播列表；同上。 */
+    // 直播列表；同上。
     private val liveRepository: LiveRepository = EmptyLiveRepository,
-    /**
-     * 首页首帧快照：从仓库取，不额外占一个构造参数（工厂参数已经到 detekt 上限）。
-     * 有它就在构造期同步铺出 Content，冷启动不再先转圈。
-     */
     private val snapshot: HomeSnapshotStore? = repository.homeSnapshot(),
     /** 首页第一个 Content 落地时回调：系统启动屏靠它放行，只表示首页。 */
     private val onReady: () -> Unit = {},
@@ -68,7 +65,9 @@ class HomeViewModel(
     private val cachedStartup: StartupConfig? = startupRepository.cached()
     private val _state = MutableStateFlow(homeInitialState(snapshot, cachedStartup))
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
-
+    private val _messages = Channel<String>(Channel.BUFFERED)
+    /** 一次性提示（下拉刷新失败等），页面用 Snackbar 展示；不进 [state]，旋转屏幕不会重弹。 */
+    val messages: Flow<String> = _messages.receiveAsFlow()
     private var variant: HomeVariant = HomeVariant.CARD_GRID_C
     private var columns: Int = StartupConfig.DEFAULT_HOME_COLUMNS
     private var types: List<VodType> = emptyList()
@@ -177,7 +176,10 @@ class HomeViewModel(
             } else if (refreshing) {
                 loadContent()
             }
-            loadItems()
+            // 列表单独一步：布局与卡片位失败不影响它，反之亦然（内联自原来的 loadItems）
+            val listResult = feedCache.load(selectedTypeId)
+            if (listResult is AppResult.Success) applyList(selectedTypeId, listResult.value)
+            else if (listResult is AppResult.Failure) applyListFailure(selectedTypeId, listResult.error.toMessage())
             // 首屏已经铺出来了才预热其它分类：这一步不参与首屏，慢一点也没关系
             prefetchRest()
         }
@@ -229,19 +231,23 @@ class HomeViewModel(
         continueWatching = continueWatchingRepository.homeContinueWatching(modules)
     }
 
+    /**
+     * 列表失败的状态收敛。
+     *
+     * 下拉刷新失败时内容仍是上一帧（[HomeUiState.Content]），不能把整页换成错误页，
+     * 否则用户既丢了已经铺好的首页、也不知道这次没刷成功；这里补一条一次性提示。
+     * 分类切换失败不提示：界面上已经有切换态，再弹一句只会显得页面在报错。
+     */
     private fun applyListFailure(typeId: Int, message: String) {
         if (typeId != selectedTypeId) return
+        // isRefreshing 必须在 update 之前取：update 会把 Content 的刷新态清掉
+        val refreshing = (_state.value as? HomeUiState.Content)?.isRefreshing == true
         _state.update { it.withItemsFailure(message) }
+        if (refreshing) _messages.trySend(REFRESH_FAILED_MESSAGE)
         if (_state.value is HomeUiState.Loading) return
         onReady()
     }
 
-    private suspend fun loadItems(typeId: Int = selectedTypeId) {
-        when (val result = feedCache.load(typeId)) {
-            is AppResult.Success -> applyList(typeId, result.value)
-            is AppResult.Failure -> applyListFailure(typeId, result.error.toMessage())
-        }
-    }
 
     /**
      * 切分类的统一加载：列表与两个卡片位并发去取，全部到齐才提交一次。
@@ -405,4 +411,7 @@ private fun HomeUiState.withLayout(layout: HomeLayout): HomeUiState = when (this
 
     else -> this
 }
+
+/** 下拉刷新失败：内容保持上一帧，只提示这一次。 */
+private const val REFRESH_FAILED_MESSAGE = "刷新失败，已显示上次内容"
 

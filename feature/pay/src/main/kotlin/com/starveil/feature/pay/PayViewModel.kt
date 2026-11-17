@@ -175,7 +175,7 @@ class PayViewModel(
         startOrder(plan, payment)
     }
 
-    /** 下单成功后记下待支付订单：回跳查单与兑换都要用它（订单号 + 套餐编号）。 */
+    /** 下单成功后记下待支付订单：回跳查单要用它的订单号。 */
     private fun startOrder(plan: PayPlan, payment: String) {
         _state.update { it.copy(isSubmitting = true) }
         viewModelScope.launch {
@@ -185,7 +185,6 @@ class PayViewModel(
                         it.copy(
                             isSubmitting = false,
                             pendingOrderCode = result.value.orderCode,
-                            pendingPlanId = plan.id,
                             orderStatus = null,
                             membershipActivated = false,
                             lastOrderMessage = null,

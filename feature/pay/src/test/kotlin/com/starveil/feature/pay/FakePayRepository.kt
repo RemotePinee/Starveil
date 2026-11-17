@@ -24,7 +24,7 @@ import com.starveil.core.model.StartupConfig.Companion.DEFAULT_HOME_COLUMNS
 class FakePayRepository(
     var plansResult: AppResult<List<PayPlan>> = AppResult.Success(listOf(weekPlan(), monthPlan())),
     var payResult: AppResult<PayOrder> = AppResult.Success(
-        PayOrder(orderCode = "PAY1", priceYuan = "30", points = 300, payUrl = "https://pay.test/h5"),
+        PayOrder(orderCode = "PAY1", priceYuan = "30", payUrl = "https://pay.test/h5"),
     ),
     var buyCardResult: AppResult<Unit> = AppResult.Success(Unit),
     var redeemResult: AppResult<CardRedeem> = AppResult.Success(
@@ -39,6 +39,8 @@ class FakePayRepository(
 ) : PayRepository {
 
     var lastPlanId: Int? = null
+    /** 最近一次下单带上去的展示价：价格来自页面选中的套餐，不再由仓库查价目表。 */
+    var lastPrice: String? = null
     var lastPaymentCode: String? = null
     var lastCardCode: String? = null
     /** 最近一次单集购买：vodId / episodeNumber / sourceIndex / sid。 */
@@ -49,8 +51,9 @@ class FakePayRepository(
 
     override suspend fun plans(): AppResult<List<PayPlan>> = plansResult
 
-    override suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder> {
+    override suspend fun pay(planId: Int, priceText: String, paymentCode: String): AppResult<PayOrder> {
         lastPlanId = planId
+        lastPrice = priceText
         lastPaymentCode = paymentCode
         return payResult
     }
@@ -102,23 +105,24 @@ class FakeStartupRepository(
         AppResult.Success(startupConfig(payments))
 }
 
-fun weekPlan() = PayPlan(id = 1, groupId = 3, period = PayPeriod.WEEK, priceYuan = 7.0, points = 70)
+fun weekPlan() = PayPlan(id = 1, groupId = 3, period = PayPeriod.WEEK, priceYuan = 7.0)
 
-fun monthPlan() = PayPlan(id = 2, groupId = 3, period = PayPeriod.MONTH, priceYuan = 30.0, points = 300)
+fun monthPlan() = PayPlan(id = 2, groupId = 3, period = PayPeriod.MONTH, priceYuan = 30.0)
 
-/** 已支付订单的默认夹具，字段与线上 `OrderBean` 同形（`order_status=1` 即已支付）。 */
+/** 已支付订单的默认夹具（`order_status=1`）。 */
 fun paidOrderStatus() = PayOrderStatus(
-    orderId = 12,
-    userId = 64,
     orderStatus = 1,
     orderCode = "PAY1",
     priceYuan = "30.00",
     orderTime = 1574183766,
-    points = 300,
     payType = "alipay",
-    payTime = 1574183899,
-    remarks = "",
 )
+
+/** 已退款订单（`order_status=2`）：钱退回、权益收回，不能再提示"支付成功"。 */
+fun refundedOrderStatus() = paidOrderStatus().copy(orderStatus = 2)
+/** 已关闭订单（`order_status=3`）：超时关单或失败，同样不能提示"支付成功"。 */
+fun closedOrderStatus() = paidOrderStatus().copy(orderStatus = 3)
+
 
 private fun startupConfig(payments: List<PaymentMethod>) = StartupConfig(
     skin = SkinResolution(

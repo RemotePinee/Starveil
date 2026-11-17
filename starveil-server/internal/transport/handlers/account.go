@@ -16,10 +16,21 @@ import (
 // Account 是账号域的 HTTP 处理器（登录 / 注册 / 资料 / 改名）。
 type Account struct {
 	svc *service.AccountService
+	/*
+	 * payCfg 是收银台要用的易支付商户参数，由 :app 装配时注入。
+	 *
+	 * 这条链路曾经自己读一遍环境变量（与 config 各读一份同一组键），改一个键名要改两处、
+	 * 漏一处就静默走默认值。收敛到这一处之后，`EPAY_NOTIFY_URL` 这种"少配就收不到钱"
+	 * 的键只有一个来源。
+	 */
+	payCfg service.PaymentConfig
 }
 
 // NewAccount 构造处理器。
 func NewAccount(svc *service.AccountService) *Account { return &Account{svc: svc} }
+
+// SetPayConfig 注入收银台参数；没有支付服务时传零值，收银台会回"支付通道未配置"。
+func (h *Account) SetPayConfig(cfg service.PaymentConfig) { h.payCfg = cfg }
 
 // Register 挂载账号相关接口。
 //

@@ -9,6 +9,7 @@ import { REFUND_COLUMNS } from './refund-columns';
 import {
   REFUND_STATUS_OPTIONS,
   canConfirmRefund,
+  canReopenRefund,
   refundRequestErrorText,
   validateRefundForm,
   type RefundRow,
@@ -20,8 +21,9 @@ const LIMIT = 20;
 /**
  * 退款管理：发起退款 → 平台自动退 / 人工退 → 确认到账并回退权益。
  *
- * 后台只做「发起」和「确认」两件事，中间那一步必须人去商户后台完成——
+ * 后台只做「发起」「重新发起」和「确认」三件事，中间那一步必须人去商户后台完成——
  * 平台没有线上退款接口时，客户端能做的只有记住退款单号，等人回来确认。
+ * 平台拒绝过的单（failed）可以重新发起：后端复用同一行、换新单号，不会再建一笔。
  */
 export function RefundPage() {
   const [authed, setAuthed] = useState(true);
@@ -127,6 +129,41 @@ export function RefundPage() {
     }
   }
 
+  /**
+   * 重新发起一笔失败过的退款。
+   *
+   * 原因沿用该行：重开的语义是「上一次没退成，再试一次」，退款理由没变；
+   * 只有历史数据里原因为空时，才退回到上方表单填的那句。
+   * 成功后必须把**新**单号喊出来——后端会换 refund_no，拿旧单号去商户后台是对不上的。
+   */
+  async function reopenRefund(row: RefundRow) {
+    const why = row.reason.trim() !== '' ? row.reason.trim() : reason.trim();
+    if (why === '') {
+      setError('该退款单没有原因，请在上方「退款原因」里填写后再重新发起');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.post<{ refund_no: string; status: string }>('refunds/request', {
+        order_no: row.order_no,
+        reason: why,
+      });
+      if (res.status === 'processing') {
+        toast.warn(
+          `已重新发起退款单 ${res.refund_no}：请到商户后台完成退款，再回来点「确认已退款」`,
+        );
+      } else {
+        toast.success(`已重新发起退款，新退款单号 ${res.refund_no}`);
+      }
+      await load();
+    } catch (err) {
+      setError(refundRequestErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="workbench">
       <section className="pane">
@@ -187,7 +224,7 @@ export function RefundPage() {
           />
           <span className="flex-1" />
           <span className="text-mini text-fg3">
-            同一订单只能退一次；「处理中」需先在商户后台退款，再回来点确认
+            失败的单可以重新发起；处理中的需先在商户后台退款再回来确认
           </span>
         </div>
 
@@ -198,6 +235,22 @@ export function RefundPage() {
             columns={REFUND_COLUMNS}
             empty="暂无退款单"
             actions={(row) => {
+              // 失败的行给「重新发起」，处理中的行给「确认已退款」：两者互斥，
+              // 一行的状态只可能是其中一个，同时摆两颗按钮只会点错。
+              if (canReopenRefund(row.status)) {
+                return (
+                  <button
+                    type="button"
+                    className="row-act"
+                    disabled={busy}
+                    // 新单会换号，旧单号留在 title 里供对账时回查
+                    title={`上次退款单号 ${row.refund_no}`}
+                    onClick={() => void reopenRefund(row)}
+                  >
+                    重新发起
+                  </button>
+                );
+              }
               if (!canConfirmRefund(row.status)) {
                 return <span className="text-mini text-fg3">—</span>;
               }

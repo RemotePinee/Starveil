@@ -146,8 +146,9 @@ func TestCreateOrderRejectsStalePrice(t *testing.T) {
 
 // TestCreateOrderPricesFromServerPlan 断言金额、时长、会员组全部来自套餐。
 //
-// 客户端展示价传对了（"30.00"）也一样：服务端只用它做校验，写入订单的
-// amount 是 plan.PriceCents/100，days 是套餐天数，plan 是 period。
+// 客户端展示价传对了（"19.90"）也一样：服务端只用它做校验。写入订单的金额是
+// plan.PriceCents（整数分），days 是套餐天数，plan 是 period；元值由仓库层
+// 反算，服务层不碰 float64。
 func TestCreateOrderPricesFromServerPlan(t *testing.T) {
 	repo := &fakeOrderRepo{
 		plan:     mysql.PlanPrice{ID: 7, GroupID: 3, Period: "week", Days: 7, PriceCents: 1990},
@@ -157,12 +158,17 @@ func TestCreateOrderPricesFromServerPlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("正常下单不该失败: %v", err)
 	}
-	if order.Amount != 19.90 || order.PlanID != 7 || order.Days != 7 ||
+	// 金额只以整数分为准：Amount 由仓库层从分反算，服务层不再做 float64(cents)/100
+	// 的往返（29.90 这类价格往返一次就可能差一分，而回调比对用的是整数分）。
+	if order.PriceCents != 1990 || order.PlanID != 7 || order.Days != 7 ||
 		order.GroupID != 3 || order.Plan != "week" {
 		t.Fatalf("订单快照错误: %+v", order)
 	}
-	if len(repo.created) != 1 || repo.created[0].Amount != 19.90 || repo.created[0].Days != 7 {
+	if len(repo.created) != 1 || repo.created[0].PriceCents != 1990 || repo.created[0].Days != 7 {
 		t.Fatalf("落库订单必须以套餐为准: %+v", repo.created)
+	}
+	if order.Amount != 0 || repo.created[0].Amount != 0 {
+		t.Fatalf("服务层不该自己算元值（换算只在仓库层做一次）: %+v", order)
 	}
 	if order.Payment != "wxpay" {
 		t.Fatalf("渠道为空时应回退到唯一启用通道，实际 %q", order.Payment)
@@ -189,34 +195,47 @@ func TestCreateOrderChannelValidation(t *testing.T) {
 	}
 }
 
-// memStore 是 ratelimit.Store 的内存实现：只记每条记录的时间戳。
+// memStore 是 ratelimit.Store 的内存实现：记时间戳与成败。
 //
-// 不接 MySQL 也能验冷却：Cool 的配额型策略只看窗口内的 Total，
-// Failed/LastFailedAt 留给登录退避那套，这里不产生失败记录。
+// 不接 MySQL 也能验两道频控：冷却（配额型）只看窗口内的 Total，
+// 卡密失败计数（退避型）只看 Failed 与最近一次失败时间。
 type memStore struct {
 	mu      sync.Mutex
-	records map[ratelimit.Key][]time.Time
+	records map[ratelimit.Key][]attempt
+}
+
+// attempt 是一条频控记录：配额型维度不看 ok，退避型维度只数 ok=false 的那些。
+type attempt struct {
+	at time.Time
+	ok bool
 }
 
 func (m *memStore) AttemptStat(_ context.Context, key ratelimit.Key, since time.Time) (ratelimit.Stat, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	stat := ratelimit.Stat{}
-	for _, at := range m.records[key] {
-		if !at.Before(since) {
-			stat.Total++
+	for _, a := range m.records[key] {
+		if a.at.Before(since) {
+			continue
+		}
+		stat.Total++
+		if !a.ok {
+			stat.Failed++
+			if a.at.After(stat.LastFailedAt) {
+				stat.LastFailedAt = a.at
+			}
 		}
 	}
 	return stat, nil
 }
 
-func (m *memStore) RecordAttempt(_ context.Context, key ratelimit.Key, _ bool, at time.Time) error {
+func (m *memStore) RecordAttempt(_ context.Context, key ratelimit.Key, succeeded bool, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.records == nil {
-		m.records = make(map[ratelimit.Key][]time.Time)
+		m.records = make(map[ratelimit.Key][]attempt)
 	}
-	m.records[key] = append(m.records[key], at)
+	m.records[key] = append(m.records[key], attempt{at: at, ok: succeeded})
 	return nil
 }
 

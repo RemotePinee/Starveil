@@ -23,8 +23,7 @@ import (
 
 // 编译期断言：仓库实现满足退款契约。
 //
-// 放在测试里而不是业务文件：仓库侧多一个方法或少一个签名，主 agent 装配时
-// 会直接编译失败；这条断言让它在本包就跑红，不必等到 main.go 改完才发现。
+// 放在测试里而不是业务文件：仓库侧少一个方法，本包先跑红，不必等 main.go 装配完才发现。
 var _ RefundRepo = (*mysql.AccountRepo)(nil)
 
 type fakeRefundRepo struct {
@@ -120,9 +119,14 @@ func (f *fakeRefundRepo) LogCallback(_ context.Context, _, _, _ string, _, _ boo
 
 // refundPlatform 是假易支付：act=order 回金额，act=refund 先验签再回指定内容。
 type refundPlatform struct {
-	amountCents  int64
-	reply        string
-	status       int
+	amountCents int64
+	reply       string
+	// status 是退款接口回的 HTTP 状态码，0 表示 200。
+	status int
+	// payStatus 是查单接口回的 data.status；空串按已支付（"1"），"0" 是明确未支付。
+	payStatus string
+	// queryFail 让查单接口回 500 + 非 JSON，模拟超时 / 查单接口未开通。
+	queryFail    bool
 	payKey       string
 	signOK       bool
 	seenRefundNo string
@@ -134,8 +138,16 @@ func (p *refundPlatform) start(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("act") {
 		case "order":
-			_, _ = fmt.Fprintf(w, `{"code":1,"data":{"status":"1","money":"%s"}}`,
-				payment.FormatAmount(p.amountCents))
+			if p.queryFail {
+				http.Error(w, "query boom", http.StatusInternalServerError)
+				return
+			}
+			payStatus := p.payStatus
+			if payStatus == "" {
+				payStatus = "1"
+			}
+			_, _ = fmt.Fprintf(w, `{"code":1,"data":{"status":"%s","money":"%s"}}`,
+				payStatus, payment.FormatAmount(p.amountCents))
 		case "refund":
 			p.calls++
 			if err := r.ParseForm(); err != nil {
@@ -299,8 +311,8 @@ func TestRequestRefundRejectsDuplicate(t *testing.T) {
 
 	_, err := svc.RequestRefund(context.Background(), RefundRequest{OrderNo: repo.order.OrderNo})
 	var invalid InvalidInput
-	if !errors.As(err, &invalid) || !strings.Contains(invalid.Msg, "已退过款") {
-		t.Fatalf("重复退款应被拒并提示已退过款，得到 %v", err)
+	if !errors.As(err, &invalid) || !strings.Contains(invalid.Msg, "已退款完成") {
+		t.Fatalf("已退款的单再发起应被拒并说明已退款完成，得到 %v", err)
 	}
 	if len(repo.created) != 0 || platform.calls != 0 {
 		t.Fatalf("重复退款不该建单或请求平台: created=%d calls=%d", len(repo.created), platform.calls)

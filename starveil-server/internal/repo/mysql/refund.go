@@ -36,8 +36,9 @@ const (
 
 // RefundOrder 是退款决策需要的订单快照。
 //
-// Granted 单独取出来而不是留一个 NullTime：调用方只关心"发过没发过"，
-// 具体发放时刻对回退逻辑没有意义，传一个 sql.NullTime 反而容易被误用。
+// Granted 单独取出来而不是留一个 NullTime：调用方只关心"发过没发过"，具体发放
+// 时刻对回退逻辑没有意义。GrantFrom / GrantTo 是这单结算时落库的发放区间
+// （迁移 0055），老单为空，退款走"减天数"的旧口径。
 type RefundOrder struct {
 	OrderNo     string
 	AccountID   int64
@@ -47,6 +48,8 @@ type RefundOrder struct {
 	Days        int
 	GroupID     int
 	Granted     bool
+	GrantFrom   sql.NullTime
+	GrantTo     sql.NullTime
 }
 
 // RefundRow 是一行退款单。后台列表与详情共用，字段直接带 json tag。
@@ -87,7 +90,8 @@ func (r *AccountRepo) RefundOrder(ctx context.Context, orderNo string) (RefundOr
 	var o RefundOrder
 	var granted int
 	err := r.db.db.QueryRowContext(ctx, refundOrderSQL, orderNo).Scan(&o.OrderNo, &o.AccountID,
-		&o.AmountCents, &o.Status, &o.Plan, &o.Days, &o.GroupID, &granted)
+		&o.AmountCents, &o.Status, &o.Plan, &o.Days, &o.GroupID, &granted,
+		&o.GrantFrom, &o.GrantTo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RefundOrder{}, ErrNotFound
 	}
@@ -99,7 +103,7 @@ func (r *AccountRepo) RefundOrder(ctx context.Context, orderNo string) (RefundOr
 }
 
 const refundOrderSQL = "SELECT order_no, account_id, amount_cents, status, plan, days, group_id," +
-	" (granted_at IS NOT NULL) FROM `order` WHERE order_no = ?"
+	" (granted_at IS NOT NULL), grant_from, grant_to FROM `order` WHERE order_no = ?"
 
 const (
 	// refundSelectBase 是列表与单条共用的投影。
@@ -243,6 +247,10 @@ type RefundRevoke struct {
 	AccountID int64
 	Days      int
 	Now       time.Time
+	// GrantFrom 是本单的发放起算点（迁移 0055 之后才有）；LaterGrant 表示本单之后
+	// 还叠着别的发放——那种情形不能退回 GrantFrom，见 RevokeMembershipTx。
+	GrantFrom  sql.NullTime
+	LaterGrant bool
 }
 
 // revokeExpiresSQL 把本单买来的天数从到期时间里扣回去，且不低于 now。
@@ -268,15 +276,22 @@ const revokeGroupSQL = "UPDATE account SET group_id = COALESCE((SELECT id FROM a
 
 // RevokeMembershipTx 在调用方事务里回退一笔会员权益。
 //
-// 只对 granted_at IS NOT NULL 的订单调用（由 ConfirmRefund 保证）：
-// 没发过权益的单退款只是"原路退回"，动账号会把用户原有的会员时长扣掉。
+// 只对 granted_at IS NOT NULL 的订单调用（由 ConfirmRefund 保证）：没发过权益的单
+// 退款只是"原路退回"，动账号会把用户原有的会员时长扣掉。
 func RevokeMembershipTx(ctx context.Context, tx *sql.Tx, target RefundRevoke) error {
 	if target.Days <= 0 {
 		// 天数快照为 0 只会出现在脏单上，memberDays 的调用方已经兜过底；
 		// 这里再挡一次，避免一条 0 天的 UPDATE 白跑。
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, revokeExpiresSQL, target.Now, target.Days,
+	// 口径二选一，理由见 RefundRevoke.GrantFrom：本单有区间且后面没叠别的发放时
+	// 退回起算点，其余情形只扣本单天数（回退到起算点会截掉后面那单买的时间）。
+	if target.GrantFrom.Valid && !target.LaterGrant {
+		if _, err := tx.ExecContext(ctx, revokeToGrantFromSQL,
+			target.GrantFrom.Time, target.Now, target.AccountID); err != nil {
+			return fmt.Errorf("mysql: 回退会员到起算点失败: %w", err)
+		}
+	} else if _, err := tx.ExecContext(ctx, revokeExpiresSQL, target.Now, target.Days,
 		target.Now, target.AccountID); err != nil {
 		return fmt.Errorf("mysql: 回退会员时长失败: %w", err)
 	}
@@ -286,13 +301,18 @@ func RevokeMembershipTx(ctx context.Context, tx *sql.Tx, target RefundRevoke) er
 	return nil
 }
 
+// revokeToGrantFromSQL 把到期时间回退到本单的起算点（不低于 now）。区间是本单
+// 独有的，"退回这次购买之前"就是 expires_at = grant_from；GREATEST 兜住"时间已经
+// 被用掉"——回退成过去等于给账上写一笔负会员，下次续费得先补回来。
+const revokeToGrantFromSQL = "UPDATE account SET expires_at = GREATEST(?, ?) WHERE id = ?"
+
 // 事务内的两把行锁。抽成常量是为了让"先退款单、后订单"这个顺序可被测试断言：
 // 顺序写死在函数体里时，谁改一下语句顺序都不会被发现，直到并发退款撞上死锁。
 const (
 	lockRefundSQL = "SELECT order_no, amount_cents, status FROM refund" +
 		" WHERE refund_no = ? FOR UPDATE"
 	lockRefundOrderSQL = "SELECT order_no, account_id, amount_cents, status, plan, days," +
-		" group_id, (granted_at IS NOT NULL) FROM `order` WHERE order_no = ? FOR UPDATE"
+		" group_id, (granted_at IS NOT NULL), grant_from, grant_to FROM `order` WHERE order_no = ? FOR UPDATE"
 )
 
 // ConfirmRefund 在一个事务里完成「退款单置 success + 订单置 refunded + 回退权益」。
@@ -361,7 +381,7 @@ func lockOrderForRefundTx(ctx context.Context, tx *sql.Tx, orderNo string) (Refu
 	var granted int
 	err := tx.QueryRowContext(ctx, lockRefundOrderSQL, orderNo).Scan(
 		&o.OrderNo, &o.AccountID, &o.AmountCents, &o.Status, &o.Plan, &o.Days,
-		&o.GroupID, &granted)
+		&o.GroupID, &granted, &o.GrantFrom, &o.GrantTo)
 	if err != nil {
 		return o, fmt.Errorf("mysql: 锁定退款订单失败: %w", err)
 	}
@@ -384,8 +404,13 @@ func revokeOrderBenefitsTx(
 		return false, nil
 	}
 	days := payment.MemberDays(order.Days, order.Plan)
+	later, err := hasLaterGrantTx(ctx, tx, order.AccountID, order.OrderNo, order.GrantTo)
+	if err != nil {
+		return false, err
+	}
 	if err := RevokeMembershipTx(ctx, tx, RefundRevoke{
 		AccountID: order.AccountID, Days: days, Now: now,
+		GrantFrom: order.GrantFrom, LaterGrant: later,
 	}); err != nil {
 		return false, err
 	}

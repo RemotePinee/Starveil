@@ -42,6 +42,9 @@ type RefundRepo interface {
 	RefundByNo(ctx context.Context, refundNo string) (mysql.RefundRow, error)
 	RefundByOrderNo(ctx context.Context, orderNo string) (mysql.RefundRow, error)
 	CreateRefund(ctx context.Context, in mysql.RefundRow) (int64, error)
+	// ReopenFailedRefund 把这张单 failed 的退款单原地重开（新单号 + 回到 requested），
+	// 返回重开后的整行；状态已不是 failed 时返回 mysql.ErrRefundNotFailed。
+	ReopenFailedRefund(ctx context.Context, orderNo, newRefundNo, operator string, now time.Time) (mysql.RefundRow, error)
 	SetRefundState(ctx context.Context, refundNo, status, platformMsg string, now time.Time) error
 	ListRefunds(ctx context.Context, status string, page, limit int) ([]mysql.RefundRow, int, error)
 	// ConfirmRefund 事务内完成「退款单 success + 订单 refunded + 回退权益」。
@@ -128,54 +131,51 @@ func validRefundStatus(status string) bool {
 	}
 }
 
-// RequestRefund 发起退款：建单 → 尝试平台退款 → 落状态。
+// RequestRefund 发起退款：校验 → 拿到退款单（新建或重开 failed）→ 平台退款 → 落状态。
 //
 // 返回 (结果, ErrRefundManual) 时结果里**带退款单号**：运营要靠它回来确认，
-// 丢掉单号等于让这半截流程失去入口。
+// 丢掉单号等于让这半截流程失去入口。重开时带回来的是**新**单号——
+// 后台按它确认，才不会把上一次失败的那张单当成这次的结果。
 func (s *RefundService) RequestRefund(ctx context.Context, in RefundRequest) (RefundResult, error) {
-	order, err := s.refundableOrder(ctx, in)
+	plan, err := s.refundableOrder(ctx, in)
 	if err != nil {
 		return RefundResult{}, err
 	}
-	row := mysql.RefundRow{
-		OrderNo: order.OrderNo, RefundNo: s.newRefundNo(),
-		AmountCents: order.AmountCents, Reason: truncateRefundMsg(in.Reason, 255),
-		Status: mysql.RefundRequested, Operator: strings.TrimSpace(in.Operator),
-	}
-	if _, err := s.repo.CreateRefund(ctx, row); err != nil {
-		if errors.Is(err, mysql.ErrRefundExists) {
-			return RefundResult{}, invalidInput("service: 订单 %s 已退过款", order.OrderNo)
-		}
-		return RefundResult{}, fmt.Errorf("service: 建退款单失败: %w", err)
+	row, err := s.refundRowFor(ctx, plan, in)
+	if err != nil {
+		return RefundResult{}, err
 	}
 	return s.drivePlatform(ctx, row)
 }
 
-// refundableOrder 校验并取出可退款的订单。
+// refundableOrder 校验订单，并带上这单已有的退款单（若可重开）。
 //
 // 只允许 paid：pending 是"钱还没到"，closed/failed 是"没收钱"，
 // refunded 是"已经退过"——对这几种建退款单都会让账多退或少收。
-func (s *RefundService) refundableOrder(ctx context.Context, in RefundRequest) (mysql.RefundOrder, error) {
+// 已有退款单不是 failed 的，在这里就拒绝：一次重复点击不该再打到平台上。
+func (s *RefundService) refundableOrder(ctx context.Context, in RefundRequest) (refundPlan, error) {
 	orderNo := strings.TrimSpace(in.OrderNo)
 	if orderNo == "" {
-		return mysql.RefundOrder{}, invalidInput("service: 订单号不能为空")
+		return refundPlan{}, invalidInput("service: 订单号不能为空")
 	}
 	order, err := s.repo.RefundOrder(ctx, orderNo)
 	if errors.Is(err, mysql.ErrNotFound) {
-		return mysql.RefundOrder{}, invalidInput("service: 订单 %s 不存在", orderNo)
+		return refundPlan{}, invalidInput("service: 订单 %s 不存在", orderNo)
 	}
 	if err != nil {
-		return mysql.RefundOrder{}, err
+		return refundPlan{}, err
 	}
 	if err := checkRefundableOrder(order); err != nil {
-		return mysql.RefundOrder{}, err
+		return refundPlan{}, err
 	}
-	if _, err := s.repo.RefundByOrderNo(ctx, orderNo); err == nil {
-		return mysql.RefundOrder{}, invalidInput("service: 订单 %s 已退过款", orderNo)
-	} else if !errors.Is(err, mysql.ErrNotFound) {
-		return mysql.RefundOrder{}, fmt.Errorf("service: 查询已有退款单失败: %w", err)
+	plan, err := s.planRefund(ctx, order)
+	if err != nil {
+		return refundPlan{}, err
 	}
-	return order, s.crossCheckAmount(ctx, order)
+	if err := s.crossCheckAmount(ctx, order); err != nil {
+		return refundPlan{}, err
+	}
+	return plan, nil
 }
 
 // checkRefundableOrder 判断订单状态与金额是否允许退款。
@@ -190,28 +190,6 @@ func checkRefundableOrder(order mysql.RefundOrder) error {
 	if order.AmountCents <= 0 {
 		// 0 元订单退不出东西，能走到这里说明订单被人工改过；宁可拒绝也不签一个 0 元请求。
 		return invalidInput("service: 订单 %s 金额异常，不能退款", order.OrderNo)
-	}
-	return nil
-}
-
-// crossCheckAmount 用平台查单交叉校验金额。
-//
-// 只有"平台明确给出金额且与本地不一致"才拒绝——那说明串单或改价，
-// 退错钱比退不了更严重。查单接口在标准版不一定开通、也可能超时，
-// 拿不到金额不阻断运营已经决定要退的单，只留一条审计。
-func (s *RefundService) crossCheckAmount(ctx context.Context, order mysql.RefundOrder) error {
-	if !s.enabled() {
-		return nil
-	}
-	qr, err := s.pay.queryOrder(ctx, order.OrderNo)
-	if err != nil {
-		s.log(ctx, order.OrderNo, order.AmountCents, "refund:query-failed")
-		return nil
-	}
-	if qr.Cents > 0 && qr.Cents != order.AmountCents {
-		s.log(ctx, order.OrderNo, order.AmountCents, "refund:amount-mismatch")
-		return invalidInput("service: 平台金额 %d 分与订单金额 %d 分不一致，已拒绝退款",
-			qr.Cents, order.AmountCents)
 	}
 	return nil
 }
@@ -267,7 +245,8 @@ type platformReply struct {
 // callPlatform 调平台退款接口。
 //
 // 返回 (平台原话, 平台不支持, 明确失败)。三者组合的含义：
-//   - unsupported=true：这个平台版本没有退款能力（404、非 2xx、非 JSON、原因含"不支持"）；
+//   - unsupported=true：这个平台版本没有退款接口（404、非 2xx、非 JSON、
+//     回包文案表明没有退款接口）；
 //   - err!=nil：平台收到并明确拒绝（余额不足等），需要人看原话判断；
 //   - 都没有：平台受理，可以落账。
 func (s *RefundService) callPlatform(
@@ -318,13 +297,20 @@ func (s *RefundService) parseReply(body io.Reader) (string, bool, error) {
 	return out.Msg, false, fmt.Errorf("平台返回 code=%d", out.Code)
 }
 
-// refundUnsupportedMsg 判断平台拒绝原因是不是"这个版本没有退款接口"。
+// refundUnsupportedMsg 判断平台拒绝原因是不是"这个接入方没有退款接口"。
 //
-// 关键字而不是枚举 code：易支付各定制版的错误码完全不统一，
-// 唯一稳定可用的信号只有文案。命中就挂起等人工，不会误记为失败。
+// 关键字而不是枚举 code：易支付各定制版的错误码完全不统一，唯一稳定可用的信号只有文案。
+// 命中就挂起等人工，不会误记为失败。
+//
+// **不能把"不存在"当成能力缺失**。各版本的错误文案虽然不统一，
+// 但"订单不存在 / 交易不存在 / no such order"的语义是明确的业务拒绝：
+// 平台查不到这笔交易，钱就不可能退回来。判成 unsupported 会把单挂进 processing，
+// 运营按"确认已退款"就能把它推成 success——钱一分没退，会员天数却扣回了。
+// 拒绝必须落 failed：那才是可重试、可人工核对的状态。
 func refundUnsupportedMsg(msg string) bool {
 	lower := strings.ToLower(msg)
-	for _, kw := range []string{"不支持", "未开通", "无此", "不存在", "no such", "not support", "unsupported"} {
+	// 只收"没有退款能力"的措辞，不含"不存在 / 无此 / no such"。
+	for _, kw := range []string{"不支持退款", "未开通退款", "无退款接口", "not support", "unsupported"} {
 		if strings.Contains(lower, kw) {
 			return true
 		}

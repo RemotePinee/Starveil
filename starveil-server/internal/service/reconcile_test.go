@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -102,10 +103,10 @@ func TestDailyReconcileRecordsAmountMismatch(t *testing.T) {
 	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: []mysql.PayOrder{
 		{ID: 1, OrderNo: "SF-A", Status: "paid", AmountCents: 990},
 	}}
-	checked, diffs, err := newDaySvc(repo, srv.URL).DailyReconcile(
-		context.Background(), reconcileTestDay, 10)
-	if err != nil || checked != 1 || diffs != 1 {
-		t.Fatalf("应检查 1 单并记 1 条差异，实际 (%d, %d, %v)", checked, diffs, err)
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0)
+	if err != nil || res.Checked != 1 || res.Diffs != 1 {
+		t.Fatalf("应检查 1 单并记 1 条差异，实际 (%d, %d, %v)", res.Checked, res.Diffs, err)
 	}
 	d := repo.diffs[0]
 	if d.Kind != mysql.DiffAmountMismatch {
@@ -129,10 +130,10 @@ func TestDailyReconcileRecordsMissingPaid(t *testing.T) {
 	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: []mysql.PayOrder{
 		{ID: 7, OrderNo: "SF-CLOSED", Status: "closed", AmountCents: 990},
 	}}
-	_, diffs, err := newDaySvc(repo, srv.URL).DailyReconcile(
-		context.Background(), reconcileTestDay, 10)
-	if err != nil || diffs != 1 {
-		t.Fatalf("应记 1 条差异，实际 (%d, %v)", diffs, err)
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0)
+	if err != nil || res.Diffs != 1 {
+		t.Fatalf("应记 1 条差异，实际 (%d, %v)", res.Diffs, err)
 	}
 	if repo.diffs[0].Kind != mysql.DiffMissingPaid {
 		t.Fatalf("差异类型应为 missing_paid，实际 %q", repo.diffs[0].Kind)
@@ -150,10 +151,10 @@ func TestDailyReconcileRecordsPlatformUnpaid(t *testing.T) {
 	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: []mysql.PayOrder{
 		{ID: 3, OrderNo: "SF-PAID", Status: "paid", AmountCents: 990},
 	}}
-	_, diffs, err := newDaySvc(repo, srv.URL).DailyReconcile(
-		context.Background(), reconcileTestDay, 10)
-	if err != nil || diffs != 1 {
-		t.Fatalf("应记 1 条差异，实际 (%d, %v)", diffs, err)
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0)
+	if err != nil || res.Diffs != 1 {
+		t.Fatalf("应记 1 条差异，实际 (%d, %v)", res.Diffs, err)
 	}
 	if repo.diffs[0].Kind != mysql.DiffPlatformUnpaid {
 		t.Fatalf("差异类型应为 platform_unpaid，实际 %q", repo.diffs[0].Kind)
@@ -168,10 +169,10 @@ func TestDailyReconcileLeavesConsistentOrderAlone(t *testing.T) {
 		// 已退款是终局：平台侧不回报退款，再比对只会每天刷一条噪声。
 		{ID: 2, OrderNo: "SF-REFUND", Status: "refunded", AmountCents: 990},
 	}}
-	checked, diffs, err := newDaySvc(repo, srv.URL).DailyReconcile(
-		context.Background(), reconcileTestDay, 10)
-	if err != nil || checked != 2 || diffs != 0 {
-		t.Fatalf("对平的账不该记差异，实际 (%d, %d, %v)", checked, diffs, err)
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0)
+	if err != nil || res.Checked != 2 || res.Diffs != 0 {
+		t.Fatalf("对平的账不该记差异，实际 (%d, %d, %v)", res.Checked, res.Diffs, err)
 	}
 	if repo.saveCall != 0 {
 		t.Fatalf("没有差异时不该调用写库，实际 %d 次", repo.saveCall)
@@ -186,10 +187,10 @@ func TestDailyReconcileQueryFailureIsNotADiff(t *testing.T) {
 	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: []mysql.PayOrder{
 		{ID: 1, OrderNo: "SF-BAD", Status: "paid", AmountCents: 990},
 	}}
-	checked, diffs, err := newDaySvc(repo, srv.URL).DailyReconcile(
-		context.Background(), reconcileTestDay, 10)
-	if err != nil || checked != 1 || diffs != 0 {
-		t.Fatalf("查询失败不该记差异，实际 (%d, %d, %v)", checked, diffs, err)
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0)
+	if err != nil || res.Checked != 1 || res.Diffs != 0 {
+		t.Fatalf("查询失败不该记差异，实际 (%d, %d, %v)", res.Checked, res.Diffs, err)
 	}
 	if joined := strings.Join(repo.logs, ","); !strings.Contains(joined, "reconcile:query-failed") {
 		t.Fatalf("查询失败必须留审计，实际 %v", repo.logs)
@@ -206,13 +207,14 @@ func TestDailyReconcileSameDayIsIdempotent(t *testing.T) {
 		{ID: 1, OrderNo: "SF-CLOSED", Status: "closed", AmountCents: 990},
 	}}
 	svc := newDaySvc(repo, srv.URL)
-	if _, diffs, err := svc.DailyReconcile(context.Background(), reconcileTestDay, 10); err != nil || diffs != 1 {
-		t.Fatalf("第一次应记 1 条差异，实际 (%d, %v)", diffs, err)
+	if res, err := svc.DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0); err != nil || res.Diffs != 1 {
+		t.Fatalf("第一次应记 1 条差异，实际 (%d, %v)", res.Diffs, err)
 	}
 	repo.alreadySaved = true // 库里已有这条差异：重跑命中唯一键
-	checked, diffs, err := svc.DailyReconcile(context.Background(), reconcileTestDay, 10)
-	if err != nil || checked != 1 || diffs != 0 {
-		t.Fatalf("重跑应是 1 检查 / 0 新增，实际 (%d, %d, %v)", checked, diffs, err)
+	res, err := svc.DailyReconcile(context.Background(), reconcileTestDay, 10, 0)
+	if err != nil || res.Checked != 1 || res.Diffs != 0 {
+		t.Fatalf("重跑应是 1 检查 / 0 新增，实际 (%d, %d, %v)", res.Checked, res.Diffs, err)
 	}
 	if repo.saveCall != 2 {
 		t.Fatalf("每单每天只写一次，两次运行共 2 次写库，实际 %d", repo.saveCall)
@@ -230,10 +232,15 @@ func TestDailyReconcilePansWholeDayAndMarksChecked(t *testing.T) {
 		{ID: 2, OrderNo: "SF-2", Status: "paid", AmountCents: 990},
 		{ID: 3, OrderNo: "SF-3", Status: "paid", AmountCents: 990},
 	}}
-	checked, _, err := newDaySvc(repo, srv.URL).DailyReconcile(
-		context.Background(), reconcileTestDay, 2) // 单页 2 条 → 必须翻到第二页
-	if err != nil || checked != 3 {
-		t.Fatalf("应翻页核完 3 单，实际 (%d, %v)", checked, err)
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(
+		context.Background(), reconcileTestDay, 2, 0) // 单页 2 条 → 必须翻到第二页
+	if err != nil || res.Checked != 3 {
+		t.Fatalf("应翻页核完 3 单，实际 (%d, %v)", res.Checked, err)
+	}
+	// 一页不满就结束，说明当天没有更多单：不能误报"还有没核完的"，
+	// 否则调度器永远不写已核完标记，每天反复重跑同一天。
+	if res.Remaining || res.AfterID != 3 {
+		t.Fatalf("核完应 remaining=false 且游标停在最后一条，实际 %+v", res)
 	}
 	if !repo.dayFrom.Equal(reconcileTestDay) || !repo.dayTo.Equal(reconcileTestDay.AddDate(0, 0, 1)) {
 		t.Fatalf("时间窗应为当天 [0点, 次日0点)，实际 [%v, %v)", repo.dayFrom, repo.dayTo)
@@ -248,13 +255,71 @@ func TestDailyReconcilePansWholeDayAndMarksChecked(t *testing.T) {
 // 没开支付的部署照样每天跑调度器，返回错误会让日志每天一条告警，把真故障淹没。
 func TestDailyReconcileSkipsWhenNotConfigured(t *testing.T) {
 	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: []mysql.PayOrder{{ID: 1}}}
-	checked, diffs, err := NewPaymentService(repo, PaymentConfig{}).DailyReconcile(
-		context.Background(), reconcileTestDay, 10)
-	if checked != 0 || diffs != 0 || err != nil {
-		t.Fatalf("未配置支付应返回 (0,0,nil)，实际 (%d, %d, %v)", checked, diffs, err)
+	res, err := NewPaymentService(repo, PaymentConfig{}).DailyReconcile(
+		context.Background(), reconcileTestDay, 10, 0)
+	if res.Checked != 0 || res.Diffs != 0 || res.Remaining || err != nil {
+		t.Fatalf("未配置支付应返回零值，实际 %+v / %v", res, err)
 	}
 	if !repo.dayFrom.IsZero() || repo.saveCall != 0 {
 		t.Fatal("未配置支付不该查库或写差异")
+	}
+}
+
+// TestDailyReconcileReportsRemainingWhenTruncated 单日超过单批上限时必须回报"没核完"。
+//
+// P1-6 的核心回归：旧实现到上限直接 break，返回的仍是 (count, diffs, nil)，
+// 调用方分不出"核完了"和"只核了前 2000 单"，于是把这一天记成已完成——
+// 第 2000 单之后的账再也不会被核，日志里连一句提示都没有。
+//
+// 这里用 2001 单把上限真的跑满：断言 Remaining=true、游标停在最后一条被核的单上，
+// 再用这个游标续跑，剩下的 1 单必须落到下一批里。
+func TestDailyReconcileReportsRemainingWhenTruncated(t *testing.T) {
+	srv := reconcilePlatform(t, true, "9.90", "")
+	orders := make([]mysql.PayOrder, 0, reconcileDayHardCap+1)
+	for i := 1; i <= reconcileDayHardCap+1; i++ {
+		orders = append(orders, mysql.PayOrder{
+			ID: int64(i), OrderNo: fmt.Sprintf("SF-%04d", i), Status: "paid", AmountCents: 990,
+		})
+	}
+	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: orders}
+	svc := newDaySvc(repo, srv.URL)
+	res, err := svc.DailyReconcile(context.Background(), reconcileTestDay, 0, 0)
+	if err != nil {
+		t.Fatalf("对账不应失败：%v", err)
+	}
+	if res.Checked != reconcileDayHardCap || !res.Remaining {
+		t.Fatalf("应核满 %d 单且标记未完成，实际 checked=%d remaining=%v",
+			reconcileDayHardCap, res.Checked, res.Remaining)
+	}
+	if res.AfterID != int64(reconcileDayHardCap) {
+		t.Fatalf("续跑游标应是第 %d 单，实际 %d", reconcileDayHardCap, res.AfterID)
+	}
+	next, err := svc.DailyReconcile(context.Background(), reconcileTestDay, 0, res.AfterID)
+	if err != nil || next.Checked != 1 || next.Remaining {
+		t.Fatalf("续跑应核完剩下 1 单，实际 (%d, %v, %v)", next.Checked, next.Remaining, err)
+	}
+	if next.AfterID != int64(reconcileDayHardCap+1) {
+		t.Fatalf("续跑后游标应到最后一条，实际 %d", next.AfterID)
+	}
+}
+
+// TestDailyReconcileResumesAfterGivenID 断点之后的单才是本批的输入。
+//
+// ORDER BY id 只保证顺序、不保留进度：调用方不下传 afterID 的话，每一轮都从
+// 当天第一条重来，截断永远停在同一个位置，后面的单永远轮不到。
+func TestDailyReconcileResumesAfterGivenID(t *testing.T) {
+	srv := reconcilePlatform(t, true, "9.90", "")
+	repo := &fakeDayRepo{fakePayRepo: &fakePayRepo{}, dayOrders: []mysql.PayOrder{
+		{ID: 1, OrderNo: "SF-1", Status: "paid", AmountCents: 990},
+		{ID: 2, OrderNo: "SF-2", Status: "paid", AmountCents: 990},
+		{ID: 3, OrderNo: "SF-3", Status: "paid", AmountCents: 990},
+	}}
+	res, err := newDaySvc(repo, srv.URL).DailyReconcile(context.Background(), reconcileTestDay, 10, 2)
+	if err != nil || res.Checked != 1 || res.AfterID != 3 || res.Remaining {
+		t.Fatalf("应从 id=2 之后只核 1 单，实际 %+v / %v", res, err)
+	}
+	if len(repo.checked) != 1 || repo.checked[0] != 3 {
+		t.Fatalf("只该回写 id=3 的查单时间，实际 %v", repo.checked)
 	}
 }
 

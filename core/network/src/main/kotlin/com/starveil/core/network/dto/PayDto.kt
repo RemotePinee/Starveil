@@ -37,9 +37,9 @@ data class MemberGroupDto(
     @SerialName("group_points_month") val pointsMonth: Int = 0,
     @SerialName("group_points_year") val pointsYear: Int = 0,
     /*
-     * 新口径：member_plan 表里的套餐，带真实套餐 id，价格单位「分」。
-     * 非空时以它为准（见 PayMapper.toPlans）；空则回落上面四个 points 字段，
-     * 所以老后端不用改也能正常出价目表。
+     * `member_plan` 表里的套餐，带真实套餐 id，价格单位「分」。
+     * 空数组的语义是「后台未配置套餐」，页面走空态——上面的 `group_points_*`
+     * 是已下线的老口径，只留在 DTO 里保证旧响应仍能反序列化，不参与取价。
      */
     @SerialName("plans") val plans: List<MemberPlanDto> = emptyList(),
 )
@@ -83,10 +83,9 @@ data class OrderDto(
 /**
  * 订单查询响应（`v1.user/order` GET `order_code`）。
  *
- * 与 [OrderDto] 同一路径、同一 DAO 方法名，只是 HTTP 方法与响应体不同：
- * 查询会多出 `order_id` / `order_status` / `order_pay_type` / `order_pay_time` /
- * `order_remarks`。只看 `order_status`，
- * 其余字段照样搬到模型，便于页面把待支付订单完整回显。
+ * 与 [OrderDto] 同一路径、同一 DAO 方法名，只是 HTTP 方法与响应体不同。
+ * 状态码的语义只由 `order_status` 决定；其余字段留在 DTO 里只为兼容旧响应，
+ * 领域模型只搬有数据来源的那几个（见 PayMapper）。
  */
 @Serializable
 data class OrderStatusDto(

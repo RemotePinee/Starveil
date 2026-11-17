@@ -11,9 +11,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	drivermysql "github.com/go-sql-driver/mysql" // 注册驱动 + 识别唯一键冲突
+
+	"github.com/RemotePinee/starveil-server/internal/platform/dsn"
 )
 
 // 连接池参数：按单机 + 采集 worker 共存估算，生产可按压测调。
@@ -30,8 +33,29 @@ type DB struct {
 }
 
 // Open 建立连接池并做一次健康检查。
-func Open(ctx context.Context, dsn string) (*DB, error) {
-	db, err := sql.Open("mysql", dsn)
+//
+// DSN 先过 dsn.Parse：强制 parseTime=true，loc 缺省时补 Asia/Shanghai。
+// 漏 parseTime 时所有把 DATETIME 扫进 time.Time 的查询（订单、提现、退款、
+// 对账差异）会统一报 unsupported Scan，看起来像代码 bug；漏 loc 则时间按 UTC
+// 解释，日对账的"昨天"窗口整体偏 8 小时。解析失败在这里直接返回，
+// 不让进程带着坏 DSN 起来、再让每个请求各自 500。
+func Open(ctx context.Context, raw string, logger *slog.Logger) (*DB, error) {
+	conn, err := dsn.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	// 打一次生效的连接参数：不加这行，出事时只能靠猜 DSN 被解释成了什么。
+	// 只打 host/db/charset/loc/parseTime，口令永远不进日志。
+	logger.Info("mysql 连接参数",
+		slog.String("addr", conn.Host), slog.String("db", conn.DB),
+		slog.String("charset", conn.Charset), slog.String("loc", conn.Loc),
+		slog.Bool("parseTime", conn.ParseTime))
+	if len(conn.Missing) > 0 {
+		// 非 prod 靠这一条提示（prod 已在 config.Validate 拒绝启动）。
+		logger.Warn("DB_DSN 缺少硬性参数，已按默认补上",
+			slog.Any("missing", conn.Missing), slog.String("sample", dsn.Sample))
+	}
+	db, err := sql.Open("mysql", conn.DSN)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 打开连接失败: %w", err)
 	}

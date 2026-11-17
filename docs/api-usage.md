@@ -67,13 +67,13 @@
 |---|---|---|---|
 | `v1.user/groups` | GET | `StarveilApi` | 会员价目表 |
 | `v1.user/order` | POST/GET | `StarveilApi` | 下单 / 查单，**同一路径两种语义**；下单传 `plan_id`（定价取 `member_plan`），`price` 只做价格变更校验 |
-| `v1.user/group` | POST | `StarveilApi` | 积分兑换会员（只传 `plan_id`） |
+| `v1.user/group` | POST | `StarveilApi` | 积分兑换会员（只传 `plan_id`）。**路径名沿用旧的 `group`，语义已经从"升级会员组"改成"兑换套餐"**，别当成旧接口删掉 |
 | `v1.user/payTip` | GET | `StarveilApi` | 充值提示 |
 | `v1.user/goldTip` | GET | `StarveilApi` | 金币提现说明 |
 | `v1.user/goldWithdrawApply` | POST | `StarveilApi` | 提现申请 |
 | `v1.upload/withdraw` | POST | `StarveilApi` | 提现收款码，只收 `/upload/withdraw/` 前缀 |
 | `v1.user/buy` | POST | `StarveilApi` | 卡密兑换 |
-| `v1.user/buypopedom` | POST | `StarveilApi` | 单集购买 |
+| `v1.shortPlay/unlock` | POST | `StarveilApi` | 单集解锁（`vod_id` + `episode_index`，1 起）。旧的 `v1.user/buypopedom` 已下线——那个 handler 只读 `group_id`、忽略影片与集号，一直是 400 |
 
 ### 1.5 收藏、试看、播放
 

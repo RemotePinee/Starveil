@@ -21,31 +21,28 @@ enum class PayPeriod(val code: String, val title: String, val days: Int) {
 }
 
 /**
- * 会员套餐。
- *
- * 有两套口径，新客户端优先用后端下发的真实套餐（member_plan 表）：
+ * 会员套餐。只有一套口径：后端 `member_plan` 表下发的真实套餐。
  *   - [id]      真实套餐 id（`plan_id`）。下单要用它——后台下架某一档后
- *               四档数组的下标会整体前移，拿下标当 id 会充到另一个套餐上。
- *               老后端没有 `plans` 时退回本地顺序号（1..4），此时仅用于选中态。
- *   - [priceYuan] 元。新口径 = `price_cents / 100` 四舍五入；旧口径 = `group_points_* / 10`。
- *   - [points]  旧口径的原始积分值，新口径为 0，只用于「需 X 积分」这类文案。
+ *               数组下标会整体前移，拿下标当 id 会充到另一个套餐上。
+ *   - [priceYuan] 元，后端 `price_yuan` 原样（支持 29.9 这种小数）。
  *   - [pointsPrice] 积分价，0 表示该套餐不支持积分兑换（见 [redeemable]）。
+ *
+ * 更早的 `group_points_*` 积分档位已经随服务端一起下线，客户端不再保留
+ * 「原始积分值」这类没有数据来源的字段。
  */
 data class PayPlan(
     val id: Int,
     val groupId: Int,
     val period: PayPeriod,
-    /** 元，可能是小数（29.9）。新口径直接用后端 `price_yuan`，旧口径是 `group_points_* / 10`。 */
+    /** 元，可能是小数（29.9）。 */
     val priceYuan: Double,
-    /** 后端原始积分值（旧口径），新口径为 0。 */
-    val points: Int = 0,
     /**
      * 积分价（`points_price`）。0 = 不支持积分兑换——这是服务端的显式约定，
      * 不是「0 积分即可换」，所以判定只能写 `> 0`。
      */
     val pointsPrice: Int = 0,
 ) {
-    /** 能否用积分兑换。老后端 / 未配积分价的套餐一律 false，UI 整块不出入口。 */
+    /** 能否用积分兑换。未配积分价的套餐一律 false，UI 整块不出入口。 */
     val redeemable: Boolean get() = pointsPrice > 0
 
     /** 低至 x 元/天，两位小数；用 DecimalFormat("0.00")。 */
@@ -68,47 +65,73 @@ data class PayOrder(
     val orderCode: String,
     /** 后端 `order_price` 是字符串（"10.00"），原样保留，不做本地格式化。 */
     val priceYuan: String,
-    val points: Int,
     val payUrl: String,
 )
 
 /**
+ * 订单状态四态，对应后端 `order_status`：
+ * 0 待支付 / 1 已支付 / 2 已退款 / 3 已关闭或失败。
+ *
+ * 以前是"0 未支付、其它即已支付"的两态判定，退款单会被当成支付成功：
+ * 用户看到"会员已开通"，实际上钱已经退回去了。认不出的码按 [UNPAID] 处理——
+ * 宁可让用户重试一次，也不能把没付的单当成已付。
+ */
+enum class PayOrderState {
+    UNPAID,
+    PAID,
+    REFUNDED,
+    CLOSED,
+    ;
+
+    companion object {
+        /** 后端 `order_status` -> 状态；未知码落到 [UNPAID]。 */
+        fun of(code: Int): PayOrderState = when (code) {
+            PAID_CODE -> PAID
+            REFUNDED_CODE -> REFUNDED
+            CLOSED_CODE -> CLOSED
+            else -> UNPAID
+        }
+
+        const val PAID_CODE = 1
+        const val REFUNDED_CODE = 2
+        const val CLOSED_CODE = 3
+    }
+}
+
+/**
  * 订单状态（`GET v1.user/order?order_code=`）。
  *
- * 后端语义只有两种：`order_status == 0` 未支付，其它值即已支付——写的是
- * `if (data.order_status == 0) "未支付" else "支付成功"`，没有第三个分支，
- * 所以 [isPaid] 也不枚举其它状态，避免凭空造值。
+ * 只保留有数据来源的字段：`order_id` / `user_id` / `order_points` /
+ * `order_pay_time` / `order_remarks` 后端已经丢弃，不再搬到模型里——
+ * 留着只会让人以为还有老后端在供数。
  *
- * 字段名按后端 bean 逐条搬运，[priceYuan] 与 [payType] 后端都是字符串，
- * 保持原样（"10.00"、""），不在模型层格式化或转数值。
+ * [orderStatus] 是后端原始码，语义解析收在 [state]；页面不要再拿数字直接比较。
+ * [priceYuan] 与 [payType] 后端都是字符串，保持原样（"10.00"、""）。
  */
 data class PayOrderStatus(
-    val orderId: Int,
-    val userId: Int,
     /** 后端原始 `order_status`，0 = 未支付。 */
     val orderStatus: Int,
     val orderCode: String,
     val priceYuan: String,
     /** 下单时间，秒级时间戳；0 表示后端没给。 */
     val orderTime: Long,
-    /** 本单增加的积分（`order_points`）。 */
-    val points: Int,
     /** 支付渠道码，未支付时为空串。 */
     val payType: String,
-    /** 支付时间，秒级时间戳；0 表示未支付。 */
-    val payTime: Long,
-    val remarks: String,
 ) {
-    /** 旧判定：非 0 即已支付。 */
-    val isPaid: Boolean get() = orderStatus != UNPAID_ORDER_STATUS
+    /** 四态判定。 */
+    val state: PayOrderState get() = PayOrderState.of(orderStatus)
 
-    /** 页面展示用文案，与旧页的"未支付"/"支付成功"两句对齐。 */
-    val statusText: String get() = if (isPaid) "已支付" else "待支付"
+    /** 便捷属性：只有"已支付"才算付了钱。退款、关闭都不算。 */
+    val isPaid: Boolean get() = state == PayOrderState.PAID
 
-    companion object {
-        /** 后端未支付状态码，唯一硬编码的那个 0。 */
-        const val UNPAID_ORDER_STATUS = 0
-    }
+    /** 页面展示用文案。 */
+    val statusText: String
+        get() = when (state) {
+            PayOrderState.UNPAID -> "待支付"
+            PayOrderState.PAID -> "已支付"
+            PayOrderState.REFUNDED -> "已退款"
+            PayOrderState.CLOSED -> "已关闭"
+        }
 }
 
 /**

@@ -65,7 +65,18 @@ data class PlaySourceDto(
 data class PlayUrlDto(
     @SerialName("nid") val nid: Int = 0,
     @SerialName("name") val name: String = "",
+    /**
+     * 播放地址。付费墙打开且这一集未解锁时是**空串**——
+     * 服务端不再下发原始地址，试看窗口内的地址带签名且会到点 403。
+     */
     @SerialName("url") val url: String = "",
+    /**
+     * 这一集是否被付费墙锁住。
+     *
+     * 与 `url` 为空不是一回事：有试看窗口时 `url` 有值、`locked` 仍为 true
+     * （能播前 N 分钟）。播放页据此决定进"解锁/试看"面板而不是报解析失败。
+     */
+    @SerialName("locked") val locked: Boolean = false,
 )
 
 /**
@@ -80,4 +91,10 @@ data class PlayerInfoDto(
     // 红果 CENC 解密：0=关（默认） 1=开；match 是逗号分隔的识别规则
     @SerialName("hongguo") val hongguo: String? = "0",
     @SerialName("hongguo_match") val hongguoMatch: String? = null,
+    /**
+     * 这条线路是否有集被付费墙锁住（"1"/"0"，与 [hongguo] 同一套字符串风格）。
+     *
+     * 用于在选集列表上直接标"锁"，不必逐集看 [PlayUrlDto.locked]。
+     */
+    @SerialName("play_locked") val playLocked: String? = null,
 )

@@ -26,9 +26,55 @@ func TestValidateProdRequiresDSN(t *testing.T) {
 	}
 
 	withDSN := base
-	withDSN.DBDSN = "user:pass@tcp(127.0.0.1:3306)/starveil"
+	withDSN.DBDSN = validDSN
 	if err := withDSN.Validate(); err != nil {
 		t.Fatalf("合法配置不应报错: %v", err)
+	}
+}
+
+// validDSN 是 prod 的完整写法：parseTime 与 loc 都显式写全。
+const validDSN = "user:pass@tcp(127.0.0.1:3306)/starveil" +
+	"?parseTime=true&loc=Asia%2FShanghai&charset=utf8mb4"
+
+// prod 的 DSN 缺 parseTime / loc 必须拒绝启动；同样一份 DSN 在 dev 只 Warn，
+// 不能因为本地漏参数起不来。写错的 DSN 则任何环境都不放行。
+func TestValidateDSNParams(t *testing.T) {
+	base := Config{
+		Env:               EnvProd,
+		Addr:              ":8080",
+		ReadHeaderTimeout: time.Second,
+		ReadTimeout:       time.Second,
+		WriteTimeout:      time.Second,
+		IdleTimeout:       time.Second,
+		RequestTimeout:    time.Second,
+		MaxBodyBytes:      1 << 20,
+		LogLevel:          "info",
+		AdminPassword:     "admin-pass-123",
+	}
+
+	missing := base
+	missing.DBDSN = "user:pass@tcp(127.0.0.1:3306)/starveil"
+	err := missing.Validate()
+	if err == nil {
+		t.Fatal("prod 的 DSN 缺 parseTime 与 loc 必须报错")
+	}
+	for _, want := range []string{"parseTime", "loc", "tcp("} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("错误里应出现 %q（便于运维照着改），实际: %v", want, err)
+		}
+	}
+
+	dev := missing
+	dev.Env = EnvDev
+	if err := dev.Validate(); err != nil {
+		t.Fatalf("dev 缺参数只该 Warn，不该拒绝启动: %v", err)
+	}
+
+	broken := base
+	broken.DBDSN = "user:pass@tcp(127.0.0.1:3306/starveil" // 括号不闭合
+	if err := broken.Validate(); err == nil ||
+		!strings.Contains(err.Error(), "DB_DSN") {
+		t.Fatalf("非法 DSN 必须报错并点名 DB_DSN，实际: %v", err)
 	}
 }
 

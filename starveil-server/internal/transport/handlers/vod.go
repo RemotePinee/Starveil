@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -16,11 +17,30 @@ import (
 
 // Vod 是内容域 HTTP 处理器。
 type Vod struct {
-	svc *service.VodService
+	// accounts 只用来解析登录态；允许为 nil，此时一律按游客处理。
+	// 详情页游客必须能看，所以鉴权缺失不是错误，只是"0 = 未登录"。
+	accounts *Account
+	svc      *service.VodService
+	// gate 是付费墙判定；nil 表示不做判断、原样下发地址
+	// （单测与未接支付的装配）。不注入时这条路径没有任何额外查询。
+	gate PlayGate
+}
+
+// PlayGate 是付费墙判定的抽象，实现见 service.AccountService.DecidePlay。
+//
+// 收接口而不是直接收 *service.AccountService：handler 测试不必造一个真账号
+// 服务就能覆盖"锁住 / 试看 / 放开"三种形态，装配也允许留空。
+type PlayGate interface {
+	// PaywallOn 报告开关：关着时 handler 连登录态都不解析，零额外查询。
+	PaywallOn(ctx context.Context) bool
+	DecidePlay(ctx context.Context, accountID int64, vodID int,
+		targets []service.PlayTarget) ([]service.PlayDecision, error)
 }
 
 // NewVod 构造处理器。
-func NewVod(svc *service.VodService) *Vod { return &Vod{svc: svc} }
+func NewVod(accounts *Account, svc *service.VodService, gate PlayGate) *Vod {
+	return &Vod{accounts: accounts, svc: svc, gate: gate}
+}
 
 // Register 把内容域接口挂到分发器上。
 //
@@ -70,7 +90,88 @@ func (h *Vod) detail(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
+	h.applyPlayGate(r, &detail)
 	transport.OK(w, toDetailDTO(detail))
+}
+
+// applyPlayGate 对详情页每一集做付费墙判定，就地改写 URL 与 locked。
+//
+// 判定失败时按"整片锁住"下发而不是放行：这是防盗链的最后一道闸，
+// 读不到解锁记录就当成没买——宁可让已购用户重试一次，也不能把整部剧白送出去。
+func (h *Vod) applyPlayGate(r *http.Request, d *vod.Detail) {
+	if h.gate == nil || len(d.Sources) == 0 {
+		return
+	}
+	// 开关先看：付费墙关着就不解析登录态，详情页走的还是原来那条零额外查询的路径
+	if !h.gate.PaywallOn(r.Context()) {
+		return
+	}
+	targets := playTargets(d)
+	decisions, err := h.gate.DecidePlay(r.Context(), h.viewerID(r), d.ID, targets)
+	// 判定途中配置被关掉（DecidePlay 自己也会读开关）：原样下发
+	if err == nil && decisions == nil {
+		return
+	}
+	// 判定出错、或结果条数与集数对不上，都按"整片未解锁"处理：
+	// 地址按下标对齐，条数不对就有集会被漏掉、带着原始地址下发。
+	if err != nil || len(decisions) != len(targets) {
+		applog.From(r.Context()).Error("付费墙判定不可用，按未解锁下发",
+			"err", err, "vod_id", d.ID, "want", len(targets), "got", len(decisions))
+		lockAllEpisodes(d)
+		return
+	}
+	applyPlayDecisions(d, decisions)
+}
+
+// viewerID 解析登录态，未登录返回 0。
+//
+// 必须用 "OrZero" 这一版：详情页游客也要能看，换成会写 401 的 currentAccount
+// 等于把未登录用户整页挡掉——付费墙要挡的是地址，不是页面本身。
+func (h *Vod) viewerID(r *http.Request) int64 {
+	if h.accounts == nil {
+		return 0
+	}
+	id, _ := h.accounts.currentAccountOrZero(r)
+	return id
+}
+
+// playTargets 按「线路顺序 → 集顺序」拍平每一集的原始地址。
+//
+// 这个顺序必须与 applyPlayDecisions 严格一致：判定结果按下标对齐，
+// 两边遍历顺序不同就会把 A 集的签名地址贴到 B 集上。
+func playTargets(d *vod.Detail) []service.PlayTarget {
+	var out []service.PlayTarget
+	for _, s := range d.Sources {
+		for _, e := range s.Episodes {
+			out = append(out, service.PlayTarget{SourceIndex: s.Index, Number: e.Number, URL: e.URL})
+		}
+	}
+	return out
+}
+
+// applyPlayDecisions 把判定结果写回详情；遍历顺序与 playTargets 一致。
+func applyPlayDecisions(d *vod.Detail, decisions []service.PlayDecision) {
+	i := 0
+	for si := range d.Sources {
+		for ei := range d.Sources[si].Episodes {
+			if i >= len(decisions) {
+				return
+			}
+			ep := &d.Sources[si].Episodes[ei]
+			ep.URL, ep.Locked = decisions[i].URL, decisions[i].Locked
+			i++
+		}
+	}
+}
+
+// lockAllEpisodes 清空所有地址并标锁：判定本身失败时的兜底。
+func lockAllEpisodes(d *vod.Detail) {
+	for si := range d.Sources {
+		for ei := range d.Sources[si].Episodes {
+			d.Sources[si].Episodes[ei].URL = ""
+			d.Sources[si].Episodes[ei].Locked = true
+		}
+	}
 }
 
 func (h *Vod) types(w http.ResponseWriter, r *http.Request) {

@@ -71,19 +71,25 @@ fun HomeRoute(
         (state as? HomeUiState.Content)?.columns ?: StartupConfig.DEFAULT_HOME_COLUMNS,
     )
     PrefetchHomeCovers(viewModel.warmCovers, posterWidthPx)
-    HomeScreen(
-        state = state,
-        actions = actions.copy(
-            onRetry = viewModel::refresh,
-            onRefresh = viewModel::refresh,
-            onSelectType = viewModel::selectType,
-            // 专题/直播卡片先落到对应 Tab：:app 目前只接了 onShortcut，
-            // 给出可用的默认跳转，等接线方补 onTopicClick/onLiveClick 再覆盖。
-            onTopicClick = { actions.onShortcut(HomeShortcut.TOPIC) },
-            onLiveClick = { actions.onShortcut(HomeShortcut.LIVE) },
-        ),
-        modifier = modifier,
-    )
+    Box(modifier = modifier.fillMaxSize()) {
+        HomeScreen(
+            state = state,
+            actions = actions.copy(
+                onRetry = viewModel::refresh,
+                onRefresh = viewModel::refresh,
+                onSelectType = viewModel::selectType,
+                // 专题/直播卡片先落到对应 Tab：:app 目前只接了 onShortcut，
+                // 给出可用的默认跳转，等接线方补 onTopicClick/onLiveClick 再覆盖。
+                onTopicClick = { actions.onShortcut(HomeShortcut.TOPIC) },
+                onLiveClick = { actions.onShortcut(HomeShortcut.LIVE) },
+            ),
+        )
+        // 刷新失败等一次性提示：内容不动，只在底部弹一条 Snackbar
+        HomeMessageHost(
+            messages = viewModel.messages,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
 }
 
 @Composable

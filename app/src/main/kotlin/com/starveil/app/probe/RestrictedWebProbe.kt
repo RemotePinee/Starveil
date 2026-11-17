@@ -47,7 +47,8 @@ class RestrictedWebProbe(
 ) : LineProbe {
 
     override suspend fun probe(targetIndex: Int, target: String, vodUrl: String): PlayStream? {
-        val requestUrl = apiClient.signedParseUrl(target, vodUrl)
+        // 模板不合格（非 http/https、host 为空）时直接放弃该线路
+        val requestUrl = apiClient.signedParseUrl(target, vodUrl) ?: return null
         return when {
             // 域名不合格直接放弃该线路，绝不把不可信地址交给 WebView
             !ParseHostPolicy.permits(requestUrl) -> null

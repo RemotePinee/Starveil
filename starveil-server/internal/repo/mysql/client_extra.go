@@ -62,6 +62,50 @@ func (r *AccountRepo) IsUnlocked(ctx context.Context, accountID int64, vodID, ep
 	return n > 0, nil
 }
 
+// UnlockedEpisodes 一次取回该账号在这部片里已解锁的集号。
+//
+// 详情页要一次判定几百集：逐集 IsUnlocked 就是几百条 SQL，还会随集数线性劣化。
+// 这里一条 SQL 出全集状态，判定在内存里做（见 service.DecidePlay）。
+// 不返回线路：解锁键不含 source_index，任一线路的同一集都算已解锁（见文件头）。
+func (r *AccountRepo) UnlockedEpisodes(ctx context.Context, accountID int64, vodID int) ([]int, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT episode_no FROM episode_unlock
+ WHERE account_id = ? AND vod_id = ?`, accountID, vodID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询解锁记录失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []int
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, fmt.Errorf("mysql: 读取解锁记录失败: %w", err)
+		}
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历解锁记录失败: %w", err)
+	}
+	return out, nil
+}
+
+// TrySeeSeconds 读影片级试看时长（秒）；0 表示没有影片级配置。
+//
+// 影片不存在也返回 0：调用方此时已经拿到了影片本身，这里只补一个可选配置，
+// 读不到不该把详情整页打回 500。
+func (r *AccountRepo) TrySeeSeconds(ctx context.Context, vodID int) (int, error) {
+	var secs int
+	err := r.db.db.QueryRowContext(ctx,
+		`SELECT COALESCE(try_see_seconds,0) FROM vod WHERE id = ?`, vodID).Scan(&secs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 读取影片试看时长失败: %w", err)
+	}
+	return secs, nil
+}
+
 // AddUnlock 写解锁记录（唯一键保证幂等）。
 //
 // source 记的是解锁途径（ad/points/vip/card），不是线路，也不参与唯一键：
@@ -76,6 +120,21 @@ func (r *AccountRepo) AddUnlock(ctx context.Context, accountID int64, vodID, epi
 	return nil
 }
 
+// UnlockOutcome 是积分解锁的三种结果。
+//
+// 不能用 bool：false 同时表示"之前就解锁过"和"积分不足"，service 只好一律报积分不足。
+// 并发重试（点两下、弱网重发）时用户明明没扣分、也已经能看，却被提示"积分不足"。
+type UnlockOutcome int
+
+const (
+	// UnlockInsufficient 积分不够，本次没解锁。
+	UnlockInsufficient UnlockOutcome = iota
+	// UnlockAlreadyOpen 之前就解锁过，本次没扣分。
+	UnlockAlreadyOpen
+	// UnlockSuccess 本次扣分并解锁。
+	UnlockSuccess
+)
+
 // UnlockWithPoints 扣积分并解锁（同事务）。
 //
 // episodeNo 从 1 起；不含线路，买一集即全线路可看（见上方表注释）。
@@ -85,44 +144,49 @@ func (r *AccountRepo) AddUnlock(ctx context.Context, accountID int64, vodID, epi
 // 解锁记录被静默丢弃，同一集会被重复付费。现在 RowsAffected=0 即已解锁，直接返回不扣分。
 func (r *AccountRepo) UnlockWithPoints(
 	ctx context.Context, accountID int64, vodID, episodeNo, cost int,
-) (bool, float64, error) {
+) (UnlockOutcome, float64, error) {
 	tx, err := r.db.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, 0, fmt.Errorf("mysql: 开启事务失败: %w", err)
+		return UnlockInsufficient, 0, fmt.Errorf("mysql: 开启事务失败: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	res, err := tx.ExecContext(ctx, `INSERT IGNORE INTO episode_unlock
  (account_id, vod_id, episode_no, source) VALUES (?,?,?, 'points')`, accountID, vodID, episodeNo)
 	if err != nil {
-		return false, 0, fmt.Errorf("mysql: 写解锁记录失败: %w", err)
+		return UnlockInsufficient, 0, fmt.Errorf("mysql: 写解锁记录失败: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return unlockedBalance(ctx, tx, accountID)
+		// 之前就解锁过：这次不扣分，但要明确告诉调用方"能看"，
+		// 别再落进"积分不足"那条分支（并发点两下、弱网重发都会走到这里）。
+		balance, berr := unlockedBalance(ctx, tx, accountID)
+		return UnlockAlreadyOpen, balance, berr
 	}
 	balance, err := addPointsTx(ctx, tx, pointsDelta{
 		accountID: accountID, delta: -float64(cost), reason: "unlock",
 	})
 	if errors.Is(err, ErrInsufficientPoints) {
 		// 事务不提交：刚插入的解锁记录随 Rollback 一起撤销，用户不会"扣分没解锁"。
-		return unlockedBalance(ctx, tx, accountID)
+		rest, berr := unlockedBalance(ctx, tx, accountID)
+		return UnlockInsufficient, rest, berr
 	}
 	if err != nil {
-		return false, 0, err
+		return UnlockInsufficient, 0, err
 	}
 	if err := tx.Commit(); err != nil {
-		return false, 0, fmt.Errorf("mysql: 提交解锁失败: %w", err)
+		return UnlockInsufficient, 0, fmt.Errorf("mysql: 提交解锁失败: %w", err)
 	}
-	return true, balance, nil
+	return UnlockSuccess, balance, nil
 }
 
-// unlockedBalance 返回 (false, 当前余额)：已解锁与余额不足都要把余额带回客户端。
-func unlockedBalance(ctx context.Context, tx *sql.Tx, accountID int64) (bool, float64, error) {
+// unlockedBalance 读余额：两条"本次没扣分"的分支都要把余额带回客户端，
+// 具体是"已解锁"还是"积分不足"由调用方的 outcome 决定，这个函数不再表达它。
+func unlockedBalance(ctx context.Context, tx *sql.Tx, accountID int64) (float64, error) {
 	balance, err := balanceTx(ctx, tx, accountID)
 	if err != nil {
-		return false, 0, err
+		return 0, err
 	}
-	return false, balance, nil
+	return balance, nil
 }
 
 // SsvSeen 判断广告平台回调是否已处理过（幂等键 = trans_id）。

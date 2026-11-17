@@ -40,13 +40,22 @@ func toItemsDTO(items []vod.Item) []dto.VodItem {
 }
 
 // toDetailDTO 在列表条目上补三层播放列表。
+//
+// 每一集的 url / locked 都已经由付费墙判定改写（见 Vod.applyPlayGate）：
+// 这里只做映射，不判断能不能播——判定要账号与后台配置，dto 层拿不到也不该拿。
 func toDetailDTO(d vod.Detail) dto.VodItem {
 	out := toItemDTO(d.Item)
 	sources := make([]dto.PlaySource, 0, len(d.Sources))
 	for _, s := range d.Sources {
 		urls := make([]dto.PlayURL, 0, len(s.Episodes))
+		// 线路级 play_locked：任意一集锁着就出 "1"，播放页据此直接进解锁面板，
+		// 不必先遍历 urls 找空地址
+		playLocked := "0"
 		for _, e := range s.Episodes {
-			urls = append(urls, dto.PlayURL{NID: e.Number, Name: e.Title, URL: e.URL})
+			if e.Locked {
+				playLocked = "1"
+			}
+			urls = append(urls, dto.PlayURL{NID: e.Number, Name: e.Title, URL: e.URL, Locked: e.Locked})
 		}
 		sources = append(sources, dto.PlaySource{
 			SID:  s.Index,
@@ -58,7 +67,7 @@ func toDetailDTO(d vod.Detail) dto.VodItem {
 			Tip:        s.Tip,
 			URLCount:   len(urls),
 			URLs:       urls,
-			PlayerInfo: dto.PlayerInfo{Hongguo: "0"},
+			PlayerInfo: dto.PlayerInfo{Hongguo: "0", PlayLocked: playLocked},
 		})
 	}
 	out.PlayList = sources

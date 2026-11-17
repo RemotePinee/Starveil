@@ -21,32 +21,48 @@ class ParseRulesTest {
     }
 
     @Test
-    fun `parse url appends signature and collapses double dot in json mode`() {
+    fun `parse url keeps the template query and adds no client signature`() {
         val built = ParseRules.buildParseUrl(
-            template = "https://api.example.com/..json?url=",
+            template = "https://api.example.com/parse?key=site-key&url=",
             vodUrl = "https://vod.example.com/1",
-            apiKey = "sign",
-            keyTime = "1700000000",
         )
 
-        assertEquals(
-            "https://api.example.com/.json?url=https://vod.example.com/1&apikey=sign&keytime=1700000000",
-            built,
-        )
+        // 模板自己的 key 原样保留（解析站的鉴权由它负责），只追加影片地址
+        assertEquals("https://api.example.com/parse?key=site-key&url=https://vod.example.com/1", built)
+        // 客户端签名绝不能出现在解析站 URL 里：模板是后台可配的任意域名
+        assertFalse(built.orEmpty().contains("apikey"))
+        assertFalse(built.orEmpty().contains("keytime"))
     }
 
     @Test
-    fun `parse url keeps template untouched for webview mode`() {
+    fun `parse url collapses double dot in json mode`() {
         val built = ParseRules.buildParseUrl(
-            template = "https://api.example.com/parse?url=",
+            template = "https://api.example.com/..json?url=",
             vodUrl = "https://vod.example.com/1",
-            apiKey = "sign",
-            keyTime = "1700000000",
         )
 
+        assertEquals("https://api.example.com/.json?url=https://vod.example.com/1", built)
+    }
+
+    @Test
+    fun `parse url rejects script file and data schemes`() {
+        val vod = "https://vod.example.com/1"
+
+        // 这三种不是"解析站"，是能让 WebView 读本地文件 / 执行脚本的载荷
+        assertNull(ParseRules.buildParseUrl("javascript:alert(1)?url=", vod))
+        assertNull(ParseRules.buildParseUrl("file:///sdcard/parse.html?url=", vod))
+        assertNull(ParseRules.buildParseUrl("data:text/html,<script></script>", vod))
+    }
+
+    @Test
+    fun `parse url rejects templates without a host`() {
+        assertNull(ParseRules.buildParseUrl("", "https://vod.example.com/1"))
+        assertNull(ParseRules.buildParseUrl("https:///parse?url=", "https://vod.example.com/1"))
+        assertNull(ParseRules.buildParseUrl("api.example.com/parse?url=", "https://vod.example.com/1"))
+        // http 也是合法解析站（部分自建接口还没上 TLS），只挡非 http(s)
         assertEquals(
-            "https://api.example.com/parse?url=https://vod.example.com/1&apikey=sign&keytime=1700000000",
-            built,
+            "http://api.example.com/parse?url=x",
+            ParseRules.buildParseUrl("http://api.example.com/parse?url=", "x"),
         )
     }
 

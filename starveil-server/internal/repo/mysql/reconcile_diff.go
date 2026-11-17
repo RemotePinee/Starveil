@@ -125,6 +125,10 @@ const ordersCreatedBetweenSQL = `SELECT id, order_no, account_id, amount_cents, 
  ORDER BY id LIMIT ?`
 
 // OrdersCreatedBetween 取 [from, to) 内创建、id 大于 afterID 的订单，按 id 升序。
+//
+// afterID 是日对账的断点续跑游标，不只是分页参数：单日单量超过单批上限时，
+// 服务层把上一批最后核到的 id 传回来接着取。没有它、只靠"再跑一遍同一天"，
+// 每一轮都从当天第一条开始，第 2000 单之后的行永远排不到队，而且没有任何信号。
 func (r *AccountRepo) OrdersCreatedBetween(
 	ctx context.Context, from, to time.Time, afterID int64, limit int,
 ) ([]PayOrder, error) {

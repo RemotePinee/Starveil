@@ -54,11 +54,16 @@ type Item struct {
 }
 
 // Episode 是单集。
+//
+// Locked 是**请求态**而不是内容态：同一条记录对会员是 false、对游客是 true，
+// 由详情页按付费墙判定后填。URL 被付费墙清空时，Locked 是唯一还能告诉
+// 客户端"这里有一集、只是没给你地址"的信号。
 type Episode struct {
 	SourceIndex int
 	Number      int
 	Title       string
 	URL         string
+	Locked      bool
 }
 
 // Source 是同一条播放源下的全部剧集（对应客户端 sid / from / urls）。

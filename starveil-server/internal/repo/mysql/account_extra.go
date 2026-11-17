@@ -110,13 +110,23 @@ type PlanRow struct {
 	PointsPrice int     `json:"points_price"`
 }
 
-// ListGroups 返回全部会员组（按排序）。
+// listGroupsSQL 是价目表的组查询：只取上架的组。
 //
+// 组的状态就是运营的上下架开关，而套餐挂在组下面：组下架了、它的套餐还照卖，
+// 用户付完钱才会发现买到的是一档已经停售的东西（归组还是那个停用的组，权限一条不给）。
+// 在查询层直接挡掉，attachPlans 与 PlanByID 就不必各自再判一次组状态——
+// 三处各判一次的写法，漏掉一处就是这次要修的那个 bug。
+const listGroupsSQL = `SELECT id, name, points_daily,
+ points_week, points_month, points_year FROM account_group
+ WHERE status = 'published' ORDER BY sort, id`
+
+// ListGroups 返回**上架**的会员组（按排序）。
+//
+// draft（后台还没配完）与 offline（停售）都不出现在价目表里，见 listGroupsSQL。
 // 四个 points_* 列仍然查出来给老客户端回填，但**不参与任何计价**：
 // 它们是旧模型的价格，新链路（支付与积分兑换）只认 member_plan。
 func (r *AccountRepo) ListGroups(ctx context.Context) ([]GroupRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, name, points_daily,
- points_week, points_month, points_year FROM account_group ORDER BY sort, id`)
+	rows, err := r.db.db.QueryContext(ctx, listGroupsSQL)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询会员组失败: %w", err)
 	}
@@ -199,6 +209,94 @@ func (r *AccountRepo) UpdateAvatar(ctx context.Context, accountID int64, url str
 		return fmt.Errorf("mysql: 更新头像失败: %w", err)
 	}
 	return nil
+}
+
+/*
+ * 设备登录的建号入口。
+ *
+ * 为什么不直接把这几行改到 client_align.go 的 FindOrCreateByDevice：那条路径
+ * 已经被别处依赖（登录态恢复、旧客户端），改动它的签名会牵连到服务层接口；
+ * 这里做成"同一份建号逻辑 + 多记一个来源 IP + 多一道建号计数"，
+ * 由调用方按需选，两条路径建出来的账号列完全一样（都走 FindOrCreateByDevice）。
+ */
+
+// ErrDeviceSignupLimited 表示该 IP 在窗口内建的号已达上限。
+//
+// 这是**限速命中**，不是故障：调用方要直接拒绝本次登录，并且不要按 error 级记日志——
+// 批量脚本会立刻重试，每个被拒的请求写一行日志等于把日志盘写满，还盖掉真正的故障。
+var ErrDeviceSignupLimited = errors.New("mysql: 设备建号已达该 IP 的上限")
+
+// FindOrCreateByDeviceIP 设备登录：token 已绑定就复用，未绑定才建号。
+//
+// 与 FindOrCreateByDevice 的差别只有两处：
+//  1. 建号前先数「该 IP 在 since 之后新建的账号数」，达到 limit 就返回
+//     ErrDeviceSignupLimited；已绑定的老设备走上面那条复用分支，不数数、不受限；
+//  2. 建号后把 registered_ip 补上，让下一次统计能看见这一次。
+//
+// 顺序必须是"先查 device → 再数 → 最后插"：靠 INSERT 撞唯一键来判重的话，
+// 批量刷时每个请求都要付一次唯一键冲突 + 事务回滚，数据库日志里全是无用功。
+// 并发下两个新 token 可能同时数到 limit-1 各建一个号，上限是软的，不做悲观锁——
+// 为这点误差把建号串行化，代价比多出那一个垃圾号大得多。
+func (r *AccountRepo) FindOrCreateByDeviceIP(
+	ctx context.Context, token, ip string, limit int, since time.Time,
+) (int64, error) {
+	id, bound, err := r.deviceAccountID(ctx, token)
+	if err != nil || bound {
+		return id, err
+	}
+	if limit > 0 {
+		n, err := r.countAccountsByIP(ctx, ip, since)
+		if err != nil {
+			return 0, err
+		}
+		if n >= limit {
+			return 0, ErrDeviceSignupLimited
+		}
+	}
+	id, err = r.FindOrCreateByDevice(ctx, token)
+	if err != nil {
+		return 0, err
+	}
+	// 只在 registered_ip 为空时写：并发下两个请求可能都走到这里，
+	// 后来的那次不该覆盖第一次记下的来源 IP——统计口径的原始数据只认第一次。
+	if _, err := r.db.db.ExecContext(ctx,
+		"UPDATE account SET registered_ip = ? WHERE id = ? AND registered_ip = ''",
+		ip, id); err != nil {
+		return 0, fmt.Errorf("mysql: 记录设备注册 IP 失败: %w", err)
+	}
+	return id, nil
+}
+
+// deviceAccountID 查 token 已绑定的账号；未绑定返回 bound=false。
+//
+// 单独拆出来是为了让"老设备复登录"与"建号"在调用处一眼分得开：
+// 前者不该碰任何写入，也不该进建号限速。
+func (r *AccountRepo) deviceAccountID(ctx context.Context, token string) (int64, bool, error) {
+	var id int64
+	err := r.db.db.QueryRowContext(ctx,
+		"SELECT account_id FROM device WHERE device_token = ? LIMIT 1", token).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("mysql: 查询设备失败: %w", err)
+	}
+	return id, true, nil
+}
+
+// countAccountsByIP 统计该 IP 在 since 之后新建的账号数。
+//
+// account.registered_ip 上没有索引：扫描成本由「只有新设备登录才查一次」摊薄，
+// 老设备复登录走不到这里。量真的上来之后要加索引，那是另开一条迁移的事，
+// 不能顺手在代码里建表结构。
+func (r *AccountRepo) countAccountsByIP(ctx context.Context, ip string, since time.Time) (int, error) {
+	var n int
+	if err := r.db.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM account WHERE registered_ip = ? AND registered_at >= ?",
+		ip, since).Scan(&n); err != nil {
+		return 0, fmt.Errorf("mysql: 统计该 IP 新建账号数失败: %w", err)
+	}
+	return n, nil
 }
 
 // ClientLiveGroups 返回直播分组（客户端筛选用）。

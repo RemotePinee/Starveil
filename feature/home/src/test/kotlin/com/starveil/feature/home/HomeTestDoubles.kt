@@ -85,7 +85,8 @@ internal fun topic(id: String) = Topic(
 )
 
 internal class FakeVodRepository(
-    private val result: AppResult<List<Vod>>,
+    /** 可改：刷新失败用例要在首帧成功之后再让它失败。 */
+    var result: AppResult<List<Vod>>,
     private val featuredResult: AppResult<HomeSpotlight> = AppResult.Success(HomeSpotlight()),
     private val hotResult: AppResult<HomeSpotlight> = AppResult.Success(HomeSpotlight()),
     private val guessResult: AppResult<HomeSpotlight> = AppResult.Success(HomeSpotlight()),

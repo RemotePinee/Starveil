@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 )
 
 // 支付链路上"改一个字符就静默错账"的 SQL 与纯函数。
@@ -35,20 +36,64 @@ func TestPlanByIDOnlySellsPublished(t *testing.T) {
 	}
 }
 
-// TestGrantMembershipSQLExtendsByDay 锁住"按天发权益"。
+// TestGrantMembershipSplitsIntoTwoSteps 锁住"发权益"的新形状：先读起算点（加行锁），
+// 再写绝对时间，最后把区间写回订单。
 //
-// 旧语句是 INTERVAL ? MONTH：7 天体验卡按 plan 推成 1 个月，用户实际拿到 30 天，
-// 等于每卖一张体验卡多送 23 天。改回去不会报错，只会悄悄多发。
-func TestGrantMembershipSQLExtendsByDay(t *testing.T) {
-	if !strings.Contains(grantMembershipSQL, "INTERVAL ? DAY") {
-		t.Fatalf("发放会员必须按天:\n%s", grantMembershipSQL)
+// 旧版是一条 UPDATE 里同时算 GREATEST(...) + INTERVAL ? DAY：并发安全，但算不出
+// "这次发到哪一天"，退款只能按"总时长减本单天数"回退，多单叠加时会多扣。
+// 这几个常量各错一处的症状：少发天数（基数没取 GREATEST）、区间与账号上的到期时间
+// 差一个时区（两条 SQL 各算一遍）、重复回调把区间改小（markGrantedSQL 漏了 IS NULL）。
+func TestGrantMembershipSplitsIntoTwoSteps(t *testing.T) {
+	checks := []struct{ name, sqlText, want string }{
+		{"起算点取较大者", grantBaseSQL, "GREATEST(COALESCE(expires_at, ?), ?)"},
+		{"起算点必须加行锁", grantBaseSQL, "FOR UPDATE"},
+		{"到期时间写绝对值", grantMembershipSQL, "expires_at = ?"},
+		{"卡密不动已有组", grantMembershipKeepGroupSQL, "IF(group_id = 0, ?, group_id)"},
 	}
-	if strings.Contains(grantMembershipSQL, "MONTH") {
-		t.Fatalf("发放会员不允许再按月:\n%s", grantMembershipSQL)
+	for _, c := range checks {
+		if !strings.Contains(c.sqlText, c.want) {
+			t.Fatalf("%s：缺少 %q\n%s", c.name, c.want, c.sqlText)
+		}
 	}
-	// 并发安全的前提：基数必须是"当前到期时间与 now 的较大者"，不是先查再算。
-	if !strings.Contains(grantMembershipSQL, "GREATEST(COALESCE(expires_at, ?), ?)") {
-		t.Fatalf("缺少并发安全的到期时间基数:\n%s", grantMembershipSQL)
+	// 按月发放会把 7 天体验卡抹成 30 天；天数只能在 addDays 里加一次。
+	for name, sqlText := range map[string]string{
+		"发放": grantMembershipSQL, "起算点": grantBaseSQL,
+	} {
+		if strings.Contains(sqlText, "MONTH") || strings.Contains(sqlText, "INTERVAL") {
+			t.Fatalf("%s语句不该自己算天数:\n%s", name, sqlText)
+		}
+	}
+	// 区间只在第一次发放时写：重复回调不能把 grant_to 改成第二次算出来的值。
+	for _, want := range []string{"grant_from = ?", "grant_to = ?", "granted_at IS NULL"} {
+		if !strings.Contains(markGrantedSQL, want) {
+			t.Fatalf("发放回写缺少 %q\n%s", want, markGrantedSQL)
+		}
+	}
+}
+
+// TestAddDaysKeepsClock 锁住"加天数"的口径：保持时分秒，不按 24 小时折算。
+//
+// 与 MySQL 的 INTERVAL ? DAY 一致。改成按 24 小时加的话，跨夏令时的账号会差一小时，
+// 而 grant_to 是退款回退的唯一依据。
+func TestAddDaysKeepsClock(t *testing.T) {
+	base := time.Date(2026, 11, 17, 9, 30, 0, 0, time.UTC)
+	if got := addDays(base, 30); !got.Equal(time.Date(2026, 12, 17, 9, 30, 0, 0, time.UTC)) {
+		t.Fatalf("30 天后应为 12-17 09:30，实际 %s", got)
+	}
+	if got := addDays(base, 0); !got.Equal(base) {
+		t.Fatalf("0 天不该改变到期时间，实际 %s", got)
+	}
+}
+
+// TestLaterGrantSQLOnlyCountsPaid 锁住"后面还有没有别的发放"的判据。
+//
+// 少了 status = 'paid'：已退款的后一单仍算"占着时间"，退款就不敢回退到起算点，
+// 用户被多扣天数的老问题会回来。
+func TestLaterGrantSQLOnlyCountsPaid(t *testing.T) {
+	for _, want := range []string{"status = 'paid'", "grant_from >= ?", "order_no <> ?"} {
+		if !strings.Contains(laterGrantSQL, want) {
+			t.Fatalf("后续发放判定缺少 %q\n%s", want, laterGrantSQL)
+		}
 	}
 }
 

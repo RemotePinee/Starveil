@@ -20,6 +20,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/collect"
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
+	"github.com/RemotePinee/starveil-server/internal/platform/dsn"
 	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/platform/migrate"
@@ -226,11 +227,9 @@ func openDB(ctx context.Context, cfg config.Config, logger *slog.Logger) (*mysql
 		logger.Warn("未配置 DB_DSN：业务接口不会注册")
 		return nil, nil
 	}
-	db, err := mysql.Open(ctx, cfg.DBDSN)
-	if err != nil {
-		return nil, err
-	}
-	return db, nil
+	// 解析、补默认值、打一次生效参数都在 Open 里：这里不重复实现一份，
+	// 否则两边对 parseTime / loc 的判定迟早分叉。
+	return mysql.Open(ctx, cfg.DBDSN, logger)
 }
 
 // openGeoIP 打开 ip2region 地区库。失败只 Warn、不阻断启动：
@@ -258,7 +257,12 @@ func openSchemaProbe(cfg config.Config) (*sql.DB, error) {
 	if cfg.DBDSN == "" {
 		return nil, nil
 	}
-	probe, err := sql.Open("mysql", cfg.DBDSN)
+	// 与 mysql.Open 走同一套规范化：校验读的也是同一批连接参数（parseTime / loc）。
+	conn, err := dsn.Parse(cfg.DBDSN)
+	if err != nil {
+		return nil, err
+	}
+	probe, err := sql.Open("mysql", conn.DSN)
 	if err != nil {
 		return nil, fmt.Errorf("schema 探针: 打开连接失败: %w", err)
 	}
@@ -321,8 +325,11 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		accounts = newClientHandlers(dispatcher, a.db, limiter, a.geo, paySvc)
 	}
 	a.startQueue(ctx, cfg, logger)
+	// 调度器无条件启动，ADMIN_PASSWORD 只决定下面这段后台路由挂不挂：删掉一个
+	// 后台口令不该让关单、主动查单、补发、对账、cron 一起静默停摆（见 startScheduler）。
+	runner := a.startScheduler(ctx, logger, paySvc)
 	if a.db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc)
+		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -336,8 +343,11 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 }
 
 // newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
+//
+// runner 由 startScheduler 创建并已启动，这里只把它交给 cron 面板的"立即执行"：
+// 再 new 一个就是两个调度器实例，cron 任务会被跑两遍。
 func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
-	a *app, paySvc *service.PaymentService) (http.Handler, error) {
+	a *app, paySvc *service.PaymentService, runner *schedule.Runner) (http.Handler, error) {
 	authStore := mysql.NewAdminAuthStore(a.db)
 	auth := admin.NewAuth(authStore)
 	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
@@ -349,22 +359,6 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 			slog.String("username", cfg.AdminUsername))
 	}
 	opsRepo := mysql.NewAdminOpsRepo(a.db)
-	// 调度器与后台共用同一个 Redis 队列；未配 Redis 时只跑不需要队列的任务（会话清理）。
-	runner := schedule.New(opsRepo, authStore, a.queue, logger)
-	// 回调丢失兜底：每轮主动向平台查一批 pending 单。paySvc 为 nil 只可能是
-	// 测试装配不完整；ReconcilePending 自己还会按 cfg.Enabled() 返回 0，不刷失败日志。
-	if paySvc != nil {
-		runner.SetReconcile(paySvc.ReconcilePending)
-		// 日对账：每天 03:00 之后跑一遍昨天，差异落 reconcile_diff 表等人工处理。
-		runner.SetDailyReconcile(paySvc.DailyReconcile)
-	}
-	// 调度器与进程同寿命：用调用方传入的 ctx（服务退出时一起取消），
-	// 并登记到 WaitGroup，关停时等它退出后才关连接池。
-	a.workers.Add(1)
-	go func() {
-		defer a.workers.Done()
-		runner.Run(ctx)
-	}()
 	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc))
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
 	return router, nil
@@ -393,12 +387,16 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
 func newClientHandlers(d *transport.Dispatcher, db *mysql.DB,
 	limiter *ratelimit.Limiter, geo *geoip.Resolver, paySvc *service.PaymentService) *handlers.Account {
-	vodRepo := mysql.NewVodRepo(db)
-	handlers.NewVod(service.NewVodService(vodRepo)).Register(d)
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
+	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
+	if paySvc != nil {
+		accountHandler.SetPayConfig(paySvc.Config())
+	}
 	accountHandler.Register(d)
+	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定；nil 即不判定。
+	handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), accountSvc).Register(d)
 	handlers.NewClientContent(accountHandler, service.NewClientContentService(
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
 

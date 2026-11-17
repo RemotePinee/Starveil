@@ -158,10 +158,39 @@ var ErrNeedDefaultGroup = errors.New("这是当前唯一的注册默认组，不
 // ErrGroupNotEmpty 表示组里还有账号，删了这些账号会指向不存在的组。
 var ErrGroupNotEmpty = errors.New("这个组里还有账号，先把他们移到别的组再删除")
 
+// ErrGroupHasPlans 表示组下还挂着套餐（member_plan.group_id 指向它），不能删。
+//
+// 和上面两条一样是业务规则，文案必须是运营能直接照着做的一句话：
+// 只说「有引用」他还得自己去找是哪几个套餐，所以点明去「价目表」把它们下架或改组。
+var ErrGroupHasPlans = errors.New("这个组下还有套餐，删了它们会指向不存在的组：用户买完只有到期时间、没有会员权限。先去「价目表」把这些套餐下架，或改成别的组，再回来删")
+
+// groupPlanRefsSQL 数组下仍然「算数」的套餐。
+//
+// 只数 published / draft：offline 已经是停售状态，删组不会让任何可售链路出问题；
+// 把历史停售套餐也算进来，等于逼运营为了删一个组去逐条下架陈年套餐，
+// 最后他只会放弃整理，把废组一直留着。
+const groupPlanRefsSQL = `SELECT COUNT(*) FROM member_plan
+ WHERE group_id = ? AND status IN ('published','draft')`
+
+// planRefsError 把「组下还有几个套餐」翻译成能不能删（0 个才放行）。
+//
+// 单独拆成一个纯函数：删组要连库，但"该不该拒"这半句不该跟着库一起没法测。
+func planRefsError(plans int) error {
+	if plans <= 0 {
+		return nil
+	}
+	// 用 %w 包住 sentinel：service 层靠 errors.Is 认出它是规则错误并原样上抛，
+	// 文案里不能出现 mysql: 前缀，否则后台会换成「保存失败，请重试」。
+	return fmt.Errorf("%w（当前 %d 个）", ErrGroupHasPlans, plans)
+}
+
 // AdminDeleteGroup 删除会员组。
 //
-// 两条拒绝规则：
+// 三条拒绝规则：
 //   - 组里还有账号：删了这些账号的 group_id 会指向不存在的组；
+//   - 组下还有套餐（published / draft）：已上架的套餐仍指着它，删掉之后下单照样成功，
+//     但 grantMembershipSQL 会写进一个不存在的 group_id——用户「到期时间有了、
+//     会员组是空的」，权限位一条都不生效；
 //   - 是「注册后默认归入」的组：删掉之后新用户没有归属，且后台无从判断该归到哪。
 //     要换默认组，先去那个组把「注册后默认归入」选上——保存时会自动把
 //     旧的清掉，然后再回来删这个。
@@ -184,6 +213,14 @@ func (r *AdminOpsRepo) AdminDeleteGroup(ctx context.Context, id int) error {
 		// 业务规则文案，不带 mysql: 前缀，否则后台会替换成「保存失败，请重试」。
 		// 用 %w 包住 sentinel：service 层要能 errors.Is 认出它是规则错误并原样上抛。
 		return fmt.Errorf("%w（当前 %d 个）", ErrGroupNotEmpty, n)
+	}
+
+	var plans int
+	if err := r.db.db.QueryRowContext(ctx, groupPlanRefsSQL, id).Scan(&plans); err != nil {
+		return fmt.Errorf("mysql: 统计组内套餐失败: %w", err)
+	}
+	if err := planRefsError(plans); err != nil {
+		return err
 	}
 	if _, err := r.db.db.ExecContext(ctx,
 		"DELETE FROM account_group WHERE id = ?", id); err != nil {

@@ -44,10 +44,16 @@ type PlaySource struct {
 }
 
 // PlayURL 是单集；`nid` 是后端主键，播放页与购买接口都按它定位。
+//
+// Locked 表示这一集在**本次请求**里被付费墙锁着：URL 可能为空（完全不给地址），
+// 也可能是只带试看窗口的签名地址。付费墙关闭、已解锁、会员时它是 false，
+// 用 omitempty 省掉这个键——老客户端没有这个字段，少一个键比多一个键更安全，
+// 也让契约快照在客户端补字段之前保持逐字节不变。
 type PlayURL struct {
-	NID  int    `json:"nid"`
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	NID    int    `json:"nid"`
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Locked bool   `json:"locked,omitempty"`
 }
 
 // PlayerInfo 是播放器配置，客户端只透传给解析器，不做语义解释。
@@ -58,6 +64,10 @@ type PlayerInfo struct {
 	Headers      string `json:"headers"`
 	Hongguo      string `json:"hongguo"`
 	HongguoMatch string `json:"hongguo_match"`
+	// PlayLocked 与 Hongguo 同风格："1" = 这条线路里有任意一集被付费墙锁着，
+	// "0" = 全开。播放页据此直接进解锁面板，不必先遍历 urls。
+	// 同样用 omitempty：只有真正下发过判定结果（handler 组装）时才出现。
+	PlayLocked string `json:"play_locked,omitempty"`
 }
 
 // VodTypeListResp —— GET /icciu_api.php/v1.vod/types

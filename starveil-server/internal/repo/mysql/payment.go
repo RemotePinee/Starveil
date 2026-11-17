@@ -18,9 +18,6 @@ var ErrTradeNoReused = errors.New("mysql: 交易号已被其它订单占用")
 // PayOrder 是支付流程需要的订单字段。
 //
 // Days 是下单时的套餐快照：回调要按它发权益，而不是按当前的 plan/套餐价重算。
-// PayOrder 是支付流程需要的订单字段。
-//
-// Days 是下单时的套餐快照：回调要按它发权益，而不是按当前的 plan/套餐价重算。
 // CreatedAt 只给主动查单用：回调按单号直达，不需要它挑"该查哪一批"。
 type PayOrder struct {
 	ID          int64
@@ -53,6 +50,10 @@ type Membership struct {
 	GroupID   int
 	Months    int
 	Days      int
+	// KeepGroup 为真时只在账号还没有组（group_id = 0）时才写组：
+	// 卡密核销的老口径是"已经在组里的账号不降级也不换组，续费只延长时间"，
+	// 无条件覆盖会把 VIP 用户塞回普通组。
+	KeepGroup bool
 }
 
 // OrderForPay 按单号与账号取订单（防跨用户重放：必须同时匹配 account_id）。
@@ -216,7 +217,7 @@ type settleTask struct {
 	now     time.Time
 }
 
-// settleLockedTx 在已加锁的事务里标记支付、发放权益并记 granted_at；返回是否真的发了权益。
+// settleLockedTx 在已加锁的事务里标记支付、发放权益并记下发放区间；返回是否真的发了权益。
 func settleLockedTx(ctx context.Context, tx *sql.Tx, t settleTask) (bool, error) {
 	if settleSkip(t.order) {
 		return false, nil
@@ -226,13 +227,13 @@ func settleLockedTx(ctx context.Context, tx *sql.Tx, t settleTask) (bool, error)
 			return false, err
 		}
 	}
-	if err := GrantMembershipTx(ctx, tx, Membership{
+	from, to, err := grantWindowTx(ctx, tx, Membership{
 		AccountID: t.order.AccountID, GroupID: t.order.GroupID, Days: t.days,
-	}, t.now); err != nil {
+	}, t.now)
+	if err != nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx,
-		"UPDATE `order` SET granted_at = ? WHERE order_no = ? AND granted_at IS NULL", t.now, t.orderNo); err != nil {
+	if _, err := tx.ExecContext(ctx, markGrantedSQL, t.now, from, to, t.orderNo); err != nil {
 		return false, fmt.Errorf("mysql: 记录权益发放失败: %w", err)
 	}
 	return true, nil
@@ -345,15 +346,31 @@ func MarkOrderPaidTx(ctx context.Context, tx *sql.Tx, orderNo, tradeNo string, n
 	return nil
 }
 
-// grantMembershipSQL 按「天」延长会员：套餐的 days 才是这次购买的真实时长。
+// markGrantedSQL 记下「这次发过了」与「发的是哪一段」。
 //
-// 单条 SQL 仍用 GREATEST(COALESCE(expires_at, now), now) 作为基数：
-// 旧实现先 SELECT expires_at 再 UPDATE，两笔并发已付订单会互相覆盖，少发时长。
+// 条件里的 granted_at IS NULL 不能去掉：重复回调不该把区间改成第二次算出来的值
+// （那时的起算点已经是发完之后的到期时间），否则退款会把用户的时间截短。
+const markGrantedSQL = "UPDATE `order` SET granted_at = ?, grant_from = ?, grant_to = ?" +
+	" WHERE order_no = ? AND granted_at IS NULL"
+
+// grantBaseSQL 读出这次发放的起算点，并锁住账号行。
 //
-// 旧版按 INTERVAL ? MONTH：7 天体验卡、90 天季卡这类非整月套餐会被抹成整月，
-// 等于平台多送或少送天数；会员到期时间本来就精确到日，没有按月的必要。
-const grantMembershipSQL = `UPDATE account SET
- expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, ?), ?), INTERVAL ? DAY), group_id = ? WHERE id = ?`
+// GREATEST(COALESCE(expires_at, ?), ?) 与原实现同口径：没到期就从原到期时间续，
+// 已经过期就从 now 起算。取起算点这一查**必须**带 FOR UPDATE：读到的可能是
+// 另一笔结算刚写回的到期时间，只有行锁才能保证"读到"与"写下"之间没人插进来
+// （否则两笔并发发放会互相覆盖，少发天数）。
+const grantBaseSQL = "SELECT GREATEST(COALESCE(expires_at, ?), ?) FROM account WHERE id = ? FOR UPDATE"
+
+// grantMembershipSQL 把到期时间写成算好的绝对时间。
+//
+// 旧版是一条 UPDATE 里同时算基数与加法（GREATEST(...) + INTERVAL ? DAY）：并发安全，
+// 但算不出"这次发到哪一天"，而退款要按区间回退。落库的 grant_to 必须与账号上的
+// expires_at 是**同一个值**——两条 SQL 各自算一遍迟早会差一个时区（DATETIME 无时区，
+// Go 侧按进程时区加天），所以加法只在 addDays 里做一次，这里只负责写。
+const grantMembershipSQL = "UPDATE account SET expires_at = ?, group_id = ? WHERE id = ?"
+
+// grantMembershipKeepGroupSQL 是"不动已有组"的版本，给卡密核销用（见 Membership.KeepGroup）。
+const grantMembershipKeepGroupSQL = "UPDATE account SET expires_at = ?, group_id = IF(group_id = 0, ?, group_id) WHERE id = ?"
 
 // membershipDays 决定这次发放多少天。
 //
@@ -371,12 +388,62 @@ func membershipDays(m Membership) int {
 	return months * 30
 }
 
-// GrantMembershipTx 在调用方事务里原子延长会员到期时间。
-func GrantMembershipTx(ctx context.Context, tx *sql.Tx, m Membership, now time.Time) error {
-	// 到期时间必然前移，RowsAffected 恒为 1（账号不存在为 0），不在这里判定。
-	if _, err := tx.ExecContext(ctx, grantMembershipSQL,
-		now, now, membershipDays(m), m.GroupID, m.AccountID); err != nil {
-		return fmt.Errorf("mysql: 发放会员失败: %w", err)
+// addDays 按自然日加天数，与 MySQL 的 INTERVAL ? DAY 同口径。
+func addDays(from time.Time, days int) time.Time { return from.AddDate(0, 0, days) }
+
+// grantWindowTx 在调用方事务里延长会员，并返回本次发放的区间 [起算点, 到期时间]。
+//
+// 区间由结算方写回订单（order.grant_from / grant_to），退款按它回退。
+// 没有订单的发放（积分兑换会员）丢掉区间也不会错：那条链路里没有"退这一单"的概念。
+func grantWindowTx(
+	ctx context.Context, tx *sql.Tx, m Membership, now time.Time,
+) (from time.Time, to time.Time, err error) {
+	if err := tx.QueryRowContext(ctx, grantBaseSQL, now, now, m.AccountID).Scan(&from); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return from, to, fmt.Errorf("mysql: 账号 %d 不存在，无法发放会员: %w", m.AccountID, ErrNotFound)
+		}
+		return from, to, fmt.Errorf("mysql: 读取会员起算点失败: %w", err)
 	}
-	return nil
+	to = addDays(from, membershipDays(m))
+	sqlText := grantMembershipSQL
+	if m.KeepGroup {
+		sqlText = grantMembershipKeepGroupSQL
+	}
+	if _, err := tx.ExecContext(ctx, sqlText, to, m.GroupID, m.AccountID); err != nil {
+		return from, to, fmt.Errorf("mysql: 发放会员失败: %w", err)
+	}
+	return from, to, nil
+}
+
+// laterGrantSQL 判断这个账号在本单之后还有没有别的发放。
+//
+// 判据是 grant_from >= 本单的 grant_to：叠加发放时后一单的起算点正是前一单的
+// 到期时间，所以相等也算"在后面"。只认 status='paid'——已退款的后一单时间
+// 已经被回退过，它的区间不再占着账号的到期时间。
+const laterGrantSQL = "SELECT COUNT(*) FROM `order`" +
+	" WHERE account_id = ? AND order_no <> ? AND status = 'paid'" +
+	" AND grant_from IS NOT NULL AND grant_from >= ?"
+
+// hasLaterGrantTx 报告本单之后是否还叠着别的发放（同一账号买过多单）。
+// 老订单没有区间（selfTo 为空），退款本来就该走减天数的旧口径。
+func hasLaterGrantTx(
+	ctx context.Context, tx *sql.Tx, accountID int64, orderNo string, selfTo sql.NullTime,
+) (bool, error) {
+	if !selfTo.Valid {
+		return false, nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, laterGrantSQL, accountID, orderNo, selfTo.Time).Scan(&n); err != nil {
+		return false, fmt.Errorf("mysql: 查询后续发放失败: %w", err)
+	}
+	return n > 0, nil
+}
+
+// GrantMembershipTx 在调用方事务里原子延长会员到期时间。
+//
+// 签名不带区间：调用方（积分兑换、卡密核销）里只有卡密那边有订单，
+// 而它本来就自己写订单，不需要这个函数回传。需要区间的结算走 grantWindowTx。
+func GrantMembershipTx(ctx context.Context, tx *sql.Tx, m Membership, now time.Time) error {
+	_, _, err := grantWindowTx(ctx, tx, m, now)
+	return err
 }

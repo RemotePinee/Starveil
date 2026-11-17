@@ -43,7 +43,7 @@ type AdminManageRepo interface {
 	AdminOrderTrend(ctx context.Context, days int) ([]mysql.OrderTrendPoint, error)
 	ReviewWithdraw(ctx context.Context, id int64, action, remark string) error
 	AdminListUsers(ctx context.Context, keyword string, page, limit int) ([]mysql.AdminUserRow, int, error)
-	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string) error
+	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string, now time.Time) error
 	AdminListWithdraws(ctx context.Context, status string, page, limit int) ([]mysql.AdminWithdrawRow, int, error)
 	AdminOverview(ctx context.Context) (mysql.AdminOverviewRow, error)
 	AdminTrend(ctx context.Context, days int) ([]mysql.TrendPoint, error)
@@ -179,7 +179,7 @@ func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID i
 	if id <= 0 {
 		return invalidInput("service: 非法用户 id")
 	}
-	if err := s.repo.AdminUpdateUser(ctx, id, groupID, status); err != nil {
+	if err := s.repo.AdminUpdateUser(ctx, id, groupID, status, s.now()); err != nil {
 		return fmt.Errorf("service: 更新用户失败: %w", err)
 	}
 	return nil

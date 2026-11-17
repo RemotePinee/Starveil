@@ -208,6 +208,92 @@ func (r *AdminOpsRepo) orderPlanCents(ctx context.Context, orderNo string) (stri
 	return plan, days, cents, nil
 }
 
+// ErrForceSettleRejected 表示订单当前状态不允许特批补发。
+var ErrForceSettleRejected = errors.New("mysql: 订单状态不允许特批补发")
+
+// forceSettleResult 是特批补发写进 payment_log 的 result 值。
+//
+// 与回调（accept:... / reject:...）、后台手工标记（admin:manual）、退款（refund:*）
+// 分开：巡检与对账按这个前缀就能把"人工放行的迟到到账"单独捞出来复核。
+const forceSettleResult = "admin:force-settle"
+
+// forceSettleOrderSQL 锁住订单，取出补发需要的字段。
+const forceSettleOrderSQL = "SELECT account_id, group_id, status, days, plan, amount_cents" +
+	" FROM `order` WHERE order_no = ? FOR UPDATE"
+
+// forceSettleSQL 把 closed/failed 直接推到 paid。
+//
+// 条件里再写一次状态：并发的关单/退款可能刚改过它，0 行更新就是那个竞争，
+// 由调用方回 ErrForceSettleRejected，而不是静默当成"补发成功"。
+const forceSettleSQL = "UPDATE `order` SET status='paid', paid_at=?," +
+	" notified_at=COALESCE(notified_at, ?), trade_no=?" +
+	" WHERE order_no = ? AND status IN ('closed','failed')"
+
+// ForceSettleClosed 特批补发：把「已关闭/失败、但平台确实收到钱」的订单补成已支付并发放权益。
+//
+// 为什么需要它：CloseExpiredOrders 在 30 分钟后关单，平台回调再晚到就被 settleSkip
+// 当终态拒掉——拒绝本身是对的（迟到回调不能自动补发，那会给已退款单再发一次），
+// 但日对账只能把它记成 missing_paid 然后永远挂着，运营没有任何处置入口。
+// 这里就是那个入口：人工核对平台账单后点一次，走与回调完全相同的发放路径。
+//
+// 只允许 closed/failed：pending 可能正有回调在跑（两边同时发会重复发权益），
+// paid 已经发过，refunded 已经退过。判断在行锁内做，与关单/退款并发时不会互相覆盖。
+func (r *AdminOpsRepo) ForceSettleClosed(
+	ctx context.Context, orderNo, tradeNo, operator string, now time.Time,
+) (bool, error) {
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("mysql: 开启事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var (
+		accountID     int64
+		groupID, days int
+		cents         int64
+		status, plan  string
+	)
+	err = tx.QueryRowContext(ctx, forceSettleOrderSQL, orderNo).Scan(
+		&accountID, &groupID, &status, &days, &plan, &cents)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, fmt.Errorf("mysql: 查询补发订单失败: %w", err)
+	}
+	if status != "closed" && status != "failed" {
+		return false, fmt.Errorf("订单 %s 当前状态为 %s: %w", orderNo, status, ErrForceSettleRejected)
+	}
+	res, err := tx.ExecContext(ctx, forceSettleSQL, now, now, nullIfEmpty(tradeNo), orderNo)
+	if err != nil {
+		if isDuplicateKey(err) {
+			return false, fmt.Errorf("mysql: 交易号 %q 已被其它订单占用: %w", tradeNo, ErrTradeNoReused)
+		}
+		return false, fmt.Errorf("mysql: 标记特批补发失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return false, fmt.Errorf("订单 %s 已被并发处理: %w", orderNo, ErrForceSettleRejected)
+	}
+	// 发放与回调走同一段代码（grantWindowTx）：grant_from/grant_to 一起算出来，
+	// 补发的单也能按区间退款，不会落成一张没有区间的"老单"。
+	from, to, err := grantWindowTx(ctx, tx, Membership{
+		AccountID: accountID, GroupID: groupID, Days: payment.MemberDays(days, plan),
+	}, now)
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, markGrantedSQL, now, from, to, orderNo); err != nil {
+		return false, fmt.Errorf("mysql: 记录权益发放失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("mysql: 提交特批补发失败: %w", err)
+	}
+	// 审计放在提交之后：回滚掉的事务不该留下一条"已补发"的日志。
+	NewAccountRepo(r.db).LogCallback(ctx, orderNo, tradeNo,
+		fmt.Sprintf(`{"by":%q}`, operator), true, false, cents, forceSettleResult)
+	return true, nil
+}
+
 // withdrawTransition 是提现审核状态机：动作 → {允许的当前状态, 目标状态}。
 //
 // 旧实现三个动作都只允许从 pending 出发，"已通过"的单永远到不了 paid。
@@ -340,9 +426,21 @@ func (r *AdminOpsRepo) AdminListUsers(ctx context.Context, keyword string, page,
 }
 
 // AdminUpdateUser 改用户组/状态。
-func (r *AdminOpsRepo) AdminUpdateUser(ctx context.Context, id int64, groupID int, status string) error {
-	if _, err := r.db.db.ExecContext(ctx,
-		"UPDATE account SET group_id = ?, status = ? WHERE id = ?", groupID, status, id); err != nil {
+//
+// 换到付费组（group_id > 0）时，如果用户到期时间为空或已过期，**同时补一个兜底期**：
+// IsVIP 判的是「group_id > 0 且 expires_at > now」，只改组不写到期时间，会出现
+// "后台看起来已改成 VIP、客户端实际还是普通用户"——这是最典型的对不上。
+//
+// 兜底 30 天而不是组上的月数：account_group 已经没有价格/时长语义（那些迁到了
+// member_plan），这里只是保证人工改组不漏写；精确时长应该走正式发放
+// （支付回调 / 积分兑换 / 卡密），那些路径都会按套餐 days 落到 grant 区间里。
+func (r *AdminOpsRepo) AdminUpdateUser(
+	ctx context.Context, id int64, groupID int, status string, now time.Time,
+) error {
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE account SET group_id = ?, status = ?,
+ expires_at = CASE WHEN ? > 0 AND (expires_at IS NULL OR expires_at <= ?)
+   THEN DATE_ADD(?, INTERVAL 30 DAY) ELSE expires_at END
+ WHERE id = ?`, groupID, status, groupID, now, now, id); err != nil {
 		return fmt.Errorf("mysql: 更新用户失败: %w", err)
 	}
 	return nil

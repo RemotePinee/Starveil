@@ -7,6 +7,8 @@ import com.starveil.core.model.HomeVariant
 import com.starveil.core.model.SkinId
 import com.starveil.core.model.Skins
 import com.starveil.core.model.StartupConfig
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert
 import org.junit.Test
 
@@ -122,5 +124,23 @@ class HomeViewModelTest {
         val state = viewModel.state.value as HomeUiState.Content
         Assert.assertTrue(state.continueWatching.isEmpty())
         Assert.assertEquals(0, records.calls)
+    }
+
+    @Test
+    fun `refresh failure keeps the content and emits a one-shot message`() = runTest {
+        val repository = FakeVodRepository(AppResult.Success(listOf(vod())))
+        val viewModel = HomeViewModel(
+            repository,
+            FakeStartupRepository(AppResult.Success(startupConfig())),
+            FakeContinueWatchingRepository(),
+        )
+        Assert.assertTrue(viewModel.state.value is HomeUiState.Content)
+
+        repository.result = AppResult.Failure(AppError.Network(null))
+        viewModel.refresh()
+
+        // 下拉刷新失败不把已经铺好的首页换成错误页，只弹一条提示
+        Assert.assertTrue(viewModel.state.value is HomeUiState.Content)
+        Assert.assertEquals("刷新失败，已显示上次内容", viewModel.messages.first())
     }
 }

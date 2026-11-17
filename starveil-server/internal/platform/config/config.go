@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/platform/dsn"
 )
 
 // Env 是运行环境标识。
@@ -160,11 +162,36 @@ func (c Config) checkAddr() string {
 	return ""
 }
 
+// checkDSN 校验 DB_DSN。
+//
+// 除了"prod 必须有"，还要求 prod 的 DSN 显式写全 parseTime=true 与 loc：
+// 缺 parseTime 时所有扫 time.Time 的查询统一报 unsupported Scan（看着像代码 bug），
+// 缺 loc 则时间按 UTC 解释、日对账的"昨天"窗口偏 8 小时。运行时虽然会补默认值，
+// 但让运维以为"配好了"比直接失败更危险——生产的正确做法是 DSN 里就写对。
 func (c Config) checkDSN() string {
-	if c.Env == EnvProd && strings.TrimSpace(c.DBDSN) == "" {
-		return "prod 需要 DB_DSN"
+	raw := strings.TrimSpace(c.DBDSN)
+	if raw == "" {
+		if c.Env == EnvProd {
+			return "prod 需要 DB_DSN"
+		}
+		return ""
 	}
-	return ""
+	conn, err := dsn.Parse(raw)
+	if err != nil {
+		// 写错的 DSN 在任何环境都不放行：sql.Open 不校验，进程能起来，
+		// 然后每个请求各自 500。
+		return err.Error()
+	}
+	if len(conn.Missing) == 0 {
+		return ""
+	}
+	// 非 prod 只 Warn，实际提示打在建连接池时（见 repo/mysql.Open）：
+	// 本地开发漏参数不至于起不来。
+	if c.Env != EnvProd {
+		return ""
+	}
+	return fmt.Sprintf("prod 的 DB_DSN 缺少 %s，正确样例: %s",
+		strings.Join(conn.Missing, "、"), dsn.Sample)
 }
 
 func (c Config) checkTimeouts() string {

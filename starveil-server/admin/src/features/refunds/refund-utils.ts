@@ -67,6 +67,18 @@ export function canConfirmRefund(status: string): boolean {
 }
 
 /**
+ * 只有 failed 能重新发起。
+ *
+ * failed 是平台**这一次**拒绝（余额不足、单笔超限、风控），钱一分没退、订单还是 paid，
+ * 所以补足之后可以再提一次：后端会复用这一行、换一个新的 refund_no 重新走到平台上，
+ * 不会多建一笔退款单。requested / processing / success 都不行——那三种状态下钱可能已经在退，
+ * 再发起一次就是重复退款。
+ */
+export function canReopenRefund(status: string): boolean {
+  return status === 'failed';
+}
+
+/**
  * 表单校验：返回空串表示通过。
  *
  * 订单号必填——后端按单号找订单，空串只会换来一句「订单不存在」。
@@ -82,12 +94,23 @@ export function validateRefundForm(orderNo: string, reason: string): string {
  * 发起退款的错误文案。
  *
  * errorText 会把带后端包装前缀（`service: …`）的文案折成通用提示，这个默认行为是对的；
- * 但「已退过款」是运营最常撞的一句，而且是**操作指令**——同一订单只能退一次，
- * 重试永远不会成功。折成「请重试」只会让人反复点。
+ * 但退款链路上的拒绝都是**操作指令**，重试永远不会成功：
+ * 处理中要先去商户后台点完退款、已完成说明钱已经退过、已退过款是重复提交。
+ * 折成「请重试」只会让人反复点同一颗按钮。
+ *
+ * 判断顺序不能换：「已退款完成」里也含「已退款」，后两条必须排在前面先命中。
  */
 export function refundRequestErrorText(err: unknown): string {
-  if (err instanceof ApiError && err.message.includes('已退过款')) {
-    return '该订单已经退过款，同一订单只能退一次';
+  if (err instanceof ApiError) {
+    if (err.message.includes('退款正在处理中')) {
+      return '该订单有一笔退款正在处理中：请先到商户后台完成退款，再回来点「确认已退款」';
+    }
+    if (err.message.includes('已退款完成')) {
+      return '该订单已经退款完成，不能再退一次（钱已退回，无需重复操作）';
+    }
+    if (err.message.includes('已退过款')) {
+      return '该订单已经退过款，或退款单刚被其它操作改过：刷新列表确认最新状态再操作';
+    }
   }
   return errorText(err, '发起退款失败，请重试');
 }

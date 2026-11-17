@@ -79,3 +79,79 @@ func TestReconcilePendingSwallowsError(t *testing.T) {
 	r.SetReconcile(func(context.Context, int) (int, error) { return 0, errors.New("平台超时") })
 	r.reconcilePending(context.Background())
 }
+
+// TestDailyReconcileSkipsWhenNotWired 未配置支付时静默跳过，且 3 点之前不跑。
+//
+// nil 与"时间不到"都是每天都可能成立的状态，不能因此 panic 或刷告警。
+func TestDailyReconcileSkipsWhenNotWired(t *testing.T) {
+	r := &Runner{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r.dailyReconcile(context.Background()) // reconcileDay == nil：直接返回
+
+	called := false
+	r.SetDailyReconcile(func(context.Context, time.Time, int, int64) (DayResult, error) {
+		called = true
+		return DayResult{}, nil
+	})
+	r.now = func() time.Time { return time.Date(2026, 11, 16, 2, 59, 0, 0, time.Local) }
+	r.dailyReconcile(context.Background())
+	if called {
+		t.Fatal("03:00 之前不该跑日对账：昨天的最后一单可能还在收银台上")
+	}
+}
+
+// TestDailyReconcileMarksDayOnlyWhenFinished 核完才写标记，且不会重复跑同一天。
+//
+// 标记的语义是"这一天的账真的核完了"，不是"尝试过"。写早了（比如被上限截断时）
+// 就等于宣布剩下的单不用核了，而且跨天之后再没人会回来补。
+func TestDailyReconcileMarksDayOnlyWhenFinished(t *testing.T) {
+	r := &Runner{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r.now = func() time.Time { return time.Date(2026, 11, 16, 9, 0, 0, 0, time.Local) }
+	calls := 0
+	r.SetDailyReconcile(func(context.Context, time.Time, int, int64) (DayResult, error) {
+		calls++
+		return DayResult{Checked: 5, Diffs: 1, Cursor: 5}, nil
+	})
+	r.dailyReconcile(context.Background())
+	r.dailyReconcile(context.Background())
+	if r.reconciledDay != "2026-11-15" {
+		t.Fatalf("核完应写昨天的标记，实际 %q", r.reconciledDay)
+	}
+	if calls != 1 {
+		t.Fatalf("同一天核完后不该重跑，实际跑了 %d 次", calls)
+	}
+}
+
+// TestDailyReconcileKeepsGoingWhenTruncated 被单批上限截断时不写标记，下一次 tick 带断点续跑。
+//
+// P1-6 的回归测试：旧实现只判 err==nil 就写 reconciledDay，于是单日超过 2000 单时
+// 第 2000 单之后的账永远不会被核，日志里也一句都没有。现在要求：
+//   - 截断 → 不写标记 + 一条可搜的 Warn；
+//   - 下一次 tick 从上一批的游标之后开始，而不是从当天第一条重来
+//     （ORDER BY id 只保证顺序，不保留进度）。
+func TestDailyReconcileKeepsGoingWhenTruncated(t *testing.T) {
+	var logs strings.Builder
+	r := &Runner{log: slog.New(slog.NewTextHandler(&logs, nil))}
+	r.now = func() time.Time { return time.Date(2026, 11, 16, 9, 0, 0, 0, time.Local) }
+	var gotAfter []int64
+	r.SetDailyReconcile(func(_ context.Context, _ time.Time, _ int, afterID int64) (DayResult, error) {
+		gotAfter = append(gotAfter, afterID)
+		if len(gotAfter) == 1 {
+			return DayResult{Checked: dailyReconcileBatch, Cursor: 4200, Remaining: true}, nil
+		}
+		return DayResult{Checked: 30, Cursor: 4230}, nil
+	})
+	r.dailyReconcile(context.Background())
+	if r.reconciledDay != "" {
+		t.Fatalf("被截断时不能写已核完标记，实际 %q", r.reconciledDay)
+	}
+	if !strings.Contains(logs.String(), "日对账达到单批上限") {
+		t.Fatalf("截断必须留下可搜的告警，实际日志 %q", logs.String())
+	}
+	r.dailyReconcile(context.Background()) // 下一分钟的 tick：同一天继续
+	if len(gotAfter) != 2 || gotAfter[1] != 4200 {
+		t.Fatalf("第二轮应从上一批的游标之后继续，实际 afterID 序列 %v", gotAfter)
+	}
+	if r.reconciledDay != "2026-11-15" {
+		t.Fatalf("核完之后应写标记，实际 %q", r.reconciledDay)
+	}
+}

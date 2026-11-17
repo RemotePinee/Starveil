@@ -44,6 +44,7 @@ const (
 // 生产实现是 *mysql.AccountRepo，DailyReconcile 用类型断言取这份能力。
 type ReconcileRepo interface {
 	// OrdersCreatedBetween 取 [from, to) 内创建、id 大于 afterID 的订单，按 id 升序。
+	// afterID 同时是日对账的断点续跑游标：单批被上限截断时，下一批从它之后接着取。
 	OrdersCreatedBetween(ctx context.Context, from, to time.Time, afterID int64, limit int) ([]mysql.PayOrder, error)
 	// SaveReconcileDiff 落一条差异；返回是否为新发现（false = 已存在，被更新）。
 	SaveReconcileDiff(ctx context.Context, d mysql.ReconcileDiff) (bool, error)
@@ -51,23 +52,49 @@ type ReconcileRepo interface {
 	MarkOrdersChecked(ctx context.Context, ids []int64, now time.Time) error
 }
 
-// DailyReconcile 对某一天（本地时间）创建的订单逐笔向平台核对。
-// 返回本次检查条数与新增差异数。
+// DailyReconcileResult 是一次日对账的产出。
+//
+// 为什么必须有 Remaining：单日单量超过 reconcileDayHardCap 时这一批必然被截断，
+// 旧实现截断后只返回 (count, diffs, nil)，调用方分不出"核完了"和"只核了前 2000 单"，
+// 于是照样把这一天记成已完成——第 2000 单之后的账再也不会被核，也没有任何信号。
+// 静默漏账比报错难发现得多：报错有人看日志，漏账要等用户来投诉。
+type DailyReconcileResult struct {
+	// Checked 是本次核对（真的打过平台接口）的订单条数。
+	Checked int
+	// Diffs 是本次新发现的差异条数；重跑命中 uk_order_day_kind 的不计。
+	Diffs int
+	// AfterID 是本次核到的最后一条订单 id，也是下一批的起点；0 表示一条都没核到。
+	AfterID int64
+	// Remaining 为 true 表示被单批上限截断，这一天的账还没核完，必须续跑。
+	//
+	// 判定是保守的：恰好满 2000 单时也会为 true。代价只是下一批从 AfterID 之后
+	// 取不到单、空跑一次就收尾；反过来漏判一次就是这一天剩下的单永远不核。
+	Remaining bool
+}
+
+// DailyReconcile 对某一天（本地时间）创建的订单逐笔向平台核对，从 afterID 之后开始。
+//
+// afterID 是断点续跑的起点：只按 ORDER BY id 翻页并不会保留进度，每次调用都从
+// 当天第一条重新开始，所以单日超过单批上限时必须有调用方把 AfterID 传回来，
+// 否则每一轮都只核前 2000 单、后面的单永远排不到队（P1-6 的根因）。
+// 后台手动触发传 0，即从当天第一条开始，重跑幂等（uk_order_day_kind）。
 //
 // 逐笔串行而不是并发：易支付按 IP/商户限频，并发只会把"偶发超时"放大成"整批失败"，
 // 与 ReconcilePending 是同一个理由。查询失败的单只写审计、不算差异——
 // 拿不到平台结论时记一条"差异"等于制造噪声，人工核对时会把它当成真问题。
 //
-// 未配置支付时返回 (0, 0, nil) 且不碰数据库：没开支付的部署每天都会调到这里。
-func (s *PaymentService) DailyReconcile(ctx context.Context, day time.Time, limit int) (int, int, error) {
+// 未配置支付时返回零值且不碰数据库：没开支付的部署每天都会调到这里。
+func (s *PaymentService) DailyReconcile(
+	ctx context.Context, day time.Time, limit int, afterID int64,
+) (DailyReconcileResult, error) {
 	if !s.cfg.Enabled() {
-		return 0, 0, nil
+		return DailyReconcileResult{}, nil
 	}
 	repo, ok := s.repo.(ReconcileRepo)
 	if !ok {
-		return 0, 0, ErrReconcileUnsupported
+		return DailyReconcileResult{}, ErrReconcileUnsupported
 	}
-	return s.reconcileDay(ctx, repo, day, clampDayBatch(limit))
+	return s.reconcileDay(ctx, repo, day, afterID, clampDayBatch(limit))
 }
 
 // clampDayBatch 兜住调用方传 0 或超大值。
@@ -85,38 +112,41 @@ func dayBounds(day time.Time) (time.Time, time.Time) {
 	return from, from.AddDate(0, 0, 1)
 }
 
-// reconcileDay 翻页核完这一天，返回检查条数与新增差异数。
+// reconcileDay 从 afterID 之后翻页核这一天，返回本批产出与是否被截断。
 func (s *PaymentService) reconcileDay(
-	ctx context.Context, repo ReconcileRepo, day time.Time, pageSize int,
-) (int, int, error) {
+	ctx context.Context, repo ReconcileRepo, day time.Time, afterID int64, pageSize int,
+) (DailyReconcileResult, error) {
 	from, to := dayBounds(day)
 	label := from.Format(dayLayout)
-	checked, diffs := 0, 0
-	var afterID int64
+	res := DailyReconcileResult{AfterID: afterID}
 	ids := make([]int64, 0, pageSize)
-	for checked < reconcileDayHardCap {
-		list, err := repo.OrdersCreatedBetween(ctx, from, to, afterID, pageSize)
+	for res.Checked < reconcileDayHardCap {
+		list, err := repo.OrdersCreatedBetween(ctx, from, to, res.AfterID, pageSize)
 		if err != nil {
-			return checked, diffs, fmt.Errorf("service: 读取 %s 的订单失败: %w", label, err)
+			return res, fmt.Errorf("service: 读取 %s 的订单失败: %w", label, err)
 		}
+		// 取不到下一页：这一天核到底了（或本批刚好停在最后一页）。
 		if len(list) == 0 {
 			break
 		}
 		for _, o := range list {
-			afterID = o.ID
+			res.AfterID = o.ID
 			ids = append(ids, o.ID)
-			checked++
-			diffs += s.recordDiff(ctx, repo, o, label)
+			res.Checked++
+			res.Diffs += s.recordDiff(ctx, repo, o, label)
 		}
+		// 不满一页说明后面没有单了，这是"真的核完"的第二种结束方式。
 		if len(list) < pageSize {
 			break
 		}
 	}
+	// 只有"跑满上限"才可能是截断：另外两种结束方式都已经证明当天没有更多单。
+	res.Remaining = res.Checked >= reconcileDayHardCap
 	// 回写查单时间：这些单刚被查过，5 分钟内的 pending 兜底批不该再打一次平台。
 	// 失败不再往上抛：差异已经落库，账该不该平不取决于这一条更新时间戳的 UPDATE；
 	// 下一轮重跑会重新核对，最坏结果只是多打几次平台接口。
 	_ = repo.MarkOrdersChecked(ctx, ids, s.now())
-	return checked, diffs, nil
+	return res, nil
 }
 
 // recordDiff 比对单笔订单，命中差异就落库；返回新增的差异行数。

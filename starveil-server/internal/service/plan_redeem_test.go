@@ -204,3 +204,21 @@ func TestRedeemPlanThrottled(t *testing.T) {
 		t.Fatalf("429 文案必须是兑换口径，实际 %q", te.UserMessage())
 	}
 }
+
+// TestRedeemPlanTwiceSamePlan 是续费的正面用例：同账号对同一档连续兑换两次都成功。
+//
+// 仓库把流水单号写成 plan:<套餐id>:<纳秒>，绕开了 uk_award(account_id, reason, ref)；
+// 这一层验的是「两次都放行、都进扣分流程」。fake 不判重，所以撞键那次要由
+// repo/mysql 的 TestPlanRedeemRefIsUniqueAndTraceable 挡住，两处一起才完整。
+func TestRedeemPlanTwiceSamePlan(t *testing.T) {
+	repo := &fakeRedeemRepo{plan: redeemable(), balance: 1000}
+	svc := newRedeemSvc(repo)
+	for i := 0; i < 2; i++ {
+		if _, err := svc.RedeemPlan(context.Background(), 10086, 7); err != nil {
+			t.Fatalf("第 %d 次兑换同一档不该失败: %v", i+1, err)
+		}
+	}
+	if repo.calls != 2 || repo.gotPlan.ID != 7 {
+		t.Fatalf("两次兑换都要按同一档进扣分流程，实际 calls=%d plan=%+v", repo.calls, repo.gotPlan)
+	}
+}

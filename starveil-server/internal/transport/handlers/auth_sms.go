@@ -32,9 +32,12 @@ func (h *Account) deviceLogin(w http.ResponseWriter, r *http.Request) {
 	if token == "" {
 		token = r.PostFormValue("token")
 	}
-	sess, err := h.svc.DeviceLogin(r.Context(), token)
+	// IP 维度频控与"同 IP 每小时建号上限"都在 DeviceLoginFrom 里，
+	// 走 DeviceLogin（丢 IP）等于把这两道防线关掉。
+	sess, err := h.svc.DeviceLoginFrom(r.Context(), token, clientIP(r))
 	if err != nil {
-		transport.Fail(w, accountErrCode(err))
+		// 频控要回 429 而不是参数错误：客户端据此退避，而不是提示用户"设备标识不合法"。
+		transport.Fail(w, smsErrCode(err))
 		return
 	}
 	setSessionCookies(w, r, sess)
@@ -135,7 +138,9 @@ func smsErrCode(err error) apierr.Code {
 		return apierr.OK
 	case errors.Is(err, service.ErrTooManyAttempts),
 		errors.Is(err, service.ErrSmsTooOften),
-		errors.Is(err, service.ErrSmsBlocked):
+		errors.Is(err, service.ErrSmsBlocked),
+		// 同一 IP 每小时建号超限：这也是"稍后再试"，不是参数错。
+		errors.Is(err, service.ErrDeviceLoginLimited):
 		return apierr.TooManyRequests
 	default:
 		return apierr.ParamInvalid

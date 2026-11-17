@@ -183,3 +183,62 @@ func TestRefundTablePinsCollation(t *testing.T) {
 		t.Fatal("refund 表必须显式写 COLLATE=utf8mb4_unicode_ci，否则与 order/account 比对时报 Illegal mix of collations")
 	}
 }
+
+// TestReopenFailedRefundSQLShape 锁住重开语句的三件事：只动 failed 行、回到 requested、
+// 清掉上一轮的平台原话。
+//
+// 少了 `status = 'failed'`，两个并发"重新发起"会互相覆盖单号，最后谁也说不清
+// 平台上退的是哪一笔；少了 platform_msg 的清空，新一次尝试的详情页会挂着上一次的失败原因，
+// 运营看到"余额不足"会以为这次也失败了。
+func TestReopenFailedRefundSQLShape(t *testing.T) {
+	checks := []struct{ name, want string }{
+		{"只重开失败的单", "AND status = 'failed'"},
+		{"状态回到 requested", "status = 'requested'"},
+		{"清掉上一轮平台原话", "platform_msg = ''"},
+		{"换新单号", "refund_no = ?"},
+		{"按订单号定位唯一一行", "WHERE order_no = ?"},
+	}
+	for _, c := range checks {
+		if !strings.Contains(reopenFailedRefundSQL, c.want) {
+			t.Fatalf("%s：缺少 %q\n%s", c.name, c.want, reopenFailedRefundSQL)
+		}
+	}
+}
+
+// TestRevokeUsesGrantWindow 锁住"按本单的发放区间回退"。
+//
+// 旧口径是 expires_at = 到期时间 - 本单天数：两单各 30 天、已用 55 天时退一单，
+// 会把另一单剩下的 5 天一起清零——用户只该丢掉这一单买的那 30 天里还没用掉的部分。
+// 新口径把到期时间直接写回 grant_from：本单之后没有别的发放时，那个值就是
+// "买这一单之前的状态"，与已经用了多少天无关。
+//
+// 两条语句必须同时存在：老订单（迁移 0055 之前结算的）没有区间，
+// 只能继续用"减天数 + clamp 到 now"的旧口径。
+func TestRevokeUsesGrantWindow(t *testing.T) {
+	for _, want := range []string{"expires_at = GREATEST(?, ?)", "WHERE id = ?"} {
+		if !strings.Contains(revokeToGrantFromSQL, want) {
+			t.Fatalf("回退到起算点的语句缺少 %q\n%s", want, revokeToGrantFromSQL)
+		}
+	}
+	if strings.Contains(revokeToGrantFromSQL, "INTERVAL") {
+		t.Fatalf("按区间回退不该再减天数:\n%s", revokeToGrantFromSQL)
+	}
+	if !strings.Contains(revokeExpiresSQL, "INTERVAL ? DAY") {
+		t.Fatalf("老订单口径（减天数）必须保留:\n%s", revokeExpiresSQL)
+	}
+}
+
+// TestRefundLocksReadGrantWindow 锁住退款事务里能拿到区间。
+//
+// 区间必须在锁内读：锁外读一次再锁，中间可能刚好被另一笔结算改掉，
+// 回退出来的到期时间与用户实际看到的对不上。
+func TestRefundLocksReadGrantWindow(t *testing.T) {
+	for _, want := range []string{"grant_from", "grant_to", "FOR UPDATE"} {
+		if !strings.Contains(lockRefundOrderSQL, want) {
+			t.Fatalf("退款订单锁内查询缺少 %q\n%s", want, lockRefundOrderSQL)
+		}
+	}
+	if !strings.Contains(refundOrderSQL, "grant_from, grant_to") {
+		t.Fatalf("退款预检查也要读到区间:\n%s", refundOrderSQL)
+	}
+}

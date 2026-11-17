@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -126,10 +127,13 @@ func (s *AdminCatalogService) DeleteGroup(ctx context.Context, id int) error {
 		return fmt.Errorf("会员组 id 非法")
 	}
 	if err := s.repo.AdminDeleteGroup(ctx, id); err != nil {
-		// 删除规则（默认组 / 组内还有账号）要原样给运营看
+		// 删除规则（默认组 / 组内还有账号 / 组下还挂着套餐）要原样给运营看。
+		// ErrGroupHasPlans 尤其不能折成通用提示：它带着「去价目表把那几个套餐下架或改组」
+		// 这句操作指令，折掉之后运营只知道删不掉、不知道该去哪儿改。
 		if errors.Is(err, mysql.ErrGroupIsDefault) ||
 			errors.Is(err, mysql.ErrNeedDefaultGroup) ||
-			errors.Is(err, mysql.ErrGroupNotEmpty) {
+			errors.Is(err, mysql.ErrGroupNotEmpty) ||
+			errors.Is(err, mysql.ErrGroupHasPlans) {
 			return err
 		}
 		return fmt.Errorf("service: 删除会员组失败: %w", err)
@@ -152,11 +156,18 @@ func (s *AdminCatalogService) Players(ctx context.Context, wd string, page, limi
 // 唯一的连接键，空值或重复会让线路匹配到错误的解析方式。
 func (s *AdminCatalogService) SavePlayer(ctx context.Context, p mysql.PlayerAdminRow) (int, error) {
 	p.Code = strings.TrimSpace(p.Code)
+	p.ParseURL = strings.TrimSpace(p.ParseURL)
 	if p.Code == "" {
 		return 0, fmt.Errorf("播放器标识不能为空：它要和采集源的 vod_play_from 标签一致")
 	}
-	if p.NeedParse == 1 && strings.TrimSpace(p.ParseURL) == "" {
+	if p.NeedParse == 1 && p.ParseURL == "" {
 		return 0, fmt.Errorf("选了「需要解析」就要填解析地址，否则这条线路播不出来")
+	}
+	// 不需要解析的线路也允许顺手填地址，但填了就得是 WebView 能安全打开的那类。
+	if p.ParseURL != "" {
+		if err := validateParseURL(p.ParseURL); err != nil {
+			return 0, err
+		}
 	}
 	if err := validateStatus(p.Status); err != nil {
 		return 0, err
@@ -166,6 +177,29 @@ func (s *AdminCatalogService) SavePlayer(ctx context.Context, p mysql.PlayerAdmi
 		return 0, fmt.Errorf("service: 保存播放器失败: %w", err)
 	}
 	return id, nil
+}
+
+// validateParseURL 校验解析模板地址。
+//
+// 这个地址最终会被客户端拼进 WebView 打开：后台填什么，用户的浏览器就加载什么。
+// 所以只放行 http/https，且必须能解析出主机名——
+// file: 读本机文件、javascript: 执行脚本、data: 载入内联 HTML，
+// 任何一种都等于把设备交给一个后台表单。
+// 文案要带原因（收到的是什么 scheme）：这是运营自己填错，说得清才改得对。
+func validateParseURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("解析地址格式不合法：%v", err)
+	}
+	// url.Parse 对 "pay.example.com/?url=" 这种漏写 scheme 的串不报错，只给空 scheme，
+	// 拼进 WebView 会被当成相对路径，播不出来也看不出是地址写错了。
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return fmt.Errorf("解析地址必须以 http:// 或 https:// 开头（收到的是 %q）", u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("解析地址缺少主机名：%s", raw)
+	}
+	return nil
 }
 
 // DeletePlayer 删除播放器配置。

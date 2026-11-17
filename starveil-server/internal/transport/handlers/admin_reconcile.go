@@ -66,9 +66,14 @@ func (h *AdminReconcile) ListDiffs(w http.ResponseWriter, r *http.Request) {
 
 // RunReconcile 手动跑一天的对账：{day:"2026-11-16"}，day 为空按昨天。
 //
-// 同步执行：查单是串行 HTTP，一天的正常单量几十秒内跑完，返回 {checked, diffs}
+// 同步执行：查单是串行 HTTP，一天的正常单量几十秒内跑完，返回 {checked, diffs, remaining}
 // 比"丢进队列再回来翻日志"少一整条异步链路。批量由服务层夹取，
 // 后台多发几个请求也不会把平台接口打穿——重跑本身幂等（uk_order_day_kind）。
+//
+// remaining 为 true 表示这一天超过单批上限（2000 单）没核完：把响应里的 after_id
+// 当成下一次请求的入参再点一次，就能接着核后面的单；不带 after_id 则从当天第一条
+// 开始（重跑幂等，uk_order_day_kind 保证差异不会重复）。
+// 忽略 remaining 是 P1-6 的老毛病：把被截断的一天当成已核完，剩下的单再没人看。
 func (h *AdminReconcile) RunReconcile(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.svc == nil {
 		transport.FailMsg(w, apierr.Internal, "支付未配置，无法对账")
@@ -76,6 +81,8 @@ func (h *AdminReconcile) RunReconcile(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Day string `json:"day"`
+		// AfterID 是续跑游标，取上一次响应的 after_id；0 = 从当天第一条开始。
+		AfterID int64 `json:"after_id"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -89,12 +96,15 @@ func (h *AdminReconcile) RunReconcile(w http.ResponseWriter, r *http.Request) {
 	if in.Day == "" {
 		day = time.Now().AddDate(0, 0, -1)
 	}
-	checked, diffs, err := h.svc.DailyReconcile(r.Context(), day, 0)
+	res, err := h.svc.DailyReconcile(r.Context(), day, 0, in.AfterID)
 	if err != nil {
 		failInternal(w, r, "日对账失败", err)
 		return
 	}
-	transport.OK(w, map[string]int{"checked": checked, "diffs": diffs})
+	transport.OK(w, map[string]any{
+		"checked": res.Checked, "diffs": res.Diffs,
+		"remaining": res.Remaining, "after_id": res.AfterID,
+	})
 }
 
 // parseDiffDay 解析 YYYY-MM-DD（本地时区）；空串返回零值日期，表示"不按天过滤"。

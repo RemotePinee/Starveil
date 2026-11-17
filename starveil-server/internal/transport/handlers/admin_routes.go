@@ -23,6 +23,9 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"orders":        {http.MethodGet: r.manage.ListOrders},
 		"orders/status": {http.MethodPost: r.manage.SetOrderStatus},
 		"orders/export": {http.MethodGet: r.manage.ExportOrders},
+		// 特批补发：关单后才到账的单（对账记成 missing_paid）人工补权益，
+		// 与回调走同一条发放路径，审计记 admin:force-settle。
+		"orders/force-settle": {http.MethodPost: r.manage.ForceSettle},
 		// 退款：一张单只退一次；平台不支持退款 API 时落 processing，等人工在商户后台退完再确认。
 		"refunds":         {http.MethodGet: r.refund.ListRefunds},
 		"refunds/request": {http.MethodPost: r.refund.RequestRefund},

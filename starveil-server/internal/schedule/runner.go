@@ -33,11 +33,43 @@ type Runner struct {
 	// 引 service 会把"调度器"与"支付业务"绑死，单测也得拖起整套支付依赖。
 	reconcile func(ctx context.Context, limit int) (int, error)
 	// reconcileDay 日对账：每天核一遍前一天创建的**全部**订单（含已支付/已关单），
-	// 参数是归属日与单批上限。nil 表示未配置支付：与 reconcile 一样跳过。
-	reconcileDay func(ctx context.Context, day time.Time, limit int) (int, int, error)
-	// reconciledDay 是本进程已对完账的那一天（yyyy-mm-dd）。
+	// 参数是归属日、单批上限与该批的起点订单 id（断点续跑）。
+	// nil 表示未配置支付：与 reconcile 一样跳过。
+	reconcileDay func(ctx context.Context, day time.Time, limit int, afterID int64) (DayResult, error)
+	// reconciledDay 是本进程**已核完**的那一天（yyyy-mm-dd）。
 	// 跨天时"昨天"变了，比较自然失效，不需要显式清空。
 	reconciledDay string
+	// dayRun 是"当前这一天的对账跑到哪了"：单批被上限截断后，下一次 tick 从这里继续。
+	dayRun dayRunState
+}
+
+// DayResult 是一轮日对账的结果。
+//
+// 定义在 schedule 而不是复用 service.DailyReconcileResult：schedule 不 import service
+// （理由见 reconcile 字段的注释），两边只对齐这几个字段。
+type DayResult struct {
+	// Checked 是本轮核对条数。
+	Checked int
+	// Diffs 是本轮新增差异条数。
+	Diffs int
+	// Cursor 是本轮核到的最后一条订单 id，下一轮从它之后接着取。
+	Cursor int64
+	// Remaining 为 true 表示本批被单批上限截断，这一天还有单没核。
+	Remaining bool
+}
+
+// dayRunState 记录正在对账的那一天与断点。
+//
+// 为什么必须有显式断点：reconcileDay 每次都从"当天第一条"开始翻页，
+// ORDER BY id 只保证顺序、不保留进度。只靠 Remaining 在同一整天里反复重跑，
+// 结果永远是"再核一遍前 2000 单"，第 2000 单之后照样排不到队——那正是要修的东西。
+//
+// 断点只在进程内：重启后游标归零，会从当天第一条重核一次（幂等，只是多打几次
+// 平台接口），之后的 tick 再按新游标往下走。为这点损失引入状态表不值——
+// schedule 包已经声明只支持单实例，重启本来就会丢掉整个进程的调度状态。
+type dayRunState struct {
+	label  string // 正在对账的归属日 yyyy-mm-dd
+	cursor int64  // 已核到的最后一条订单 id
 }
 
 // 订单超时与关单批次。
@@ -65,6 +97,32 @@ const (
 	dailyReconcileBatch = 200
 )
 
+// Settings 是编译进二进制的调度参数。
+//
+// 导出它只为一件事：装配层把它们打进启动日志。运维最常问"关单到底多久关、
+// 一次关多少"，而这些都在代码里、配置里看不到；日志里能看到，才算确认调度器
+// 真的在跑，而不是"服务起来了但后台任务静默停摆"。
+type Settings struct {
+	// OrderTTL 是待支付订单的超时阈值。
+	OrderTTL time.Duration
+	// CloseOrderBatch 是单轮最多关多少单。
+	CloseOrderBatch int
+	// ReconcileBatch 是单轮主动查单的批量。
+	ReconcileBatch int
+	// DailyReconcileBatch 是单轮日对账的批量。
+	DailyReconcileBatch int
+}
+
+// Defaults 返回当前生效的调度参数。
+func Defaults() Settings {
+	return Settings{
+		OrderTTL:            pendingOrderTTL,
+		CloseOrderBatch:     closeOrderBatch,
+		ReconcileBatch:      reconcileOrderBatch,
+		DailyReconcileBatch: dailyReconcileBatch,
+	}
+}
+
 // SetReconcile 注入主动查单；nil 合法（未配置支付），调用时直接跳过。
 //
 // 用 Setter 而不是给 New 加参数：New 已经有 4 个依赖，再加一个会让所有
@@ -77,8 +135,11 @@ func (r *Runner) SetReconcile(fn func(ctx context.Context, limit int) (int, erro
 //
 // 与 SetReconcile 同一个理由用 Setter：New 的依赖已经够多，
 // 一个可选能力不该让所有只测定时任务的单测都被迫再传一个 nil。
+//
+// 函数要带回 afterID：单日单量超过单批上限时必须能续跑，只返回计数的话
+// 调度器只能从当天第一条重来，2000 单之后的行永远核不到。
 func (r *Runner) SetDailyReconcile(
-	fn func(ctx context.Context, day time.Time, limit int) (int, int, error),
+	fn func(ctx context.Context, day time.Time, limit int, afterID int64) (DayResult, error),
 ) {
 	r.reconcileDay = fn
 }
@@ -153,6 +214,9 @@ func (r *Runner) reconcilePending(ctx context.Context) {
 //
 // 失败不写标记：下一分钟继续重试，直到当天成功为止；成功才写，
 // 保证"这一天的账只跑一次"是真的跑完过，而不是尝试过一次。
+//
+// 被单批上限截断时同样不写标记：那一批之外的单还没核，写下去等于宣布"这一天核完了"，
+// 而且是永久性的（跨天之后 reconciledDay 再也对不上这一天，没人会回来补）。
 func (r *Runner) dailyReconcile(ctx context.Context) {
 	if r.reconcileDay == nil {
 		return
@@ -161,19 +225,38 @@ func (r *Runner) dailyReconcile(ctx context.Context) {
 	if now.Hour() < dailyReconcileHour {
 		return
 	}
-	yesterday := now.AddDate(0, 0, -1)
-	day := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, now.Location())
-	label := day.Format("2006-01-02")
+	day, label := previousDay(now)
 	if r.reconciledDay == label {
 		return
 	}
-	checked, diffs, err := r.reconcileDay(ctx, day, dailyReconcileBatch)
+	if r.dayRun.label != label {
+		// 换了一天：断点归零，新的归属日从第一条开始。
+		r.dayRun = dayRunState{label: label}
+	}
+	res, err := r.reconcileDay(ctx, day, dailyReconcileBatch, r.dayRun.cursor)
 	if err != nil {
 		r.log.Warn("日对账失败", "day", label, "err", err)
 		return
 	}
+	if res.Remaining {
+		r.dayRun.cursor = res.Cursor
+		r.log.Warn("日对账达到单批上限，本日未完成，下一次 tick 继续",
+			"day", label, "checked", res.Checked, "cursor", res.Cursor)
+		return
+	}
 	r.reconciledDay = label
-	r.log.Info("日对账完成", "day", label, "checked", checked, "diffs", diffs)
+	r.dayRun = dayRunState{}
+	r.log.Info("日对账完成", "day", label, "checked", res.Checked, "diffs", res.Diffs)
+}
+
+// previousDay 返回"昨天"这一天的零点与日期标签（本地时区）。
+//
+// 单独摘出来是因为 dailyReconcile 的主线已经够长：日期构造的两行噪声
+// 混在里面，读的人要先把它们从业务判断里剥出来才看得懂续跑逻辑。
+func previousDay(now time.Time) (time.Time, string) {
+	y := now.AddDate(0, 0, -1)
+	day := time.Date(y.Year(), y.Month(), y.Day(), 0, 0, 0, 0, now.Location())
+	return day, day.Format("2006-01-02")
 }
 
 // tick 扫一次到期任务，并顺带跑订单治理：主动查单、补发权益、关闭超时单、日对账。

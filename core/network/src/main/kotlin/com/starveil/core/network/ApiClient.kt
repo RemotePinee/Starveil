@@ -235,8 +235,11 @@ class ApiClient(
      *
      * 阻塞调用，调用方必须在 IO 调度器上执行（:app 的 LineProbe 实现负责）。
      */
-    fun probePlayUrl(template: String, vodUrl: String): PlayStream? {
-        val requestUrl = signedParseUrl(template, vodUrl)
+    fun probePlayUrl(template: String, vodUrl: String): PlayStream? =
+        signedParseUrl(template, vodUrl)?.let { requestUrl -> fetchParsed(requestUrl) }
+
+    /** 单次解析请求 → 流；非 2xx 视为该线路失败。 */
+    private fun fetchParsed(requestUrl: String): PlayStream? {
         val request = okhttp3.Request.Builder().url(requestUrl).build()
         return okHttpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
@@ -291,14 +294,16 @@ class ApiClient(
         ?.let { ParseRules.normalizeStream(it) }
 
     /**
-     * 拼出带签名的解析请求地址。
+     * 拼出解析请求地址（**不含客户端签名**）。
      *
-     * 供 :app 的受限 WebView 直接 loadUrl；签名仍在网络层生成，UI 层不碰密钥。
+     * 供 :app 的受限 WebView 直接 loadUrl。模板是后台可配的第三方地址：以前把
+     * `apikey` / `keytime` 拼进 URL，等于把客户端凭据发给每一个解析站；
+     * 现在只拼模板与影片地址，模板自己的 key 原样保留。
+     *
+     * 模板非法（非 http/https、host 为空）时返回 null，调用方放弃该线路。
      */
-    fun signedParseUrl(template: String, vodUrl: String): String {
-        val sign = signature.current()
-        return ParseRules.buildParseUrl(template, vodUrl, sign.apiKey, sign.keyTime)
-    }
+    fun signedParseUrl(template: String, vodUrl: String): String? =
+        ParseRules.buildParseUrl(template, vodUrl)
 
     private companion object {
         /** 从任意响应体里捞 URL 的粗匹配；是否算播放地址交给 ParseRules 判定。 */

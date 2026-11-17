@@ -60,8 +60,6 @@ data class PayUiState(
     val errorMessage: String? = null,
     /** 待支付/最近一单的订单号；查过状态后清掉，也是查完即置空。 */
     val pendingOrderCode: String? = null,
-    /** 下单时选中的套餐编号，回跳后靠它找回 groupId + 时长档位做兑换。 */
-    val pendingPlanId: Int? = null,
     /** 订单查询结果；null 表示本页还没查过单。 */
     val orderStatus: PayOrderStatus? = null,
     /** 正在查订单（按钮与提示都靠它防重入，避免回跳被触发两次时打两次接口）。 */
