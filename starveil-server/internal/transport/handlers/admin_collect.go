@@ -149,15 +149,29 @@ func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
 	if page <= 0 {
 		page = 1
 	}
-	// wd 对源站就是 ac=list 的 wd 参数；为空则不筛选
+	/*
+	 * 关键字搜索：源站优先，取不到结果再本地兜底。
+	 *
+	 * 源站的 wd 只对 ASCII 生效——中文关键词（如「逆光」）直接返回 0 条，
+	 * 而片名里明确含这两个字。运营没法因此就被卡住，所以：
+	 *   1. 先带 wd 打一页源站；
+	 *   2. 源站返回 0 条时，改为顺序拉关键词扫描的前 searchScanPages 页，
+	 *      在内存里按片名过滤，把命中的合并成一页结果返回。
+	 * 兜底只在「加了关键词且源站没结果」时发生，正常翻页不受影响。
+	 */
+	wd := strings.TrimSpace(q.Get("wd"))
 	extra := src.CollectParam
-	if wd := strings.TrimSpace(q.Get("wd")); wd != "" {
+	if wd != "" {
 		extra += "&wd=" + url.QueryEscape(wd)
 	}
 	items, pg, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, page, 0, extra)
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "拉取源站目录失败："+err.Error())
 		return
+	}
+	localFiltered := false
+	if wd != "" && len(items) == 0 {
+		items, localFiltered = h.searchLocally(r, src, wd, page)
 	}
 
 	list := make([]map[string]any, 0, len(items))
@@ -176,7 +190,45 @@ func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
 		"pagecount": pg.PageCount,
 		"pagesize":  pg.PageSize,
 		"total":     pg.RecordCount,
+		// 命中的是本地兜底结果：客户端据此提示「搜索范围有限」
+		"local_filter": localFiltered,
 	})
+}
+
+// searchScanPages 是本地兜底搜索时顺扫的页数。
+//
+// 30 页 × 每页 20 条 = 600 条：足以覆盖新入库的热片，又不至于把一次预览
+// 变成几百次串行请求。真正的全库搜索要靠源站支持，这里只是兜底。
+const searchScanPages = 30
+
+// searchLocally 顺序拉若干页，按片名过滤关键词，返回命中的条目。
+//
+// 只按片名匹配：简介、演员这类字段在列表接口里未必有，按它们过滤会得到
+// 「源站说没结果、本地也搜不到」的双重困惑。
+func (h *AdminCollect) searchLocally(
+	r *http.Request, src *mysql.CollectSourceRow, wd string, page int,
+) ([]collect.SourceItem, bool) {
+	perPage := 20
+	hits := make([]collect.SourceItem, 0, perPage)
+	// 目标区间：第 page 页命中的 [start, end) 条
+	start := (page - 1) * perPage
+	seen := 0
+	for p := 1; p <= searchScanPages; p++ {
+		items, _, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, p, 0, src.CollectParam)
+		if err != nil || len(items) == 0 {
+			break
+		}
+		for _, it := range items {
+			if !strings.Contains(it.VodName, wd) {
+				continue
+			}
+			if seen >= start && len(hits) < perPage {
+				hits = append(hits, it)
+			}
+			seen++
+		}
+	}
+	return hits, true
 }
 
 func (h *AdminCollect) ListSources(w http.ResponseWriter, r *http.Request) {
