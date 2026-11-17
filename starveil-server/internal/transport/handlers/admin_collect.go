@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -184,11 +183,11 @@ func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
 	 * 兜底只在「加了关键词且源站没结果」时发生，正常翻页不受影响。
 	 */
 	wd := strings.TrimSpace(q.Get("wd"))
-	extra := src.CollectParam
-	if wd != "" {
-		extra += "&wd=" + url.QueryEscape(wd)
-	}
-	items, pg, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, page, 0, extra)
+	// wd 交给 FetchQuery.Keyword，不要再手动拼进 extra——
+	// 拼进 extra 的那份不会被 url.Values.Encode 统一编码，中文要自己转义
+	items, pg, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, collect.FetchQuery{
+		Page: page, Keyword: wd, Extra: src.CollectParam,
+	})
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "拉取源站目录失败："+err.Error())
 		return
@@ -252,7 +251,9 @@ func (h *AdminCollect) searchLocally(
 	start := (page - 1) * perPage
 	seen := 0
 	for p := 1; p <= searchScanPages; p++ {
-		items, _, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, p, 0, src.CollectParam)
+		items, _, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, collect.FetchQuery{
+			Page: p, Extra: src.CollectParam,
+		})
 		if err != nil || len(items) == 0 {
 			break
 		}

@@ -2,6 +2,7 @@ package collect
 
 import (
 	"net/netip"
+	"net/url"
 	"testing"
 )
 
@@ -105,4 +106,42 @@ func TestDecodeJobRejectsGarbage(t *testing.T) {
 			t.Fatalf("%q 应报错", raw)
 		}
 	}
+}
+
+func TestFetchParams(t *testing.T) {
+	t.Run("时段进 h、关键字进 wd", func(t *testing.T) {
+		p := fetchParams("videolist", "xml", FetchQuery{Page: 3, RecentHours: 24, Keyword: "逆袭"})
+		if p["pg"] != "3" {
+			t.Errorf("pg = %q", p["pg"])
+		}
+		if p["h"] != "24" {
+			t.Errorf("h = %q, want 24", p["h"])
+		}
+		if p["wd"] != "逆袭" {
+			t.Errorf("wd = %q, want 逆袭", p["wd"])
+		}
+	})
+
+	t.Run("不填就不带这两个参数", func(t *testing.T) {
+		p := fetchParams("videolist", "xml", FetchQuery{Page: 1})
+		if _, ok := p["h"]; ok {
+			t.Error("h 不该出现")
+		}
+		if _, ok := p["wd"]; ok {
+			t.Error("wd 不该出现")
+		}
+	})
+
+	t.Run("关键字走 URL 编码后能原样带回", func(t *testing.T) {
+		// 中文与空格都必须由 url.Values.Encode 处理，手工拼接会漏转义
+		u := buildURL("https://x.test/api.php/provide/vod/", fetchParams("videolist", "xml",
+			FetchQuery{Page: 1, Keyword: "逆袭 之路"}), "")
+		got, err := url.Parse(u)
+		if err != nil {
+			t.Fatalf("生成的 URL 解析失败: %v", err)
+		}
+		if v := got.Query().Get("wd"); v != "逆袭 之路" {
+			t.Errorf("wd 往返后 = %q", v)
+		}
+	})
 }

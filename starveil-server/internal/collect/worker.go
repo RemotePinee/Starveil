@@ -251,10 +251,30 @@ func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err e
 		imported, skipped, err = w.importList(ctx, job.SourceID, items)
 		return imported, skipped, err
 	}
-	for page := 1; page <= pageCount(job); page++ {
+	/*
+	 * 从 PageFrom 开始翻（1 起，0 与 1 等价）。
+	 *
+	 * 采集中断后不用从头再来：队列日志里能看到采到第几页，
+	 * 下一次从那里接着采即可，省得把前几百页重复写一遍库。
+	 */
+	from := job.PageFrom
+	if from < 1 {
+		from = 1
+	}
+	for page := from; page < from+pageCount(job); page++ {
 		var items []SourceItem
 		var pg SourcePage
-		items, pg, err = w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, page, job.RecentHours, job.Param)
+		/*
+		 * 四个条件一起传：页号、时段（h）、关键字（wd）、源附加参数。
+		 * 之前只传了页号和时段，关键字与起始页在 Job 里躺着但没人用——
+		 * 于是「按关键字采」搜得到却采不到，入队后照样从头全量翻。
+		 */
+		items, pg, err = w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, FetchQuery{
+			Page:        page,
+			RecentHours: job.RecentHours,
+			Keyword:     job.Keyword,
+			Extra:       job.Param,
+		})
 		if err != nil {
 			return imported, skipped, err
 		}

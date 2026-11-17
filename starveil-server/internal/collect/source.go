@@ -173,21 +173,50 @@ func (f *Fetcher) get(ctx context.Context, target string) ([]byte, error) {
 	return body, nil
 }
 
-// fetchOnce 按指定格式拉一次；返回 (列表, 分页, 分类, 错误)。
-func (f *Fetcher) fetchOnce(ctx context.Context, base, format, ac string, page, recentHours int, extra string) ([]SourceItem, SourcePage, []SourceType, error) {
+// FetchQuery 是一次抓取的参数集合。
+//
+// 之前是六个位置参数、加一个参数就要改全部调用点，而且 string/int 挨着传
+// 很容易把 apiType 和 page 写反。收成一个结构体，谁用谁填。
+type FetchQuery struct {
+	Page int
+	// RecentHours > 0 时只取该时段内更新的（苹果CMS 的 h）。
+	RecentHours int
+	// Keyword 非空时按片名搜索（苹果CMS 的 wd）。
+	Keyword string
+	// Extra 是采集源上配置的附加查询串（collect_param）。
+	Extra string
+}
+
+// fetchParams 把一次抓取的条件翻译成源站查询参数。
+//
+// 抽成纯函数是为了能直接断言「哪个条件进了哪个参数」——
+// 之前 wd 被调用方手动拼进 extra，拼错编码就会静默搜不到，
+// 而这种错误在集成测试里只表现为「结果少了」，很难定位。
+func fetchParams(ac, format string, q FetchQuery) map[string]string {
 	params := map[string]string{
 		"ac": ac,
-		"pg": strconv.Itoa(page),
+		"pg": strconv.Itoa(q.Page),
 		"at": format,
 	}
 	/*
 	 * h = 只取最近 N 小时内更新过的条目，苹果CMS 的 Provide::vod 支持这个参数。
 	 * 定时任务用它做增量采集：每天跑一次只拉当天更新的，比全量翻几百页快得多。
 	 */
-	if recentHours > 0 {
-		params["h"] = strconv.Itoa(recentHours)
+	if q.RecentHours > 0 {
+		params["h"] = strconv.Itoa(q.RecentHours)
 	}
-	body, err := f.get(ctx, buildURL(base, params, extra))
+	// wd = 按片名搜索（苹果CMS 的 Provide::vod 参数）。
+	// 不在这里做转义：buildURL 走 url.Values.Encode，中文与空格都交给它。
+	if q.Keyword != "" {
+		params["wd"] = q.Keyword
+	}
+	return params
+}
+
+// fetchOnce 按指定格式拉一次；返回 (列表, 分页, 分类, 错误)。
+func (f *Fetcher) fetchOnce(ctx context.Context, base, format, ac string, q FetchQuery) ([]SourceItem, SourcePage, []SourceType, error) {
+	params := fetchParams(ac, format, q)
+	body, err := f.get(ctx, buildURL(base, params, q.Extra))
 	if err != nil {
 		return nil, SourcePage{}, nil, err
 	}
@@ -201,13 +230,13 @@ func (f *Fetcher) fetchOnce(ctx context.Context, base, format, ac string, page, 
 //
 // 苹果CMS 在 ac 非 list 时会把 ac 改写成 videolist，这里保持一致。
 func (f *Fetcher) FetchPage(ctx context.Context, base string, apiType, page int) ([]SourceItem, SourcePage, error) {
-	items, pg, _, err := f.fetchAuto(ctx, base, apiType, "videolist", page, 0, "")
+	items, pg, _, err := f.fetchAuto(ctx, base, apiType, "videolist", FetchQuery{Page: page})
 	return items, pg, err
 }
 
-// FetchPageWith 带附加参数抓一页（collect_param）。
-func (f *Fetcher) FetchPageWith(ctx context.Context, base string, apiType, page, recentHours int, extra string) ([]SourceItem, SourcePage, error) {
-	items, pg, _, err := f.fetchAuto(ctx, base, apiType, "videolist", page, recentHours, extra)
+// FetchPageWith 按采集条件抓一页：分页 + 时段 + 关键字 + 源附加参数。
+func (f *Fetcher) FetchPageWith(ctx context.Context, base string, apiType int, q FetchQuery) ([]SourceItem, SourcePage, error) {
+	items, pg, _, err := f.fetchAuto(ctx, base, apiType, "videolist", q)
 	return items, pg, err
 }
 
@@ -228,7 +257,7 @@ func (f *Fetcher) FetchByIDs(ctx context.Context, base string, apiType int, ids 
 		param += "&"
 	}
 	param += "ids=" + strings.Join(parts, ",")
-	items, _, _, err := f.fetchOnce(ctx, base, apiFormat(apiType), "detail", 1, 0, param)
+	items, _, _, err := f.fetchOnce(ctx, base, apiFormat(apiType), "detail", FetchQuery{Page: 1, Extra: param})
 	return items, err
 }
 
@@ -250,12 +279,12 @@ func apiFormat(apiType int) string {
 // 苹果CMS 默认走 XML 所以能正常拉，而这里配了 api_type=2 就一条分类都拿不到。
 // 回退只在「JSON 成功但 0 个分类」时发生，正常的 JSON 源不受影响。
 func (f *Fetcher) FetchTypes(ctx context.Context, base string, apiType int, extra string) ([]SourceType, error) {
-	_, _, types, err := f.fetchAuto(ctx, base, apiType, "list", 1, 0, extra)
+	_, _, types, err := f.fetchAuto(ctx, base, apiType, "list", FetchQuery{Page: 1, Extra: extra})
 	if err == nil && len(types) > 0 {
 		return types, nil
 	}
 	if NormalizeAPIType(apiType) == APITypeJSON {
-		if _, _, xmlTypes, xmlErr := f.fetchOnce(ctx, base, "xml", "list", 1, 0, extra); xmlErr == nil && len(xmlTypes) > 0 {
+		if _, _, xmlTypes, xmlErr := f.fetchOnce(ctx, base, "xml", "list", FetchQuery{Page: 1, Extra: extra}); xmlErr == nil && len(xmlTypes) > 0 {
 			return xmlTypes, nil
 		}
 	}
@@ -267,11 +296,11 @@ func (f *Fetcher) FetchTypes(ctx context.Context, base string, apiType int, extr
 // 探测方式与苹果CMS 一致：先按 JSON 打一次 ac=list，解析失败再按 XML 打。
 // 测试按钮用它告诉运营"这个源是什么类型"，测出来写回 api_type 就不会再猜。
 func (f *Fetcher) DetectFormat(ctx context.Context, base, extra string) (string, []SourceType, error) {
-	_, _, types, jsonErr := f.fetchOnce(ctx, base, "json", "list", 1, 0, extra)
+	_, _, types, jsonErr := f.fetchOnce(ctx, base, "json", "list", FetchQuery{Page: 1, Extra: extra})
 	if jsonErr == nil {
 		return "json", types, nil
 	}
-	_, _, types, xmlErr := f.fetchOnce(ctx, base, "xml", "list", 1, 0, extra)
+	_, _, types, xmlErr := f.fetchOnce(ctx, base, "xml", "list", FetchQuery{Page: 1, Extra: extra})
 	if xmlErr == nil {
 		return "xml", types, nil
 	}
@@ -282,18 +311,18 @@ func (f *Fetcher) DetectFormat(ctx context.Context, base, extra string) (string,
 //
 // 两个错误都要带出去：只报一个会让运营猜不到真实原因
 // （常见是"JSON 解析失败"但源站其实回了 403 HTML）。
-func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac string, page, recentHours int, extra string) ([]SourceItem, SourcePage, []SourceType, error) {
+func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac string, q FetchQuery) ([]SourceItem, SourcePage, []SourceType, error) {
 	switch NormalizeAPIType(apiType) {
 	case APITypeXML:
-		return f.fetchOnce(ctx, base, "xml", ac, page, recentHours, extra)
+		return f.fetchOnce(ctx, base, "xml", ac, q)
 	case APITypeJSON:
-		return f.fetchOnce(ctx, base, "json", ac, page, recentHours, extra)
+		return f.fetchOnce(ctx, base, "json", ac, q)
 	default:
-		items, pg, types, jsonErr := f.fetchOnce(ctx, base, "json", ac, page, recentHours, extra)
+		items, pg, types, jsonErr := f.fetchOnce(ctx, base, "json", ac, q)
 		if jsonErr == nil {
 			return items, pg, types, nil
 		}
-		items, pg, types, xmlErr := f.fetchOnce(ctx, base, "xml", ac, page, recentHours, extra)
+		items, pg, types, xmlErr := f.fetchOnce(ctx, base, "xml", ac, q)
 		if xmlErr == nil {
 			return items, pg, types, nil
 		}
