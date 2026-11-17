@@ -66,6 +66,7 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/binds":         {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
 		"collect/binds/clear":   {http.MethodPost: r.collect.ClearBinds},
 		"collect/types":         {http.MethodGet: r.collect.SourceTypes},
+		"collect/preview":       {http.MethodGet: r.collect.SourcePreview},
 		// 连通性测试：探测源站支持的格式（JSON / XML）并回一份分类预览。
 		// 单独一条路由而不是塞进 collect/sources，是因为它要打外网、
 		// 会被运营反复点，语义上属于"操作"而不是"读资源"。

@@ -24,10 +24,16 @@ type Job struct {
 	Param string `json:"param,omitempty"`
 	// RecentHours 只采最近 N 小时内更新的条目（苹果CMS 的 h 参数）。
 	// 0 表示不限制，做全量采集。
-	RecentHours int       `json:"recent_hours,omitempty"`
-	Pages       int       `json:"pages"`
-	Attempts    int       `json:"attempts"`
-	EnqueuedAt  time.Time `json:"enqueued_at"`
+	RecentHours int `json:"recent_hours,omitempty"`
+	// Keyword 只采片名/简介含该词的条目（苹果CMS 的 wd 参数）。
+	// 空表示不筛选。
+	Keyword string `json:"keyword,omitempty"`
+	// PageFrom 起始页码（1 起）。运营想「从上次断的地方接着采」时用；
+	// 0 与 1 等价，都从第一页开始。
+	PageFrom   int       `json:"page_from,omitempty"`
+	Pages      int       `json:"pages"`
+	Attempts   int       `json:"attempts"`
+	EnqueuedAt time.Time `json:"enqueued_at"`
 }
 
 // Encode 序列化为队列元素。

@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/collect"
@@ -52,6 +54,12 @@ type enqueueRequest struct {
 	SourceID  int    `json:"source_id"`
 	SourceURL string `json:"source_url"`
 	Pages     int    `json:"pages"`
+	// RecentHours 最近 N 小时（苹果CMS 的 h）：24 当天、168 本周、0 全量。
+	RecentHours int `json:"recent_hours"`
+	// Keyword 只采片名含该词的条目（苹果CMS 的 wd）。
+	Keyword string `json:"keyword"`
+	// PageFrom 起始页（1 起），0 与 1 等价。
+	PageFrom int `json:"page_from"`
 }
 
 // Enqueue 入队一次采集：{source_id | source_url, pages}。
@@ -65,11 +73,14 @@ func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job := collect.Job{
-		ID:         time.Now().Format("20060102150405"),
-		SourceID:   in.SourceID,
-		SourceURL:  in.SourceURL,
-		Pages:      in.Pages,
-		EnqueuedAt: time.Now(),
+		ID:          time.Now().Format("20060102150405"),
+		SourceID:    in.SourceID,
+		SourceURL:   in.SourceURL,
+		Pages:       in.Pages,
+		RecentHours: in.RecentHours,
+		Keyword:     in.Keyword,
+		PageFrom:    in.PageFrom,
+		EnqueuedAt:  time.Now(),
 	}
 	if err := h.queue.Enqueue(job); err != nil {
 		failInternal(w, r, "入队失败", err)
@@ -111,6 +122,63 @@ func (h *AdminCollect) enqueueInput(w http.ResponseWriter, r *http.Request) (enq
 }
 
 // ListSources 返回采集源。
+/*
+ * SourcePreview 拉源站的 ac=list 一页，把「要采什么」先摊开给运营看。
+ *
+ * 苹果CMS 的采集页就是这个形状：先浏览目录、勾选或按时间一键采，
+ * 而不是闭着眼睛填页数入库。之前我们只有后者，运营看不到采进来的是什么。
+ */
+func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	sourceID := atoi(q.Get("source_id"))
+	if sourceID <= 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少 source_id")
+		return
+	}
+	src, err := h.svc.SourceByID(r.Context(), sourceID)
+	if err != nil {
+		failInternal(w, r, "读取采集源失败", err)
+		return
+	}
+	if src == nil || src.APIURL == "" {
+		transport.FailMsg(w, apierr.ParamInvalid, "采集源不存在或没有地址")
+		return
+	}
+
+	page := atoi(q.Get("page"))
+	if page <= 0 {
+		page = 1
+	}
+	// wd 对源站就是 ac=list 的 wd 参数；为空则不筛选
+	extra := src.CollectParam
+	if wd := strings.TrimSpace(q.Get("wd")); wd != "" {
+		extra += "&wd=" + url.QueryEscape(wd)
+	}
+	items, pg, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, page, 0, extra)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "拉取源站目录失败："+err.Error())
+		return
+	}
+
+	list := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		list = append(list, map[string]any{
+			"vod_id":    it.VodID,
+			"name":      it.VodName,
+			"type_name": it.TypeName,
+			"remarks":   it.VodRemarks,
+			"time":      it.VodTime,
+		})
+	}
+	transport.OK(w, map[string]any{
+		"list":      list,
+		"page":      pg.Page,
+		"pagecount": pg.PageCount,
+		"pagesize":  pg.PageSize,
+		"total":     pg.RecordCount,
+	})
+}
+
 func (h *AdminCollect) ListSources(w http.ResponseWriter, r *http.Request) {
 	list, err := h.svc.Sources(r.Context())
 	if err != nil {

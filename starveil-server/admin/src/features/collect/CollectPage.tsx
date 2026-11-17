@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
+import { CollectPreviewModal, type CollectScope } from './CollectPreviewModal';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -37,10 +38,11 @@ export function CollectPage() {
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [sourceID, setSourceID] = useState('');
   const [source, setSource] = useState('');
-  const [pages, setPages] = useState('1');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  // 预览弹窗：选好源点「预览并采集」才打开，先把源站目录摊开
+  const [previewing, setPreviewing] = useState(false);
   /* 首屏加载态：没有它的话列表初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
 
@@ -72,7 +74,17 @@ export function CollectPage() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  async function enqueue() {
+  /*
+   * 入队一次采集。
+   *
+   * scope 决定 recent_hours（苹果CMS 的 h 参数）：
+   *   day  → 24   只采当天更新的
+   *   week → 168  只采本周更新的
+   *   all  → 0    不限制，按页数全量
+   * 之前的表单只能填页数，等于永远全量；增量是采集最常用的场景，必须有。
+   */
+  async function enqueue(pagesArg: number, scope: CollectScope) {
+    const hours = scope === 'day' ? 24 : scope === 'week' ? 168 : 0;
     setBusy(true);
     setError('');
     setNotice('');
@@ -80,9 +92,11 @@ export function CollectPage() {
       await api.post('collect/enqueue', {
         source_id: sourceID ? Number(sourceID) : 0,
         source_url: source.trim(),
-        pages: Number(pages) || 1,
+        pages: pagesArg,
+        recent_hours: hours,
       });
-      setNotice('已入队，worker 会在后台处理');
+      setNotice(scope === 'all' ? '已入队，worker 会在后台处理' : '已入队（只采最近更新）');
+      setPreviewing(false);
       await load();
     } catch (err) {
       setError(errorText(err, '入队失败，请重试'));
@@ -93,8 +107,8 @@ export function CollectPage() {
 
   useAuthGuard(authed);
 
-
   return (
+    <>
     <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
       {/* 上半：队列 + 新建采集；下半：分类绑定（对齐苹果 CMS 的 bind.php） */}
       <div className="workbench with-side min-h-0 flex-1">
@@ -200,6 +214,8 @@ export function CollectPage() {
                 ariaLabel="采集源" id="collect-source"
               />
             </label>
+            {/* 地址输入只在「手动填写地址」时出现：选了下拉已经有地址，再显示一遍是重复 */}
+            {sourceID === '' ? (
             <label className="flex flex-col gap-1.5" htmlFor="collect-source-url">
               <span className="text-xs text-fg3">采集源地址</span>
               <input
@@ -210,15 +226,10 @@ export function CollectPage() {
               />
               <span className="text-xs text-fg3">填写 macCMS 兼容站点根地址，不带 /api.php</span>
             </label>
-            <label className="flex flex-col gap-1.5" htmlFor="collect-pages">
-              <span className="text-xs text-fg3">抓取页数</span>
-              <input
-                className="ctl" id="collect-pages"
-                inputMode="numeric"
-                value={pages}
-                onChange={(e) => setPages(e.target.value)}
-              />
-            </label>
+            ) : null}
+            <p className="text-xs text-fg3">
+              点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。
+            </p>
 
             {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs text-ink">{error}</p> : null}
             {notice ? <p className="text-xs text-success">{notice}</p> : null}
@@ -230,9 +241,9 @@ export function CollectPage() {
             type="button"
             className="btn btn-primary"
             disabled={busy || !status.enabled || source.trim() === ''}
-            onClick={() => void enqueue()}
+            onClick={() => setPreviewing(true)}
           >
-            {busy ? '提交中…' : '开始采集'}
+            预览并采集
           </button>
         </div>
       </section>
@@ -248,6 +259,16 @@ export function CollectPage() {
         <BindPanel />
       </div>
     </div>
+      {previewing && sourceID ? (
+        <CollectPreviewModal
+          sourceID={Number(sourceID)}
+          sourceName={sources.find((s) => String(s.id) === sourceID)?.name ?? '采集源'}
+          onClose={() => setPreviewing(false)}
+          onCollect={(p, scope) => void enqueue(p, scope)}
+          busy={busy}
+        />
+      ) : null}
+    </>
   );
 }
 
