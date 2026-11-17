@@ -69,20 +69,43 @@ export function BindPanel({
     void loadSources();
   }, [loadSources]);
 
-  /** 切源时把已有的绑定读回来，表单才有初值。 */
+  /**
+   * 切源时同时读两样：已有的绑定，和源站的分类列表。
+   *
+   * 源站分类之前要点「拉取源站分类」才出现，于是每次进这个页面都是一片空白，
+   * 像没配过一样——而它本来就是「这个源有哪些分类」的固定信息，跟着源走。
+   * 手动按钮保留：源站新增分类时可以点它重新拉。
+   */
   useEffect(() => {
     if (!sourceID) {
       setBinds({});
+      setRemote([]);
       return;
     }
-    void api
-      .get<{ list: Bind[] }>(`collect/binds?source_id=${sourceID}`)
-      .then((res) => {
+    let stale = false;
+    setBusy(true);
+    void Promise.all([
+      api.get<{ list: Bind[] }>(`collect/binds?source_id=${sourceID}`),
+      api.get<{ list: RemoteType[] }>(`collect/types?source_id=${sourceID}`),
+    ])
+      .then(([bindRes, typeRes]) => {
+        if (stale) return;
         const map: Record<string, number> = {};
-        for (const b of res.list ?? []) map[String(b.source_type_id)] = b.local_type_id;
+        for (const b of bindRes.list ?? []) map[String(b.source_type_id)] = b.local_type_id;
         setBinds(map);
+        setRemote(typeRes.list ?? []);
       })
-      .catch(() => setBinds({}));
+      .catch((err) => {
+        if (stale) return;
+        setBinds({});
+        setRemote([]);
+        setError(errorText(err, '读取源站分类失败'));
+      })
+      .finally(() => {
+        if (!stale) setBusy(false);
+      });
+    // 快速切源时丢掉前一个源的结果，否则慢的那个回来会覆盖当前源
+    return () => { stale = true; };
   }, [sourceID]);
 
   async function loadRemote() {

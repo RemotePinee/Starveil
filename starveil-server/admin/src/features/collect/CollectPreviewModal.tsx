@@ -56,7 +56,6 @@ export function CollectPreviewModal({
   const [page, setPage] = useState(1);
   const [wd, setWd] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [pages, setPages] = useState('1');
   // 勾选的源站影片 id：采选中用它，走 ac=detail&ids=
   const [picked, setPicked] = useState<Set<number>>(new Set());
 
@@ -177,15 +176,11 @@ export function CollectPreviewModal({
         </div>
 
         <div className="flex items-center gap-2 border-t border-line/60 px-4 py-3">
-          <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap text-fg3" htmlFor="preview-pages">
-            抓取页数
-            <input
-              className="ctl w-20" id="preview-pages" inputMode="numeric"
-              value={pages} onChange={(e) => setPages(e.target.value)}
-            />
-          </label>
+          {/* 页数不再让运营填：他脑子里的单位是「这批/全部」，不是「第几页到第几页」。
+              后端按 scope 决定：采当天/本周只取该时段，采全部一直取到源站末尾
+              （1000 页硬上限，见 collect.MaxPagesPerJob）。 */}
           <span className="shrink-0 text-xs whitespace-nowrap text-fg3">
-            {data ? `第 ${data.page} / ${pageCount} 页` : ''}
+            {data ? `源站共 ${pageCount} 页 · 每页 ${data.pagesize} 条` : ''}
           </span>
 
           <span className="flex-1" />
@@ -206,25 +201,25 @@ export function CollectPreviewModal({
           <button
             type="button" className="btn btn-ghost"
             disabled={busy || picked.size === 0}
-            onClick={() => onCollect(Number(pages) || 1, 'all', [...picked])}
+            onClick={() => onCollect(0, 'all', [...picked])}
           >
             采选中（{picked.size}）
           </button>
           <button
             type="button" className="btn btn-ghost"
-            disabled={busy} onClick={() => onCollect(Number(pages) || 1, 'day')}
+            disabled={busy} onClick={() => onCollect(0, 'day')}
           >
             采当天
           </button>
           <button
             type="button" className="btn btn-ghost"
-            disabled={busy} onClick={() => onCollect(Number(pages) || 1, 'week')}
+            disabled={busy} onClick={() => onCollect(0, 'week')}
           >
             采本周
           </button>
           <button
             type="button" className="btn btn-primary"
-            disabled={busy} onClick={() => onCollect(Number(pages) || 1, 'all')}
+            disabled={busy} onClick={() => onCollect(0, 'all')}
           >
             {busy ? '提交中…' : '采全部'}
           </button>

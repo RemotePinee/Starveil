@@ -296,13 +296,25 @@ func (w *Worker) importList(ctx context.Context, sourceID int, list []SourceItem
 	return added, skipped, nil
 }
 
-// pageCount 归一化页数：未配置或非法值按 1 页处理。
+// pageCount 返回本次要遍历的页数上限。
+//
+// Pages = 0 表示「采到源站没有下一页为止」：循环里靠源站回的 pagecount
+// 提前 break（见 run），这里只给一个足够大的上界。
+//
+// 上界不是摆设：源站分了近万页，误点「采全部」会拉二十万条。
+// 截断后运营可以在队列日志里看到实际采了多少页，再决定要不要接着采。
 func pageCount(job Job) int {
 	if job.Pages > 0 {
 		return job.Pages
 	}
-	return 1
+	return MaxPagesPerJob
 }
+
+// maxPagesPerJob 是单次采集的页数硬上限（一页 20 条 ≈ 2 万条）。
+//
+// 不设上限的话「采全部」会跑满源站的近万页，一次跑几个小时、
+// 把队列堵死，而运营通常只需要最近那一段。
+const MaxPagesPerJob = 1000
 
 // errUnbound 表示源分类没有绑定本地分类：按苹果 CMS 的做法整条跳过。
 var errUnbound = errors.New("collect: 分类未绑定")

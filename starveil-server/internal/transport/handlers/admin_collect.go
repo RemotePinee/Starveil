@@ -136,8 +136,11 @@ func (h *AdminCollect) enqueueInput(w http.ResponseWriter, r *http.Request) (enq
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return in, false
 	}
-	if in.Pages <= 0 || in.Pages > 50 {
-		in.Pages = 1
+	// Pages = 0 表示采到源站末尾（worker 侧有 1000 页硬上限）；
+	// 负数与超大值同样归为 0，而不是悄悄改成 1——改成 1 会让
+	// 「采全部」只入库 20 条，而按钮上写着「全部」
+	if in.Pages < 0 || in.Pages > collect.MaxPagesPerJob {
+		in.Pages = 0
 	}
 	return in, true
 }
