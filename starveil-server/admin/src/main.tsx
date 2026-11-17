@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { router } from '@/router';
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
+import { ToastHost } from '@/components/ui/Toast';
 import { applyTheme, resolveInitialTheme } from '@/lib/theme';
 import '@/styles/global.css';
 
@@ -38,9 +39,11 @@ const queryClient = new QueryClient({
  */
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    {/* 全局确认弹窗：所有 window.confirm 都该改走 useConfirm() */}
-    <ConfirmProvider>
-      <RouterProvider router={router} />
-    </ConfirmProvider>
+    {/* 全局弹层：确认弹窗 + 右下角提示。行内提示一律改走 toast */}
+    <ToastHost>
+      <ConfirmProvider>
+        <RouterProvider router={router} />
+      </ConfirmProvider>
+    </ToastHost>
   </QueryClientProvider>,
 );

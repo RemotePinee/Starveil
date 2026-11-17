@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
@@ -39,10 +40,15 @@ const EMPTY: CronRow = {
 /** 定时任务：后台自定义 cron 表达式、启停、立即执行。 */
 export function CronPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<CronRow[]>([]);
   const [form, setForm] = useState<CronRow>(EMPTY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -112,8 +118,6 @@ export function CronPage() {
         <div className="pane-head">
           <h2 className="text-sm font-semibold text-fg">定时任务</h2>
           <span className="badge">{rows.length}</span>
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
-          {notice ? <span className="text-xs text-success">{notice}</span> : null}
           <span className="flex-1" />
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             刷新

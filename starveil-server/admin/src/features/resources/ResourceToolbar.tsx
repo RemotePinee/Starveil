@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 /**
  * 资源页表格上方的工具条：标题 + 条数 + 状态筛选 + 搜索 + 导出 + 新增。
  *
@@ -8,6 +9,7 @@
  * 运营的视线本来就在这一行，切「全部」找历史行不用换视线。
  */
 import { useId } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
 import { apiUrl } from '@/lib/api';
 import type { ResourceConfig } from './schema';
@@ -39,6 +41,10 @@ export function ResourceToolbar({
   onFilterChange: (value: string) => void;
   onNew: () => void;
 }) {
+  // props 里带进来的错误与提示：推右下角浮层，不占布局
+  const toast = useToast();
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const filter = cfg.filter;
   // 关联 label 用：Select 的 id 落在触发器按钮上，button 本身就是 labelable
   const filterId = useId();
@@ -47,12 +53,6 @@ export function ResourceToolbar({
     <div className="pane-head">
       <h2 className="text-sm font-semibold text-fg">{cfg.title}</h2>
       <span className="badge">{total}</span>
-      {error ? <span className="text-xs text-tomato">{error}</span> : null}
-      {notice ? (
-        <span role="status" className="truncate text-xs text-success">
-          {notice}
-        </span>
-      ) : null}
       <span className="flex-1" />
       {filter ? (
         <label className="flex items-center gap-2 text-xs text-fg3" htmlFor={filterId}>

@@ -7,6 +7,7 @@
  *   3. 未绑定的源分类，采集时整条拒收，不会猜分类
  */
 import { useCallback, useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
@@ -33,12 +34,17 @@ export function BindPanel({
   onSourceChange: (id: string) => void;
 }) {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [sources, setSources] = useState<Source[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const [remote, setRemote] = useState<RemoteType[]>([]);
   const [binds, setBinds] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   // 清空是不可逆操作：第一次点击只改文案，再点一次才真的删
   const [confirmClear, setConfirmClear] = useState(false);
@@ -158,7 +164,6 @@ export function BindPanel({
           <h3 className="text-sm font-bold tracking-tight text-fg">分类绑定</h3>
         </div>
         <span className="flex-1" />
-        {error ? <span className="text-xs text-tomato">{error}</span> : null}
         <Toast text={notice} />
         <Select
           className="w-48"

@@ -6,6 +6,7 @@
  * 现在只有一个按钮，点开这个弹层，右上角就是上传。
  */
 import { useEffect, useRef, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api';
 
 type Uploaded = { url: string; size: number; time: string };
@@ -31,7 +32,11 @@ export function MediaPicker({
   onPick: (url: string) => void;
 }) {
   const [list, setList] = useState<Uploaded[]>([]);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [error, setError] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -142,7 +147,6 @@ export function MediaPicker({
           <h3 className="text-sm font-bold text-fg">选择图片</h3>
           <span className="ml-2 font-mono text-kicker text-fg3">{list.length}</span>
           <span className="flex-1" />
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
           <button
             type="button"
             disabled={busy}

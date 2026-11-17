@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ApiError, login } from '@/lib/api';
+import { useToast } from '@/components/ui/Toast';
 
 /**
  * 独立登录页（路由 /login，不套后台外壳）。
@@ -16,6 +17,9 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // 登录失败也走右下角：表单中间插一块红条会把按钮顶下去
+  const toast = useToast();
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
 
   /*
    * jsx-a11y/no-autofocus 拦的是 autoFocus 属性本身：它会在读屏软件开始朗读之前抢走焦点。
@@ -91,12 +95,6 @@ export function LoginPage() {
             className="ctl"
           />
         </label>
-
-        {error ? (
-          <p role="alert" className="mt-3 rounded-control bg-tomato px-2 py-1 text-xs text-ink">
-            {error}
-          </p>
-        ) : null}
 
         <button
           type="submit"

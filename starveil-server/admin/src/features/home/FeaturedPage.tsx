@@ -6,6 +6,7 @@
  * 组信息存的是该 slot 的第一个 block：列表里本来就没有，保存时新建一个。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
@@ -33,12 +34,17 @@ function parseIDs(raw: string): number[] {
 
 export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'guess' }) {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Block[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
   const [vods, setVods] = useState<Record<number, Vod>>({});
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -182,8 +188,6 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
           </div>
           <span className="badge">{block ? `${ids.length} 部` : '未创建'}</span>
           <span className="flex-1" />
-          {error ? <span className="truncate text-mini text-tomato">{error}</span> : null}
-          {notice ? <span className="truncate text-mini text-success">{notice}</span> : null}
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveGroup()}>
             {busy ? '保存中…' : '保存组信息'}
           </button>

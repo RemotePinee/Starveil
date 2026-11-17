@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
-import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -58,6 +58,8 @@ function RemarkInput({ value, onChange }: { value: string; onChange: (v: string)
 }
 export function WithdrawPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Withdraw[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState('all');
@@ -68,6 +70,9 @@ export function WithdrawPage() {
   const [approveID, setApproveID] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -162,7 +167,6 @@ export function WithdrawPage() {
           <div className="pane-head">
             <h2 className="text-sm font-semibold text-fg">提现审核</h2>
             <span className="badge">{total}</span>
-            {error ? <span className="text-xs text-tomato">{error}</span> : null}
             <span className="flex-1" />
             <button type="button" className="btn btn-ghost" onClick={() => void load()}>
               刷新
@@ -349,7 +353,6 @@ export function WithdrawPage() {
           </div>
         </section>
       </div>
-      {notice ? <Toast text={notice} /> : null}
     </>
   );
 }

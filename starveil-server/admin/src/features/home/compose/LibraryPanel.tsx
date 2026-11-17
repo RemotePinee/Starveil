@@ -2,7 +2,7 @@
  * 编排页右栏：当前模块的标题 + 已配置影片 + 片库搜索。
  */
 import { useEffect, useState } from 'react';
-import { Toast } from '@/components/ui/Toast';
+import { useToast } from '@/components/ui/Toast';
 import { MODULE_LABELS } from '../preview-labels';
 import type { PreviewVod } from '../PhonePreview';
 import type { Row } from './model';
@@ -34,6 +34,11 @@ export function LibraryPanel({
   onRemoveVod: (id: number) => void;
   onSaveTitle: (slot: string, title: string, subtitle: string) => Promise<void>;
 }) {
+  // 错误与提示由上层传入，推右下角浮层而不是在面板里占一行
+  const toast = useToast();
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
+
   return (
     <section className="flex min-h-0 flex-col rounded-tile bg-tile p-3">
       <div className="px-0.5 pb-2 pt-2.5 font-mono text-kicker uppercase tracking-[0.14em] text-fg3">
@@ -89,8 +94,6 @@ export function LibraryPanel({
         />
       </div>
 
-      {error ? <p className="rounded-control bg-tomato px-2 py-1 text-kicker text-ink">{error}</p> : null}
-      {notice ? <Toast text={notice} /> : null}
       <div className="mt-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto">
         {results.length === 0 ? <p className="empty">搜一下片名，回车</p> : null}
         {results.map((v) => (

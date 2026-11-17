@@ -3,6 +3,7 @@ import { QueuePanel } from './QueuePanel';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { useToast } from '@/components/ui/Toast';
 
 /**
  * 采集日志页。
@@ -57,6 +58,9 @@ export function CollectLogPage() {
   const [pages, setPages] = useState(1);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
+  // 错误推右下角浮层：留在页面里会把表格顶下去一格
+  const toast = useToast();
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
 
   const load = useCallback(async (wantPage: number) => {
     try {
@@ -100,12 +104,6 @@ export function CollectLogPage() {
             <Stat label="死信" value={status.dead ?? 0} warn={(status.dead ?? 0) > 0} />
             <Stat label="最近入库" value={status.last?.imported ?? 0} />
           </div>
-
-          {error ? (
-            <p className="mx-4 mb-4 rounded-chip bg-tomato px-2 py-1 text-xs break-all text-ink">
-              {error}
-            </p>
-          ) : null}
 
           <div className="px-4 pb-4">
             <h3 className="mb-2 text-xs text-fg3">队列日志</h3>

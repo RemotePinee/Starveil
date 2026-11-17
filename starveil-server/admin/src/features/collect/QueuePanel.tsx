@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
+import { useToast } from '@/components/ui/Toast';
 
 /**
  * 队列日志与运维操作。
@@ -45,6 +46,7 @@ function describe(j: Job): string {
 
 export function QueuePanel({ onChange }: { onChange?: () => void }) {
   const confirm = useConfirm();
+  const toast = useToast();
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -68,6 +70,10 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 错误与提示推右下角浮层：这一块已经是日志区，再插两块文字会把日志框顶走
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
 
   // 新条目到达且没暂停时滚到底部（日志框的常规行为：最新的在最下面）
   useEffect(() => {
@@ -160,8 +166,6 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
           消费已暂停：worker 不再取新任务，队列里的任务原样保留。
         </p>
       ) : null}
-      {error ? <p className="text-xs break-all text-tomato">{error}</p> : null}
-      {notice ? <p className="text-xs text-success">{notice}</p> : null}
 
       {/* 日志框：等宽字体 + 行号 + 深底，和运维在终端里看到的形态一致 */}
       <div className="rounded-control border border-line/40 bg-canvas">

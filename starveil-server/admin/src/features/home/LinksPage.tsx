@@ -6,6 +6,7 @@
  * second 旧插件的二级页（等同专题列表）。icon 不在表单露出，保存时原样回传。
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
@@ -63,11 +64,16 @@ function jumpOf(l: Link): string {
 
 export function LinksPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Link[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -236,7 +242,6 @@ export function LinksPage() {
             <h3 className="truncate text-sm font-semibold tracking-tight text-fg">{form.title || '未命名入口'}</h3>
           </div>
           <span className="flex-1" />
-          {error ? <span className="truncate text-mini text-tomato">{error}</span> : null}
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
             {busy ? '保存中…' : '保存'}
           </button>

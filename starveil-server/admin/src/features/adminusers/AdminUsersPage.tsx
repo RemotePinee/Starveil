@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
@@ -17,6 +18,8 @@ type AdminAccount = {
 /** 后台管理员账号：新增 / 改密 / 启停。 */
 export function AdminUsersPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<AdminAccount[]>([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +27,9 @@ export function AdminUsersPage() {
   const [resetPwd, setResetPwd] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -121,8 +127,6 @@ export function AdminUsersPage() {
         <div className="pane-head">
           <h2 className="text-sm font-semibold text-fg">管理员</h2>
           <span className="badge">{rows.length}</span>
-          {error ? <span className="text-xs text-tomato">{error}</span> : null}
-          {notice ? <span className="text-xs text-success">{notice}</span> : null}
           <span className="flex-1" />
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
             刷新

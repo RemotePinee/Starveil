@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
@@ -30,10 +31,15 @@ import {
 /** 消息推送：左侧列表（置顶在前）+ 右侧编辑面板。 */
 export function PushPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<MessageRow[]>([]);
   const [form, setForm] = useState<MessageForm>(EMPTY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -101,7 +107,6 @@ export function PushPage() {
         <div className="pane-head">
           <h2 className="text-sm font-semibold text-fg">消息推送</h2>
           <span className="badge">{rows.length}</span>
-          {error ? <span className="text-mini text-tomato">{error}</span> : null}
           <span className="flex-1" />
           <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
             新增

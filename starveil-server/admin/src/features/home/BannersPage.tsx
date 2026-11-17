@@ -6,6 +6,7 @@
  * style 不在表单露出，但保存时原样回传，避免把库里已有的值写空。
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
@@ -54,6 +55,8 @@ function toForm(b: Banner): Form {
 
 export function BannersPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Banner[]>([]);
   const [cats, setCats] = useState<Category[]>([]);
   const [cat, setCat] = useState('');
@@ -61,6 +64,9 @@ export function BannersPage() {
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：列表初始 [] 会先渲染成空工作台，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -252,7 +258,6 @@ export function BannersPage() {
             <h3 className="truncate text-sm font-semibold tracking-tight text-fg">{form.title || '未命名轮播'}</h3>
           </div>
           <span className="flex-1" />
-          {error ? <span className="truncate text-mini text-tomato">{error}</span> : null}
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
             {busy ? '保存中…' : '保存'}
           </button>

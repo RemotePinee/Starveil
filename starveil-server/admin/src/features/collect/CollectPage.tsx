@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { Link } from '@tanstack/react-router';
 import { Select } from '@/components/ui/Select';
 import { CollectPreviewModal, type CollectScope } from './CollectPreviewModal';
@@ -30,12 +31,17 @@ type Source = { id: number; name: string; api_url: string; status: string };
  */
 export function CollectPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [status, setStatus] = useState<Status>({ enabled: false });
   const [sources, setSources] = useState<Source[]>([]);
   const [sourceID, setSourceID] = useState('');
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   // 预览弹窗：选好源点「预览并采集」才打开，先把源站目录摊开
   const [previewing, setPreviewing] = useState(false);
@@ -161,8 +167,6 @@ export function CollectPage() {
                   : '点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。'}
               </p>
 
-              {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs break-all text-ink">{error}</p> : null}
-              {notice ? <p className="text-xs text-success">{notice}</p> : null}
             </div>
           </div>
 

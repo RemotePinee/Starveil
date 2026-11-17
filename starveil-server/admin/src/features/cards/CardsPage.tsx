@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -47,6 +47,8 @@ const FILTERS = [
 /** 卡密：批量生成 + 状态统计 + 列表（复制 / 作废）+ CSV 导出。 */
 export function CardsPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Card[]>([]);
   const [filter, setFilter] = useState('all');
   const [count, setCount] = useState('10');
@@ -55,6 +57,9 @@ export function CardsPage() {
   const [voidID, setVoidID] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /*
    * 首屏加载态。手工取数的页面没有 react-query 的 isPending，
@@ -156,7 +161,6 @@ export function CardsPage() {
           <div className="pane-head">
             <h2 className="text-sm font-semibold text-fg">卡密</h2>
             <span className="badge">{rows.length}</span>
-            {error ? <span className="text-xs text-tomato">{error}</span> : null}
             <span className="flex-1" />
             <button type="button" className="btn btn-ghost" onClick={() => void load()}>
               刷新
@@ -303,7 +307,6 @@ export function CardsPage() {
           </div>
         </section>
       </div>
-      {notice ? <Toast text={notice} /> : null}
     </>
   );
 }

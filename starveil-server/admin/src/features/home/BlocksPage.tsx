@@ -6,6 +6,7 @@
  * （顺序即客户端展示顺序），所以「加片」也是整块回写。
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useToast } from '@/components/ui/Toast';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
 import { Toast } from '@/components/ui/Toast';
@@ -58,12 +59,17 @@ function toForm(b: Block): Form {
 
 export function BlocksPage() {
   const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Block[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
   const [adds, setAdds] = useState<Record<number, string>>({});
   const [confirmID, setConfirmID] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 错误与提示都走右下角浮层：留在页面里会顶动布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+  useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
@@ -181,7 +187,6 @@ export function BlocksPage() {
           </div>
           <span className="badge">{rows.length}</span>
           <span className="flex-1" />
-          {error ? <span className="truncate text-mini text-tomato">{error}</span> : null}
           <button type="button" className="btn btn-ghost" onClick={createNew}>新增</button>
         </div>
 
