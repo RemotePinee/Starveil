@@ -12,9 +12,11 @@ type FooterData = { pending: number | null; queued: number | null; dead: number 
  * 每天看着它的人会以为后台真的在跑。
  */
 async function fetchFooter(): Promise<FooterData> {
+  // 每分钟一轮，不是用户操作：静默，不让顶部进度条动
+  const opts = { silent: true };
   const [overview, queue] = await Promise.allSettled([
-    api.get<{ pending_review: number }>('overview'),
-    api.get<{ enabled: boolean; queued: number; dead: number }>('collect/status'),
+    api.get<{ pending_review: number }>('overview', undefined, opts),
+    api.get<{ enabled: boolean; queued: number; dead: number }>('collect/status', undefined, opts),
   ]);
   return {
     pending: overview.status === 'fulfilled' ? Number(overview.value.pending_review ?? 0) : null,
@@ -41,6 +43,8 @@ export function FooterStrip() {
     // 状态条只做参考：失败不重试，不弹错，缺项就不显示
     retry: false,
     refetchInterval: 60_000,
+    // 每分钟自动刷新，不是用户操作：别让它驱动顶部进度条
+    meta: { silent: true },
   });
   const data = query.data;
 

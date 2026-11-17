@@ -104,6 +104,8 @@ export function DashboardPage() {
         (data?.queue.queued ?? 0) > 0 || (data?.jobs ?? []).some((j) => j.status === 'running');
       return busy ? 3_000 : 20_000;
     },
+    // 轮询刷新不驱动顶部进度条：那是后台自动取数，不是用户点了什么
+    meta: { silent: true },
   });
 
   useEffect(() => {
@@ -360,15 +362,19 @@ export function DashboardPage() {
  * fetchDashboard 并发取回总览需要的接口。
  *
  * 除地区分布外任何一个失败都让整页进入错误态；地区分布走 fetchRegions 单独兜底。
+ *
+ * 全部静默：这一页本来就每 3/20 秒自动刷新，让这些请求驱动顶部进度条
+ * 只会看到条自己闪。用户真正操作的请求（保存、删除、入队）照常让条动。
  */
 async function fetchDashboard(): Promise<DashboardData> {
+  const opts = { silent: true };
   const [stats, latest, queue, jobs, trend, orderTrend, regions] = await Promise.all([
-    api.get<Overview>('overview'),
-    api.get<{ list: LatestVod[] }>('vods/list?limit=10'),
-    api.get<QueueStatus>('collect/status'),
-    api.get<{ list: CollectJob[] }>('collect/jobs?limit=8'),
-    api.get<{ list: TrendPoint[] }>('overview/trend?days=14'),
-    api.get<{ list: OrderTrendPoint[] }>('overview/orders-trend?days=7'),
+    api.get<Overview>('overview', undefined, opts),
+    api.get<{ list: LatestVod[] }>('vods/list?limit=10', undefined, opts),
+    api.get<QueueStatus>('collect/status', undefined, opts),
+    api.get<{ list: CollectJob[] }>('collect/jobs?limit=8', undefined, opts),
+    api.get<{ list: TrendPoint[] }>('overview/trend?days=14', undefined, opts),
+    api.get<{ list: OrderTrendPoint[] }>('overview/orders-trend?days=7', undefined, opts),
     fetchRegions(),
   ]);
   return {

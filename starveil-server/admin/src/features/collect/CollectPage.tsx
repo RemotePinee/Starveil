@@ -50,10 +50,12 @@ export function CollectPage() {
 
   const load = useCallback(async () => {
     try {
-      // 采集历史搬到 /collect/logs 了，这里只要状态和采集源列表
+      // 采集历史搬到 /collect/logs 了，这里只要状态和采集源列表。
+      // 5 秒一轮的自动刷新不驱动顶部进度条（silent），否则条会自己一闪一闪。
+      const opts = { silent: true };
       const [res, src] = await Promise.all([
-        api.get<Status>('collect/status'),
-        api.get<{ list: Source[] }>('collect/sources'),
+        api.get<Status>('collect/status', undefined, opts),
+        api.get<{ list: Source[] }>('collect/sources', undefined, opts),
       ]);
       setStatus(res);
       setSources(src.list ?? []);

@@ -19,7 +19,11 @@ import { getInFlight, subscribeInFlight } from '@/lib/api';
  * 放在 fixed 顶部而不是页头内：它属于全局状态，滚动时也该可见。
  */
 export function TopProgress() {
-  const querying = useIsFetching();
+  /*
+   * 只数"用户发起的"请求：轮询类 query 带 meta.silent，不参与。
+   * 否则概览页空闲时 20 秒一次、页脚 60 秒一次，条自己闪个不停。
+   */
+  const querying = useIsFetching({ predicate: (q) => q.meta?.silent !== true });
   const inflight = useSyncExternalStore(subscribeInFlight, getInFlight, () => 0);
   const active = querying > 0 || inflight > 0;
 

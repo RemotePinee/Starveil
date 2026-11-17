@@ -143,7 +143,16 @@ async function sessionAlive(): Promise<boolean> {
 }
 
 export const api = {
-  get: <T>(path: string, init?: RequestInit) => tracked(request<T>(path, init ?? {})),
+  /*
+   * silent: 不计入在飞请求数，顶部进度条不动。
+   *
+   * 用于后台轮询与自动刷新——那不是"用户点了什么"，让条一次次闪
+   * 只会让人以为页面在重载。用户操作（导航、点击、提交）保持默认。
+   */
+  get: <T>(path: string, init?: RequestInit, opts?: { silent?: boolean }) =>
+    opts?.silent
+      ? request<T>(path, init ?? {})
+      : tracked(request<T>(path, init ?? {})),
   post: <T>(path: string, body: unknown) =>
     tracked(request<T>(path, { method: 'POST', body: JSON.stringify(body) })),
   put: <T>(path: string, body: unknown) =>
