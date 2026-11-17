@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -259,6 +260,99 @@ func (h *AdminCollect) searchLocally(
 		}
 	}
 	return hits, true
+}
+
+/*
+ * QueueLog 返回队列明细：待采与死信的任务原文，以及当前是否暂停。
+ *
+ * 之前的采集页只有一个「排队中 N / 死信 N」的数字，运营看不到里面是什么任务、
+ * 哪个源、什么时候排的——出问题只能翻 Redis。
+ */
+func (h *AdminCollect) QueueLog(w http.ResponseWriter, r *http.Request) {
+	if h.queue == nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
+		return
+	}
+	limit := atoi(r.URL.Query().Get("limit"))
+	pending, err := h.queue.Peek(r.Context(), false, limit)
+	if err != nil {
+		failInternal(w, r, "读取待采队列失败", err)
+		return
+	}
+	dead, err := h.queue.Peek(r.Context(), true, limit)
+	if err != nil {
+		failInternal(w, r, "读取死信队列失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{
+		"pending": decodeJobs(pending),
+		"dead":    decodeJobs(dead),
+		"paused":  h.queue.Paused(),
+	})
+}
+
+// decodeJobs 把队列里的 Job 原文解成结构体，解不开的原样带上原文：
+// 死信里可能有旧版本的任务格式，丢掉会让人无从排查。
+func decodeJobs(raw []string) []map[string]any {
+	out := make([]map[string]any, 0, len(raw))
+	for _, s := range raw {
+		var j collect.Job
+		if err := json.Unmarshal([]byte(s), &j); err != nil {
+			out = append(out, map[string]any{"raw": s, "decode_error": err.Error()})
+			continue
+		}
+		out = append(out, map[string]any{
+			"id":           j.ID,
+			"source_id":    j.SourceID,
+			"source_url":   j.SourceURL,
+			"pages":        j.Pages,
+			"recent_hours": j.RecentHours,
+			"keyword":      j.Keyword,
+			"ids":          j.IDs,
+			"attempts":     j.Attempts,
+			"enqueued_at":  j.EnqueuedAt.Format(time.DateTime),
+		})
+	}
+	return out
+}
+
+// PauseQueue 暂停 / 恢复消费：body {paused: true}。
+func (h *AdminCollect) PauseQueue(w http.ResponseWriter, r *http.Request) {
+	if h.queue == nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
+		return
+	}
+	var in struct {
+		Paused bool `json:"paused"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	paused := h.queue.Pause(in.Paused)
+	msg := "已恢复消费"
+	if paused {
+		msg = "已暂停消费，队列里的任务保持不变"
+	}
+	transport.OKMsg(w, msg, map[string]bool{"paused": paused})
+}
+
+// ClearQueue 清空队列：?dead=1 清死信，否则清待采。
+func (h *AdminCollect) ClearQueue(w http.ResponseWriter, r *http.Request, _ int) {
+	if h.queue == nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
+		return
+	}
+	dead := r.URL.Query().Get("dead") == "1"
+	n, err := h.queue.Clear(r.Context(), dead)
+	if err != nil {
+		failInternal(w, r, "清空队列失败", err)
+		return
+	}
+	msg := fmt.Sprintf("已清空 %d 个待采任务", n)
+	if dead {
+		msg = fmt.Sprintf("已清空 %d 条死信", n)
+	}
+	transport.OKMsg(w, msg, map[string]int{"cleared": n})
 }
 
 func (h *AdminCollect) ListSources(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { CollectPreviewModal, type CollectScope } from './CollectPreviewModal';
+import { QueuePanel } from './QueuePanel';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -160,6 +161,13 @@ export function CollectPage() {
             ) : (
               <p className="empty">还没有跑过任务</p>
             )}
+          </div>
+
+          <div className="px-4 pb-4">
+            <h3 className="mb-2 text-xs text-fg3">队列日志</h3>
+            <div className="mb-3 h-64">
+              <QueuePanel onChange={() => void load()} />
+            </div>
           </div>
 
           <div className="px-4 pb-4">

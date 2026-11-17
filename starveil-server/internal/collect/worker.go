@@ -4,132 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
-
-const (
-	// cmdTimeout 是单条普通命令（入队、状态查询、写快照）的上限。
-	// 没有它，Redis 半开时 HTTP 侧的状态查询会把后台页面一起拖住。
-	cmdTimeout = 5 * time.Second
-	// pollSeconds 是一次 BRPOP 的阻塞时长：够长以免空转，够短以免关停迟钝。
-	pollSeconds = 5
-	// passwordEnv 是 Redis 认证口令的环境变量名。
-	//
-	// 生产 Redis 常带 requirepass，而配置结构体（internal/platform/config）
-	// 不在本次改动范围内，所以口令在这里从环境读一次即可。
-	passwordEnv = "REDIS_PASSWORD"
-)
-
-// 任务历史的状态取值；与后台任务列表同一套字符串。
-const (
-	statusRunning = "running"
-	statusDone    = "done"
-	statusDead    = "dead"
-)
-
-// Queue 是 Redis 列表队列的薄封装。
-type Queue struct {
-	// client 用于普通命令（入队、状态查询）
-	client *redisx.Client
-	// blocking 专供 worker 的 BRPOP：阻塞命令会占住连接，不能与普通命令共用。
-	// 两条连接是刻意的：共用一条时，BRPOP 阻塞的几秒里后台"刷新状态"要排在
-	// 它的锁后面，表现为采集页转圈。
-	blocking *redisx.Client
-	log      *slog.Logger
-}
-
-// NewQueue 连接 Redis。addr 为空时应由调用方跳过，这里不兜底。
-func NewQueue(addr string, log *slog.Logger) (*Queue, error) {
-	password := os.Getenv(passwordEnv)
-	client, err := redisx.DialAuth(addr, cmdTimeout, password)
-	if err != nil {
-		return nil, err
-	}
-	// 探活用的 ctx 自带超时：NewQueue 由 main 在启动阶段调用，没有上游 ctx 可借
-	pingCtx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
-	defer cancel()
-	if err := client.Ping(pingCtx); err != nil {
-		// 探活失败就把这条连接关掉：留着它只会在第一次 Do 时再报一次同样的错
-		_ = client.Close()
-		return nil, fmt.Errorf("collect: Redis 不可用: %w", err)
-	}
-	blocking, err := redisx.DialAuth(addr, cmdTimeout, password)
-	if err != nil {
-		if cerr := client.Close(); cerr != nil {
-			log.Warn("collect 关闭 Redis 连接失败", "err", cerr)
-		}
-		return nil, err
-	}
-	return &Queue{client: client, blocking: blocking, log: log}, nil
-}
-
-// Close 关闭两条连接。
-func (q *Queue) Close() error {
-	return errors.Join(q.blocking.Close(), q.client.Close())
-}
-
-// Enqueue 入队。
-//
-// 为什么不带 ctx：HTTP 侧（handlers）按现有签名调用，改签名会牵动别的模块；
-// 内部自带 cmdTimeout，不会无限阻塞。
-func (q *Queue) Enqueue(j Job) error {
-	return q.EnqueueContext(context.Background(), j)
-}
-
-// EnqueueContext 入队，遵守调用方的 ctx。
-func (q *Queue) EnqueueContext(ctx context.Context, j Job) error {
-	cmdCtx, cancel := context.WithTimeout(ctx, cmdTimeout)
-	defer cancel()
-	if _, err := q.client.LPush(cmdCtx, QueueKey, j.Encode()); err != nil {
-		return fmt.Errorf("collect: 入队失败: %w", err)
-	}
-	return nil
-}
-
-// persistCtx 返回一个"关停后仍能写完"的 ctx。
-//
-// 任务的重试与死信记录不能因为进程正在关停而消失（那样一次采集就静默丢了），
-// 但也不需要无限等，仍受 cmdTimeout 约束。
-func persistCtx(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(ctx), cmdTimeout)
-}
-
-// deadLetter 把任务原文投进死信列表。
-func (q *Queue) deadLetter(ctx context.Context, raw string) error {
-	writeCtx, cancel := persistCtx(ctx)
-	defer cancel()
-	if _, err := q.client.LPush(writeCtx, DeadKey, raw); err != nil {
-		return fmt.Errorf("collect: 写死信失败: %w", err)
-	}
-	return nil
-}
-
-// Status 返回队列状态。走 client 连接，不与 worker 的 BRPOP 抢同一条连接。
-func (q *Queue) Status(ctx context.Context) (Status, error) {
-	cmdCtx, cancel := context.WithTimeout(ctx, cmdTimeout)
-	defer cancel()
-	queued, err := q.client.LLen(cmdCtx, QueueKey)
-	if err != nil {
-		return Status{}, fmt.Errorf("collect: 读取队列长度失败: %w", err)
-	}
-	dead, err := q.client.LLen(cmdCtx, DeadKey)
-	if err != nil {
-		return Status{}, fmt.Errorf("collect: 读取死信长度失败: %w", err)
-	}
-	last := ""
-	if out, gerr := q.client.Do(cmdCtx, "GET", LastKey); gerr == nil {
-		// ErrNil（还没跑过任何任务）不是错误，取不到就当空串；
-		// 类型断言失败同理，快照内容是后台展示用的，不值当为此报错。
-		last, _ = out.(string)
-	}
-	return Status{Queued: queued, Dead: dead, Last: last, Updated: time.Now()}, nil
-}
 
 // Worker 消费队列。
 type Worker struct {
@@ -151,6 +31,16 @@ func (w *Worker) Run(ctx context.Context) {
 		if err := ctx.Err(); err != nil {
 			w.log.Info("collect worker 退出", "reason", err)
 			return
+		}
+		// 暂停时短暂轮询而不是阻塞 BRPOP：恢复后要能立刻继续，不用等满一个超时
+		if w.queue.Paused() {
+			select {
+			case <-ctx.Done():
+				w.log.Info("collect worker 退出", "reason", ctx.Err())
+				return
+			case <-time.After(time.Second):
+			}
+			continue
 		}
 		raw, err := w.queue.blocking.BRPop(ctx, QueueKey, pollSeconds)
 		if err != nil {
