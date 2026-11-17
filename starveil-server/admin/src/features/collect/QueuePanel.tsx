@@ -103,7 +103,7 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
   const rows = tab === 'dead' ? data?.dead ?? [] : data?.pending ?? [];
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -144,7 +144,8 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
       {error ? <p className="text-xs break-all text-tomato">{error}</p> : null}
       {notice ? <p className="text-xs text-success">{notice}</p> : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto rounded-control bg-tile2">
+      {/* 列表最多 12rem 高，条目少时跟着内容收缩 */}
+      <div className="max-h-48 overflow-y-auto rounded-control bg-tile2">
         {rows.length === 0 ? (
           <p className="p-4 text-center text-xs text-fg3">
             {tab === 'dead' ? '没有死信' : '队列是空的'}

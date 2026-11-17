@@ -165,7 +165,8 @@ export function CollectPage() {
 
           <div className="px-4 pb-4">
             <h3 className="mb-2 text-xs text-fg3">队列日志</h3>
-            <div className="mb-3 h-64">
+            {/* 用 max-h 而不是 h：只有两条任务时不该撑出 256px 的空白 */}
+            <div className="mb-3">
               <QueuePanel onChange={() => void load()} />
             </div>
           </div>
