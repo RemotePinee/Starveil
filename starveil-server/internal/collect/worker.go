@@ -331,10 +331,15 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) error {
 	if !ok {
 		return errUnbound
 	}
+	/*
+	 * SourceSiteID 必须带上：vod 的唯一键是 (source_site_id, source_vod_id)，
+	 * 不传就是 0，于是 UpsertVod 里 `SourceSiteID > 0` 的去重判断永远不成立，
+	 * 第二次采到同一部片直接 1062 Duplicate entry——整批采集因此重试到死信。
+	 */
 	vodID, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
 		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Remarks: v.Remarks,
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
-		SourceVodID: v.SourceVodID,
+		SourceSiteID: sourceID, SourceVodID: v.SourceVodID,
 	})
 	if err != nil {
 		return err
