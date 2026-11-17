@@ -57,6 +57,7 @@ const GROUPS: NavGroup[] = [
       { to: '/users', label: '用户管理' },
       { to: '/groups', label: '会员组' },
       { to: '/plans', label: '会员套餐' },
+      { to: '/players', label: '播放器' },
     ],
   },
   {

@@ -63,10 +63,12 @@ func TestParsePlaySourcesEmptyInput(t *testing.T) {
 }
 
 func TestParsePlaySourcesFromMissing(t *testing.T) {
-	// from 为空但地址存在：保留数据，源名回退成"线路1"
+	// from 为空但地址存在：保留数据，源名留空。
+	// 不编「线路1」——那会把「源站没给标签」藏成一个假标识，
+	// 之后永远匹配不到 vodplayer 配置。显示名由客户端兜底。
 	got := ParsePlaySources("", "第1集$https://a/1.m3u8")
-	if len(got) != 1 || got[0].From != "线路1" {
-		t.Fatalf("应保留数据并回退源名: %+v", got)
+	if len(got) != 1 || got[0].From != "" {
+		t.Fatalf("应保留数据且源名为空: %+v", got)
 	}
 }
 
@@ -79,12 +81,12 @@ func TestParsePlaySourcesTrailingSeparators(t *testing.T) {
 }
 
 func TestParsePlaySourcesNameFallback(t *testing.T) {
-	// from 比 urls 分组少时，源名回退成"线路N"
+	// from 比 urls 分组少时，多出来的分组源名留空（不编「线路N」）
 	got := ParsePlaySources("m3u8", "第1集$https://a/1.m3u8$$$第1集$https://b/1.mp4")
 	if len(got) != 2 {
 		t.Fatalf("期望 2 个源，实际 %d", len(got))
 	}
-	if got[1].From != "线路2" {
-		t.Fatalf("缺失源名应回退为 线路2，实际 %q", got[1].From)
+	if got[0].From != "m3u8" || got[1].From != "" {
+		t.Fatalf("首源应为 m3u8、多出的分组源名为空，实际 %q / %q", got[0].From, got[1].From)
 	}
 }

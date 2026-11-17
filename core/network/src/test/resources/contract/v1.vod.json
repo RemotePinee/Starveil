@@ -15,6 +15,10 @@
       {
         "sid": 1,
         "from": "ffm3u8",
+        "show": "",
+        "need_parse": 0,
+        "parse_url": "",
+        "tip": "",
         "url_count": 2,
         "urls": [
           {
@@ -40,6 +44,10 @@
       {
         "sid": 2,
         "from": "hk",
+        "show": "",
+        "need_parse": 0,
+        "parse_url": "",
+        "tip": "",
         "url_count": 2,
         "urls": [
           {

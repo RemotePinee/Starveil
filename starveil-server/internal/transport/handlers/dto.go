@@ -49,8 +49,13 @@ func toDetailDTO(d vod.Detail) dto.VodItem {
 			urls = append(urls, dto.PlayURL{NID: e.Number, Name: e.Title, URL: e.URL})
 		}
 		sources = append(sources, dto.PlaySource{
-			SID:        s.Index,
-			From:       s.From,
+			SID:  s.Index,
+			From: s.From,
+			// 显示名与解析方式来自 vodplayer 表，缺配置时 Show 为空、客户端回落显示 From
+			Show:       s.Show,
+			NeedParse:  s.NeedParse,
+			ParseURL:   s.ParseURL,
+			Tip:        s.Tip,
 			URLCount:   len(urls),
 			URLs:       urls,
 			PlayerInfo: dto.PlayerInfo{Hongguo: "0"},

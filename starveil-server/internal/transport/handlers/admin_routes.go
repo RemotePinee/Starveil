@@ -31,6 +31,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
 		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
 		"plans":            {http.MethodGet: r.catalog.ListPlans, http.MethodPost: r.catalog.SavePlan},
+		"players":          {http.MethodGet: r.catalog.ListPlayers, http.MethodPost: r.catalog.SavePlayer},
 		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
 		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
 		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},

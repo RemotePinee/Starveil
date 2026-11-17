@@ -1,7 +1,6 @@
 package vod
 
 import (
-	"strconv"
 	"strings"
 )
 
@@ -38,9 +37,14 @@ func ParsePlaySources(from, urls string) []Source {
 		if i < len(names) {
 			name = names[i]
 		}
-		if name == "" {
-			name = "线路" + strconv.Itoa(i+1)
-		}
+		/*
+		 * 不兜底成「线路N」。
+		 *
+		 * 苹果CMS 里 from 就是 vod_play_from 的标签，缺了就是缺了；显示名由
+		 * vodplayer.show_name 提供。这里编一个「线路1」会让入库的 source_name
+		 * 变成假标识，之后永远匹配不到播放器配置，也看不出源站没给标签。
+		 * 显示层由客户端兜底（空 show + 空 from 时显示「默认」）。
+		 */
 		episodes := parseEpisodes(group, i)
 		if len(episodes) == 0 {
 			continue

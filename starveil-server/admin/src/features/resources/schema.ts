@@ -9,6 +9,7 @@
  * 审核资源的状态取值与后端逐字对齐，单列一处改。
  */
 import { api } from '@/lib/api';
+import { groupsResource, plansResource, playersResource } from './schema/member';
 import {
   commentsResource,
   danmakuResource,
@@ -269,111 +270,9 @@ export const RESOURCES: Record<string, ResourceConfig> = {
    *   会员组（本页）  —— 建组、定权限、指定注册默认组
    *   会员套餐（/plans）—— 卖什么、多少钱、买完进哪个组
    */
-  groups: {
-    title: '会员组',
-    endpoint: 'groups',
-    idKey: 'id',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'name', label: '名称' },
-      { key: 'is_default', label: '注册默认' },
-      { key: 'status', label: '状态' },
-      { key: 'sort', label: '排序' },
-    ],
-    fields: [
-      {
-        key: 'name',
-        label: '组名称',
-        hint: '客户端会员等级显示为「组名 · Lv.组ID」，例如「黄金会员」',
-      },
-      { key: 'status', label: '状态', type: 'select', options: [
-        { value: 'published', label: '启用' },
-        { value: 'draft', label: '停用' },
-      ] },
-      { key: 'sort', label: '排序', type: 'number' },
-      /*
-       * 注册默认组：用开关而不是下拉，因为后端收的是 bool。
-       *
-       * 全局唯一由服务端保证：置真时同一事务里把其它组清零，
-       * 所以在这里打开它，原来那个组的标记会自动消失。
-       */
-      {
-        key: 'is_default',
-        label: '注册后默认归入',
-        type: 'switch',
-        hint: '打开后新用户自动进这个组；全局只有一个，打开它会把原来那个关掉。'
-          + '它是注册入口，所以只要还是默认组就不允许删除。',
-      },
-      /*
-       * 权限：一项一个开关，勾上就生效。
-       *
-       * 这里的每一项都必须对应客户端**已经实现且入口处有判定**的功能，
-       * 否则就是"勾了也没反应"。当前只有免广告满足条件（AdGateway 读它）。
-       * 高清、超前点播、下载、离线在客户端都没有实现；投屏已实现但决定全员开放。
-       */
-      /*
-       * 权限区块：这里以后会持续增加（高清、超前点播、下载…）。
-       *
-       * 加新权限只有两步：
-       *   1. 后端 account.AllPopedoms() 加一项 + GroupAdminRow 加对应布尔字段；
-       *   2. 这里插一行，section 保持 '会员权益'。
-       * 渲染层按 section 自动并组，不用改任何页面代码。
-       */
-      {
-        key: 'ad_free',
-        label: '免广告',
-        type: 'switch',
-        section: '会员权益',
-        hint: '开屏、暂停、信息流广告全部跳过；客户端 AdGateway 直接读它',
-      },
-    ],
-  },
-  /*
-   * 会员套餐：一组可以有多档价格。
-   *
-   * 与「会员组」是两张表、两个页面，语义不重叠：
-   *   会员组    —— 买完变成什么身份（组 + 权限）
-   *   会员套餐  —— 卖什么、多少钱、有效期多久、买完进哪个组
-   *
-   * 价格单位是「元」，支持两位小数（DECIMAL(10,2)）：填 29.9 就是 29.90 元。
-   * 旧模型里价格是「角」（group_points_* ×0.1 元），迁移时已 ×10 换算。
-   */
-  plans: {
-    title: '会员套餐',
-    endpoint: 'plans',
-    idKey: 'id',
-    columns: [
-      { key: 'id', label: 'ID' },
-      { key: 'title', label: '套餐名' },
-      { key: 'period', label: '周期' },
-      { key: 'days', label: '天数' },
-      { key: 'price_yuan', label: '售价（元）' },
-      { key: 'status', label: '状态' },
-    ],
-    fields: [
-      { key: 'title', label: '套餐名', hint: '客户端展示用；留空按周期自动生成（如「月卡」）' },
-      {
-        key: 'group_id',
-        label: '购买后归入会员组',
-        type: 'number',
-        hint: '填「用户 → 会员组」页的 ID；买这个套餐的用户会进那个组',
-      },
-      { key: 'period', label: '周期', type: 'select', options: [
-        { value: 'day', label: '日卡' },
-        { value: 'week', label: '周卡' },
-        { value: 'month', label: '月卡' },
-        { value: 'year', label: '年卡' },
-      ] },
-      { key: 'days', label: '有效天数', type: 'number', hint: '7 = 7 天体验卡；不填按周期默认（1/7/30/365）' },
-      { key: 'price_yuan', label: '售价（元）', type: 'number', hint: '支持两位小数，如 29.9；填 0 客户端不显示这一档' },
-      { key: 'status', label: '状态', type: 'select', options: [
-        { value: 'published', label: '上架' },
-        { value: 'offline', label: '下架' },
-        { value: 'draft', label: '草稿' },
-      ] },
-      { key: 'sort', label: '排序', type: 'number' },
-    ],
-  },
+  groups: groupsResource,
+  players: playersResource,
+  plans: plansResource,
   danmaku: danmakuResource,
   comments: commentsResource,
   users: {

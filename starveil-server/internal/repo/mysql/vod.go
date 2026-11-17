@@ -163,7 +163,56 @@ func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql: 遍历剧集失败: %w", err)
 	}
+	/*
+	 * 补播放器配置。
+	 *
+	 * 一条查询捞全表再在内存里匹配：播放器是运营手工维护的，量级在几十条，
+	 * 为每条线路各查一次只会增加故障点。查不到的行保持零值，客户端回落显示 From。
+	 */
+	if len(sources) > 0 {
+		players, err := r.playerConfigs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for i := range sources {
+			if cfg, ok := players[sources[i].From]; ok {
+				sources[i].Show = cfg.ShowName
+				sources[i].NeedParse = cfg.NeedParse
+				sources[i].ParseURL = cfg.ParseURL
+				sources[i].Tip = cfg.Tip
+			}
+		}
+	}
 	return sources, nil
+}
+
+// playerConfig 是 vodplayer 表里一行对客户端有用的部分。
+type playerConfig struct {
+	ShowName  string
+	NeedParse int
+	ParseURL  string
+	Tip       string
+}
+
+// playerConfigs 返回「线路标识 → 播放器配置」，只取上架的。
+func (r *VodRepo) playerConfigs(ctx context.Context) (map[string]playerConfig, error) {
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT code, show_name, need_parse, parse_url, tip FROM vodplayer WHERE status = 'published'")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询播放器配置失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]playerConfig, 16)
+	for rows.Next() {
+		var code string
+		var cfg playerConfig
+		if err := rows.Scan(&code, &cfg.ShowName, &cfg.NeedParse, &cfg.ParseURL, &cfg.Tip); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描播放器配置失败: %w", err)
+		}
+		out[code] = cfg
+	}
+	return out, rows.Err()
 }
 
 func (r *VodRepo) related(ctx context.Context, categoryID, excludeID, limit int) ([]vod.Item, error) {

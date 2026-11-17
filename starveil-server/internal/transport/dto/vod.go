@@ -23,9 +23,21 @@ type VodItem struct {
 }
 
 // PlaySource 是一个播放源。
+//
+// 与苹果CMS 对齐的三段：
+//   - From      线路标识，就是 vod_play_from 里的标签（hema / ncat / youku…）
+//   - Show      给人看的名字，来自 vodplayer.show_name；空时客户端回落显示 From
+//   - NeedParse 1 = 用 ParseURL 拼地址再播，0 = 直链直接播
+//
+// PlayerInfo 留给全站通用规则（自定义头、红果解密）；线路级的解析配置在上面
+// 三个字段里，两者不混用。
 type PlaySource struct {
 	SID        int        `json:"sid"`
 	From       string     `json:"from"`
+	Show       string     `json:"show"`
+	NeedParse  int        `json:"need_parse"`
+	ParseURL   string     `json:"parse_url"`
+	Tip        string     `json:"tip"`
 	URLCount   int        `json:"url_count"`
 	URLs       []PlayURL  `json:"urls"`
 	PlayerInfo PlayerInfo `json:"player_info"`

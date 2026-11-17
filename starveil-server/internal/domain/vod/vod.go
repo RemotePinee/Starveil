@@ -62,10 +62,20 @@ type Episode struct {
 }
 
 // Source 是同一条播放源下的全部剧集（对应客户端 sid / from / urls）。
+// Source 是一条播放线路。
+//
+// From 是 vod_play_from 里的标签（heem/ncat/youku…），也是 vod_episode.source_name
+// 的值；Show/NeedParse/ParseURL/Tip 来自 vodplayer 表里 code 相同的那一项。
+// 配置缺失时 Show 为空，由客户端回落显示 From——不能在这里兜底成「线路N」，
+// 那会把「这条线路没有播放器配置」这个事实藏起来。
 type Source struct {
-	Index    int
-	From     string
-	Episodes []Episode
+	Index     int
+	From      string
+	Show      string
+	NeedParse int
+	ParseURL  string
+	Tip       string
+	Episodes  []Episode
 }
 
 // Detail 是详情页需要的全部字段。

@@ -21,6 +21,10 @@ type AdminCatalogRepo interface {
 	AdminSaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error)
 	AdminDeleteGroup(ctx context.Context, id int) error
 
+	AdminListPlayers(ctx context.Context) ([]mysql.PlayerAdminRow, error)
+	AdminSavePlayer(ctx context.Context, p mysql.PlayerAdminRow) (int, error)
+	AdminDeletePlayer(ctx context.Context, id int) error
+
 	AdminListPlans(ctx context.Context) ([]mysql.PlanAdminRow, error)
 	AdminSavePlan(ctx context.Context, p mysql.PlanAdminRow) (int, error)
 	AdminDeletePlan(ctx context.Context, id int) error
@@ -129,6 +133,48 @@ func (s *AdminCatalogService) DeleteGroup(ctx context.Context, id int) error {
 			return err
 		}
 		return fmt.Errorf("service: 删除会员组失败: %w", err)
+	}
+	return nil
+}
+
+// Players 返回全部播放器配置。
+func (s *AdminCatalogService) Players(ctx context.Context) ([]mysql.PlayerAdminRow, error) {
+	out, err := s.repo.AdminListPlayers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 查询播放器失败: %w", err)
+	}
+	return out, nil
+}
+
+// SavePlayer 保存播放器配置。
+//
+// code 是 vod_play_from 的标签，必须是非空且唯一的——它是采集与播放之间
+// 唯一的连接键，空值或重复会让线路匹配到错误的解析方式。
+func (s *AdminCatalogService) SavePlayer(ctx context.Context, p mysql.PlayerAdminRow) (int, error) {
+	p.Code = strings.TrimSpace(p.Code)
+	if p.Code == "" {
+		return 0, fmt.Errorf("播放器标识不能为空：它要和采集源的 vod_play_from 标签一致")
+	}
+	if p.NeedParse == 1 && strings.TrimSpace(p.ParseURL) == "" {
+		return 0, fmt.Errorf("选了「需要解析」就要填解析地址，否则这条线路播不出来")
+	}
+	if err := validateStatus(p.Status); err != nil {
+		return 0, err
+	}
+	id, err := s.repo.AdminSavePlayer(ctx, p)
+	if err != nil {
+		return 0, fmt.Errorf("service: 保存播放器失败: %w", err)
+	}
+	return id, nil
+}
+
+// DeletePlayer 删除播放器配置。
+func (s *AdminCatalogService) DeletePlayer(ctx context.Context, id int) error {
+	if id <= 0 {
+		return fmt.Errorf("播放器 id 非法")
+	}
+	if err := s.repo.AdminDeletePlayer(ctx, id); err != nil {
+		return fmt.Errorf("service: 删除播放器失败: %w", err)
 	}
 	return nil
 }

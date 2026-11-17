@@ -89,6 +89,41 @@ func (h *AdminCatalog) DeleteGroup(w http.ResponseWriter, r *http.Request, id in
 	transport.OKMsg(w, "已删除", nil)
 }
 
+// ---- 播放器 ----
+
+// ListPlayers 返回全部播放器配置。
+func (h *AdminCatalog) ListPlayers(w http.ResponseWriter, r *http.Request) {
+	list, err := h.svc.Players(r.Context())
+	if err != nil {
+		failInternal(w, r, "播放器列表失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"list": list})
+}
+
+// SavePlayer 新增或更新播放器配置。
+func (h *AdminCatalog) SavePlayer(w http.ResponseWriter, r *http.Request) {
+	var in mysql.PlayerAdminRow
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	id, err := h.svc.SavePlayer(r.Context(), in)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, map[string]int{"id": id})
+}
+
+// DeletePlayer 删除播放器配置。
+func (h *AdminCatalog) DeletePlayer(w http.ResponseWriter, r *http.Request, id int) {
+	if err := h.svc.DeletePlayer(r.Context(), id); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已删除", nil)
+}
+
 // ---- 会员套餐 ----
 
 // ListPlans 返回全部会员套餐。
