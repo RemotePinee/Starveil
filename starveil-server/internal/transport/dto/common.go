@@ -8,10 +8,13 @@
 //  3. 客户端声明为 Long 的时间字段出 int64 秒级时间戳，不是
 //     "2006-01-02 15:04:05" 字符串。
 //
-// `data` 是裸字符串的接口（v1.gbook、v1.user/ulog、v1.user/buypopedom、
+// `data` 是裸字符串的接口（v1.gbook、v1.user/ulog、
 // v1.vod/videoProgress 写、v1.auth/findpass、registerSms、findpasssms）
 // 不建 struct：客户端声明的是 `ApiEnvelopeDto<String>`，下发对象会解析失败，
 // handler 直接把 string 交给 transport.OK。
+//
+// v1.user/buypopedom 曾在这个名单里，已随「积分兑换统一到 member_plan」下线
+// （积分兑换只保留 v1.user/group，参数 plan_id，data 是 GroupUpgradeDto 对象）。
 package dto
 
 import (

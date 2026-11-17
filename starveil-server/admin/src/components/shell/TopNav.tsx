@@ -47,6 +47,8 @@ const GROUPS: NavGroup[] = [
     label: '交易',
     items: [
       { to: '/orders', label: '订单' },
+      { to: '/refunds', label: '退款管理' },
+      { to: '/reconcile', label: '对账差异' },
       { to: '/withdraw', label: '提现审核' },
       { to: '/cards', label: '卡密' },
       { to: '/pay', label: '支付渠道' },

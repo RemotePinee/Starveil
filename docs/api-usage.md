@@ -67,7 +67,7 @@
 |---|---|---|---|
 | `v1.user/groups` | GET | `StarveilApi` | 会员价目表 |
 | `v1.user/order` | POST/GET | `StarveilApi` | 下单 / 查单，**同一路径两种语义**；下单传 `plan_id`（定价取 `member_plan`），`price` 只做价格变更校验 |
-| `v1.user/group` | POST | `StarveilApi` | 会员兑换（升级） |
+| `v1.user/group` | POST | `StarveilApi` | 积分兑换会员（只传 `plan_id`） |
 | `v1.user/payTip` | GET | `StarveilApi` | 充值提示 |
 | `v1.user/goldTip` | GET | `StarveilApi` | 金币提现说明 |
 | `v1.user/goldWithdrawApply` | POST | `StarveilApi` | 提现申请 |

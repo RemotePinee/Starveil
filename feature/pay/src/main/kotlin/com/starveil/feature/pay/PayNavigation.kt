@@ -27,6 +27,14 @@ const val ARG_SOURCE_SID = "sourceSid"
 const val PAY_MODE_MEMBERSHIP = "membership"
 const val PAY_MODE_EPISODE = "episode"
 
+/**
+ * 单集买断成功后写回**上一页** `savedStateHandle` 的 key（支付页 → 播放页）。
+ *
+ * 放导航层而不是塞进某一页的业务状态：写的一方（支付路由）和读的一方（播放路由）
+ * 都在 `:app`，这个字符串是两者之间的约定，两处必须用同一个常量。
+ */
+const val RESULT_EPISODE_UNLOCKED = "episode_unlocked"
+
 /** NavHost 注册用的带占位符路由；参数全部可选，缺省即会员模式。 */
 const val PAY_ROUTE_PATTERN: String =
     "$PAY_ROUTE?$ARG_PAY_MODE={$ARG_PAY_MODE}" +

@@ -110,10 +110,16 @@ func (s *PaymentService) Notify(ctx context.Context, raw url.Values) error {
 		return err
 	}
 
-	if ok, qerr := s.queryOrder(ctx, p.OutTradeNo); qerr != nil || !ok {
-		// 查单兜底：伪造回调在平台侧查不到订单
+	// 查单是唯一不依赖回调的交叉验证：回调可能被伪造，也可能金额被改。
+	// 平台返回的金额与本地订单不一致时一律拒绝——宁可人工介入，也不按错的钱发权益。
+	qr, qerr := s.queryOrder(ctx, p.OutTradeNo)
+	if qerr != nil || !qr.Paid {
 		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, false, cents, "reject:query-failed")
 		return fmt.Errorf("%w: 查单失败", ErrPayRejected)
+	}
+	if qr.Cents > 0 && qr.Cents != order.AmountCents {
+		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, false, cents, "reject:query-amount-mismatch")
+		return fmt.Errorf("%w: 平台金额与订单不一致", ErrPayRejected)
 	}
 
 	// 标记支付与发放权益必须同一个事务：分开提交时后一步失败就是"钱收了会员没发"，
@@ -168,14 +174,19 @@ func (s *PaymentService) ReconcilePending(ctx context.Context, limit int) (int, 
 // 超时，不该让其余订单跟着等下一轮。串行而不是并发同样是这个道理——
 // 易支付按 IP/商户限频，并发只会更快撞限流，把"偶发丢失"变成"整批失败"。
 func (s *PaymentService) reconcileOne(ctx context.Context, o mysql.PayOrder, now time.Time) bool {
-	paid, err := s.queryOrder(ctx, o.OrderNo)
+	qr, err := s.queryOrder(ctx, o.OrderNo)
 	if err != nil {
 		s.logReconcile(ctx, o, false, "reconcile:query-failed")
 		return false
 	}
 	// 未支付是常态，不写审计：否则每轮都会把还开着收银台的 pending 单刷进
 	// payment_log，真正的异常反而被淹没。
-	if !paid {
+	if !qr.Paid {
+		return false
+	}
+	// 金额交叉校验：查单也会被平台侧改价/串单影响，与订单金额不符时只记审计不动账。
+	if qr.Cents > 0 && qr.Cents != o.AmountCents {
+		s.logReconcile(ctx, o, false, "reject:reconcile-amount-mismatch")
 		return false
 	}
 	applied, err := s.repo.SettleOrder(ctx, o.OrderNo, "", memberDaysOf(o), now)
@@ -238,8 +249,20 @@ func (s *PaymentService) validate(
 	return order, p, cents, nil
 }
 
-// queryOrder 调平台订单查询接口；只有明确"已支付"才返回 true。
-func (s *PaymentService) queryOrder(ctx context.Context, orderNo string) (bool, error) {
+// QueryResult 是平台查单的结论。
+//
+// 除了"是否已支付"，还带平台声明的金额：回调可以被伪造，查单也会被平台侧的
+// 改价/串单影响，两条路径都拿它跟本地订单交叉校验，任何一边对不上都不动账。
+type QueryResult struct {
+	Paid bool
+	// Cents 是平台返回的金额（分）。解析失败或平台没给时是 0——此时只跳过金额校验，
+	// 不因为"拿不到金额"就拒绝一笔已经确认支付的订单。
+	Cents int64
+}
+
+// queryOrder 调平台订单查询接口；只有明确"已支付"才认为 Paid。
+func (s *PaymentService) queryOrder(ctx context.Context, orderNo string) (QueryResult, error) {
+	var fail QueryResult
 	q := url.Values{}
 	q.Set("act", "order")
 	q.Set("pid", s.cfg.PID)
@@ -249,11 +272,11 @@ func (s *PaymentService) queryOrder(ctx context.Context, orderNo string) (bool, 
 	endpoint := strings.TrimRight(s.cfg.API, "/") + "/api.php?" + q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return false, err
+		return fail, err
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, err
+		return fail, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -265,17 +288,21 @@ func (s *PaymentService) queryOrder(ctx context.Context, orderNo string) (bool, 
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return false, err
+		return fail, err
 	}
 	// status=1 表示已支付；部分版本用 TRADE_SUCCESS
 	if out.Code != 1 {
-		return false, nil
+		return fail, nil
 	}
-	return out.Data.Status == "1" || payment.TradeSuccess(out.Data.Status), nil
+	paid := out.Data.Status == "1" || payment.TradeSuccess(out.Data.Status)
+	var cents int64
+	if out.Data.Money != "" {
+		if parsed, perr := payment.ParseAmount(out.Data.Money); perr == nil {
+			cents = parsed
+		}
+	}
+	return QueryResult{Paid: paid, Cents: cents}, nil
 }
-
-// memberDaysOf 取这笔订单该发多少天会员：优先用订单上的套餐快照（days），
-// 只有改版前没有快照的老订单才按 plan 字符串推月。口径统一在 domain/payment。
 func memberDaysOf(o mysql.PayOrder) int { return payment.MemberDays(o.Days, o.Plan) }
 
 func encodeRaw(raw url.Values) string {

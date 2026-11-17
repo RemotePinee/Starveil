@@ -116,6 +116,7 @@ fun InlineDetailPlayer(
     request: InlinePlayRequest?,
     modifier: Modifier = Modifier,
     callbacks: InlinePlayerCallbacks = InlinePlayerCallbacks(),
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     if (request == null) {
         InlinePoster(modifier = modifier, onPlay = callbacks.onStart)
@@ -130,6 +131,7 @@ fun InlineDetailPlayer(
             ),
             modifier = modifier,
             callbacks = callbacks,
+            unlockSignal = unlockSignal,
         )
     }
 }
@@ -181,6 +183,7 @@ private fun InlinePlayback(
     request: PlayerRequest,
     modifier: Modifier,
     callbacks: InlinePlayerCallbacks,
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val context = LocalContext.current
     // 探测地址要几百毫秒，而建播放器又要几百毫秒——原先两件事串着做，用户干等。
@@ -195,6 +198,7 @@ private fun InlinePlayback(
             stage = InlinePlayerStage(load = load, engine = engine),
             modifier = modifier,
             callbacks = callbacks,
+            unlockSignal = unlockSignal,
         )
     }
 }
@@ -235,6 +239,7 @@ private fun InlinePlayerRoute(
     stage: InlinePlayerStage,
     modifier: Modifier,
     callbacks: InlinePlayerCallbacks,
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val load = stage.load
     val engine = stage.engine
@@ -272,6 +277,11 @@ private fun InlinePlayerRoute(
     // 支付/积分买断回来重查一次权限：详情页内嵌播放器不会重建，闸门必须自己刷
     RecheckInlineGateOnResume(container = container, request = load.request, viewModel = viewModel)
     val refreshGate = rememberGateRefresh(container, load.request, viewModel)
+    // 支付页买断回来（详情页 savedStateHandle 写了"本集已解锁"）：重查一次闸门。
+    // 内嵌播放器返回时**可能仍在组合中**（详情页没有被销毁），所以靠 savedStateHandle 的
+    // StateFlow 触发重组，而 key 是信号值：false → true 必然重跑一次；组合若被重建，
+    // 初值就是 true，首次组合也会跑。两种情况共用 EpisodeUnlockReload。
+    EpisodeUnlockReload(unlockSignal, refreshGate)
     val showRewardAd = LocalRewardAd.current
     val adScope = rememberCoroutineScope()
     Box(modifier = modifier.then(shape)) {

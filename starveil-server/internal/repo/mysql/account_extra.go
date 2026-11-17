@@ -82,33 +82,38 @@ func (r *AccountRepo) AwardOnce(ctx context.Context, accountID int64, points flo
 
 // GroupRow 是会员组。
 //
-// PointsDay / Week / Month / Year 是四个时长档的价格（积分，客户端 /10 当元），
-// 直接读 account_group.points_daily / points_week / points_month / points_year
-// （周/月/年三列见 0011_schema_parity，后台 AdminSaveGroup 一直在写）。
+// PointsDay / Week / Month / Year 是**旧模型**的四档价格（积分，客户端 /10 当元），
+// 直接读 account_group.points_daily / points_week / points_month / points_year。
+// 它们只为老客户端保留：现金支付读 member_plan.price_yuan，积分兑换读
+// member_plan.points_price（迁移 0053），两条新链路都不再读这四列。
+// 别在这里加新的定价逻辑——要改价改 member_plan，改这四列不会影响任何成交。
+//
 // 0 表示该档位没配价，客户端不足 10 分自动不画——不要用 0 表示「免费」。
 type GroupRow struct {
-	ID          int     `json:"group_id"`
-	Name        string  `json:"group_name"`
-	PointsDay   int     `json:"points_daily"`
-	PointsWeek  int     `json:"points_week"`
-	PointsMonth int     `json:"points_month"`
-	PointsYear  int     `json:"points_year"`
-	Price       float64 `json:"price_points"`
-	Months      int     `json:"months"`
+	ID          int    `json:"group_id"`
+	Name        string `json:"group_name"`
+	PointsDay   int    `json:"points_daily"`
+	PointsWeek  int    `json:"points_week"`
+	PointsMonth int    `json:"points_month"`
+	PointsYear  int    `json:"points_year"`
 	// Plans 是这个组在 member_plan 里的套餐，按 sort 排；空表示还没配。
 	Plans []PlanRow `json:"plans"`
 }
 
 // PlanRow 是一条会员套餐（对外下发用，不含 status/sort 这类后台字段）。
 type PlanRow struct {
-	ID        int     `json:"plan_id"`
-	Title     string  `json:"title"`
-	Period    string  `json:"period"`
-	Days      int     `json:"days"`
-	PriceYuan float64 `json:"price_yuan"`
+	ID          int     `json:"plan_id"`
+	Title       string  `json:"title"`
+	Period      string  `json:"period"`
+	Days        int     `json:"days"`
+	PriceYuan   float64 `json:"price_yuan"`
+	PointsPrice int     `json:"points_price"`
 }
 
 // ListGroups 返回全部会员组（按排序）。
+//
+// 四个 points_* 列仍然查出来给老客户端回填，但**不参与任何计价**：
+// 它们是旧模型的价格，新链路（支付与积分兑换）只认 member_plan。
 func (r *AccountRepo) ListGroups(ctx context.Context) ([]GroupRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, name, points_daily,
  points_week, points_month, points_year FROM account_group ORDER BY sort, id`)
@@ -124,8 +129,6 @@ func (r *AccountRepo) ListGroups(ctx context.Context) ([]GroupRow, error) {
 			&g.PointsWeek, &g.PointsMonth, &g.PointsYear); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描会员组失败: %w", err)
 		}
-		// 兑换用的价格与时长先用固定换算：1 个月 = 1000 积分，后续可移到配置
-		g.Months, g.Price = 1, 1000
 		out = append(out, g)
 	}
 	if err := rows.Err(); err != nil {
@@ -144,12 +147,15 @@ func (r *AccountRepo) ListGroups(ctx context.Context) ([]GroupRow, error) {
 }
 
 // attachPlans 给每个组填上它的套餐（只取上架的，按 sort）。
+//
+// points_price 一起带出去：客户端要在价目表里同时画「现金价」与「积分价」，
+// 分两次查会让同一张卡片上的两个价格来自不同时刻的快照。
 func (r *AccountRepo) attachPlans(ctx context.Context, groups []GroupRow) error {
 	if len(groups) == 0 {
 		return nil
 	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, group_id, title, period, days, price_yuan
-FROM member_plan WHERE status = 'published' ORDER BY sort, id`)
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, group_id, title, period, days,
+ price_yuan, points_price FROM member_plan WHERE status = 'published' ORDER BY sort, id`)
 	if err != nil {
 		return fmt.Errorf("mysql: 查询会员套餐失败: %w", err)
 	}
@@ -159,7 +165,8 @@ FROM member_plan WHERE status = 'published' ORDER BY sort, id`)
 	for rows.Next() {
 		var p PlanRow
 		var groupID int
-		if err := rows.Scan(&p.ID, &groupID, &p.Title, &p.Period, &p.Days, &p.PriceYuan); err != nil {
+		if err := rows.Scan(&p.ID, &groupID, &p.Title, &p.Period, &p.Days,
+			&p.PriceYuan, &p.PointsPrice); err != nil {
 			return fmt.Errorf("mysql: 扫描会员套餐失败: %w", err)
 		}
 		byGroup[groupID] = append(byGroup[groupID], p)
@@ -173,34 +180,6 @@ FROM member_plan WHERE status = 'published' ORDER BY sort, id`)
 		}
 	}
 	return nil
-}
-
-// UpgradeGroup 扣积分并延长会员（扣分与改期同事务）。
-//
-// 先 SELECT ... FOR UPDATE 锁住账号行：并发升级必须串行，两笔都基于同一个到期
-// 时间加月份就会互相覆盖（少发一个月）。到期时间本身用 DATE_ADD 原子计算，
-// 不再在 Go 里算完再 UPDATE。
-func (r *AccountRepo) UpgradeGroup(ctx context.Context, accountID int64, groupID, months int, cost float64, now time.Time) error {
-	tx, err := r.db.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("mysql: 开启事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if err := lockAccountTx(ctx, tx, accountID); err != nil {
-		return err
-	}
-	if _, err := addPointsTx(ctx, tx, pointsDelta{
-		accountID: accountID, delta: -cost, reason: "group_upgrade",
-	}); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE account SET group_id = ?,
- expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, ?), ?), INTERVAL ? MONTH) WHERE id = ?`,
-		groupID, now, now, months, accountID); err != nil {
-		return fmt.Errorf("mysql: 升级会员失败: %w", err)
-	}
-	return tx.Commit()
 }
 
 // lockAccountTx 锁住账号行，作为同一账号上的并发写操作的串行点。

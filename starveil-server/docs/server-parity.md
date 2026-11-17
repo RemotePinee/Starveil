@@ -61,7 +61,7 @@
 | 50 | `v1.ad/progress` | AdReward::postProgress | 同上 | ✅（当前是空实现） |
 | 51 | `v1.ad/complete` | AdReward::postComplete | 同上 + 解锁表 | ✅（缺"进度+时长"校验） |
 | — | `v1.ad/ssv` GET/POST | AdSsv::get/postSsv | `cuican_setting` | ❌ 缺（广告平台服务端回调） |
-| — | `v1.shortPlay/unlock` | ShortPlay::postUnlock | `cuican_shortplay_unlock` | ❌ 缺 |
+| — | `v1.shortPlay/unlock` | ShortPlay::postUnlock | `cuican_shortplay_unlock` → `episode_unlock`（0054 改名后为通用剧集解锁表） | ❌ 缺 |
 
 ## 二、非 ApiPaths 但插件存在的接口
 

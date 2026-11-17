@@ -48,6 +48,21 @@ textarea.ctl {
   width: var(--sf-search-w);
 }
 
+/*
+ * 原生日期控件（对账页的「归属日」）。
+ *
+ * 那个小日历图标是浏览器按 color-scheme 画的，不告诉它当前是深色主题，
+ * 图标在白底上是浅灰、在深底上就是一个看不见的深色方块。只影响 picker 的
+ * 系统部件，输入框自身的配色仍走 .ctl + 令牌。
+ */
+input.ctl[type='date'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] input.ctl[type='date'] {
+  color-scheme: dark;
+}
+
 /* ---------- 按钮 ---------- */
 .btn {
   height: var(--sf-control-height);

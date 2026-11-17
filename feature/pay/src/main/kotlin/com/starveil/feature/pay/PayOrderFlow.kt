@@ -6,14 +6,16 @@ import com.starveil.core.model.PayOrderStatus
 import com.starveil.core.model.PayPlan
 
 /**
- * 订单收口：查单 → 判断是否已支付 → 兑换会员。
+ * 订单收口：查单 → 判断是否已支付。
  *
  * 从 `PayViewModel` 里拆出来有两个原因：ViewModel 的类体行数上限（detekt LargeClass 200），
  * 以及这段流程是纯"接口 → 结果"的转换，不碰 UI 状态，单独测更容易。
  *
- * 业务口径来自旧 、`:273-294`：
- * 回跳后查 `v1.user/order?order_code=`，`order_status == 0` 表示未支付；
- * 已支付再调 `v1.user/group` 兑换会员时长。
+ * **权益由服务端在支付回调里发放**（`SettleOrder`：标记 paid + 按订单快照的天数加会员，
+ * 同一个事务）。回跳这里只查单确认状态，绝不能再调 `v1.user/group`——
+ * 那个接口走的是积分兑换（扣 `account_group.Price` 的积分、加 `Months` 个月），
+ * 既不看订单号也不看是否已支付。历史上回跳调它，会让一次付款发两次权益：
+ * 回调加一次，回跳再扣一次积分加一次时长。
  */
 internal class PayOrderFlow(private val payRepository: PayRepository) {
 
@@ -22,35 +24,21 @@ internal class PayOrderFlow(private val payRepository: PayRepository) {
         payRepository.pay(plan.id, payment)
 
     /**
-     * 回跳结算。
+     * 回跳结算：只查单，不发权益。
      *
-     * @param plan 本次下单用的套餐；为 null（进程重建后丢了套餐）时只报支付结果，不兑换。
+     * `order_status == 0` 表示未支付（旧契约沿用）；已支付时权益已经在服务端回调里发完，
+     * 这里给一句"已开通"即可，重复查单是幂等的。
      */
-    suspend fun settle(orderCode: String, plan: PayPlan?): SettlementResult =
+    suspend fun settle(orderCode: String): SettlementResult =
         when (val status = payRepository.orderStatus(orderCode)) {
             is AppResult.Failure -> SettlementResult.Failed(status.error.toPayMessage())
-            is AppResult.Success -> settlePaid(status.value, plan)
+            is AppResult.Success -> settlePaid(status.value)
         }
 
-    private suspend fun settlePaid(status: PayOrderStatus, plan: PayPlan?): SettlementResult = when {
+    private fun settlePaid(status: PayOrderStatus): SettlementResult = when {
         !status.isPaid -> SettlementResult.Settled(status, activated = false, message = UNPAID_MESSAGE)
-        // 只在选了套餐时才兑换
-        plan == null -> SettlementResult.Settled(status, activated = false, message = "支付成功")
-        else -> activate(status, plan)
+        else -> SettlementResult.Settled(status, activated = true, message = "支付成功，会员已开通")
     }
-
-    private suspend fun activate(status: PayOrderStatus, plan: PayPlan): SettlementResult =
-        // 带上订单号：服务端据此校验已支付并写 opened_at，重复兑换是幂等的。
-        when (val upgrade = payRepository.upgradeMembership(plan.groupId, plan.period, status.orderCode)) {
-            is AppResult.Success ->
-                SettlementResult.Settled(status, activated = true, message = "支付成功，会员已开通")
-
-            is AppResult.Failure -> SettlementResult.Settled(
-                status = status,
-                activated = false,
-                message = "支付成功，会员兑换失败：" + upgrade.error.toPayMessage(),
-            )
-        }
 }
 
 /** 未支付提示。只清订单号不报错，这里给一句可操作提示。 */

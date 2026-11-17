@@ -27,6 +27,7 @@ import com.starveil.core.network.dto.TrySeeDto
 import com.starveil.core.network.dto.UserInfoDto
 import com.starveil.core.network.dto.VodDto
 import com.starveil.core.network.dto.WithdrawApplyResultDto
+import com.starveil.core.network.dto.UnlockEpisodeDto
 import com.starveil.core.network.dto.LivePageDto
 import okhttp3.MultipartBody
 import kotlinx.serialization.json.JsonElement
@@ -132,15 +133,14 @@ open class StubStarveilApi : StarveilApi {
 
     override suspend fun buyCard(cardPwd: String): ApiEnvelopeDto<BuyCardResultDto> = unused()
 
-    override suspend fun buyEpisode(fields: Map<String, String>): ApiEnvelopeDto<String> = unused()
+    override suspend fun unlockEpisode(
+        vodId: Int,
+        episodeIndex: Int,
+    ): ApiEnvelopeDto<UnlockEpisodeDto> = unused()
 
     override suspend fun orderStatus(orderCode: String): ApiEnvelopeDto<OrderStatusDto> = unused()
 
-    override suspend fun upgradeGroup(
-        period: String,
-        groupId: String,
-        orderCode: String,
-    ): ApiEnvelopeDto<GroupUpgradeDto> = unused()
+    override suspend fun redeemPlan(planId: Int): ApiEnvelopeDto<GroupUpgradeDto> = unused()
 
     override suspend fun withdrawApply(
         amount: String,

@@ -48,7 +48,7 @@ func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, acco
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sql.ErrNoRows
 	}
-	// 解锁记录写进剧集解锁表，供播放地址接口判断
+	// 解锁记录写进 episode_unlock（账号 × 影片 × 集号，不含线路），供播放地址接口判断
 	var (
 		vodID, episodeNo int
 	)
@@ -56,7 +56,7 @@ func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, acco
 		"SELECT vod_id, episode_no FROM ad_session WHERE token = ?", token).Scan(&vodID, &episodeNo); err != nil {
 		return fmt.Errorf("mysql: 读取广告会话失败: %w", err)
 	}
-	if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO shortplay_unlock
+	if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO episode_unlock
  (account_id, vod_id, episode_no, source) VALUES (?,?,?, 'ad')`, accountID, vodID, episodeNo); err != nil {
 		return fmt.Errorf("mysql: 写解锁记录失败: %w", err)
 	}

@@ -75,6 +75,3 @@ func (s *AccountService) ShareInfo(ctx context.Context, accountID int64) (map[st
 	}
 	return map[string]any{"share_url": url, "invite_code": profile.ID}, nil
 }
-
-// Groups 已经存在；buypopedom 与 group 是同义动作，复用 UpgradeGroup。
-var _ = mysql.GroupRow{}

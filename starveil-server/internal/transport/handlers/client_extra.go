@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 )
 
@@ -43,6 +45,11 @@ func (h *ClientContent) unlockEpisode(w http.ResponseWriter, r *http.Request) {
 	info, err := h.accounts.svc.UnlockEpisode(r.Context(), accountID,
 		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("episode_index")))
 	if err != nil {
+		// 单价没配属于运营缺口：给一句能让用户停手的文案，别落进"参数错误"。
+		if errors.Is(err, service.ErrEpisodeSaleOff) {
+			transport.FailMsg(w, apierr.ParamInvalid, "单集购买暂未开放")
+			return
+		}
 		transport.Fail(w, accountErrCode(err))
 		return
 	}

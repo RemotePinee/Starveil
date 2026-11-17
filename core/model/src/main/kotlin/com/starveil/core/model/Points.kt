@@ -4,7 +4,8 @@ package com.starveil.core.model
  * 积分中心状态：余额 + 今日签到情况。
  *
  * 积分来源见后端：每日签到、观看满 30 分钟、分享（`UserController::getTask`）。
- * 积分只有两个去处：买断单集（`Payment::buyEpisode` 扣 `episode_points`）、后台手动加减。
+ * 积分有三个去处：买断单集（`Payment::buyEpisode` 扣 `episode_points`）、
+ * 兑换会员（`points_price > 0` 的套餐）、后台手动加减。
  */
 data class PointsStatus(
     val points: Int,

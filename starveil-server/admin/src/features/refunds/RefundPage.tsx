@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useToast } from '@/components/ui/Toast';
+import { DataTable } from '@/components/ui/DataTable';
+import { Select } from '@/components/ui/Select';
+import { AuthError, api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
+import { useAuthGuard } from '@/lib/auth-guard';
+import { REFUND_COLUMNS } from './refund-columns';
+import {
+  REFUND_STATUS_OPTIONS,
+  canConfirmRefund,
+  refundRequestErrorText,
+  validateRefundForm,
+  type RefundRow,
+} from './refund-utils';
+
+/** 与提现页一致：后端 limit 超过 100 会被重置，20 是后台统一的每页条数。 */
+const LIMIT = 20;
+
+/**
+ * 退款管理：发起退款 → 平台自动退 / 人工退 → 确认到账并回退权益。
+ *
+ * 后台只做「发起」和「确认」两件事，中间那一步必须人去商户后台完成——
+ * 平台没有线上退款接口时，客户端能做的只有记住退款单号，等人回来确认。
+ */
+export function RefundPage() {
+  const [authed, setAuthed] = useState(true);
+  const toast = useToast();
+  const [rows, setRows] = useState<RefundRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const [orderNo, setOrderNo] = useState('');
+  const [reason, setReason] = useState('');
+  /*
+   * 确认要按两下：确认之后会员时长立刻回退，而钱早已在平台侧退走，
+   * 点错没有撤销入口（后端也刻意不做反向接口）。
+   */
+  const [confirmNo, setConfirmNo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // 错误走右下角浮层：留在页面里会顶动表格布局
+  useEffect(() => { if (error) toast.error(error); }, [error, toast]);
+
+  const load = useCallback(async () => {
+    try {
+      const q = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
+      // status 为空表示「全部」：参数干脆不发，后端不筛
+      if (status !== '') q.set('status', status);
+      const res = await api.get<{ list: RefundRow[]; total: number }>(`refunds?${q.toString()}`);
+      setRows(res.list ?? []);
+      setTotal(res.total ?? 0);
+      setAuthed(true);
+      setError('');
+    } catch (err) {
+      if (err instanceof AuthError) setAuthed(false);
+      else setError(errorText(err, '退款列表加载失败，请重试'));
+    }
+  }, [page, status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useAuthGuard(authed);
+
+  const pageCount = Math.max(1, Math.ceil(total / LIMIT));
+
+  async function submit() {
+    const invalid = validateRefundForm(orderNo, reason);
+    if (invalid !== '') {
+      setError(invalid);
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.post<{ refund_no: string; status: string }>('refunds/request', {
+        order_no: orderNo.trim(),
+        reason: reason.trim(),
+      });
+      /*
+       * status=processing 不是失败：平台不支持线上退款，钱要在商户后台手动退。
+       * 这时必须把退款单号喊出来——运营退完钱回来，要靠它找到该确认哪一单。
+       */
+      if (res.status === 'processing') {
+        toast.warn(`已登记退款单 ${res.refund_no}：请到商户后台完成退款，再回来点「确认已退款」`);
+      } else {
+        toast.success(`退款成功，退款单号 ${res.refund_no}`);
+      }
+      setOrderNo('');
+      setReason('');
+      // 新单排在最前面，回第一页；本来就是第一页时 state 不变，effect 不会重跑，手动刷
+      if (page !== 1) setPage(1);
+      else await load();
+    } catch (err) {
+      setError(refundRequestErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmRefund(row: RefundRow) {
+    if (confirmNo !== row.refund_no) {
+      setConfirmNo(row.refund_no);
+      return;
+    }
+    setConfirmNo('');
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.post<{ refund_no: string; status: string; revoked_days: number }>(
+        'refunds/confirm',
+        { refund_no: row.refund_no },
+      );
+      // revoked_days 是「回退了多少天会员」：客服要对得上用户被收走的那段时长
+      toast.success(
+        res.revoked_days > 0
+          ? `已确认退款 ${res.refund_no}，回退 ${res.revoked_days} 天会员`
+          : `已确认退款 ${res.refund_no}`,
+      );
+      await load();
+    } catch (err) {
+      setError(errorText(err, '确认退款失败，请重试'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="workbench">
+      <section className="pane">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">退款管理</h2>
+          <span className="badge">{total}</span>
+          <span className="flex-1" />
+          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
+            刷新
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-2 border-b border-line/40 px-4 py-3">
+          <label className="flex w-56 flex-col gap-1.5" htmlFor="refund-order">
+            <span className="text-xs text-fg3">订单号</span>
+            <input
+              id="refund-order"
+              className="ctl"
+              value={orderNo}
+              placeholder="要退款的订单号"
+              onChange={(e) => setOrderNo(e.target.value)}
+            />
+          </label>
+          <label className="flex min-w-64 flex-1 flex-col gap-1.5" htmlFor="refund-reason">
+            <span className="text-xs text-fg3">退款原因</span>
+            <input
+              id="refund-reason"
+              className="ctl"
+              value={reason}
+              placeholder="如：用户投诉未开通，客服核实后全额退款"
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void submit()}
+          >
+            {busy ? '提交中…' : '发起退款'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <span className="text-xs text-fg3">状态</span>
+          <Select
+            id="refund-status"
+            ariaLabel="按状态筛选退款单"
+            className="w-32"
+            compact
+            value={status}
+            options={REFUND_STATUS_OPTIONS}
+            onChange={(v) => {
+              setStatus(v);
+              setPage(1);
+              setConfirmNo('');
+            }}
+          />
+          <span className="flex-1" />
+          <span className="text-mini text-fg3">
+            同一订单只能退一次；「处理中」需先在商户后台退款，再回来点确认
+          </span>
+        </div>
+
+        <div className="pane-body">
+          <DataTable
+            idKey="id"
+            rows={rows}
+            columns={REFUND_COLUMNS}
+            empty="暂无退款单"
+            actions={(row) => {
+              if (!canConfirmRefund(row.status)) {
+                return <span className="text-mini text-fg3">—</span>;
+              }
+              const armed = confirmNo === row.refund_no;
+              return (
+                <>
+                  <button
+                    type="button"
+                    className={armed ? 'row-act row-act-danger' : 'row-act'}
+                    disabled={busy}
+                    // 单号列只放订单号，退款单号靠 title 给：要跟商户后台的对账单核
+                    title={`退款单号 ${row.refund_no}`}
+                    onClick={() => void confirmRefund(row)}
+                  >
+                    {armed ? '确认退款' : '确认已退款'}
+                  </button>
+                  {armed ? (
+                    <button type="button" className="row-act" onClick={() => setConfirmNo('')}>
+                      取消
+                    </button>
+                  ) : null}
+                </>
+              );
+            }}
+          />
+        </div>
+
+        <div className="pane-foot">
+          <span className="text-xs text-fg3">共 {total} 条</span>
+          <span className="flex-1" />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            disabled={page >= pageCount}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            下一页
+          </button>
+          <span className="text-xs text-fg3">
+            第 {page} / {pageCount} 页
+          </span>
+        </div>
+      </section>
+    </div>
+  );
+}

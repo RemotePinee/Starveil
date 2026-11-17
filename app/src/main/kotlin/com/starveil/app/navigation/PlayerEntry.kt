@@ -35,6 +35,9 @@ import com.starveil.feature.player.PlayerViewModel
  *
  * 详情页的内嵌播放器（[InlineDetailPlayer]）复用同一套闸门与 VM 构建逻辑，
  * 差别只在渲染形态：这里铺满整屏，那里是 16:9 半屏。
+ *
+ * @param unlockSignal 支付页单集买断成功时写回的一次性信号（见 [EpisodeUnlockSignal]）；
+ *   详情页内嵌播放器有自己的入口（`InlineDetailPlayer`），不从本函数传
  */
 @Composable
 fun PlayerEntry(
@@ -47,6 +50,7 @@ fun PlayerEntry(
     onPurchase: (vodId: Int, episodeNumber: Int, sourceIndex: Int, sid: Int) -> Unit =
         { _, _, _, _ -> },
     onFullscreenChange: (Boolean) -> Unit = {},
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     // 详情 + 断点一起取：从观看记录进来时按服务端进度续播（同源同集才续）
     val loaded by produceState<Pair<AppResult<Vod>, Long>?>(initialValue = null, vodId) {
@@ -82,6 +86,7 @@ fun PlayerEntry(
                 onFullscreenChange = onFullscreenChange,
             ),
             modifier = modifier,
+            unlockSignal = unlockSignal,
         )
     }
 }
@@ -102,6 +107,7 @@ private fun PlayerReady(
     request: PlayerRequest,
     callbacks: PlayerCallbacks,
     modifier: Modifier,
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     when (val load = rememberGate(container, request)) {
         GateLoad.Loading -> PlayerMessage(modifier, loading = true, message = "")
@@ -110,6 +116,7 @@ private fun PlayerReady(
             load = load,
             callbacks = callbacks,
             modifier = modifier,
+            unlockSignal = unlockSignal,
         )
     }
 }
@@ -155,6 +162,7 @@ private fun PlayerLoaded(
     load: GateLoad.Ready,
     callbacks: PlayerCallbacks,
     modifier: Modifier,
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val viewModel = rememberPlayerViewModel(container, load)
     val request = load.request
@@ -166,6 +174,9 @@ private fun PlayerLoaded(
     // 不重查的话用户付了钱还停在"本集需单独购买"。
     RecheckGateOnResume(container = container, request = request, viewModel = viewModel)
     val refreshGate = rememberGateRefresh(container, request, viewModel)
+    // 支付页买断回来（上一页 savedStateHandle 写了"本集已解锁"）：重查一次闸门。
+    // 触发逻辑与详情页内嵌播放器共用 EpisodeUnlockReload，刷新口径就是上面那个 refreshGate
+    EpisodeUnlockReload(unlockSignal, refreshGate)
     val showRewardAd = LocalRewardAd.current
     val adScope = rememberCoroutineScope()
     PlayerRoute(

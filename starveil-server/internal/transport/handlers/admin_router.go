@@ -36,6 +36,8 @@ type AdminRouter struct {
 	commerce   *AdminCommerce
 	cron       *AdminCron
 	adminUsers *AdminUsers
+	refund     *AdminRefund
+	reconcile  *AdminReconcile
 	// uploadMax 是后台上传体积上限（配置可覆盖，缺省 12MB）。
 	uploadMax int64
 	deleters  map[string]func(http.ResponseWriter, *http.Request, int)
@@ -56,13 +58,16 @@ type AdminDeps struct {
 	Commerce   *AdminCommerce
 	Cron       *AdminCron
 	AdminUsers *AdminUsers
+	Refund     *AdminRefund
+	Reconcile  *AdminReconcile
 }
 
 // NewAdminRouter 装配后台路由。
 func NewAdminRouter(auth *admin.Auth, log *slog.Logger, deps AdminDeps) *AdminRouter {
 	r := &AdminRouter{auth: auth, log: log, home: deps.Home, vod: deps.Vod, ops: deps.Ops,
 		manage: deps.Manage, collect: deps.Collect, catalog: deps.Catalog,
-		commerce: deps.Commerce, cron: deps.Cron, adminUsers: deps.AdminUsers}
+		commerce: deps.Commerce, cron: deps.Cron, adminUsers: deps.AdminUsers,
+		refund: deps.Refund, reconcile: deps.Reconcile}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r

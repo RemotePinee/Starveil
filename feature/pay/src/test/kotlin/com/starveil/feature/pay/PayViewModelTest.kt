@@ -218,7 +218,7 @@ class PayViewModelTest {
     }
 
     @Test
-    fun `returning from payment activates membership for a paid order`() = runTest {
+    fun `returning from payment only queries the order and never re-grants`() = runTest {
         val repository = FakePayRepository()
         val viewModel = viewModel(repository)
 
@@ -227,8 +227,10 @@ class PayViewModelTest {
 
         val state = viewModel.state.value
         assertEquals("PAY1", repository.lastOrderCode)
-        // 下单选中的是周卡（id=1, groupId=3），兑换要带上它的组 id 与档位
-        assertEquals(3 to PayPeriod.WEEK, repository.lastUpgrade)
+        // 权益在服务端支付回调里已经发完（SettleOrder 同一事务里标记 paid + 加天数）。
+        // 回跳再调 v1.user/group 会走一遍积分兑换：扣积分再加时长——一次付款发两次权益。
+        // 所以这里必须断言"没有调过兑换"。
+        assertNull(repository.lastRedeemPlanId)
         assertTrue(state.membershipActivated)
         assertEquals("支付成功，会员已开通", state.lastOrderMessage)
         assertNull(state.pendingOrderCode)

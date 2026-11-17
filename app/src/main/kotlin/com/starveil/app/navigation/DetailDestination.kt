@@ -67,12 +67,17 @@ internal fun NavGraphBuilder.detailDestination(nav: NavHostController, container
         popEnterTransition = { pushPopEnter() },
         popExitTransition = { pushPopExit() },
     ) { entry ->
+        // 单集买断的结果读的是**详情页自己的这条 entry**：支付页是从本页内嵌播放器推上去的，
+        // 它返回时写回的"上一页"就是这条 NavBackStackEntry（内嵌播放器没有独立目的地的 entry，
+        // 它只是详情页头图插槽）。写与读必须落在同一个 savedStateHandle 上才收得到。
+        val unlockSignal = rememberEpisodeUnlockSignal(entry.savedStateHandle)
         DetailEntry(
             nav = nav,
             container = container,
             vodId = entry.arguments?.getInt(ARG_VOD_ID) ?: 0,
             initialSource = entry.arguments?.getInt(ARG_SOURCE_INDEX) ?: DETAIL_INDEX_UNSET,
             initialEpisode = entry.arguments?.getInt(ARG_EPISODE_INDEX) ?: DETAIL_INDEX_UNSET,
+            unlockSignal = unlockSignal,
         )
     }
 }
@@ -87,6 +92,7 @@ private fun DetailEntry(
     // 函数满足 detekt 的参数上限（detekt.yml 里 ignoreDefaultParameters: true）。
     initialSource: Int = DETAIL_INDEX_UNSET,
     initialEpisode: Int = DETAIL_INDEX_UNSET,
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val detailViewModel = rememberDetailViewModel(container, vodId)
     val fullscreenController = LocalFullscreenController.current
@@ -155,6 +161,7 @@ private fun DetailEntry(
                     playEpisode = playEpisode,
                     resumeMs = resumeMs,
                 ),
+                unlockSignal = unlockSignal,
                 callbacks = InlineHeroCallbacks(
                     onStart = startFrom,
                     onFullscreenChange = { fullscreen -> fullscreenController.set(fullscreen) },
@@ -205,6 +212,7 @@ private fun InlineDetailHero(
     container: AppContainer,
     state: InlineHeroState,
     callbacks: InlineHeroCallbacks,
+    unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val content = state.content
     val playSource = state.playSource
@@ -221,6 +229,7 @@ private fun InlineDetailHero(
                 resumeMs = state.resumeMs,
             )
         },
+        unlockSignal = unlockSignal,
         callbacks = InlinePlayerCallbacks(
             onStart = { callbacks.onStart(content.sourceIndex, content.episodeIndex) },
             onPurchase = { purchaseVod, episodeNumber, sourceIndex, sid ->

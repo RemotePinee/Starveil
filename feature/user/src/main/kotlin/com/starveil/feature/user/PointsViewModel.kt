@@ -7,6 +7,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.data.PointsRepository
+import com.starveil.core.common.getOrNull
+import com.starveil.core.data.PayRepository
+import com.starveil.core.data.UserRepository
+import com.starveil.core.model.PayPlan
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,12 +21,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * 积分中心：签到 + 今日任务。
+ * 积分中心：签到 + 今日任务 + 积分兑会员。
  *
  * 每次领取成功都重新拉一次 `sign`/`task`，以服务端为准刷新余额与状态——
- * 客户端不做本地加减，避免和后端 `user_points` 出现两份数。
+ * 客户端不做本地加减，避免和后端 `user_points` 出现两份数。兑换会员同理：
+ * 服务端不回剩余积分，只能靠重拉。
  */
-class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
+class PointsViewModel(
+    private val repository: PointsRepository,
+    /** 会员套餐来源。为 null 表示调用方还没接线，此时不出「积分兑会员」区块。 */
+    private val payRepository: PayRepository? = null,
+    /** 兑换成功后顺手刷新资料缓存：会员到期时间变了，「我的」页要跟着变。 */
+    private val userRepository: UserRepository? = null,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<PointsUiState> = _state.asStateFlow()
@@ -43,6 +54,14 @@ class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
      */
     private var refreshJob: Job? = null
     private var refreshGeneration = 0
+
+    /**
+     * 价目表是否已经成功拿过一次。
+     *
+     * 价目表不随签到变化，但"没配可兑换套餐"也返回空列表——只看空列表会把
+     * 老后端每次领奖都再问一遍。失败不留标记，留给下一次刷新重试。
+     */
+    private var plansLoaded = false
 
     init {
         refresh()
@@ -72,6 +91,8 @@ class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
             val status = repository.status()
             val tasks = repository.tasks()
             val share = repository.shareLink()
+            // 价目表拿过一次就不再问：它不随签到变化（见 loadRedeemPlans 的注释）
+            val plans = loadRedeemPlans()
             // 已经被更新的一次刷新取代：整块丢弃，界面只接受最新一次的数据
             if (generation != refreshGeneration) return@launch
             _state.update { current ->
@@ -100,6 +121,7 @@ class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
                         // 不该抹掉另一块已经拿到的内容。
                         shareUrl = (share as? AppResult.Success)?.value?.url ?: current.shareUrl,
                         shareTitle = (share as? AppResult.Success)?.value?.title ?: current.shareTitle,
+                        redeemPlans = plans ?: current.redeemPlans,
                     )
                 }
             }
@@ -118,6 +140,67 @@ class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
         }
         submit(key) {
             if (key == SHARE_KEY) repository.shareScore() else repository.claim(key)
+        }
+    }
+
+    /**
+     * 只取能兑换的档位。失败返回 null 而不是空列表：
+     * 空列表的语义是"服务端没配可兑换套餐"（整块不显示），
+     * 一次网络抖动不该把入口连同已经拿到的档位一起抹掉。
+     *
+     * 成功一次就置 [plansLoaded]：空列表同样是"问过了"的结论，不该每次领奖都再问。
+     */
+    private suspend fun loadRedeemPlans(): List<PayPlan>? {
+        val repo = payRepository
+        // 两个前置条件合成一次 return：detekt 的 ReturnCount 上限是 2，这里只能留一个出口。
+        if (repo == null || plansLoaded) return null
+        return repo.plans().getOrNull()?.let { plans ->
+            plansLoaded = true
+            plans.filter { it.redeemable }
+        }
+    }
+
+    /** 点「兑换」：只弹二次确认，真扣积分发生在 [confirmRedeem]。 */
+    fun askRedeem(plan: PayPlan) {
+        if (_state.value.redeeming) return
+        _state.update { it.copy(redeemTarget = plan) }
+    }
+
+    fun dismissRedeem() {
+        if (_state.value.redeeming) return
+        _state.update { it.copy(redeemTarget = null) }
+    }
+
+    /**
+     * 二次确认后的提交。
+     *
+     * 成功仍然只重拉状态，不本地减积分：服务端不回剩余积分，自己减一次就会和后端
+     * `user_points` 对不上。失败（积分不足 / 套餐已下架）用服务端原话提示。
+     */
+    fun confirmRedeem() {
+        val plan = _state.value.redeemTarget
+        val pay = payRepository
+        // 空判断合成一个 return（ReturnCount 上限 2），进行中判断单独一个：
+        // 三者写在一个条件里会撞 ComplexCondition（阈值 3）。
+        if (plan == null || pay == null) return
+        if (_state.value.redeeming) return
+        viewModelScope.launch {
+            _state.update { it.copy(redeeming = true) }
+            when (val result = pay.redeemPlan(plan.id)) {
+                is AppResult.Success -> {
+                    _state.update { it.copy(redeeming = false, redeemTarget = null) }
+                    _messages.trySend(REDEEM_SUCCESS)
+                    // 会员状态写在用户资料里：先刷新进程内缓存，「我的」页回到前台先铺这一份。
+                    // 失败不打扰用户——资料页自己还会再拉一次。
+                    userRepository?.loadProfile()
+                    refresh()
+                }
+
+                is AppResult.Failure -> {
+                    _state.update { it.copy(redeeming = false, redeemTarget = null) }
+                    _messages.trySend(result.error.toPointsMessage())
+                }
+            }
         }
     }
 
@@ -143,8 +226,12 @@ class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
     }
 
     companion object {
-        fun factory(repository: PointsRepository) = viewModelFactory {
-            initializer { PointsViewModel(repository) }
+        fun factory(
+            repository: PointsRepository,
+            payRepository: PayRepository? = null,
+            userRepository: UserRepository? = null,
+        ) = viewModelFactory {
+            initializer { PointsViewModel(repository, payRepository, userRepository) }
         }
     }
 }
@@ -152,6 +239,9 @@ class PointsViewModel(private val repository: PointsRepository) : ViewModel() {
 internal const val SIGN_KEY = "sign"
 
 internal const val SHARE_KEY = "share"
+
+/** 兑换成功的提示语固定一句：详情（新增 30 天会员）已经在弹窗里说过。 */
+private const val REDEEM_SUCCESS = "兑换成功"
 
 /** 积分中心的错误文案：业务错误用后端 msg，其余按网络/服务分类。 */
 internal fun AppError.toPointsMessage(): String = when (this) {

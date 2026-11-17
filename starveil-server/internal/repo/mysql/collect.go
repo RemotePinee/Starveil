@@ -111,7 +111,7 @@ type VodUpsert struct {
 // ReplaceEpisodes 用采集结果整体替换剧集（按集号覆盖，不删表重建）。
 //
 // 原实现是「事务内 DELETE 全清 + 逐集 INSERT」：1000 集要 1000 次往返；更要紧的是
-// play_log / shortplay_unlock 里存的是 episode_no，先删后建一旦碰上集序变化，
+// play_log / episode_unlock 里存的是 episode_no，先删后建一旦碰上集序变化，
 // 这些引用会安静地指向别的集。
 //
 // 现在的做法：
@@ -124,7 +124,7 @@ type VodUpsert struct {
 //
 // 边界（这一层修不了，别在这里假装修好了）：如果**源站自己改了集号**（第 5 集改成第 6 集、
 // 或前面插了一集导致整体后移），upsert 会把新内容写到新集号上，旧集号的行按差集删掉，
-// 但 play_log.position_seconds / shortplay_unlock 里记录的 episode_no 仍是老编号，
+// 但 play_log.position_seconds / episode_unlock 里记录的 episode_no 仍是老编号，
 // 「继续观看」与已解锁记录会指向别的集。根治需要剧集有稳定的业务键（源站的
 // vod_play_url 只给集号，不给集 id），在采集协议支持之前，取舍是：
 // 宁可让进度错位（用户点一下就能修正），也不要每次采集都把整张表删空重建。

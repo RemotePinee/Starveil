@@ -46,10 +46,11 @@ import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.PointsTask
 
 /**
- * 积分中心：余额 + 签到 + 今日任务。
+ * 积分中心：余额 + 签到 + 积分兑会员 + 今日任务。
  *
- * 积分用途只有两个（见后端 `Payment::buyEpisode`）：买断单集、后台手动加减；
- * 开通会员走在线支付，不消耗积分——这一点写进底部说明，避免用户误以为能拿积分换会员。
+ * 积分有两个去处：买断单集（后端 `Payment::buyEpisode`）、兑换会员
+ * （`points_price > 0` 的套餐）；后台手动加减也算一条。底部说明把两条路都写上，
+ * 但补一句"没有配积分价的套餐仍需在线支付"——别把兑换写成对所有站都成立的事实。
  */
 @Composable
 fun PointsScreen(
@@ -92,6 +93,18 @@ fun PointsScreen(
                         onSign = viewModel::sign,
                     )
                 }
+                // 没有可兑换档位时连 item 都不建：空 item 会被列表的 spacedBy 撑出两道缝，
+                // 看起来就是一个加载失败的壳子
+                if (state.redeemPlans.isNotEmpty()) {
+                    item {
+                        PointsRedeemSection(
+                            plans = state.redeemPlans,
+                            points = state.points,
+                            redeeming = state.redeeming,
+                            onRedeem = viewModel::askRedeem,
+                        )
+                    }
+                }
                 item { SectionTitle(text = TASK_TITLE) }
                 items(items = state.tasks, key = { it.key }) { task ->
                     PointsTaskRow(
@@ -120,6 +133,15 @@ fun PointsScreen(
                     )
                 }
             }
+        }
+        // 弹窗挂在 Box 上而不是列表里：列表滚走时确认框不能跟着消失
+        state.redeemTarget?.let { plan ->
+            RedeemConfirmDialog(
+                plan = plan,
+                redeeming = state.redeeming,
+                onConfirm = viewModel::confirmRedeem,
+                onDismiss = viewModel::dismissRedeem,
+            )
         }
 
     }
@@ -278,7 +300,7 @@ private fun taskCaption(task: PointsTask): String =
     } else {
         "+${task.points} 积分"
     }
-private const val HINT = "积分可用于买断单集；开通会员走在线支付，不消耗积分。"
+private const val HINT = "积分可用于买断单集与兑换会员；没有配积分价的套餐需在线支付开通。"
 private const val WEIGHT_FULL = 1f
 
 private const val DEFAULT_SHARE_TITLE = "Starveil"

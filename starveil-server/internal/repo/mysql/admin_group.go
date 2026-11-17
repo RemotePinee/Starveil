@@ -11,6 +11,13 @@ import (
 // 后台会员组：身份 + 权限。套餐价目已迁到 member_plan（见 admin_plan.go）。
 
 // GroupAdminRow 是后台会员组行。
+//
+// 四个 points_* 是**旧模型**的价格（单位「角」，客户端 ÷10 当元），只为老客户端
+// 的价目表展示保留。积分兑换与现金支付都不再读它：
+//   - 现金价 = member_plan.price_yuan
+//   - 积分价 = member_plan.points_price（迁移 0053）
+//
+// 所以后台在这里改价不会影响任何真实成交，改价请改套餐。
 type GroupAdminRow struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`

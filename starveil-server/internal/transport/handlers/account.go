@@ -200,6 +200,9 @@ func accountErrCode(err error) apierr.Code {
 		errors.Is(err, service.ErrInsufficientPoints),
 		errors.Is(err, service.ErrOrderNotFound),
 		errors.Is(err, service.ErrPlanUnavailable),
+		// 套餐在售但没开放积分兑换：参数本身没错，只是这一档换不了，
+		// 客户端据此把兑换按钮置灰；归 500 会让人以为整条链路挂了。
+		errors.Is(err, service.ErrPlanNotRedeemable),
 		errors.Is(err, service.ErrPayChannelInvalid):
 		return apierr.ParamInvalid
 	default:

@@ -2,7 +2,6 @@ package com.starveil.core.data
 
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
-import com.starveil.core.model.PayPeriod
 import com.starveil.core.model.PayPlan
 import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.GroupUpgradeDto
@@ -176,24 +175,35 @@ class DefaultPayRepositoryTest {
     }
 
     @Test
-    fun `upgrade membership posts the period code and group id`() = runTest {
-        val api = FakePayApi(upgrade = { ApiEnvelopeDto(code = 200, msg = "success") })
+    fun `redeem plan posts the plan id of a redeemable plan`() = runTest {
+        val api = FakePayApi(
+            groups = { success(planCatalog()) },
+            redeem = { ApiEnvelopeDto(code = 200, msg = "兑换成功") },
+        )
+        val repository = DefaultPayRepository(api, TEST_HOST)
+        // 顺带验证 points_price 透传：只有带积分价的套餐才出现在兑换入口里
+        val plan = requireNotNull(
+            (repository.plans() as AppResult.Success).value.firstOrNull { it.redeemable },
+        )
 
-        val result = DefaultPayRepository(api, TEST_HOST).upgradeMembership(3, PayPeriod.MONTH)
+        val result = repository.redeemPlan(plan.id)
 
         assertTrue(result is AppResult.Success)
-        // 旧接口字段 long = 时长档位串，group_id = 会员组
-        assertEquals("month", api.lastPeriodCode)
-        assertEquals("3", api.lastGroupId)
+        // 只发 plan_id：天数、积分价都由服务端按套餐定
+        assertEquals(3, api.lastRedeemPlanId)
+        assertEquals(300, plan.pointsPrice)
     }
 
     @Test
-    fun `upgrade membership turns io exception into network error`() = runTest {
-        val api = FakePayApi(upgrade = { throw IOException("offline") })
+    fun `redeem plan keeps the backend message when points are not enough`() = runTest {
+        val api = FakePayApi(redeem = { ApiEnvelopeDto(code = 400, msg = "积分不足，无法兑换该套餐") })
 
-        val result = DefaultPayRepository(api, TEST_HOST).upgradeMembership(3, PayPeriod.WEEK)
+        val error = (DefaultPayRepository(api, TEST_HOST).redeemPlan(3) as AppResult.Failure).error
 
-        assertTrue((result as AppResult.Failure).error is AppError.Network)
+        assertTrue(error is AppError.Business)
+        assertEquals(400, (error as AppError.Business).code)
+        // 服务端那句话原样透出：本地改写会把"积分不足"说成"操作失败"，用户不知道该去攒积分
+        assertEquals("积分不足，无法兑换该套餐", error.message)
     }
 }
 
@@ -202,15 +212,14 @@ private class FakePayApi(
     private val groups: () -> ApiEnvelopeDto<MemberGroupCatalogDto> = { unusedPayApi() },
     private val order: () -> ApiEnvelopeDto<OrderDto> = { unusedPayApi() },
     private val status: () -> ApiEnvelopeDto<OrderStatusDto> = { unusedPayApi() },
-    private val upgrade: () -> ApiEnvelopeDto<GroupUpgradeDto> = { unusedPayApi() },
+    private val redeem: () -> ApiEnvelopeDto<GroupUpgradeDto> = { unusedPayApi() },
 ) : StubStarveilApi() {
 
     var lastPlanId: Int? = null
     var lastPrice: String? = null
     var lastPayment: String? = null
     var lastOrderCode: String? = null
-    var lastPeriodCode: String? = null
-    var lastGroupId: String? = null
+    var lastRedeemPlanId: Int? = null
 
     override suspend fun memberGroups(): ApiEnvelopeDto<MemberGroupCatalogDto> = groups()
 
@@ -230,15 +239,9 @@ private class FakePayApi(
         return status()
     }
 
-    override suspend fun upgradeGroup(
-        period: String,
-        groupId: String,
-        orderCode: String,
-    ): ApiEnvelopeDto<GroupUpgradeDto> {
-        lastPeriodCode = period
-        lastGroupId = groupId
-        lastOrderCode = orderCode
-        return upgrade()
+    override suspend fun redeemPlan(planId: Int): ApiEnvelopeDto<GroupUpgradeDto> {
+        lastRedeemPlanId = planId
+        return redeem()
     }
 }
 
@@ -274,8 +277,8 @@ private fun planCatalog() = MemberGroupCatalogDto(
             groupName = "VIP会员",
             groupStatus = 1,
             plans = listOf(
-                MemberPlanDto(planId = 3, period = "month", days = 30, priceYuan = 30.0),
-                MemberPlanDto(planId = 4, period = "year", days = 365, priceYuan = 360.0),
+                MemberPlanDto(planId = 3, period = "month", days = 30, priceYuan = 30.0, pointsPrice = 300),
+                MemberPlanDto(planId = 4, period = "year", days = 365, priceYuan = 360.0, pointsPrice = 3600),
             ),
         ),
     ),

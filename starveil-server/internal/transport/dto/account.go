@@ -156,12 +156,16 @@ type MemberGroupResp struct {
 //
 // PriceCents 单位是「分」：3000 = 30.00 元。服务端不做 ÷10 这类隐式换算，
 // 显示口径交给客户端。
+//
+// PointsPrice 是同一档套餐的积分价，单位是积分（整数）。0 表示这档只能现金买，
+// 客户端不要把它画成「0 积分兑换」——积分兑换走 v1.user/group，参数是 plan_id。
 type MemberPlanResp struct {
-	PlanID    int     `json:"plan_id"`
-	Title     string  `json:"title"`
-	Period    string  `json:"period"`
-	Days      int     `json:"days"`
-	PriceYuan float64 `json:"price_yuan"`
+	PlanID      int     `json:"plan_id"`
+	Title       string  `json:"title"`
+	Period      string  `json:"period"`
+	Days        int     `json:"days"`
+	PriceYuan   float64 `json:"price_yuan"`
+	PointsPrice int     `json:"points_price"`
 }
 
 // GroupUpgradeResp —— POST /icciu_api.php/v1.user/group（会员兑换 / 升级）

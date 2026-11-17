@@ -93,6 +93,11 @@ class PayViewModel(
     }
 
     /**
+     * 消费"本单已成功"信号：导航层读到 [PayUiState.episodeUnlocked] 后立刻调用。
+     */
+    fun consumeEpisodeUnlocked() = _state.update { it.copy(episodeUnlocked = false) }
+
+    /**
      * 卡密兑换。
      *
      * 输入先 trim + 转大写：后台 `card_no` 是大写十六进制，用户手输小写/带空格
@@ -135,9 +140,9 @@ class PayViewModel(
         if (current.isCheckingOrder) return
 
         _state.update { it.copy(isCheckingOrder = true) }
-        val plan = current.plans.firstOrNull { it.id == current.pendingPlanId }
         viewModelScope.launch {
-            when (val result = orderFlow.settle(orderCode, plan)) {
+            // 权益由服务端回调发放，这里只查单：不再拿 plan 去调积分兑换接口。
+            when (val result = orderFlow.settle(orderCode)) {
                 is SettlementResult.Failed -> _state.update {
                     // 查单失败不再自动重查（ onError 也直接清单号）
                     it.copy(isCheckingOrder = false, pendingOrderCode = null, lastOrderMessage = result.message)
@@ -202,7 +207,8 @@ class PayViewModel(
         viewModelScope.launch {
             when (val result = block()) {
                 is AppResult.Success -> {
-                    _state.update { it.copy(isSubmitting = false, cardCode = "") }
+                    // 单集买断成功要自动回播放页：置一次性信号；会员买完留在本页看订单结果，不置
+                    _state.update { it.copy(isSubmitting = false, cardCode = "", episodeUnlocked = it.isEpisodeMode) }
                     notify(onSuccess)
                 }
 

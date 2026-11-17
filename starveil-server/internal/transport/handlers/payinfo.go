@@ -13,7 +13,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
-// 充值/提现提示、分享信息与"积分升级会员"的第二个入口。
+// 充值/提现提示与分享信息。
 
 // RegisterPayInfo 挂载支付提示类接口。
 func (h *Account) RegisterPayInfo(d *transport.Dispatcher) {
@@ -21,9 +21,6 @@ func (h *Account) RegisterPayInfo(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.user", "payTip", h.payTip)
 	d.Handle(http.MethodGet, "v1.user", "goldTip", h.goldTip)
 	d.Handle(http.MethodGet, "v1.user", "shareInfo", h.shareInfo)
-	// buypopedom 与 group 同义（都是积分升级会员），但客户端对 data 的声明不同：
-	// group 是 GroupUpgradeDto 对象，buypopedom 是裸字符串，所以必须两个处理器。
-	d.Handle(http.MethodPost, "v1.user", "buypopedom", h.buyPopedom)
 }
 
 // paySubject 是收银台上的商品名，与旧插件 UserController::getPay 传的一致。
@@ -176,23 +173,4 @@ func (h *Account) shareInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	// 只有网址是后台可配的；标题/描述/logo 客户端留空时用本地文案
 	transport.OK(w, dto.ShareInfoResp{ShareURL: anyString(info["share_url"])})
-}
-
-// buyPopedom 是 v1.user/buypopedom：与 v1.user/group 同一业务，
-// 但客户端声明 data 为**字符串**（旧 BaseResult<String>），出对象会解析失败。
-func (h *Account) buyPopedom(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.currentAccount(w, r)
-	if !ok {
-		return
-	}
-	_ = r.ParseForm()
-	if _, _, err := h.svc.UpgradeGroup(r.Context(), id, atoi(r.PostFormValue("group_id"))); err != nil {
-		code := accountErrCode(err)
-		if errors.Is(err, service.ErrInsufficientPoints) {
-			code = apierr.ParamInvalid
-		}
-		transport.Fail(w, code)
-		return
-	}
-	transport.OK(w, "开通成功")
 }

@@ -135,7 +135,13 @@ private fun NavGraphBuilder.memberOnlyDestinations(nav: NavHostController, conta
     composable(UserNavigation.POINTS_ROUTE) {
         RequireLogin(nav, container) {
             PointsScreen(
-                viewModel = viewModel(factory = PointsViewModel.factory(container.pointsRepository)),
+                viewModel = viewModel(
+                    factory = PointsViewModel.factory(
+                        repository = container.pointsRepository,
+                        payRepository = container.payRepository,
+                        userRepository = container.userRepository,
+                    ),
+                ),
                 onBack = { nav.popBackStack() },
             )
         }

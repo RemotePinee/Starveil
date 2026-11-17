@@ -8,7 +8,6 @@ import com.starveil.core.common.onSuccess
 import com.starveil.core.model.CardRedeem
 import com.starveil.core.model.PayOrder
 import com.starveil.core.model.PayOrderStatus
-import com.starveil.core.model.PayPeriod
 import com.starveil.core.model.PayPlan
 import com.starveil.core.model.PayTips
 import com.starveil.core.network.ApiPaths
@@ -105,35 +104,18 @@ interface PayRepository {
     suspend fun orderStatus(orderCode: String): AppResult<PayOrderStatus>
 
     /**
-     * 会员兑换（`POST v1.user/group`，旧 `upgradeGroup`）。
+     * 用积分兑换套餐（`POST v1.user/group`）：扣积分、按套餐天数加会员。
      *
-     * 真实签名比任务描述多一个 [period]：旧接口两个表单字段
-     * `long`（时长档位串 day/week/month/year）与 `group_id`，
-     * 只传组 id 兑换不了，后端不知道买多久。
+     * 服务端只回 `{msg}`，**不回剩余积分**，所以这里只表达成功/失败；
+     * 兑换后余额由调用方重拉 `status()`，不在客户端做减法（两处账本必然对不上）。
      *
-     * `group_id` 口径需要后端确认：
-     * 传的是用户当前所在组，
-     * 新版传 [PayPlan.groupId]（价目表里被购买的那个组，线上是 3）。
-     * 老用户两者一致；新用户当前组不是会员组时，哪个才是后端想要的只有接口文档能回答，
-     * 按"买哪个组就传哪个组"实现，要改只有本实现一行。
+     * 失败原样透出服务端 `msg`：积分不足、套餐已下架、不支持积分兑换都是 400，
+     * 只有服务端知道具体是哪一种，仓库层不改写文案。
      *
-     * 必须先确认订单已支付再调，否则等于白扣积分。
+     * [planId] 必须是真实 `member_plan.id`（[PayPlan.id]）：价格由服务端按套餐定，
+     * 传 0 会被服务端回"套餐不存在"，本地先挡掉。
      */
-    suspend fun upgradeMembership(groupId: Int, period: PayPeriod): AppResult<Unit>
-
-    /**
-     * 带订单号的兑换（生产路径）。
-     *
-     * 服务端按 `order_code` 校验「已支付 + 属于本人 + 未开通过」，重复调用幂等返回成功；
-     * 不带订单号时服务端只能退回到「5 分钟内已支付订单」的兼容窗口。
-     *
-     * 默认实现挂 [upgradeMembership] 的二参版本，其它模块手写的 fake 不必跟着改签名。
-     */
-    suspend fun upgradeMembership(
-        groupId: Int,
-        period: PayPeriod,
-        orderCode: String,
-    ): AppResult<Unit> = upgradeMembership(groupId, period)
+    suspend fun redeemPlan(planId: Int): AppResult<Unit>
 
     /**
      * 上次成功响应的价目表快照（冷启动首帧用）。
@@ -182,7 +164,7 @@ class DefaultPayRepository(
         // plan_id 是服务端定价的唯一依据（member_plan.id）。老后端回退出来的价目
         // 没有真实 id（见 PayMapper.toPlans），用 0 下单会被服务端拒，这里提前挡掉，
         // 免得用户点了支付才看到一条服务端错误。
-        if (planId <= 0) return businessFailure(0, "套餐信息不完整，请刷新后重试")
+        if (planId <= 0) return businessFailure(0, PLAN_INCOMPLETE_MESSAGE)
         return plans()
             .flatMap { plans -> plans.planOf(planId) }
             .flatMap { plan -> createOrder(planId, plan.priceText, paymentCode) }
@@ -203,7 +185,10 @@ class DefaultPayRepository(
         sid: Int,
         payType: Int,
     ): AppResult<Unit> = apiCall {
-        api.buyEpisode(buyEpisodeFields(vodId, episodeNumber, sourceIndex, sid, payType))
+        // 服务端只认 vod_id + 集号（1 起）：付费墙、已解锁、会员直通、扣积分四步都在
+        // `UnlockEpisode` 里判定。sourceIndex/sid/payType 留在签名里只为不动上层调用点，
+        // 它们属于旧的 macCMS 购买协议（type/id/sid/nid/mid），新接口不收。
+        api.unlockEpisode(vodId = vodId, episodeIndex = episodeNumber)
     }.requireSuccess()
 
     override suspend fun orderStatus(orderCode: String): AppResult<PayOrderStatus> =
@@ -211,15 +196,14 @@ class DefaultPayRepository(
             .requireData()
             .map { status -> status.toDomain() }
 
-    override suspend fun upgradeMembership(
-        groupId: Int,
-        period: PayPeriod,
-        orderCode: String,
-    ): AppResult<Unit> =
-        apiCall { api.upgradeGroup(period.code, groupId.toString(), orderCode) }.requireSuccess()
-
-    override suspend fun upgradeMembership(groupId: Int, period: PayPeriod): AppResult<Unit> =
-        upgradeMembership(groupId, period, orderCode = "")
+    /**
+     * 兑换前先挡掉没有真实套餐 id 的档位（老后端回退出来的价目 id 全是 0）：
+     * 发上去服务端只会回"套餐不存在"，不如在本地给一句能照着做的提示。
+     */
+    override suspend fun redeemPlan(planId: Int): AppResult<Unit> {
+        if (planId <= 0) return businessFailure(0, PLAN_INCOMPLETE_MESSAGE)
+        return apiCall { api.redeemPlan(planId) }.requireSuccess()
+    }
 
     override suspend fun tips(): AppResult<PayTips> =
         apiCall { api.payTip() }.flatMap { envelope ->
@@ -300,46 +284,13 @@ private const val PRICE_CHANGED_CODE = 409
 
 private const val PRICE_CHANGED_MESSAGE = "价格已变化，请刷新后重试"
 
-/**
- * 单集购买的表单。字段名与旧调用逐字一致：
- * `type` 恒 "4"、`mid` 恒 "1"、`pay_type` 默认 "1"。
- *
- * `sid` 只认后端真实主键（`PlaySource.sid`）：源顺序会被后端 `array_values` 重排，
- * 按下标猜 sid 就会出现「为 A 源付费、解锁的是 B 源」。
- * 拿不到真 sid（传 0：老数据、后端没下发、短剧竖屏那条固定源入口）时才退回
- * `sourceIndex + 1`——契约夹具 `v1_vod_detail.json` 里首个源 sid=1 对应下标 0，
- * 这条回退只为老数据保底，不要当常规路径用。
- */
-private fun buyEpisodeFields(
-    vodId: Int,
-    episodeNumber: Int,
-    sourceIndex: Int,
-    sid: Int,
-    payType: Int = 1,
-): Map<String, String> = mapOf(
-    "type" to BUY_EPISODE_TYPE,
-    "id" to vodId.toString(),
-    "sid" to episodeSid(sid, sourceIndex),
-    "nid" to episodeNumber.toString(),
-    "mid" to BUY_EPISODE_MODULE_ID,
-    "pay_type" to payType.toString(),
-)
+/** 老后端回退出来的价目没有真实套餐 id：下单与兑换前都用这一句拦住用户。 */
+private const val PLAN_INCOMPLETE_MESSAGE = "套餐信息不完整，请刷新后重试"
 
-/** 上报的 sid：有真 sid 用真 sid，缺了才按「下标 + 1」兜底（理由见上）。 */
-private fun episodeSid(sid: Int, sourceIndex: Int): String =
-    (if (sid > 0) sid else sourceIndex + SOURCE_SID_OFFSET).toString()
 
 /** 只读 group_id=3 的 VIP 会员组。 */
 private const val PAID_GROUP_KEY = "3"
 
-/** 单集购买的类型位，旧调用恒传 "4"。 */
-private const val BUY_EPISODE_TYPE = "4"
-
-/** 模块 id，与试看接口一致，恒传 "1"。 */
-private const val BUY_EPISODE_MODULE_ID = "1"
-
-/** 播放源下标 0 起，后端 sid 1 起（夹具 `v1_vod_detail.json` 首个源 sid=1）。 */
-private const val SOURCE_SID_OFFSET = 1
 
 /** H5 支付页的查询参数名：`UserController::getPay` 只读这两个。 */
 private const val PAYMENT_PARAM = "payment"

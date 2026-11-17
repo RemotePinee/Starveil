@@ -62,7 +62,9 @@ type AccountRepo interface {
 	AwardOnce(ctx context.Context, accountID int64, points float64, reason, day string) (float64, bool, error)
 	ListGroups(ctx context.Context) ([]mysql.GroupRow, error)
 	Totals(ctx context.Context, accountID int64) (mysql.AccountTotals, error)
-	UpgradeGroup(ctx context.Context, accountID int64, groupID, months int, cost float64, now time.Time) error
+	// RedeemPlan 用积分兑换会员套餐：扣积分与按套餐天数加会员在同一事务里完成，
+	// 返回兑换后的积分余额。
+	RedeemPlan(ctx context.Context, accountID int64, plan mysql.PlanPrice, now time.Time) (float64, error)
 	UpdateAvatar(ctx context.Context, accountID int64, url string) error
 	SettingString(ctx context.Context, key, def string) (string, error)
 	ListTasks(ctx context.Context) ([]mysql.TaskDef, error)
@@ -128,7 +130,16 @@ type AccountService struct {
 	// cool 是「同一账号冷却」防线：评论 / 留言 / 弹幕 / 下单共用一套实现。
 	// 与 guard 共用同一把 limiter，多一道冷却不需要再开一份存储连接。
 	cool *ContentGuard
-	now  func() time.Time
+	// payReady 判断支付通道是否配置完整；nil 表示不检查（单测与未接支付的装配）。
+	// 不检查会在未配置时留下一堆 pending 单：用户点进收银台只看到「支付通道未配置」，
+	// 半小时后又被关单机制收走——纯废数据，不如在下单前就拒。
+	payReady func() bool
+	now      func() time.Time
+}
+
+// SetPayReady 注入"支付是否可用"的判断。nil 或不调用表示不检查。
+func (s *AccountService) SetPayReady(ready func() bool) {
+	s.payReady = ready
 }
 
 // NewAccountService 构造服务。

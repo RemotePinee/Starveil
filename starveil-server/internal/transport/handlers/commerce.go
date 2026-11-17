@@ -66,6 +66,10 @@ func orderErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, service.ErrPayChannelInvalid):
 		// 渠道是客户端从 payChannels 列表里选的，传了不存在的说明列表已过期。
 		transport.FailMsg(w, apierr.ParamInvalid, "支付渠道不可用，请刷新后重试")
+	case errors.Is(err, service.ErrPayNotConfigured):
+		// 运营侧还没填商户号：这不是用户能修的事，文案直接说明"暂未开放"，
+		// 别让它落进"下单失败"这种让人反复重试的通用提示里。
+		transport.FailMsg(w, apierr.ParamInvalid, "支付暂未开放")
 	default:
 		accountErrOrFail(w, r, "下单失败", err)
 	}

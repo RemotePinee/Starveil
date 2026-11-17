@@ -355,6 +355,8 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 	// 测试装配不完整；ReconcilePending 自己还会按 cfg.Enabled() 返回 0，不刷失败日志。
 	if paySvc != nil {
 		runner.SetReconcile(paySvc.ReconcilePending)
+		// 日对账：每天 03:00 之后跑一遍昨天，差异落 reconcile_diff 表等人工处理。
+		runner.SetDailyReconcile(paySvc.DailyReconcile)
 	}
 	// 调度器与进程同寿命：用调用方传入的 ctx（服务退出时一起取消），
 	// 并登记到 WaitGroup，关停时等它退出后才关连接池。
@@ -363,14 +365,14 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 		defer a.workers.Done()
 		runner.Run(ctx)
 	}()
-	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner))
+	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc))
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
 	return router, nil
 }
 
 // adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
 func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
-	runner *schedule.Runner) handlers.AdminDeps {
+	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService) handlers.AdminDeps {
 	return handlers.AdminDeps{
 		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
 		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
@@ -383,6 +385,8 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo)),
 		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),
 		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
+		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),
+		Reconcile:  handlers.NewAdminReconcile(paySvc, mysql.NewAccountRepo(a.db)),
 	}
 }
 
@@ -391,10 +395,9 @@ func newClientHandlers(d *transport.Dispatcher, db *mysql.DB,
 	limiter *ratelimit.Limiter, geo *geoip.Resolver, paySvc *service.PaymentService) *handlers.Account {
 	vodRepo := mysql.NewVodRepo(db)
 	handlers.NewVod(service.NewVodService(vodRepo)).Register(d)
-	handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(d)
-
-	accountHandler := handlers.NewAccount(
-		service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo))
+	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
+	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
+	accountHandler := handlers.NewAccount(accountSvc)
 	accountHandler.Register(d)
 	handlers.NewClientContent(accountHandler, service.NewClientContentService(
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)

@@ -94,7 +94,12 @@ object ApiPaths {
     const val FAVS = "v1.user/favs"
     const val ULOG = "v1.user/ulog"
     const val CHECK_VOD_TRY_SEE = "v1.user/checkVodTrySee"
-    const val BUY_POPEDOM = "v1.user/buypopedom"
+    /**
+     * 单集解锁（积分买断 / 会员直通）。服务端唯一实现是 `v1.shortPlay/unlock`，
+     * 旧的 `v1.user/buypopedom` 已下线：那个 handler 只读 `group_id`，
+     * 客户端传的 vod_id / 集号全被忽略，一直是 400。
+     */
+    const val UNLOCK_EPISODE = "v1.shortPlay/unlock"
 
     // ---- 社区 --------------------------------------------------------------
     const val COMMENT = "v1.comment"

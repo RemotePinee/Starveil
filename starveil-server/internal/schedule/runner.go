@@ -32,6 +32,12 @@ type Runner struct {
 	// 用函数注入而不是 import service：schedule 只依赖 repo/platform，
 	// 引 service 会把"调度器"与"支付业务"绑死，单测也得拖起整套支付依赖。
 	reconcile func(ctx context.Context, limit int) (int, error)
+	// reconcileDay 日对账：每天核一遍前一天创建的**全部**订单（含已支付/已关单），
+	// 参数是归属日与单批上限。nil 表示未配置支付：与 reconcile 一样跳过。
+	reconcileDay func(ctx context.Context, day time.Time, limit int) (int, int, error)
+	// reconciledDay 是本进程已对完账的那一天（yyyy-mm-dd）。
+	// 跨天时"昨天"变了，比较自然失效，不需要显式清空。
+	reconciledDay string
 }
 
 // 订单超时与关单批次。
@@ -49,6 +55,14 @@ const (
 	// reconcileOrderBatch 是单轮主动查单的批量：查单是串行 HTTP，每单最多 6 秒超时，
 	// 10 单封顶一分钟，保证这一轮能在下一次 tick 之前收尾；剩下的一分钟后再查。
 	reconcileOrderBatch = 10
+	// dailyReconcileHour 是每天允许跑日对账的最早时刻（本地时间）。
+	//
+	// 0 点一到就核昨天并不安全：23:59 下单的用户可能还在收银台，平台的回调与
+	// 对账归集也常在凌晨前后才落地。3 点跑，给"昨天的最后一笔"留出缓冲，
+	// 又赶在运营上班前把结果放在那里。失败后当天 3 点之后的每一分钟都会重试。
+	dailyReconcileHour = 3
+	// dailyReconcileBatch 是单轮对账的批量上限（服务层还会再夹一次）。
+	dailyReconcileBatch = 200
 )
 
 // SetReconcile 注入主动查单；nil 合法（未配置支付），调用时直接跳过。
@@ -57,6 +71,16 @@ const (
 // 只测定时任务的单测都被迫传 nil；装配顺序也不必为了一个可选能力倒过来。
 func (r *Runner) SetReconcile(fn func(ctx context.Context, limit int) (int, error)) {
 	r.reconcile = fn
+}
+
+// SetDailyReconcile 注入日对账；nil 合法（未配置支付），调用时直接跳过。
+//
+// 与 SetReconcile 同一个理由用 Setter：New 的依赖已经够多，
+// 一个可选能力不该让所有只测定时任务的单测都被迫再传一个 nil。
+func (r *Runner) SetDailyReconcile(
+	fn func(ctx context.Context, day time.Time, limit int) (int, int, error),
+) {
+	r.reconcileDay = fn
 }
 
 // New 构造调度器。
@@ -119,13 +143,49 @@ func (r *Runner) reconcilePending(ctx context.Context) {
 	}
 }
 
-// tick 扫一次到期任务，并顺带跑订单治理：主动查单、补发权益、关闭超时单。
+// dailyReconcile 每天核一遍前一天（本地时间）创建的全部订单。
+//
+// 为什么进程内标记就够：schedule 包开头已声明只支持单实例部署（没有 leader election）。
+// 多实例时同一个"昨天"会被每个实例各跑一次，靠 reconcile_diff 的 uk_order_day_kind
+// 幂等——重复跑只是多打几次平台接口，不会多记一条差异，也不会重复处置。
+// 反过来为这个标记引入一张状态表或分布式锁，是把"已声明单实例"的前提
+// 用更大的复杂度再补一遍，收益为零。
+//
+// 失败不写标记：下一分钟继续重试，直到当天成功为止；成功才写，
+// 保证"这一天的账只跑一次"是真的跑完过，而不是尝试过一次。
+func (r *Runner) dailyReconcile(ctx context.Context) {
+	if r.reconcileDay == nil {
+		return
+	}
+	now := r.now()
+	if now.Hour() < dailyReconcileHour {
+		return
+	}
+	yesterday := now.AddDate(0, 0, -1)
+	day := time.Date(yesterday.Year(), yesterday.Month(), yesterday.Day(), 0, 0, 0, 0, now.Location())
+	label := day.Format("2006-01-02")
+	if r.reconciledDay == label {
+		return
+	}
+	checked, diffs, err := r.reconcileDay(ctx, day, dailyReconcileBatch)
+	if err != nil {
+		r.log.Warn("日对账失败", "day", label, "err", err)
+		return
+	}
+	r.reconciledDay = label
+	r.log.Info("日对账完成", "day", label, "checked", checked, "diffs", diffs)
+}
+
+// tick 扫一次到期任务，并顺带跑订单治理：主动查单、补发权益、关闭超时单、日对账。
 func (r *Runner) tick(ctx context.Context) {
 	// 主动查单必须排在关单之前：30 分钟没回调的单正是即将被关掉的那批，
 	// 先查一次还有机会按"平台已支付"补结算；反过来先关单，settleSkip 会把
 	// closed 当终态拒绝，钱就真的对不上账了。
 	r.reconcilePending(ctx)
 	r.guardOrders(ctx)
+	// 日对账放在补发/关单之后：这两步可能刚好把某张 pending 单推成 paid 或 closed，
+	// 对账看到的是它们处理完之后的最终状态，不会把"刚补发成功"误报成 missing_paid。
+	r.dailyReconcile(ctx)
 	tasks, err := r.repo.EnabledCron(ctx)
 	if err != nil {
 		r.log.Warn("读取定时任务失败", "err", err)

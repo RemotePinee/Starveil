@@ -90,11 +90,14 @@ func (r *AccountRepo) OrderAmount(ctx context.Context, orderNo string) (PayOrder
 
 // pendingReconcileSQL 取"该主动查一次"的待支付订单。
 //
-// 两个时间条件都要，且都落在 idx_status_time(status, created_at) 上：
+// 三个时间条件都要，且前两个落在 idx_status_time(status, created_at) 上：
 //   - created_at >= ?（下界，7 天前）：更早的单不再查。平台侧订单查询普遍只保留
 //     7~90 天，超过一周还没回调的单几乎都是用户没付，继续每分钟查只是烧配额；
 //   - created_at < ?（上界，2 分钟前）：刚下的单用户还在收银台，平台侧必然是未支付，
-//     查了也只会拿到"未支付"，白打一次接口。
+//     查了也只会拿到"未支付"，白打一次接口；
+//   - last_checked_at（节流）：5 分钟内查过的单不再入选。这一条是纯过滤条件，
+//     走不上索引也不要紧——前两个条件已经把候选集收窄到"当天该查的那几十张单"，
+//     为它单开索引反而给每次查单后的回写加一份写放大。
 //
 // ORDER BY id 升序（= 创建时间升序），优先查最接近关单的那批：
 // 30 分钟没回调的 pending 单会被 CloseExpiredOrders 关掉，关掉之后 settleSkip
@@ -103,32 +106,56 @@ func (r *AccountRepo) OrderAmount(ctx context.Context, orderNo string) (PayOrder
 const pendingReconcileSQL = `SELECT id, order_no, account_id, amount_cents, payment,
  status, plan, days, group_id, created_at FROM ` + "`order`" + `
  WHERE status = 'pending' AND created_at >= ? AND created_at < ?
+ AND (last_checked_at IS NULL OR last_checked_at < ?)
  ORDER BY id LIMIT ?`
+
+// reconcileThrottle 是同一张 pending 单两次主动查单之间的最小间隔。
+//
+// 5 分钟的依据：30 分钟没回调就关单（schedule 的 pendingOrderTTL），窗口内至少还能
+// 查 6 次，足以兜住"回调晚到"；再密就是纯浪费——易支付按 IP/商户限频，把配额烧在
+// 还开着收银台的正常订单上，真正的丢失单反而排到后面查不到。
+// 也不能更疏：间隔接近关单窗口就只剩一两次机会，撞上平台侧抖动就再也没有确认的机会
+// （关单后 settleSkip 按终态拒绝，补不回来）。
+const reconcileThrottle = 5 * time.Minute
 
 // PendingOrdersForReconcile 取出需要主动查单的待支付订单（回调丢失兜底）。
 //
 // 参数是时间窗的两端，都是"创建时间"：newerThan 是下界（比它更早的单不要），
 // olderThan 是上界（比它更新的单不要）。调用方传 newerThan=now-7d、olderThan=now-2min。
+//
+// 节流的基准时间与 last_checked_at 的回写都由 repo 自己算，签名保持不变：
+// 再加一个 now 参数会顺着 PaymentRepo 接口牵连 service 与所有 fake。
+// 回写放在"选中这一批"时而不是"查完之后"——查单循环在 service 里（本次不改），
+// 而"被选中"本身等价于"本轮要查它"；代价是查询失败的单也要等满 5 分钟，
+// 这类失败会如实落在 payment_log 的 reconcile:query-failed 审计里，可查可追。
 func (r *AccountRepo) PendingOrdersForReconcile(
 	ctx context.Context, newerThan, olderThan time.Time, limit int,
 ) ([]PayOrder, error) {
+	now := time.Now()
 	rows, err := r.db.db.QueryContext(ctx, pendingReconcileSQL, newerThan, olderThan,
-		clampReconcileLimit(limit))
+		now.Add(-reconcileThrottle), clampReconcileLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询待核对订单失败: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	out := make([]PayOrder, 0, limit)
-	for rows.Next() {
+	out, err := scanRows(rows, func(rows *sql.Rows) (PayOrder, error) {
 		var o PayOrder
 		if err := rows.Scan(&o.ID, &o.OrderNo, &o.AccountID, &o.AmountCents, &o.Payment,
 			&o.Status, &o.Plan, &o.Days, &o.GroupID, &o.CreatedAt); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描待核对订单失败: %w", err)
+			return o, fmt.Errorf("mysql: 扫描待核对订单失败: %w", err)
 		}
-		out = append(out, o)
+		return o, nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	ids := make([]int64, 0, len(out))
+	for _, o := range out {
+		ids = append(ids, o.ID)
+	}
+	if err := r.MarkOrdersChecked(ctx, ids, now); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // clampReconcileLimit 限制单批查单数量：查单是串行 HTTP，批量越大越容易拖过 tick 间隔。

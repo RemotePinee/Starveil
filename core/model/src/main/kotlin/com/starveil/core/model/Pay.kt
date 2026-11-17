@@ -29,6 +29,7 @@ enum class PayPeriod(val code: String, val title: String, val days: Int) {
  *               老后端没有 `plans` 时退回本地顺序号（1..4），此时仅用于选中态。
  *   - [priceYuan] 元。新口径 = `price_cents / 100` 四舍五入；旧口径 = `group_points_* / 10`。
  *   - [points]  旧口径的原始积分值，新口径为 0，只用于「需 X 积分」这类文案。
+ *   - [pointsPrice] 积分价，0 表示该套餐不支持积分兑换（见 [redeemable]）。
  */
 data class PayPlan(
     val id: Int,
@@ -38,7 +39,15 @@ data class PayPlan(
     val priceYuan: Double,
     /** 后端原始积分值（旧口径），新口径为 0。 */
     val points: Int = 0,
+    /**
+     * 积分价（`points_price`）。0 = 不支持积分兑换——这是服务端的显式约定，
+     * 不是「0 积分即可换」，所以判定只能写 `> 0`。
+     */
+    val pointsPrice: Int = 0,
 ) {
+    /** 能否用积分兑换。老后端 / 未配积分价的套餐一律 false，UI 整块不出入口。 */
+    val redeemable: Boolean get() = pointsPrice > 0
+
     /** 低至 x 元/天，两位小数；用 DecimalFormat("0.00")。 */
     val dailyPrice: String get() = "低至 %.2f 元/天".format(priceYuan / period.days)
 

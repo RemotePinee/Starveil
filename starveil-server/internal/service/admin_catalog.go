@@ -200,6 +200,12 @@ func (s *AdminCatalogService) SavePlan(ctx context.Context, p mysql.PlanAdminRow
 		// 0 在客户端意味着「不展示这一档」，让它建不出来比建出来不显示更清楚
 		return 0, fmt.Errorf("售价必须大于 0（单位是元，支持两位小数）")
 	}
+	if p.PointsPrice < 0 {
+		// 积分价是整数（JSON 解到 int，小数在解码阶段就已被拒）：
+		// 0 的语义是「这一档只卖现金」，负数没有业务含义，
+		// 落库只会让兑换接口当脏数据拒绝，或者更糟——倒贴积分。
+		return 0, fmt.Errorf("积分价不能为负数（0 = 不开放积分兑换）")
+	}
 	if err := validatePlanPeriod(p.Period); err != nil {
 		return 0, err
 	}

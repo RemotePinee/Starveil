@@ -68,6 +68,14 @@ data class PayUiState(
     val isCheckingOrder: Boolean = false,
     /** 会员是否已兑换成功。 */
     val membershipActivated: Boolean = false,
+    /**
+     * 单集买断成功的一次性信号（"本集已解锁"）。
+     *
+     * 只在 [PayMode.EPISODE] 成功那一帧置 true，被导航层消费后由
+     * `PayViewModel.consumeEpisodeUnlocked()` 置回 false。会员购买永远是 false：
+     * 会员买完要留在本页看订单结果，不能跟着自动返回。
+     */
+    val episodeUnlocked: Boolean = false,
     /** 回跳后的结果文案（未支付 / 支付成功 / 兑换失败），常驻状态而不是一次性事件。 */
     val lastOrderMessage: String? = null,
     /** 用户资料；进页时读一次、卡密兑换后再读一次，Hero 的会员状态靠它。null 表示未登录或读取失败。 */

@@ -29,6 +29,10 @@ var (
 	ErrPriceChanged = errors.New("service: 套餐价格已变更")
 	// ErrPayChannelInvalid 请求里的支付渠道不存在或未启用。
 	ErrPayChannelInvalid = errors.New("service: 不支持的支付渠道")
+	// ErrEpisodeSaleOff 单集购买没开价：付费墙开着但后台没配 `episode_points`。
+	// 不能复用 ErrWeakInput——那会让用户看到"参数错误"，以为是自己点错了，
+	// 而实际是运营侧少配了一个开关，用户怎么重试都不会好。
+	ErrEpisodeSaleOff = errors.New("service: 单集购买未开放")
 )
 
 // maxOrderCents 是单笔订单金额上限（10 万元，单位分）。
@@ -60,6 +64,11 @@ func NewOrderNo(now time.Time) string {
 func (s *AccountService) CreateOrder(
 	ctx context.Context, accountID int64, planID int, payment, priceHint string,
 ) (mysql.OrderRow, error) {
+	// 支付没配好时直接拒：不建单就不会留下"用户付不了、半小时后被关单"的废数据。
+	// payReady 为 nil 表示调用方不做这项检查（单测、或只跑非交易功能的装配）。
+	if s.payReady != nil && !s.payReady() {
+		return mysql.OrderRow{}, ErrPayNotConfigured
+	}
 	if accountID <= 0 || planID <= 0 {
 		return mysql.OrderRow{}, ErrWeakInput
 	}

@@ -2,9 +2,7 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
@@ -246,32 +244,6 @@ func (s *AccountService) Totals(ctx context.Context, id int64) (mysql.AccountTot
 		return mysql.AccountTotals{}, fmt.Errorf("service: 读取账号聚合失败: %w", err)
 	}
 	return t, nil
-}
-
-// UpgradeGroup 用积分升级会员组。
-func (s *AccountService) UpgradeGroup(ctx context.Context, id int64, groupID int) (float64, time.Time, error) {
-	list, err := s.Groups(ctx)
-	if err != nil {
-		return 0, time.Time{}, err
-	}
-	var target mysql.GroupRow
-	for _, g := range list {
-		if g.ID == groupID {
-			target = g
-			break
-		}
-	}
-	if target.ID == 0 {
-		return 0, time.Time{}, ErrWeakInput
-	}
-	now := s.now()
-	if err := s.repo.UpgradeGroup(ctx, id, groupID, target.Months, target.Price, now); err != nil {
-		if errors.Is(err, mysql.ErrInsufficientPoints) {
-			return 0, time.Time{}, ErrInsufficientPoints
-		}
-		return 0, time.Time{}, fmt.Errorf("service: 升级会员失败: %w", err)
-	}
-	return target.Price, now.AddDate(0, target.Months, 0), nil
 }
 
 // SetAvatar 更新头像地址。

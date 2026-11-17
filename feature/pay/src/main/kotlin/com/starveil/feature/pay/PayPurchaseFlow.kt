@@ -14,7 +14,14 @@ import com.starveil.core.model.CardType
  * ：单集 ，卡密 。
  */
 internal class PayPurchaseFlow(private val payRepository: PayRepository) {
-
+    /**
+     * 单集购买。
+     *
+     * `sourceIndex` / `sid` 服务端已经不收了（接口只认 `vod_id` + 集号，判定见
+     * `PayRepository.buyEpisode` 的注释）。保留在这里只是"不动上层调用点"：
+     * 要清就得一路改 `PayArgs` / `PayNavigation` / 播放页的购买回调，
+     * 收益只是少两个参数，不值得跨模块翻一遍。
+     */
     suspend fun buyEpisode(args: PayArgs): AppResult<Unit> =
         payRepository.buyEpisode(
             vodId = args.vodId,

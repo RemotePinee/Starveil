@@ -59,6 +59,9 @@ class PayContractTest {
         // 老口径（只有 points 字段）回退出来的 id 一律 0：它不是 member_plan.id，
         // 拿来下单会买到别的档，仓库层会直接拒（见 PayMapper.toPlans）
         assertEquals(listOf(0, 0, 0, 0), plans.map { it.id })
+        // 老口径不下载 points_price：没有套餐行就没有积分价，一律 0（不支持兑换）
+        assertEquals(listOf(0, 0, 0, 0), plans.map { it.pointsPrice })
+        assertTrue(plans.none { it.redeemable })
         assertEquals(PayPeriod.MONTH, plans[2].period)
         assertEquals(3, plans[2].groupId)
     }
@@ -159,30 +162,23 @@ class PayContractTest {
     }
 
     @Test
-    fun `buy episode posts the six legacy form fields`() = runTest {
-        server.enqueue(jsonResponse(fixture("v1_user_buypopedom.json")))
-
-        api.buyEpisode(
-            mapOf(
-                "type" to "4",
-                "id" to "101",
-                "sid" to "2",
-                "nid" to "3",
-                "mid" to "1",
-                "pay_type" to "1",
-            ),
+    fun `unlock episode posts vod id and a one-based episode index`() = runTest {
+        // 单集解锁的唯一入口是 v1.shortPlay/unlock：旧的 v1.user/buypopedom 已下线，
+        // 那个 handler 只读 group_id，客户端传的 vod_id / 集号全被丢掉，一直是 400。
+        server.enqueue(
+            jsonResponse("""{"code":200,"msg":"ok","data":{"unlocked":true,"episode_index":3}}"""),
         )
+
+        val unlocked = api.unlockEpisode(vodId = 101, episodeIndex = 3).data
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.user/buypopedom", pathOf(request))
+        assertEquals("/icciu_api.php/v1.shortPlay/unlock", pathOf(request))
         val body = request.body.readUtf8()
-        assertTrue(body.contains("type=4"))
-        assertTrue(body.contains("id=101"))
-        assertTrue(body.contains("sid=2"))
-        assertTrue(body.contains("nid=3"))
-        assertTrue(body.contains("mid=1"))
-        assertTrue(body.contains("pay_type=1"))
+        assertTrue(body.contains("vod_id=101"))
+        assertTrue(body.contains("episode_index=3"))
+        // 集号 1 起：0 会被服务端当参数错误拒掉，客户端也不能自己补位
+        assertTrue(requireNotNull(unlocked).unlocked)
     }
 
     @Test
@@ -225,20 +221,16 @@ class PayContractTest {
     }
 
     @Test
-    fun `upgrade group posts duration tier group id and order code`() = runTest {
+    fun `redeem plan posts plan id`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_user_group.json")))
 
-        val envelope = api.upgradeGroup("month", "3", "PAY202610251230001234")
+        val envelope = api.redeemPlan(3)
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/icciu_api.php/v1.user/group", pathOf(request))
-        // 三个表单字段：long 是时长档位串(Kotlin 关键字冲突所以叫 period)，
-        // order_code 让服务端校验「已支付 + 未开通过」并写幂等标记
-        assertEquals(
-            "long=month&group_id=3&order_code=PAY202610251230001234",
-            request.body.readUtf8(),
-        )
+        // 只有一个表单字段：plan_id 是 member_plan 主键，天数与积分价由服务端按套餐查
+        assertEquals("plan_id=3", request.body.readUtf8())
         assertEquals("会员开通成功", envelope.data?.msg)
     }
 

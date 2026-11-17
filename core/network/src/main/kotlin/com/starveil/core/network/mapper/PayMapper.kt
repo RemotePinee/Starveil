@@ -38,7 +38,13 @@ fun MemberGroupDto.toPlans(): List<PayPlan> {
             val yuan = plan.priceYuan
             if (yuan <= 0.0) return@mapNotNull null
             // 真实 plan_id：下架一档不会让其它档位的 id 前移
-            PayPlan(id = plan.planId, groupId = groupId, period = period, priceYuan = yuan)
+            PayPlan(
+                id = plan.planId,
+                groupId = groupId,
+                period = period,
+                priceYuan = yuan,
+                pointsPrice = plan.pointsPrice,
+            )
         }
     }
 
@@ -58,7 +64,15 @@ fun MemberGroupDto.toPlans(): List<PayPlan> {
     return tiers.mapNotNull { (period, points) ->
         val yuan = points / POINTS_PER_YUAN
         if (yuan <= 0) null
-        else PayPlan(id = 0, groupId = groupId, period = period, priceYuan = yuan.toDouble(), points = points)
+        else PayPlan(
+            id = 0,
+            groupId = groupId,
+            period = period,
+            priceYuan = yuan.toDouble(),
+            points = points,
+            // 老口径只有现金价：没有 member_plan 行就没有积分价，显式给 0 表示"不支持兑换"
+            pointsPrice = 0,
+        )
     }
 }
 

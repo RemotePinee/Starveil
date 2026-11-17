@@ -75,11 +75,10 @@ func toTaskDTOs(rows []service.TaskItem) []dto.PointsTaskResp {
 
 // toMemberGroupCatalog 转会员价目表。
 //
-// `list` 是对象不是数组，键是组 id 的字符串——客户端按 `list["3"]` 取 VIP 组，
-// 四个时长档的价格都来自 account_group：日价 points_daily，周/月/年价
-// points_week|month|year（0011_schema_parity 已建，后台一直在写）。
-// 某档为 0 表示没配价：客户端不足 10 分自动不画该档位，比编一个价格安全。
-// 周/月/年价 price_week|month|year，见迁移 0030）。
+// `list` 是对象不是数组，键是组 id 的字符串——客户端按 `list["3"]` 取 VIP 组。
+//
+// 组上的四个 points_* 是旧模型的价格，只为老客户端保留：新客户端读 plans，
+// 每档套餐带 price_yuan（现金）与 points_price（积分，0 = 不开放积分兑换）。
 // 某档为 0 表示没配价：客户端不足 10 分自动不画该档位，比编一个价格安全。
 func toMemberGroupCatalog(rows []mysql.GroupRow) dto.MemberGroupCatalogResp {
 	list := make(map[string]dto.MemberGroupResp, len(rows))
@@ -87,11 +86,12 @@ func toMemberGroupCatalog(rows []mysql.GroupRow) dto.MemberGroupCatalogResp {
 		plans := make([]dto.MemberPlanResp, 0, len(g.Plans))
 		for _, p := range g.Plans {
 			plans = append(plans, dto.MemberPlanResp{
-				PlanID:    p.ID,
-				Title:     p.Title,
-				Period:    p.Period,
-				Days:      p.Days,
-				PriceYuan: p.PriceYuan,
+				PlanID:      p.ID,
+				Title:       p.Title,
+				Period:      p.Period,
+				Days:        p.Days,
+				PriceYuan:   p.PriceYuan,
+				PointsPrice: p.PointsPrice,
 			})
 		}
 		list[strconv.Itoa(g.ID)] = dto.MemberGroupResp{

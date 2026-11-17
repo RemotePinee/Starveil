@@ -35,7 +35,7 @@ class FakePayRepository(
         PayTips(payHint = "充值后自动到账", payUrl = "", goldHint = "", goldInfo = ""),
     ),
     var orderStatusResult: AppResult<PayOrderStatus> = AppResult.Success(paidOrderStatus()),
-    var upgradeResult: AppResult<Unit> = AppResult.Success(Unit),
+    var redeemPlanResult: AppResult<Unit> = AppResult.Success(Unit),
 ) : PayRepository {
 
     var lastPlanId: Int? = null
@@ -44,7 +44,7 @@ class FakePayRepository(
     /** 最近一次单集购买：vodId / episodeNumber / sourceIndex / sid。 */
     var lastEpisode: List<Int>? = null
     var lastOrderCode: String? = null
-    var lastUpgrade: Pair<Int, PayPeriod>? = null
+    var lastRedeemPlanId: Int? = null
     var orderStatusCalls: Int = 0
 
     override suspend fun plans(): AppResult<List<PayPlan>> = plansResult
@@ -84,9 +84,9 @@ class FakePayRepository(
         return orderStatusResult
     }
 
-    override suspend fun upgradeMembership(groupId: Int, period: PayPeriod): AppResult<Unit> {
-        lastUpgrade = groupId to period
-        return upgradeResult
+    override suspend fun redeemPlan(planId: Int): AppResult<Unit> {
+        lastRedeemPlanId = planId
+        return redeemPlanResult
     }
 }
 

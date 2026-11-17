@@ -269,6 +269,9 @@ private fun NavGraphBuilder.playerDestination(
             vodId = args?.getInt(PLAYER_ARG_VOD_ID) ?: 0,
             sourceIndex = args?.getInt(ARG_SOURCE_INDEX) ?: 0,
             episodeIndex = args?.getInt(ARG_EPISODE_INDEX) ?: 0,
+            // 支付页单集买断成功会写回本页的 savedStateHandle（见 EpisodeUnlockSignal.kt），
+            // 播放页收到后重查一次闸门、换新地址起播
+            unlockSignal = rememberEpisodeUnlockSignal(entry.savedStateHandle),
             onEvent = { event -> nav.handlePlayerEvent(event, memberEnabled, context, loginPrompt) },
             onPurchase = { vodId, episodeNumber, sourceIndex, sid ->
                 nav.navigate(
@@ -311,6 +314,8 @@ private fun NavGraphBuilder.payDestination(
         val guestAllowed = args?.getString(PAY_ARG_MODE) == PAY_MODE_EPISODE
         if (!payLoginAllowed(nav, container, guestAllowed)) return@composable
         val payViewModel: PayViewModel = rememberPayViewModel(nav, container, args)
+        // 单集买断成功：写结果给上一页并自动退回播放页（会员买完留在本页看订单结果）
+        PayEpisodeExit(nav = nav, viewModel = payViewModel)
         // 从浏览器回跳时页面不会重建，靠 ON_RESUME 触发一次订单状态查询；
         // 页面常驻，顺带同步一次登录态，退出登录后 Hero 不会挂在旧账号上
         androidx.lifecycle.compose.LifecycleEventEffect(

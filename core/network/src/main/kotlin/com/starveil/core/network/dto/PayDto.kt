@@ -58,6 +58,11 @@ data class MemberPlanDto(
     @SerialName("period") val period: String = "",
     @SerialName("days") val days: Int = 0,
     @SerialName("price_yuan") val priceYuan: Double = 0.0,
+    /**
+     * 积分价。0 是服务端的显式约定「该套餐不支持积分兑换」，不是「免费」；
+     * 老后端不下载这个字段时同样落到 0，页面据此整块不出兑换入口。
+     */
+    @SerialName("points_price") val pointsPrice: Int = 0,
 )
 
 /**
@@ -127,7 +132,10 @@ data class BuyCardResultDto(
 )
 
 /**
- * `v1.user/group`（会员兑换/升级，旧 `upgradeGroup`）。
+ * `v1.user/group`（积分兑换会员，旧 `upgradeGroup`）。
+ *
+ * 请求从「时长档位 + 组 id + 订单号」收成了单个 `plan_id`：扣积分与加会员是同一个动作，
+ * 响应体没变，所以 DTO 不用改，只把语义从"升级"改成"兑换"。
  *
  * 后端复用了卡密的 `CardBuyBean`：`data` 里只有 `msg`（"开通成功"之类）。
  * 单独建一个 DTO 而不是复用 [BuyCardResultDto]，避免后人以为两个接口
@@ -136,4 +144,22 @@ data class BuyCardResultDto(
 @Serializable
 data class GroupUpgradeDto(
     @SerialName("msg") val msg: String = "",
+)
+
+/**
+ * 单集解锁结果（`v1.shortPlay/unlock` 的 `data`）。
+ *
+ * 只关心"能不能解锁"，其余字段给默认值：解码少一个字段就整包失败，会让一次
+ * 成功的解锁在界面上变成"失败"，用户再点一次就重复扣积分（服务端靠唯一键兜住，
+ * 但体验上不该走到那儿）。
+ *
+ * 服务端字段名沿用 `PlayInfo` 的 json tag：`unlocked` 是"已解锁/本次解锁成功"，
+ * `locked` 是"付费墙下仍锁着"。
+ */
+@Serializable
+data class UnlockEpisodeDto(
+    @SerialName("unlocked") val unlocked: Boolean = false,
+    @SerialName("episode_index") val episodeIndex: Int = 0,
+    @SerialName("locked") val locked: Boolean = false,
+    @SerialName("unlock_points") val unlockPoints: Int = 0,
 )

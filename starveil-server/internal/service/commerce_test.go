@@ -254,3 +254,22 @@ func TestCreateOrderThrottled(t *testing.T) {
 func oneChannel() []map[string]string {
 	return []map[string]string{{"code": "wxpay", "name": "微信支付"}}
 }
+
+// TestCreateOrderRejectsWhenPaymentNotConfigured 覆盖"支付通道没配好"。
+//
+// 不拦的话会先建出一张 pending 单：用户点进收银台只看到「支付通道未配置」，
+// 半小时后又被关单任务收走——纯废数据，后台订单列表里全是这种单。
+// 判断只在装配时注入（payReady），单测不注入等于不检查，所以这条用例自己显式打开。
+func TestCreateOrderRejectsWhenPaymentNotConfigured(t *testing.T) {
+	repo := &fakeOrderRepo{plan: paidPlan(), channels: oneChannel()}
+	svc := newCommerceSvc(repo)
+	svc.SetPayReady(func() bool { return false })
+
+	_, err := svc.CreateOrder(context.Background(), 10086, 7, "", "")
+	if !errors.Is(err, ErrPayNotConfigured) {
+		t.Fatalf("期望 ErrPayNotConfigured，实际 %v", err)
+	}
+	if len(repo.created) != 0 {
+		t.Fatal("支付未配置时不能落单")
+	}
+}

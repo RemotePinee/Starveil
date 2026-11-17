@@ -158,22 +158,41 @@ func (h *Account) groups(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, toMemberGroupCatalog(list))
 }
 
+// upgradeGroup 是 v1.user/group：用积分兑换会员套餐（POST，参数 plan_id）。
+//
+// 参数从旧模型的 group_id 换成 plan_id：积分价挂在 member_plan 上（迁移 0053），
+// 同一个会员组可以有好几档套餐，只传组 id 无从知道用户换的是哪一档、多少天、
+// 该扣多少积分。响应仍是 GroupUpgradeDto（只有 msg），客户端结构不用改。
 func (h *Account) upgradeGroup(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.currentAccount(w, r)
 	if !ok {
 		return
 	}
 	_ = r.ParseForm()
-	if _, _, err := h.svc.UpgradeGroup(r.Context(), id, atoi(r.PostFormValue("group_id"))); err != nil {
-		code := accountErrCode(err)
-		if errors.Is(err, service.ErrInsufficientPoints) {
-			code = apierr.ParamInvalid
-		}
-		transport.Fail(w, code)
+	if _, err := h.svc.RedeemPlan(r.Context(), id, atoi(r.PostFormValue("plan_id"))); err != nil {
+		redeemErrOrFail(w, r, err)
 		return
 	}
-	// 客户端 GroupUpgradeDto 只读 msg；花了多少积分 / 到期时间由 v1.user/detail 反映
-	transport.OK(w, dto.GroupUpgradeResp{Msg: "开通成功"})
+	// 花了多少积分 / 到期时间由 v1.user/detail 反映，GroupUpgradeDto 只有 msg
+	transport.OK(w, dto.GroupUpgradeResp{Msg: "兑换成功"})
+}
+
+// redeemErrOrFail 给兑换的三类失败分配状态码：429 冷却、400 业务错误、9500 其余。
+//
+// 频控必须先判：accountErrCode 不认识 ContentThrottleError，会把它落到 9500
+// 「服务异常」。用户连点两下看到"服务异常"，会当成兑换坏了反复重试。
+func redeemErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
+	var te *service.ContentThrottleError
+	if errors.As(err, &te) {
+		transport.FailMsg(w, apierr.TooManyRequests, te.UserMessage())
+		return
+	}
+	code := accountErrCode(err)
+	if code == apierr.Internal {
+		failInternal(w, r, "积分兑换失败", err)
+		return
+	}
+	transport.Fail(w, code)
 }
 
 // uploadAvatar 接收头像文件并落盘。

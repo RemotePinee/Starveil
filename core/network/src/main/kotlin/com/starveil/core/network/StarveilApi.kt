@@ -16,6 +16,7 @@ import com.starveil.core.network.dto.LivePageDto
 import com.starveil.core.network.dto.MemberGroupCatalogDto
 import com.starveil.core.network.dto.OrderDto
 import com.starveil.core.network.dto.OrderStatusDto
+import com.starveil.core.network.dto.UnlockEpisodeDto
 import com.starveil.core.network.dto.PageDto
 import com.starveil.core.network.dto.PayTipDto
 import com.starveil.core.network.dto.RankBoardDto
@@ -297,20 +298,18 @@ interface StarveilApi : DeviceAuthApi {
     suspend fun orderStatus(@Query("order_code") orderCode: String): ApiEnvelopeDto<OrderStatusDto>
 
     /**
-     * 会员兑换/升级（`v1.user/group`，常量 `UPGRADE_GROUP`）。两个表单字段保持后端原样：
-     * `long` 是**时长档位串**（`day`/`week`/`month`/`year`；旧页把变量叫 `price`，实际传 `packaged`）、
-     * `group_id` 是会员组 id（新版传价目表里被购买的那个组）。
-     * 语义是"用刚充的积分把会员时长延长一档"，必须在订单已支付之后再调。
+     * 积分兑换会员（`v1.user/group`，常量 `UPGRADE_GROUP`）。
+     *
+     * 表单只有 `plan_id`（`member_plan.id`）：时长、天数、积分价全部由服务端按套餐定，
+     * 客户端不再传 `long`/`group_id`/`order_code`——旧接口那套是"买完现金再用积分延长"，
+     * 现在扣积分与加会员是同一个动作，先确认订单已支付的步骤也就不存在了。
+     *
+     * 业务失败一律是 400，`msg` 是给用户看的那句话（积分不足 / 套餐已下架 / 不支持兑换），
+     * 仓库层原样透出，不要在这里改写文案。
      */
     @FormUrlEncoded
     @POST(ApiPaths.UPGRADE_GROUP)
-    suspend fun upgradeGroup(
-        @Field("long") period: String,
-        @Field("group_id") groupId: String,
-        // 服务端以订单为准开通：按 order_code 校验已支付并写幂等标记。
-        // 空串是兼容路径，服务端只会取该用户 5 分钟内已支付且未开通过的订单。
-        @Field("order_code") orderCode: String,
-    ): ApiEnvelopeDto<GroupUpgradeDto>
+    suspend fun redeemPlan(@Field("plan_id") planId: Int): ApiEnvelopeDto<GroupUpgradeDto>
 
     /**
      * 在线充值提示（路径 `v1.user/payTip`）。
@@ -364,14 +363,16 @@ interface StarveilApi : DeviceAuthApi {
     suspend fun buyCard(@Field("card_pwd") cardPwd: String): ApiEnvelopeDto<BuyCardResultDto>
 
     /**
-     * 单集购买（`v1.user/buypopedom`，常量 `BUY_VIDEO`）。六个表单字段：`type` 恒 `"4"`、
-     * `id` 影片 id、`sid` 播放源 id、`nid` 单集 nid、`mid` 恒 `"1"`（与试看接口一致）、`pay_type` 恒 `"1"`。
-     * 用 [FieldMap] 而不是六个 `@Field`：detekt 参数上限 5（AGENTS.md 第 2 节），
-     * 字段名逐个写在 `DefaultPayRepository` 的表单构造里，契约测试逐个断言。
+     * 单集解锁（`v1.shortPlay/unlock`）：表单 `vod_id` + `episode_index`（1 起）。
+     * 付费墙开关、是否已解锁、会员直通、扣积分四步都在服务端判定，
+     * 失败时回明确的业务错误（积分不足 / 影片不存在），客户端不用自己判断。
      */
     @FormUrlEncoded
-    @POST(ApiPaths.BUY_POPEDOM)
-    suspend fun buyEpisode(@FieldMap fields: Map<String, String>): ApiEnvelopeDto<String>
+    @POST(ApiPaths.UNLOCK_EPISODE)
+    suspend fun unlockEpisode(
+        @Field("vod_id") vodId: Int,
+        @Field("episode_index") episodeIndex: Int,
+    ): ApiEnvelopeDto<UnlockEpisodeDto>
 
     /**
      * 直投激励视频：领观看会话。表单 `vod_id` / `episode_number`，回 `{token, seconds, video_url}`。

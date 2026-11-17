@@ -221,10 +221,13 @@ func (s *AccountService) unlockAsVIP(ctx context.Context, accountID int64, vodID
 }
 
 // unlockByPoints 积分解锁：余额不足返回 ErrInsufficientPoints。
+//
+// 没配 `episode_points`（付费墙开着、单价却是 0）时返回 ErrEpisodeSaleOff 而不是参数错误：
+// 这是运营侧的配置缺口，用户重试多少次都不会好，文案要能说清"暂未开放"。
 func (s *AccountService) unlockByPoints(ctx context.Context, accountID int64, vodID, nid int) (PlayInfo, error) {
 	cost := settingOr(ctx, s, "episode_points")
 	if cost <= 0 {
-		return PlayInfo{}, ErrWeakInput
+		return PlayInfo{}, ErrEpisodeSaleOff
 	}
 	ok, balance, err := s.repo.UnlockWithPoints(ctx, accountID, vodID, nid, cost)
 	if err != nil {

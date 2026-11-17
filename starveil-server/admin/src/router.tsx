@@ -10,6 +10,8 @@ import { PushPage } from '@/features/push/PushPage';
 import { ReleasePage } from '@/features/release/ReleasePage';
 import { PayPage } from '@/features/pay/PayPage';
 import { WithdrawPage } from '@/features/withdraw/WithdrawPage';
+import { RefundPage } from '@/features/refunds/RefundPage';
+import { ReconcilePage } from '@/features/reconcile/ReconcilePage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { ResourcePage } from '@/features/resources/ResourcePage';
 import { CollectPage } from '@/features/collect/CollectPage';
@@ -59,6 +61,9 @@ const pushRoute = createRoute({ getParentRoute: () => rootRoute, path: '/push', 
 const releaseRoute = createRoute({ getParentRoute: () => rootRoute, path: '/release', component: ReleasePage });
 const payRoute = createRoute({ getParentRoute: () => rootRoute, path: '/pay', component: PayPage });
 const withdrawRoute = createRoute({ getParentRoute: () => rootRoute, path: '/withdraw', component: WithdrawPage });
+// 交易闭环的两端：退款要人工确认，对账只摆差异（处置另有入口）
+const refundsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/refunds', component: RefundPage });
+const reconcileRoute = createRoute({ getParentRoute: () => rootRoute, path: '/reconcile', component: ReconcilePage });
 const collectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/collect', component: CollectPage });
 const collectLogRoute = createRoute({ getParentRoute: () => rootRoute, path: '/collect/logs', component: CollectLogPage });
 const cardsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/cards', component: CardsPage });
@@ -152,6 +157,8 @@ const routeTree = rootRoute.addChildren([
   releaseRoute,
   payRoute,
   withdrawRoute,
+  refundsRoute,
+  reconcileRoute,
   collectRoute,
   collectLogRoute,
   cardsRoute,
