@@ -102,12 +102,9 @@ export function CollectPage() {
   return (
     <>
     <div className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden">
-      {/* 上半：新建采集；下半：分类绑定（对齐苹果 CMS 的 bind.php）。
-          队列明细与采集历史搬到了 /collect/logs，这里只做操作。 */}
-      <div className="workbench with-side min-h-0 flex-1">
-      <SplitHandle target="side" />
+      {/* 单栏：侧栏随日志一起搬走了，再留着 with-side 会撑出一个空的副栏 */}
 
-      <section className="pane">
+      <section className="pane shrink-0">
         <div className="pane-head">
           <h3 className="text-sm font-semibold text-fg">新建采集</h3>
           <span className="flex-1" />
@@ -168,8 +165,6 @@ export function CollectPage() {
           </button>
         </div>
       </section>
-      </div>
-
       {/* 上下分隔：拖动调整「分类绑定」的高度，双击恢复默认 */}
       <SplitHandle target="bind" orientation="row" />
       <div
