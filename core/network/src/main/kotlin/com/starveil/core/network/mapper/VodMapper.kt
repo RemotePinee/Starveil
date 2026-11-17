@@ -50,6 +50,7 @@ fun com.starveil.core.network.dto.PlayUrlDto.toDomain(): PlayUrl = PlayUrl(
     episodeNumber = nid,
     title = name,
     url = url,
+    locked = locked,
 )
 
 fun PlayerInfoDto.toDomain(): PlayerInfo = PlayerInfo(

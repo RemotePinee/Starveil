@@ -87,6 +87,8 @@ fun sampleVod(
     directLinkPatterns: List<String> = emptyList(),
     /** 第 1 集的地址。默认是假的资源站 id，直链用例需要传真实后缀。 */
     firstEpisodeUrl: String = "vod-1-1",
+    /** 第 1 集是否被付费墙锁住（服务端把 url 置空时为 true）。 */
+    firstEpisodeLocked: Boolean = false,
 ): Vod = Vod(
     id = 7,
     name = "示例影片",
@@ -101,7 +103,7 @@ fun sampleVod(
             index = 0,
             name = "高清",
             episodes = listOf(
-                PlayUrl(episodeNumber = 1, title = "第 1 集", url = firstEpisodeUrl),
+                PlayUrl(episodeNumber = 1, title = "第 1 集", url = firstEpisodeUrl, locked = firstEpisodeLocked),
                 PlayUrl(episodeNumber = 2, title = "第 2 集", url = "vod-1-2"),
             ),
             playerInfo = PlayerInfo(

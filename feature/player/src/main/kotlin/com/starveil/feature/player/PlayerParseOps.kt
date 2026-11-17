@@ -5,6 +5,7 @@ import com.starveil.core.model.PlaybackMachine
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.PlayStream
 import com.starveil.core.model.Vod
+import com.starveil.core.model.TrySeeAccess
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -82,7 +83,21 @@ internal fun PlayerViewModel.settleParse() {
  */
 internal fun PlayerViewModel.blockOnPaywall(): Boolean {
     val session = readSession()
-    val next = PlaybackMachine.blockBeforePlay(session, trySeeAccess, trySeeSeconds)
+    /*
+     * 两道闸门，来源不同、都要看：
+     *
+     *  1. trySeeAccess 来自 `v1.vod/trySee`（按账号算：会员/已购/试看剩余）；
+     *  2. 这一集的 locked 来自详情接口（按内容算：服务端付费墙把 url 置空了）。
+     *
+     * 只信第 1 条不够：那个接口失败、未登录、或后端付费墙刚打开而客户端拿的是旧详情时，
+     * access 可能回 FREE，而 url 已经是空串——空地址进引擎只会报"解析失败"，
+     * 把付费墙说成了故障。所以 locked 且无地址时按"需要购买"兜底拦下。
+     */
+    val lockedOut = episodeOf(vod, session)?.let { it.locked && it.url.isBlank() } == true
+    val access = if (lockedOut && trySeeAccess == TrySeeAccess.FREE) TrySeeAccess.NEED_PAY else trySeeAccess
+    // 兜底分支按"没有试看"算：lockedOut 说明服务端连试看地址都没给
+    val window = if (lockedOut) 0 else trySeeSeconds
+    val next = PlaybackMachine.blockBeforePlay(session, access, window)
     // 按"这次是否真拦下"判定，不看 phase：解锁后用旧详情重来时 phase 还停在上一轮的
     // Blocked，看 phase 会误报已拦下，start() 直接返回，解锁后的重试永远起不来
     if (next === session) return false

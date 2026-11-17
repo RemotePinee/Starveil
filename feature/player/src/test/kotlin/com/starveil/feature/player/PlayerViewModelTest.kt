@@ -222,6 +222,7 @@ class PlayerViewModelTest {
         // 恢复播放请在真机上用「试看卡住 → 积分兑换」验证，这里不写会骗人的断言。
     }
 
+
     @Test
     fun `unlock reloads detail once and plays the fresh address`() = runTest {
         // 付费墙打开时后端把 urls[].url 全置空：解锁后必须先重取详情再重试，
@@ -276,7 +277,7 @@ class PlayerViewModelTest {
 }
 
 /** 用 TestScope 当作注入作用域，虚拟时间可控（PlayerDeps.scope）。 */
-private fun TestScope.playerViewModel(
+internal fun TestScope.playerViewModel(
     probe: LineProbe,
     sink: ProgressSink = RecordingProgressSink(),
     clock: PlayerClock = FakeClock(),
@@ -284,9 +285,15 @@ private fun TestScope.playerViewModel(
     trySeeSeconds: Int = 0,
     directLinkPatterns: List<String> = emptyList(),
     firstEpisodeUrl: String = "vod-1-1",
+    /** 第 1 集是否被付费墙锁住（配合空 url 测兜底分支）。 */
+    firstEpisodeLocked: Boolean = false,
     detailLoader: VodDetailLoader? = null,
 ): PlayerViewModel = PlayerViewModel(
-    vod = sampleVod(directLinkPatterns = directLinkPatterns, firstEpisodeUrl = firstEpisodeUrl),
+    vod = sampleVod(
+        directLinkPatterns = directLinkPatterns,
+        firstEpisodeUrl = firstEpisodeUrl,
+        firstEpisodeLocked = firstEpisodeLocked,
+    ),
     deps = PlayerDeps(
         probe = probe,
         progressSink = sink,

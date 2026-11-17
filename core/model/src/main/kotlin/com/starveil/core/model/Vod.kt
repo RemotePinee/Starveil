@@ -77,9 +77,14 @@ data class PlaySource(
 /**
  * 单集。episodeNumber 对应后端 nid（1 起），接口调用需要它；
  * 而数组下标才是 urlIndex（0 起）。两者不可混用。
+ *
+ * [locked] 是服务端付费墙的结论：为 true 且 [url] 为空表示这一集要买/开会员才能看。
+ * 它与 `v1.vod/trySee` 的判定是两套来源（一个看内容、一个看账号），播放前两者都要看。
  */
 data class PlayUrl(
     val episodeNumber: Int,
     val title: String,
     val url: String,
+    /** 付费墙锁着的集：有试看窗口时 [url] 有值但仍为 true（只能播前 N 分钟）。 */
+    val locked: Boolean = false,
 )
