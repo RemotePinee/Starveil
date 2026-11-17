@@ -23,6 +23,7 @@ func NewVodRepo(db *DB) *VodRepo { return &VodRepo{db: db} }
 
 // List 返回一页影片与总数。
 func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, error) {
+	f = r.expandFilter(ctx, f)
 	where, args := vodWhere(f)
 
 	total, err := r.count(ctx, where, args)
@@ -225,6 +226,49 @@ func (r *VodRepo) related(ctx context.Context, categoryID, excludeID, limit int)
 	}
 	defer func() { _ = rows.Close() }()
 	return scanItems(rows)
+}
+
+// expandFilter 把分类过滤展开成「自己 + 所有后代」。
+//
+// 分类是树：采集绑到子分类，父分类必须能看到这些片子。
+// 查一次分类表（几十行）换掉逐层递归，比在 SQL 里写闭包查询清楚得多。
+// 查询失败时退回原值——宁可只看到当前分类，也不要整页报错。
+func (r *VodRepo) expandFilter(ctx context.Context, f vod.Filter) vod.Filter {
+	if f.CategoryID <= 0 && len(f.TypeIDs) == 0 {
+		return f
+	}
+	all, err := r.Categories(ctx)
+	if err != nil || len(all) == 0 {
+		return f
+	}
+	// CategoryID 与 TypeIDs 合并成一次 IN，避免两段条件互相削弱
+	ids := make([]int, 0, 8)
+	seen := map[int]bool{}
+	add := func(list []int) {
+		for _, id := range list {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	if f.CategoryID > 0 {
+		if sub := vod.ExpandCategories(all, f.CategoryID); len(sub) > 0 {
+			add(sub)
+		} else {
+			add([]int{f.CategoryID})
+		}
+	}
+	for _, id := range f.TypeIDs {
+		if sub := vod.ExpandCategories(all, id); len(sub) > 0 {
+			add(sub)
+		} else {
+			add([]int{id})
+		}
+	}
+	f.CategoryID = 0
+	f.TypeIDs = ids
+	return f
 }
 
 // vodWhere 把过滤条件翻译成 SQL 片段与参数。

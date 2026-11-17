@@ -64,3 +64,55 @@ func TestOffset(t *testing.T) {
 		t.Fatalf("offset 计算错误: %d", got)
 	}
 }
+
+func TestExpandCategories(t *testing.T) {
+	// 河马(1) ┬ 甜宠(2)
+	//         ├ 都市(3) ┬ 豪门(4)
+	//         └ 逆袭(5)
+	tree := []Category{
+		{ID: 1, ParentID: 0}, {ID: 2, ParentID: 1}, {ID: 3, ParentID: 1},
+		{ID: 4, ParentID: 3}, {ID: 5, ParentID: 1}, {ID: 9, ParentID: 0},
+	}
+
+	t.Run("父分类包含所有后代", func(t *testing.T) {
+		got := ExpandCategories(tree, 1)
+		want := map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true}
+		if len(got) != len(want) {
+			t.Fatalf("got %v, want 5 项", got)
+		}
+		for _, id := range got {
+			if !want[id] {
+				t.Errorf("多出 id %d", id)
+			}
+		}
+	})
+
+	t.Run("孙分类也能顺藤摸到", func(t *testing.T) {
+		got := ExpandCategories(tree, 3)
+		if len(got) != 2 || got[0] != 3 || got[1] != 4 {
+			t.Fatalf("got %v, want [3 4]", got)
+		}
+	})
+
+	t.Run("叶子只有自己", func(t *testing.T) {
+		got := ExpandCategories(tree, 4)
+		if len(got) != 1 || got[0] != 4 {
+			t.Fatalf("got %v, want [4]", got)
+		}
+	})
+
+	t.Run("不存在的 id 返回 nil", func(t *testing.T) {
+		if got := ExpandCategories(tree, 99); got != nil {
+			t.Fatalf("got %v, want nil", got)
+		}
+	})
+
+	t.Run("空树与非正 id", func(t *testing.T) {
+		if got := ExpandCategories(nil, 1); got != nil {
+			t.Errorf("空树 got %v", got)
+		}
+		if got := ExpandCategories(tree, 0); got != nil {
+			t.Errorf("id=0 got %v", got)
+		}
+	})
+}

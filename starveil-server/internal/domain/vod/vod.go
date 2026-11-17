@@ -93,6 +93,43 @@ type Category struct {
 	Sort     int
 }
 
+// ExpandCategories 把一个分类 id 展开成「它自己 + 所有后代」的 id 集合。
+//
+// 分类是树：运营把采集绑定到「河马·甜宠言情」，客户端点父分类「河马」时
+// 必须能看到这些片子。只按 category_id = 父id 精确匹配，父分类永远是空的。
+//
+// 苹果CMS 同样是这个语义（type_id 会带上 type_pid 的子分类）。
+// 返回 nil 表示这个 id 不存在于树里，调用方按原值精确匹配。
+func ExpandCategories(all []Category, rootID int) []int {
+	if rootID <= 0 {
+		return nil
+	}
+	children := make(map[int][]int, len(all))
+	exists := make(map[int]bool, len(all))
+	for _, c := range all {
+		exists[c.ID] = true
+		if c.ParentID > 0 {
+			children[c.ParentID] = append(children[c.ParentID], c.ID)
+		}
+	}
+	if !exists[rootID] {
+		return nil
+	}
+	// 广度优先：分类树只有两三层，不需要递归也不需要防环的复杂度
+	out := []int{rootID}
+	seen := map[int]bool{rootID: true}
+	for i := 0; i < len(out); i++ {
+		for _, child := range children[out[i]] {
+			if seen[child] {
+				continue
+			}
+			seen[child] = true
+			out = append(out, child)
+		}
+	}
+	return out
+}
+
 // Filter 是列表查询条件。
 //
 // 零值即"不限"，但 Page/Limit 会被 Normalized 修正。
