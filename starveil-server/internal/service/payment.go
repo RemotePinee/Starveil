@@ -22,6 +22,27 @@ var (
 	ErrPayNotConfigured = errors.New("service: 支付未配置")
 )
 
+// 主动查单（reconcile）的时间窗与批量。
+const (
+	// reconcileMinAge 是"太新不查"的下限：2 分钟内的单用户还在收银台，
+	// 平台侧必然未支付；2 分钟也覆盖了微信/支付宝异步通知的正常延迟。
+	reconcileMinAge = 2 * time.Minute
+	// reconcileMaxAge 是"太老不查"的上限：7 天前的单平台侧多半已过期或被清理，
+	// 且几乎都是用户没付；继续每分钟查只是消耗平台配额（易支付有频率限制）。
+	reconcileMaxAge = 7 * 24 * time.Hour
+	// reconcileMaxBatch 是单轮上限：查单是串行 HTTP（平台按 IP/商户限频，并发只会
+	// 更快撞限流），20 单 × 6 秒超时已经两分钟，再多就赶不上下一次 tick。
+	reconcileMaxBatch = 20
+)
+
+// clampReconcileBatch 兜住调用方传 0 或超大值。
+func clampReconcileBatch(limit int) int {
+	if limit <= 0 || limit > reconcileMaxBatch {
+		return reconcileMaxBatch
+	}
+	return limit
+}
+
 // PaymentConfig 是易支付商户参数（全部来自环境变量，不落库明文）。
 type PaymentConfig struct {
 	PID       string
@@ -40,8 +61,11 @@ func (c PaymentConfig) Enabled() bool {
 // PaymentRepo 是支付流程需要的仓库能力。
 type PaymentRepo interface {
 	OrderAmount(ctx context.Context, orderNo string) (mysql.PayOrder, error)
+	// PendingOrdersForReconcile 取时间窗内仍待支付的订单（主动查单用）。
+	PendingOrdersForReconcile(ctx context.Context, newerThan, olderThan time.Time, limit int) ([]mysql.PayOrder, error)
 	// SettleOrder 在一个事务里完成「标记已支付 + 发放权益」，返回本次是否发放。
-	SettleOrder(ctx context.Context, orderNo, tradeNo string, months int, now time.Time) (bool, error)
+	// days 是本次该发的会员天数（订单上的套餐快照，老订单由调用方回退推月）。
+	SettleOrder(ctx context.Context, orderNo, tradeNo string, days int, now time.Time) (bool, error)
 	LogCallback(ctx context.Context, orderNo, tradeNo, raw string, verifyOK, queryOK bool, cents int64, result string)
 }
 
@@ -94,7 +118,8 @@ func (s *PaymentService) Notify(ctx context.Context, raw url.Values) error {
 
 	// 标记支付与发放权益必须同一个事务：分开提交时后一步失败就是"钱收了会员没发"，
 	// 而平台重试会落在 duplicate 分支直接回 success，权益永久丢失。
-	applied, err := s.repo.SettleOrder(ctx, p.OutTradeNo, p.TradeNo, monthsOf(order.Plan), s.now())
+	// 天数取订单上的套餐快照，不按当前套餐价重算（改价后历史单的时长不能变）。
+	applied, err := s.repo.SettleOrder(ctx, p.OutTradeNo, p.TradeNo, memberDaysOf(order), s.now())
 	if err != nil {
 		s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "error:settle")
 		return fmt.Errorf("service: 订单结算失败: %w", err)
@@ -106,6 +131,74 @@ func (s *PaymentService) Notify(ctx context.Context, raw url.Values) error {
 	}
 	s.repo.LogCallback(ctx, p.OutTradeNo, p.TradeNo, rawJSON, true, true, cents, "accept")
 	return nil
+}
+
+// ReconcilePending 对一批 pending 订单主动向平台查单；平台已支付的补结算。
+//
+// 这是回调丢失时的唯一兜底：平台重试耗尽、回调被网关拦掉、进程重启错过，
+// 订单都会永远停在 pending，30 分钟后还会被关单；而 SettleUngranted 只捞
+// paid 未发放的单，捞不到它们。主动查单不依赖对方行为，是"钱付了但系统不知道"
+// 的最后一道网。
+//
+// 返回本次补结算成功的单数。未配置支付时直接返回 (0, nil)：没开支付的部署
+// 不该让调度器每分钟刷一条失败日志。
+func (s *PaymentService) ReconcilePending(ctx context.Context, limit int) (int, error) {
+	if !s.cfg.Enabled() {
+		return 0, nil
+	}
+	now := s.now()
+	// newerThan 是下界（7 天前的单不再查），olderThan 是上界（2 分钟内的单还在收银台）。
+	list, err := s.repo.PendingOrdersForReconcile(ctx,
+		now.Add(-reconcileMaxAge), now.Add(-reconcileMinAge), clampReconcileBatch(limit))
+	if err != nil {
+		return 0, fmt.Errorf("service: 读取待核对订单失败: %w", err)
+	}
+	settled := 0
+	for _, o := range list {
+		if s.reconcileOne(ctx, o, now) {
+			settled++
+		}
+	}
+	return settled, nil
+}
+
+// reconcileOne 对单笔订单查一次平台并按回调同款路径结算；返回是否真的补发了权益。
+//
+// 单笔失败只写审计并返回 false，不把错误抛给调用方：一批里有一张单的平台请求
+// 超时，不该让其余订单跟着等下一轮。串行而不是并发同样是这个道理——
+// 易支付按 IP/商户限频，并发只会更快撞限流，把"偶发丢失"变成"整批失败"。
+func (s *PaymentService) reconcileOne(ctx context.Context, o mysql.PayOrder, now time.Time) bool {
+	paid, err := s.queryOrder(ctx, o.OrderNo)
+	if err != nil {
+		s.logReconcile(ctx, o, false, "reconcile:query-failed")
+		return false
+	}
+	// 未支付是常态，不写审计：否则每轮都会把还开着收银台的 pending 单刷进
+	// payment_log，真正的异常反而被淹没。
+	if !paid {
+		return false
+	}
+	applied, err := s.repo.SettleOrder(ctx, o.OrderNo, "", memberDaysOf(o), now)
+	if err != nil {
+		s.logReconcile(ctx, o, true, "error:reconcile-settle")
+		return false
+	}
+	if !applied {
+		// 回调或另一轮 reconcile 已经结算过：留一条跳过审计，对账时能解释"查到了但没动作"。
+		s.logReconcile(ctx, o, true, "accept:reconcile-skipped")
+		return false
+	}
+	s.logReconcile(ctx, o, true, "accept:reconcile")
+	return true
+}
+
+// logReconcile 写一条主动查单的审计，与回调审计落同一张 payment_log。
+//
+// verify_ok 恒为 1：这里没有回调、也就没有签名可验；置 0 会让"验签失败"的巡检
+// 条件把所有对账行都当成攻击。真正区分动作的是 result 前缀
+// （accept:reconcile* / reconcile:query-failed / error:reconcile-*）。
+func (s *PaymentService) logReconcile(ctx context.Context, o mysql.PayOrder, queryOK bool, result string) {
+	s.repo.LogCallback(ctx, o.OrderNo, "", "", true, queryOK, o.AmountCents, result)
 }
 
 // validate 执行解析 → 验签 → 状态 → 金额比对，任何一步失败都写审计并返回拒绝。
@@ -181,8 +274,9 @@ func (s *PaymentService) queryOrder(ctx context.Context, orderNo string) (bool, 
 	return out.Data.Status == "1" || payment.TradeSuccess(out.Data.Status), nil
 }
 
-// monthsOf 把套餐标识映射成月数；口径统一在 domain/payment（后台与调度器同用一份）。
-func monthsOf(plan string) int { return payment.MonthsOf(plan) }
+// memberDaysOf 取这笔订单该发多少天会员：优先用订单上的套餐快照（days），
+// 只有改版前没有快照的老订单才按 plan 字符串推月。口径统一在 domain/payment。
+func memberDaysOf(o mysql.PayOrder) int { return payment.MemberDays(o.Days, o.Plan) }
 
 func encodeRaw(raw url.Values) string {
 	b, err := json.Marshal(raw)

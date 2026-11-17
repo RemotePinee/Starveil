@@ -11,6 +11,9 @@
 | 启动配置字段名与 `StartupDto` 一致 | ✅ | `v1.main/startup` 返回 `force_login`/`vip_purchase`/`payments`；`TestStartupMapsToClientContract` |
 | 弹幕走 `v1.danmu`（不再有 CMS 兼容壳） | ✅ | `code==200`，`data.{total,list}` 与客户端 `DanmuDto` 对齐；参数非法 400、未登录 401、频控 429、`client_msg_id` 幂等 |
 | 支付回调 | ✅（协议层） | 验签 → 金额 → **主动查单** → 幂等 → 发权益；4 个流程测试 |
+| 服务端定价（不接受客户端金额） | ✅ | `POST v1.user/order` 只认 `plan_id`：金额/天数/会员组全取 `member_plan`（published），客户端 `price` 不符回 409；`TestCreateOrderPricesFromServerPlan` |
+| 订单超时关单 | ✅ | 调度器每分钟关 30 分钟前的 `pending` 单；`TestCloseExpiredOrdersSQLOnlyTouchesPending`、`TestSettleSkipRefusesClosed` |
+| 回调丢失兜底（主动查单 reconcile） | ✅ | 调度器每分钟查一次 2 分钟～7 天前的 `pending` 单，平台已支付则按回调同路径结算，审计写 `accept:reconcile`；`TestReconcileSettlesPaidOrder`、`TestReconcileWindowExcludesFreshOrders` |
 | 支付真实商户联调 | ⚠️ | 需要易支付 pid/key，见第四节 |
 
 ## 二、数据与迁移

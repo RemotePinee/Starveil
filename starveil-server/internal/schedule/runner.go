@@ -27,6 +27,36 @@ type Runner struct {
 	queue *collect.Queue
 	log   *slog.Logger
 	now   func() time.Time
+	// reconcile 主动查单（回调丢失兜底），参数是单轮批量。
+	// nil 表示未配置支付：调度器照常跑，只是跳过这一步。
+	// 用函数注入而不是 import service：schedule 只依赖 repo/platform，
+	// 引 service 会把"调度器"与"支付业务"绑死，单测也得拖起整套支付依赖。
+	reconcile func(ctx context.Context, limit int) (int, error)
+}
+
+// 订单超时与关单批次。
+const (
+	// pendingOrderTTL 是待支付订单的超时阈值。
+	//
+	// 取值理由：收银台正常走完是 3–5 分钟（扫码/跳转 + 银行页），用户中途取钱、
+	// 切 App 再回来也很少超过 15 分钟；30 分钟既覆盖正常支付，又让"下单后忘了付"
+	// 的单在半小时内退出 pending。不能再短：收银台还开着就关单，用户付完回来看到
+	// 「已关闭」，只能找客服对账。
+	pendingOrderTTL = 30 * time.Minute
+	// closeOrderBatch 单轮最多关多少单：关单是一条 UPDATE，持锁时间随行数线性增长，
+	// 数百行是"一轮清完积压、又不至于超时"的量级；剩下的一次 tick 之后继续。
+	closeOrderBatch = 200
+	// reconcileOrderBatch 是单轮主动查单的批量：查单是串行 HTTP，每单最多 6 秒超时，
+	// 10 单封顶一分钟，保证这一轮能在下一次 tick 之前收尾；剩下的一分钟后再查。
+	reconcileOrderBatch = 10
+)
+
+// SetReconcile 注入主动查单；nil 合法（未配置支付），调用时直接跳过。
+//
+// 用 Setter 而不是给 New 加参数：New 已经有 4 个依赖，再加一个会让所有
+// 只测定时任务的单测都被迫传 nil；装配顺序也不必为了一个可选能力倒过来。
+func (r *Runner) SetReconcile(fn func(ctx context.Context, limit int) (int, error)) {
+	r.reconcile = fn
 }
 
 // New 构造调度器。
@@ -51,15 +81,51 @@ func (r *Runner) Run(ctx context.Context) {
 	}
 }
 
-// tick 扫一次到期任务。
-func (r *Runner) tick(ctx context.Context) {
-	// 补偿：钱到账但权益没发的单（回调只完成过 MarkOrderPaid、进程崩溃、历史缺陷留下的）。
-	// 平台放弃重试的订单不会自己好，只能在这里补，走与回调完全相同的结算路径。
+// guardOrders 每轮的两条订单治理。
+//
+// 补偿：钱到账但权益没发的单（回调只完成过 MarkOrderPaid、进程崩溃、历史缺陷留下的）。
+// 平台放弃重试的订单不会自己好，只能在这里补，走与回调完全相同的结算路径。
+//
+// 关单：超时未支付的 pending 单推到 closed。放在补发之后——补发只认 status='paid'
+// 且 granted_at IS NULL，关单只认 status='pending'，两者不会抢同一张单；
+// 先补发能让"已付未发"的单尽早拿到权益，不会被这一轮的任何失败拖住。
+//
+// 拆成独立方法是 lint 与可读性的共同要求：tick 还要遍历 cron_task，
+// 订单治理混在里面时，读代码的人很难一眼看出"这两段与定时任务无关、每轮必跑"。
+func (r *Runner) guardOrders(ctx context.Context) {
 	if n, serr := r.repo.SettleUngranted(ctx, 20, r.now()); serr != nil {
 		r.log.Warn("补发未发放权益的订单失败", "err", serr)
 	} else if n > 0 {
 		r.log.Info("已补发未发放权益的订单", "count", n)
 	}
+	if n, cerr := r.repo.CloseExpiredOrders(ctx, r.now().Add(-pendingOrderTTL), closeOrderBatch); cerr != nil {
+		r.log.Warn("关闭超时订单失败", "err", cerr)
+	} else if n > 0 {
+		r.log.Info("已关闭超时未支付订单", "count", n)
+	}
+}
+
+// reconcilePending 跑一轮主动查单；未注入（未配置支付）时直接跳过。
+func (r *Runner) reconcilePending(ctx context.Context) {
+	if r.reconcile == nil {
+		return
+	}
+	n, err := r.reconcile(ctx, reconcileOrderBatch)
+	switch {
+	case err != nil:
+		r.log.Warn("主动查单失败", "err", err)
+	case n > 0:
+		r.log.Info("主动查单补结算订单", "count", n)
+	}
+}
+
+// tick 扫一次到期任务，并顺带跑订单治理：主动查单、补发权益、关闭超时单。
+func (r *Runner) tick(ctx context.Context) {
+	// 主动查单必须排在关单之前：30 分钟没回调的单正是即将被关掉的那批，
+	// 先查一次还有机会按"平台已支付"补结算；反过来先关单，settleSkip 会把
+	// closed 当终态拒绝，钱就真的对不上账了。
+	r.reconcilePending(ctx)
+	r.guardOrders(ctx)
 	tasks, err := r.repo.EnabledCron(ctx)
 	if err != nil {
 		r.log.Warn("读取定时任务失败", "err", err)

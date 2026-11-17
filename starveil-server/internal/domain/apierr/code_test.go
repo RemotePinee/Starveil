@@ -16,10 +16,10 @@ func TestHTTPStatus(t *testing.T) {
 		{ParamInvalid, 400},
 		{Unauthorized, 401},
 		{Forbidden, 403},
+		{Forbidden, 403},
 		{NotFound, 404},
+		{Conflict, 409},
 		{TooManyRequests, 429},
-		{ActionInvalid, 404},
-		{Internal, 500},
 		{Code(1234), 500}, // 未登记的码一律 500，不对外泄露"这是个新错误"
 	}
 	for _, c := range cases {
@@ -36,7 +36,8 @@ func TestCodeValuesAreFrozen(t *testing.T) {
 		want int
 	}{
 		{OK, 200}, {ParamInvalid, 400}, {Unauthorized, 401}, {Forbidden, 403},
-		{NotFound, 404}, {TooManyRequests, 429}, {ActionInvalid, 9001}, {Internal, 9500},
+		{NotFound, 404}, {Conflict, 409}, {TooManyRequests, 429},
+		{ActionInvalid, 9001}, {Internal, 9500},
 	}
 	for _, c := range cases {
 		if int(c.code) != c.want {

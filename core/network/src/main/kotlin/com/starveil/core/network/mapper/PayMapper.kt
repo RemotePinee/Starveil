@@ -42,17 +42,23 @@ fun MemberGroupDto.toPlans(): List<PayPlan> {
         }
     }
 
-    // 老后端：只有四个 points 字段，退回本地顺序号
+    /*
+     * 老后端：只有四个 points 字段，退回本地顺序号。
+     *
+     * id 一律给 0：新服务端下单只认 member_plan.id，顺序号 1..4 与真实套餐没有任何
+     * 对应关系，拿它下单会买到（或买不到）完全不相干的一档。0 是"没有真实套餐"的
+     * 显式标记，[DefaultPayRepository.pay] 会在发请求前就拒掉，UI 走"套餐信息不完整"。
+     */
     val tiers = listOf(
         PayPeriod.DAY to pointsDay,
         PayPeriod.WEEK to pointsWeek,
         PayPeriod.MONTH to pointsMonth,
         PayPeriod.YEAR to pointsYear,
     )
-    return tiers.mapIndexedNotNull { index, (period, points) ->
+    return tiers.mapNotNull { (period, points) ->
         val yuan = points / POINTS_PER_YUAN
-        if (yuan <= 0) return@mapIndexedNotNull null
-        PayPlan(id = index + 1, groupId = groupId, period = period, priceYuan = yuan.toDouble(), points = points)
+        if (yuan <= 0) null
+        else PayPlan(id = 0, groupId = groupId, period = period, priceYuan = yuan.toDouble(), points = points)
     }
 }
 

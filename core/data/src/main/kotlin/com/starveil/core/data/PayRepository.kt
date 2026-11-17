@@ -1,5 +1,6 @@
 package com.starveil.core.data
 
+import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.getOrNull
 import com.starveil.core.common.map
@@ -41,12 +42,14 @@ interface PayRepository {
      * 下单并拼出 H5 支付地址。
      *
      * 两段旧逻辑合成一次调用：
-     * 1. `POST v1.user/order`（表单 `price`）拿到 `order_code`；
+     * 1. `POST v1.user/order`（表单 `plan_id` / `payment` / `price`）拿到 `order_code`；
      * 2. 拼 `{host}/icciu_api.php/v1.user/pay?payment={paymentCode}&order_code={orderCode}`
      * 交给 WebView 打开。
      *
-     * [planId] 是 [PayPlan.id]，不是后端字段：下单接口只认金额，所以这里会先拉一次价目表
-     * 把套餐编号换成价格。多一次 GET，是为了让 UI 不必把金额当参数传进仓库。
+     * [planId] 是 [PayPlan.id]，即后端的 `member_plan.id`：金额由服务端按套餐定，
+     * 客户端只把本地展示价 [PayPlan.priceText] 一起发上去供服务端比对是否过期。
+     * 仍要先拉一次价目表，是因为没有展示价就没法和套餐实价对齐；价格已被后台改过时
+     * 服务端回 409，这里折成一句「价格已变化，请刷新后重试」，不当成服务异常。
      */
     suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder>
 
@@ -175,10 +178,15 @@ class DefaultPayRepository(
         snapshot?.write(PageSnapshotStore.KEY_PAY_PLANS, serializer<MemberGroupCatalogDto>(), catalog)
     }
 
-    override suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder> =
-        plans()
+    override suspend fun pay(planId: Int, paymentCode: String): AppResult<PayOrder> {
+        // plan_id 是服务端定价的唯一依据（member_plan.id）。老后端回退出来的价目
+        // 没有真实 id（见 PayMapper.toPlans），用 0 下单会被服务端拒，这里提前挡掉，
+        // 免得用户点了支付才看到一条服务端错误。
+        if (planId <= 0) return businessFailure(0, "套餐信息不完整，请刷新后重试")
+        return plans()
             .flatMap { plans -> plans.planOf(planId) }
-            .flatMap { plan -> createOrder(plan.priceText, paymentCode) }
+            .flatMap { plan -> createOrder(planId, plan.priceText, paymentCode) }
+    }
 
     override suspend fun buyCard(code: String): AppResult<Unit> =
         apiCall { api.buyCard(code) }.requireSuccess()
@@ -228,9 +236,14 @@ class DefaultPayRepository(
             )
         }
 
-    private suspend fun createOrder(price: String, paymentCode: String): AppResult<PayOrder> =
-        // payment 随建单上报：服务端按它记订单通道，支付页地址只是另一处用法
-        apiCall { api.createOrder(price, paymentCode) }
+    private suspend fun createOrder(
+        planId: Int,
+        price: String,
+        paymentCode: String,
+    ): AppResult<PayOrder> =
+        // plan_id 才是服务端定价的依据；price 只是"用户看到的价格"的比对值
+        apiCall { api.createOrder(planId = planId, payment = paymentCode, price = price) }
+            .toPriceChangedError()
             .requireData()
             .map { order -> order.toDomain(payPageUrl(order.orderCode, paymentCode)) }
 
@@ -253,13 +266,39 @@ class DefaultPayRepository(
 }
 
 /**
- * 套餐编号 -> 价格。本地失败没有后端业务码，`code` 统一填 0
- * （[com.starveil.core.common.AppError.Business] 的 code 只用于展示）。
+ * 套餐编号 -> 套餐。本地失败没有后端业务码，`code` 统一填 0
+ * （[AppError.Business] 的 code 只用于展示）。
+ *
+ * 查不到就是失败，不要退化成空价格串下发：那等于把"价格校验"整个关掉，
+ * 换成后端替用户猜一个套餐，用户扣的钱和页面上看到的可能对不上。
  */
 private fun List<PayPlan>.planOf(planId: Int): AppResult<PayPlan> =
     firstOrNull { it.id == planId }
         ?.let { AppResult.Success(it) }
         ?: businessFailure(0, "套餐已下架，请刷新后重试")
+
+/**
+ * 把 409 折成「价格已变化」。
+ *
+ * 服务端发现客户端展示价与套餐实价不一致时回 HTTP 409——语义是"刷新一下再点"，
+ * 不是"服务挂了"。`apiCall` 对 409 有两种落法：错误体不是 `{code,msg,data}` 壳时是
+ * [AppError.Http]，是壳时先折成 [AppError.Business]；两种都收进来，页面只认这一句文案。
+ * 不改 [apiCall] 是因为别的接口的 409 没有定义过语义，全局改写会把它们一起说错。
+ */
+private fun <T> AppResult<T>.toPriceChangedError(): AppResult<T> {
+    val error = (this as? AppResult.Failure)?.error ?: return this
+    val code = when (error) {
+        is AppError.Http -> error.code
+        is AppError.Business -> error.code
+        else -> null
+    }
+    return if (code == PRICE_CHANGED_CODE) businessFailure(PRICE_CHANGED_CODE, PRICE_CHANGED_MESSAGE) else this
+}
+
+/** 服务端「价格已变」用的 HTTP 状态码与业务码（两者同一数值）。 */
+private const val PRICE_CHANGED_CODE = 409
+
+private const val PRICE_CHANGED_MESSAGE = "价格已变化，请刷新后重试"
 
 /**
  * 单集购买的表单。字段名与旧调用逐字一致：

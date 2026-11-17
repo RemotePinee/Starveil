@@ -274,16 +274,18 @@ interface StarveilApi : DeviceAuthApi {
     suspend fun memberGroups(): ApiEnvelopeDto<MemberGroupCatalogDto>
 
     /**
-     * 创建充值订单（`v1.user/order`，常量 `POINT_PURCHASE`）。表单两项：`price` 单位元、
-     * `payment` 是后台配的支付通道 code（`alipay` / `wxpay` …），服务端据此记通道并带进支付页地址。
-     * 空串时服务端回退到唯一启用的通道——老调用方不传不报错，但通道可能和用户选的不是一个。
-     * 返回 `order_code` 供拼支付页地址；同路径的 GET 是查订单状态，另见 [orderStatus]。
+     * 创建充值订单（`v1.user/order`）。表单：`plan_id`（`member_plan.id`，必填）、
+     * `payment`（通道 code，空串时服务端回退唯一启用通道）、`price`（展示价，可选）。
+     *
+     * **金额由服务端按 `plan_id` 定价**：`price` 只用于「价格是否过期」比对，不一致回 409，
+     * 页面提示刷新重试即可，不是服务异常。同路径 GET 是查单，见 [orderStatus]。
      */
     @FormUrlEncoded
     @POST(ApiPaths.ORDER)
     suspend fun createOrder(
-        @Field("price") price: String,
+        @Field("plan_id") planId: Int,
         @Field("payment") payment: String = "",
+        @Field("price") price: String = "",
     ): ApiEnvelopeDto<OrderDto>
 
     /**

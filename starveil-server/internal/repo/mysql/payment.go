@@ -16,6 +16,12 @@ import (
 var ErrTradeNoReused = errors.New("mysql: 交易号已被其它订单占用")
 
 // PayOrder 是支付流程需要的订单字段。
+//
+// Days 是下单时的套餐快照：回调要按它发权益，而不是按当前的 plan/套餐价重算。
+// PayOrder 是支付流程需要的订单字段。
+//
+// Days 是下单时的套餐快照：回调要按它发权益，而不是按当前的 plan/套餐价重算。
+// CreatedAt 只给主动查单用：回调按单号直达，不需要它挑"该查哪一批"。
 type PayOrder struct {
 	ID          int64
 	OrderNo     string
@@ -24,7 +30,9 @@ type PayOrder struct {
 	Payment     string
 	Status      string
 	Plan        string
+	Days        int
 	GroupID     int
+	CreatedAt   time.Time
 }
 
 // OrderForSettle 是结算时锁住的订单字段。
@@ -32,22 +40,29 @@ type OrderForSettle struct {
 	AccountID int64
 	GroupID   int
 	Status    string
+	Days      int
 	Granted   sql.NullTime
 }
 
 // Membership 是一次会员发放的目标。
+//
+// Days 是首选口径；Months 只为改版前没有天数快照的老单保留，
+// 由 membershipDays 折算成 days（months*30），不再直接出现在 SQL 里。
 type Membership struct {
 	AccountID int64
 	GroupID   int
 	Months    int
+	Days      int
 }
 
 // OrderForPay 按单号与账号取订单（防跨用户重放：必须同时匹配 account_id）。
 func (r *AccountRepo) OrderForPay(ctx context.Context, orderNo string, accountID int64) (PayOrder, error) {
 	var o PayOrder
-	err := r.db.db.QueryRowContext(ctx, `SELECT id, order_no, account_id, amount_cents, payment, status, plan, group_id
-FROM `+"`order`"+` WHERE order_no = ? AND account_id = ?`, orderNo, accountID).Scan(
-		&o.ID, &o.OrderNo, &o.AccountID, &o.AmountCents, &o.Payment, &o.Status, &o.Plan, &o.GroupID)
+	err := r.db.db.QueryRowContext(ctx, `SELECT id, order_no, account_id, amount_cents, payment,
+ status, plan, days, group_id, created_at FROM `+"`order`"+`
+ WHERE order_no = ? AND account_id = ?`, orderNo, accountID).Scan(
+		&o.ID, &o.OrderNo, &o.AccountID, &o.AmountCents, &o.Payment, &o.Status,
+		&o.Plan, &o.Days, &o.GroupID, &o.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PayOrder{}, ErrNotFound
 	}
@@ -60,9 +75,10 @@ FROM `+"`order`"+` WHERE order_no = ? AND account_id = ?`, orderNo, accountID).S
 // OrderAmount 按单号取金额（回调里没有账号，只能按单号查）。
 func (r *AccountRepo) OrderAmount(ctx context.Context, orderNo string) (PayOrder, error) {
 	var o PayOrder
-	err := r.db.db.QueryRowContext(ctx, `SELECT id, order_no, account_id, amount_cents, payment, status, plan, group_id
-FROM `+"`order`"+` WHERE order_no = ?`, orderNo).Scan(
-		&o.ID, &o.OrderNo, &o.AccountID, &o.AmountCents, &o.Payment, &o.Status, &o.Plan, &o.GroupID)
+	err := r.db.db.QueryRowContext(ctx, `SELECT id, order_no, account_id, amount_cents, payment,
+ status, plan, days, group_id, created_at FROM `+"`order`"+` WHERE order_no = ?`, orderNo).Scan(
+		&o.ID, &o.OrderNo, &o.AccountID, &o.AmountCents, &o.Payment, &o.Status,
+		&o.Plan, &o.Days, &o.GroupID, &o.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PayOrder{}, ErrNotFound
 	}
@@ -70,6 +86,57 @@ FROM `+"`order`"+` WHERE order_no = ?`, orderNo).Scan(
 		return PayOrder{}, fmt.Errorf("mysql: 查询订单失败: %w", err)
 	}
 	return o, nil
+}
+
+// pendingReconcileSQL 取"该主动查一次"的待支付订单。
+//
+// 两个时间条件都要，且都落在 idx_status_time(status, created_at) 上：
+//   - created_at >= ?（下界，7 天前）：更早的单不再查。平台侧订单查询普遍只保留
+//     7~90 天，超过一周还没回调的单几乎都是用户没付，继续每分钟查只是烧配额；
+//   - created_at < ?（上界，2 分钟前）：刚下的单用户还在收银台，平台侧必然是未支付，
+//     查了也只会拿到"未支付"，白打一次接口。
+//
+// ORDER BY id 升序（= 创建时间升序），优先查最接近关单的那批：
+// 30 分钟没回调的 pending 单会被 CloseExpiredOrders 关掉，关掉之后 settleSkip
+// 按终态拒绝、再也补不回来。所以宁可先救快过期的单，也不做随机或最新优先——
+// 最新优先会在平台通知延迟时把"暂时未支付"误判成"不用管"，等单老了却不再查。
+const pendingReconcileSQL = `SELECT id, order_no, account_id, amount_cents, payment,
+ status, plan, days, group_id, created_at FROM ` + "`order`" + `
+ WHERE status = 'pending' AND created_at >= ? AND created_at < ?
+ ORDER BY id LIMIT ?`
+
+// PendingOrdersForReconcile 取出需要主动查单的待支付订单（回调丢失兜底）。
+//
+// 参数是时间窗的两端，都是"创建时间"：newerThan 是下界（比它更早的单不要），
+// olderThan 是上界（比它更新的单不要）。调用方传 newerThan=now-7d、olderThan=now-2min。
+func (r *AccountRepo) PendingOrdersForReconcile(
+	ctx context.Context, newerThan, olderThan time.Time, limit int,
+) ([]PayOrder, error) {
+	rows, err := r.db.db.QueryContext(ctx, pendingReconcileSQL, newerThan, olderThan,
+		clampReconcileLimit(limit))
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询待核对订单失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]PayOrder, 0, limit)
+	for rows.Next() {
+		var o PayOrder
+		if err := rows.Scan(&o.ID, &o.OrderNo, &o.AccountID, &o.AmountCents, &o.Payment,
+			&o.Status, &o.Plan, &o.Days, &o.GroupID, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描待核对订单失败: %w", err)
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// clampReconcileLimit 限制单批查单数量：查单是串行 HTTP，批量越大越容易拖过 tick 间隔。
+func clampReconcileLimit(limit int) int {
+	if limit <= 0 || limit > 50 {
+		return 20
+	}
+	return limit
 }
 
 // LogCallback 写回调审计；失败不影响主流程（审计不能反过来阻挡收款）。
@@ -89,7 +156,7 @@ func (r *AccountRepo) LogCallback(ctx context.Context, orderNo, tradeNo, raw str
 // 现在任一步失败整个事务回滚，订单仍是 pending，平台重试会重新走完整流程。
 // 对 status='paid' 但 granted_at 为空的单（历史缺陷、进程崩溃）也会就地补发。
 func (r *AccountRepo) SettleOrder(
-	ctx context.Context, orderNo, tradeNo string, months int, now time.Time,
+	ctx context.Context, orderNo, tradeNo string, days int, now time.Time,
 ) (bool, error) {
 	tx, err := r.db.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -102,7 +169,7 @@ func (r *AccountRepo) SettleOrder(
 		return false, err
 	}
 	applied, err := settleLockedTx(ctx, tx, settleTask{
-		order: o, orderNo: orderNo, tradeNo: tradeNo, months: months, now: now,
+		order: o, orderNo: orderNo, tradeNo: tradeNo, days: days, now: now,
 	})
 	if err != nil || !applied {
 		return false, err
@@ -113,12 +180,12 @@ func (r *AccountRepo) SettleOrder(
 	return true, nil
 }
 
-// settleTask 是一次结算的全部上下文：锁住的订单行 + 回调带来的交易号、月份与时间。
+// settleTask 是一次结算的全部上下文：锁住的订单行 + 回调带来的交易号、天数与时间。
 type settleTask struct {
 	order   OrderForSettle
 	orderNo string
 	tradeNo string
-	months  int
+	days    int
 	now     time.Time
 }
 
@@ -133,7 +200,7 @@ func settleLockedTx(ctx context.Context, tx *sql.Tx, t settleTask) (bool, error)
 		}
 	}
 	if err := GrantMembershipTx(ctx, tx, Membership{
-		AccountID: t.order.AccountID, GroupID: t.order.GroupID, Months: t.months,
+		AccountID: t.order.AccountID, GroupID: t.order.GroupID, Days: t.days,
 	}, t.now); err != nil {
 		return false, err
 	}
@@ -146,6 +213,11 @@ func settleLockedTx(ctx context.Context, tx *sql.Tx, t settleTask) (bool, error)
 
 // settleSkip 判断这笔单是否压根不该发放：已发过权益的重复回调，以及 closed/failed 终态，
 // 都按"已处理"回复平台，避免它无限重试。
+//
+// closed 必须在这里被拒绝：超时关单之后平台仍可能补一条迟到回调（用户真的付了钱），
+// 但订单已经不在 pending，MarkOrderPaidTx 的条件更新会失败、事务回滚。
+// 与其让回调报错让平台重试到天亮，不如此处直接当终态处理并留 accept:duplicate 审计——
+// 这类"付了钱但单已关"的账要人工对账，不能靠重试自动发权益（那会让已退款单被补发）。
 func settleSkip(o OrderForSettle) bool {
 	if o.Status == "paid" {
 		return o.Granted.Valid
@@ -156,6 +228,7 @@ func settleSkip(o OrderForSettle) bool {
 // SettleUngranted 补偿「钱到账但权益没发」的单，返回本次补发成功的数量。
 //
 // 平台放弃重试的单不会自己好，只能靠调度器定期扫 status='paid' AND granted_at IS NULL。
+// 天数口径与回调、后台手工标记共用 payment.MemberDays，不在这里另写一套推月逻辑。
 func (r *AccountRepo) SettleUngranted(ctx context.Context, limit int, now time.Time) (int, error) {
 	list, err := r.listUngranted(ctx, clampSettleLimit(limit))
 	if err != nil {
@@ -163,7 +236,7 @@ func (r *AccountRepo) SettleUngranted(ctx context.Context, limit int, now time.T
 	}
 	settled := 0
 	for _, p := range list {
-		applied, serr := r.SettleOrder(ctx, p.orderNo, "", payment.MonthsOf(p.plan), now)
+		applied, serr := r.SettleOrder(ctx, p.orderNo, "", payment.MemberDays(p.days, p.plan), now)
 		if serr != nil {
 			return settled, fmt.Errorf("mysql: 补发订单 %s 失败: %w", p.orderNo, serr)
 		}
@@ -178,11 +251,12 @@ func (r *AccountRepo) SettleUngranted(ctx context.Context, limit int, now time.T
 type pendingSettle struct {
 	orderNo string
 	plan    string
+	days    int
 }
 
 // listUngranted 取出待补发的订单（走 idx_status_time 的 status 前缀）。
 func (r *AccountRepo) listUngranted(ctx context.Context, limit int) ([]pendingSettle, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT order_no, plan FROM `+"`order`"+`
+	rows, err := r.db.db.QueryContext(ctx, `SELECT order_no, plan, days FROM `+"`order`"+`
  WHERE status = 'paid' AND granted_at IS NULL ORDER BY id LIMIT ?`, limit)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询待补发订单失败: %w", err)
@@ -192,7 +266,7 @@ func (r *AccountRepo) listUngranted(ctx context.Context, limit int) ([]pendingSe
 	out := make([]pendingSettle, 0, limit)
 	for rows.Next() {
 		var p pendingSettle
-		if err := rows.Scan(&p.orderNo, &p.plan); err != nil {
+		if err := rows.Scan(&p.orderNo, &p.plan, &p.days); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描待补发订单失败: %w", err)
 		}
 		out = append(out, p)
@@ -211,9 +285,9 @@ func clampSettleLimit(limit int) int {
 // lockOrderTx 锁订单行并返回结算需要的字段。
 func lockOrderTx(ctx context.Context, tx *sql.Tx, orderNo string) (OrderForSettle, error) {
 	var o OrderForSettle
-	err := tx.QueryRowContext(ctx, `SELECT account_id, group_id, status, granted_at
+	err := tx.QueryRowContext(ctx, `SELECT account_id, group_id, status, days, granted_at
 FROM `+"`order`"+` WHERE order_no = ? FOR UPDATE`, orderNo).
-		Scan(&o.AccountID, &o.GroupID, &o.Status, &o.Granted)
+		Scan(&o.AccountID, &o.GroupID, &o.Status, &o.Days, &o.Granted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return o, ErrNotFound
 	}
@@ -244,19 +318,37 @@ func MarkOrderPaidTx(ctx context.Context, tx *sql.Tx, orderNo, tradeNo string, n
 	return nil
 }
 
-// GrantMembershipTx 在调用方事务里原子延长会员到期时间。
+// grantMembershipSQL 按「天」延长会员：套餐的 days 才是这次购买的真实时长。
 //
-// 单条 SQL 用 GREATEST(COALESCE(expires_at, now), now) 作为基数再加月数：
-// 旧实现先 SELECT expires_at 再 UPDATE，两笔并发已付订单会互相覆盖，少发月份。
-func GrantMembershipTx(ctx context.Context, tx *sql.Tx, m Membership, now time.Time) error {
+// 单条 SQL 仍用 GREATEST(COALESCE(expires_at, now), now) 作为基数：
+// 旧实现先 SELECT expires_at 再 UPDATE，两笔并发已付订单会互相覆盖，少发时长。
+//
+// 旧版按 INTERVAL ? MONTH：7 天体验卡、90 天季卡这类非整月套餐会被抹成整月，
+// 等于平台多送或少送天数；会员到期时间本来就精确到日，没有按月的必要。
+const grantMembershipSQL = `UPDATE account SET
+ expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, ?), ?), INTERVAL ? DAY), group_id = ? WHERE id = ?`
+
+// membershipDays 决定这次发放多少天。
+//
+// Days 为 0 时回退成 months*30（改版前的老订单）：那些单没有天数快照，
+// 只能按 plan 字符串推月，一个月按 30 天是历史口径，不能改——改了会让
+// 老单的续费天数与用户已看到的到期日对不上。
+func membershipDays(m Membership) int {
+	if m.Days > 0 {
+		return m.Days
+	}
 	months := m.Months
 	if months <= 0 {
-		months = 1 // plan 为空时按 1 个月，避免零时长订单
+		months = 1 // 既没天数也没月数的脏单：按 1 个月，避免零时长订单
 	}
+	return months * 30
+}
+
+// GrantMembershipTx 在调用方事务里原子延长会员到期时间。
+func GrantMembershipTx(ctx context.Context, tx *sql.Tx, m Membership, now time.Time) error {
 	// 到期时间必然前移，RowsAffected 恒为 1（账号不存在为 0），不在这里判定。
-	if _, err := tx.ExecContext(ctx, `UPDATE account SET
- expires_at = DATE_ADD(GREATEST(COALESCE(expires_at, ?), ?), INTERVAL ? MONTH), group_id = ? WHERE id = ?`,
-		now, now, months, m.GroupID, m.AccountID); err != nil {
+	if _, err := tx.ExecContext(ctx, grantMembershipSQL,
+		now, now, membershipDays(m), m.GroupID, m.AccountID); err != nil {
 		return fmt.Errorf("mysql: 发放会员失败: %w", err)
 	}
 	return nil

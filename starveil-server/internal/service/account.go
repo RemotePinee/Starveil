@@ -93,6 +93,8 @@ type AccountRepo interface {
 	SsvSeen(ctx context.Context, transID string) (bool, error)
 	RecordSsv(ctx context.Context, transID string, accountID int64, vodID, episodeNo int) error
 
+	// PlanByID 取已上架套餐：下单定价的唯一来源（金额/天数/会员组都从这里来）。
+	PlanByID(ctx context.Context, id int) (mysql.PlanPrice, error)
 	CreateOrder(ctx context.Context, o mysql.OrderRow) (int64, error)
 	ListOrders(ctx context.Context, accountID int64, page, limit int) ([]mysql.OrderRow, int, error)
 	OrderByNo(ctx context.Context, orderNo string, accountID int64) (mysql.OrderRow, error)
@@ -123,12 +125,17 @@ type AccountService struct {
 	// guard 是频控器。允许为 nil（单测里不需要库），nil 时一律放行，
 	// 生产装配一定会注入 MySQL 实现，见 cmd/api/main.go。
 	guard *ratelimit.Limiter
-	now   func() time.Time
+	// cool 是「同一账号冷却」防线：评论 / 留言 / 弹幕 / 下单共用一套实现。
+	// 与 guard 共用同一把 limiter，多一道冷却不需要再开一份存储连接。
+	cool *ContentGuard
+	now  func() time.Time
 }
 
 // NewAccountService 构造服务。
 func NewAccountService(repo AccountRepo, guard *ratelimit.Limiter, geo *geoip.Resolver) *AccountService {
-	return &AccountService{repo: repo, guard: guard, geo: geo, now: time.Now}
+	return &AccountService{
+		repo: repo, guard: guard, geo: geo, cool: NewContentGuard(guard), now: time.Now,
+	}
 }
 
 // region 解析 IP 对应的省级地区；没有地区库时返回空串。

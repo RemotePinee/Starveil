@@ -129,10 +129,14 @@ const (
 	gbookCooldown = 60 * time.Second
 	// 弹幕：10 秒一条（弹幕本身就是高频互动，卡太久播放页会没人说话）。
 	danmakuCooldown = 10 * time.Second
+	// 下单：10 秒一次。下单不是高频互动，10 秒足够挡住脚本连点；
+	// 也不影响正常用户「发现套餐选错 → 退回去重选」的一次往返。
+	orderCooldown = 10 * time.Second
 
 	scopeCooldownComment ratelimit.Scope = "cooldown_comment"
 	scopeCooldownGbook   ratelimit.Scope = "cooldown_gbook"
 	scopeCooldownDanmaku ratelimit.Scope = "cooldown_danmaku"
+	scopeCooldownOrder   ratelimit.Scope = "cooldown_order"
 )
 
 // cooldownWindow 是"内容种类 → 冷却时长"的策略表（唯一出处）。
@@ -142,9 +146,22 @@ func cooldownWindow(scope ratelimit.Scope) time.Duration {
 		return commentCooldown
 	case scopeCooldownGbook:
 		return gbookCooldown
+	case scopeCooldownOrder:
+		return orderCooldown
 	default:
 		return danmakuCooldown
 	}
+}
+
+// cooldownAction 是 429 文案里的动作词。
+//
+// 「下单太频繁」和「发送太频繁」不是一回事：同一条 ContentThrottleError 从两个
+// 业务入口出来，文案得跟着入口走，否则用户在下单页看到「发送太频繁」只会困惑。
+func cooldownAction(scope ratelimit.Scope) string {
+	if scope == scopeCooldownOrder {
+		return "下单"
+	}
+	return ""
 }
 
 // ContentThrottleError 表示互动内容发得太快。
@@ -154,13 +171,19 @@ func cooldownWindow(scope ratelimit.Scope) time.Duration {
 // 原样下发给客户端显示在输入框下方。
 type ContentThrottleError struct {
 	RetryAfter time.Duration
+	// Action 是动作词（「下单」「发送」）；空表示沿用历史文案「发送太频繁」。
+	Action string
 }
 
 func (e *ContentThrottleError) Error() string { return "service: " + e.UserMessage() }
 
 // UserMessage 是给用户看的文案。
 func (e *ContentThrottleError) UserMessage() string {
-	return fmt.Sprintf("发送太频繁，请 %d 秒后再试", waitSeconds(e.RetryAfter))
+	action := e.Action
+	if action == "" {
+		action = "发送"
+	}
+	return fmt.Sprintf("%s太频繁，请 %d 秒后再试", action, waitSeconds(e.RetryAfter))
 }
 
 // waitSeconds 把等待时长向上取整成秒，最少 1 秒（否则会出现"请 0 秒后再试"）。
@@ -206,7 +229,7 @@ func (g *ContentGuard) Cool(ctx context.Context, scope ratelimit.Scope, accountI
 		return nil
 	}
 	if wait > 0 {
-		return &ContentThrottleError{RetryAfter: wait}
+		return &ContentThrottleError{RetryAfter: wait, Action: cooldownAction(scope)}
 	}
 	g.lim.Count(ctx, rules...)
 	return nil

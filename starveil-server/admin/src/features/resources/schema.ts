@@ -142,6 +142,10 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     columns: [
       { key: 'order_no', label: '单号' },
       { key: 'username', label: '用户' },
+      // 服务端改成按套餐定价后，订单行必须能看出买的是哪一档、买了多少天，
+      // 否则退款/对账只能拿金额反推套餐。
+      { key: 'plan_id', label: '套餐ID' },
+      { key: 'days', label: '购买天数' },
       { key: 'amount', label: '金额' },
       { key: 'payment', label: '渠道' },
       { key: 'status', label: '状态' },

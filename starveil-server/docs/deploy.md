@@ -1,6 +1,6 @@
 # 部署手册
 
-> 目标：一台装了 Nginx + MySQL 8 的机器，按本文件从零把一个可运营的后端跑起来。
+> 目标：一台装了 Nginx + MySQL 5.7/8.0 的机器，按本文件从零把一个可运营的后端跑起来。
 > 所有路径、命令都对应本仓库的真实结构（Go 代码在 `starveil-server/`，后台在 `starveil-server/admin/`）。
 
 ## 1. 依赖
@@ -8,7 +8,7 @@
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | Go | 见 `starveil-server/go.mod` | 编译 `cmd/api`、`cmd/migrate`、`tools/smoke` |
-| MySQL | 8.0+ | 库 `starveil`，utf8mb4 |
+| MySQL | 5.7+ / 8.0+ | 库 `starveil`，utf8mb4；排序规则由 `0034` 统一钉成 `utf8mb4_unicode_ci`（两个大版本都支持这个规则，所以迁移链能在 5.7 与 8.0 上跑同一套 SQL） |
 | Redis | 7+ | 采集队列（可选；不配则采集页显示"未配置"，不影响客户端接口） |
 | Nginx | 1.20+ | 反代 `/icciu_api.php/`、`/admin/api/`，托管 `/admin/` 与上传目录 |
 | Node | 22 | 只在构建机上用（打后台前端产物），服务器不需要 |

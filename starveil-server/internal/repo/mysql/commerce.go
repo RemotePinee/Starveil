@@ -13,6 +13,9 @@ import (
 // 交易域数据访问：订单、支付渠道、卡密、提现。
 
 // OrderRow 是订单（后台与客户端共用）。
+//
+// PlanID / Days 是下单时的套餐快照（迁移 0050）：结算按 Days 发权益，
+// 不再由 plan 字符串或当前套餐价反推。0/0 表示改版前的老订单。
 type OrderRow struct {
 	ID        int64   `json:"id"`
 	OrderNo   string  `json:"order_no"`
@@ -21,17 +24,24 @@ type OrderRow struct {
 	Payment   string  `json:"payment"`
 	Status    string  `json:"status"`
 	Plan      string  `json:"plan"`
+	PlanID    int     `json:"plan_id"`
+	Days      int     `json:"days"`
 	GroupID   int     `json:"group_id"`
 	CreatedAt string  `json:"created_at"`
 }
 
 // CreateOrder 建单；order_no 由服务层生成，唯一键兜住并发重复。
+//
+// plan_id / days 必须与金额一起落库：结算发生在下单之后，那时套餐可能已经改价、
+// 下架甚至被删，只有订单上的快照能说明"这笔钱买的是什么"。
 func (r *AccountRepo) CreateOrder(ctx context.Context, o OrderRow) (int64, error) {
 	// amount_cents 与 amount 同时写：回调比对只用整数分，避免浮点误差
 	cents := int64(o.Amount*100 + 0.5)
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO `+"`order`"+`
- (order_no, account_id, amount, amount_cents, payment, status, plan, group_id) VALUES (?,?,?,?,?,?,?,?)`,
-		o.OrderNo, o.AccountID, o.Amount, cents, o.Payment, "pending", o.Plan, o.GroupID)
+ (order_no, account_id, amount, amount_cents, payment, status, plan, plan_id, days, group_id)
+ VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		o.OrderNo, o.AccountID, o.Amount, cents, o.Payment, "pending",
+		o.Plan, o.PlanID, o.Days, o.GroupID)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 建单失败: %w", err)
 	}
@@ -46,7 +56,8 @@ func (r *AccountRepo) ListOrders(ctx context.Context, accountID int64, page, lim
 		return nil, 0, fmt.Errorf("mysql: 统计订单失败: %w", err)
 	}
 	rows, err := r.db.db.QueryContext(ctx, "SELECT id, order_no, account_id, amount, payment, status, "+
-		"plan, group_id, created_at FROM `order` WHERE account_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+		"plan, plan_id, days, group_id, created_at FROM `order` WHERE account_id = ? "+
+		"ORDER BY id DESC LIMIT ? OFFSET ?",
 		accountID, limit, (page-1)*limit)
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询订单失败: %w", err)
@@ -58,7 +69,7 @@ func (r *AccountRepo) ListOrders(ctx context.Context, accountID int64, page, lim
 		var o OrderRow
 		var created time.Time
 		if err := rows.Scan(&o.ID, &o.OrderNo, &o.AccountID, &o.Amount, &o.Payment, &o.Status,
-			&o.Plan, &o.GroupID, &created); err != nil {
+			&o.Plan, &o.PlanID, &o.Days, &o.GroupID, &created); err != nil {
 			return nil, 0, fmt.Errorf("mysql: 扫描订单失败: %w", err)
 		}
 		o.CreatedAt = created.Format(time.DateTime)
@@ -72,8 +83,10 @@ func (r *AccountRepo) OrderByNo(ctx context.Context, orderNo string, accountID i
 	var o OrderRow
 	var created time.Time
 	err := r.db.db.QueryRowContext(ctx, "SELECT id, order_no, account_id, amount, payment, status, "+
-		"plan, group_id, created_at FROM `order` WHERE order_no = ? AND account_id = ?", orderNo, accountID).Scan(
-		&o.ID, &o.OrderNo, &o.AccountID, &o.Amount, &o.Payment, &o.Status, &o.Plan, &o.GroupID, &created)
+		"plan, plan_id, days, group_id, created_at FROM `order` WHERE order_no = ? AND account_id = ?",
+		orderNo, accountID).Scan(
+		&o.ID, &o.OrderNo, &o.AccountID, &o.Amount, &o.Payment, &o.Status,
+		&o.Plan, &o.PlanID, &o.Days, &o.GroupID, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OrderRow{}, ErrNotFound
 	}

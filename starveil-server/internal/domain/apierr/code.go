@@ -23,6 +23,8 @@ const (
 	Forbidden Code = 403
 	// NotFound 资源不存在。
 	NotFound Code = 404
+	// Conflict 客户端看到的价格/状态已过时，刷新后重试（下单价格校验用）。
+	Conflict Code = 409
 	// TooManyRequests 触发限流。
 	TooManyRequests Code = 429
 	// ActionInvalid 未知 domain/action（路由层面拒绝）。
@@ -44,6 +46,8 @@ func (c Code) Message() string {
 		return "无权限"
 	case NotFound:
 		return "资源不存在"
+	case Conflict:
+		return "数据已变更"
 	case TooManyRequests:
 		return "请求过于频繁"
 	case ActionInvalid:
@@ -67,6 +71,10 @@ func (c Code) HTTPStatus() int {
 		return 403
 	case NotFound:
 		return 404
+	case Conflict:
+		// 409 而不是 400：网关与客户端据此知道"参数没错，是数据变了"，
+		// 下单页可以提示刷新价目表，而不是让用户重填表单。
+		return 409
 	case ActionInvalid:
 		// 路由层面拒绝：HTTP 也给 404，便于网关与日志区分"接口不存在"与"服务内部错"。
 		return 404

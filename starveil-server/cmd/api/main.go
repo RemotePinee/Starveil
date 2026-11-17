@@ -309,13 +309,20 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	var ready transport.Readiness
 	var adminHandler http.Handler
 	var accounts *handlers.Account
+	var paySvc *service.PaymentService
 	if a.db != nil {
 		ready = a.ready
-		accounts = newClientHandlers(dispatcher, cfg, a.db, limiter, a.geo)
+		// 支付服务只建一份：回调路由与调度器里的主动查单必须共用同一份配置，
+		// 各建一份会在改 EPAY_* 重启后出现"回调用新配置、查单用旧配置"。
+		paySvc = service.NewPaymentService(mysql.NewAccountRepo(a.db), service.PaymentConfig{
+			PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
+			NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
+		})
+		accounts = newClientHandlers(dispatcher, a.db, limiter, a.geo, paySvc)
 	}
 	a.startQueue(ctx, cfg, logger)
 	if a.db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(ctx, cfg, logger, a)
+		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -330,7 +337,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 
 // newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
 func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
-	a *app) (http.Handler, error) {
+	a *app, paySvc *service.PaymentService) (http.Handler, error) {
 	authStore := mysql.NewAdminAuthStore(a.db)
 	auth := admin.NewAuth(authStore)
 	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
@@ -344,6 +351,11 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 	opsRepo := mysql.NewAdminOpsRepo(a.db)
 	// 调度器与后台共用同一个 Redis 队列；未配 Redis 时只跑不需要队列的任务（会话清理）。
 	runner := schedule.New(opsRepo, authStore, a.queue, logger)
+	// 回调丢失兜底：每轮主动向平台查一批 pending 单。paySvc 为 nil 只可能是
+	// 测试装配不完整；ReconcilePending 自己还会按 cfg.Enabled() 返回 0，不刷失败日志。
+	if paySvc != nil {
+		runner.SetReconcile(paySvc.ReconcilePending)
+	}
 	// 调度器与进程同寿命：用调用方传入的 ctx（服务退出时一起取消），
 	// 并登记到 WaitGroup，关停时等它退出后才关连接池。
 	a.workers.Add(1)
@@ -375,8 +387,8 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 }
 
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
-func newClientHandlers(d *transport.Dispatcher, cfg config.Config, db *mysql.DB,
-	limiter *ratelimit.Limiter, geo *geoip.Resolver) *handlers.Account {
+func newClientHandlers(d *transport.Dispatcher, db *mysql.DB,
+	limiter *ratelimit.Limiter, geo *geoip.Resolver, paySvc *service.PaymentService) *handlers.Account {
 	vodRepo := mysql.NewVodRepo(db)
 	handlers.NewVod(service.NewVodService(vodRepo)).Register(d)
 	handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(d)
@@ -387,10 +399,7 @@ func newClientHandlers(d *transport.Dispatcher, cfg config.Config, db *mysql.DB,
 	handlers.NewClientContent(accountHandler, service.NewClientContentService(
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
 
-	handlers.NewPayment(service.NewPaymentService(mysql.NewAccountRepo(db), service.PaymentConfig{
-		PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
-		NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
-	})).Register(d)
+	handlers.NewPayment(paySvc).Register(d)
 	return accountHandler
 }
 

@@ -102,7 +102,8 @@ FROM points_ledger WHERE account_id = ? ORDER BY id DESC LIMIT 20`, id)
 
 func (r *AdminOpsRepo) userOrders(ctx context.Context, id int64) ([]OrderRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, "SELECT id, order_no, account_id, amount, payment, status, "+
-		"plan, group_id, created_at FROM `order` WHERE account_id = ? ORDER BY id DESC LIMIT 10", id)
+		"plan, plan_id, days, group_id, created_at FROM `order` WHERE account_id = ? "+
+		"ORDER BY id DESC LIMIT 10", id)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询用户订单失败: %w", err)
 	}
@@ -113,7 +114,7 @@ func (r *AdminOpsRepo) userOrders(ctx context.Context, id int64) ([]OrderRow, er
 		var o OrderRow
 		var at interface{ Format(string) string }
 		if err := rows.Scan(&o.ID, &o.OrderNo, &o.AccountID, &o.Amount, &o.Payment, &o.Status,
-			&o.Plan, &o.GroupID, &at); err != nil {
+			&o.Plan, &o.PlanID, &o.Days, &o.GroupID, &at); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描用户订单失败: %w", err)
 		}
 		o.CreatedAt = at.Format("2006-01-02 15:04")

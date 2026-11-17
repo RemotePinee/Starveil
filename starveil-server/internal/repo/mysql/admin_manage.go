@@ -102,14 +102,18 @@ func scanAdminVods(rows *sql.Rows, limit int) ([]AdminVodRow, error) {
 
 // AdminOrderRow 是后台订单行（带用户名）。
 type AdminOrderRow struct {
-	ID        int64   `json:"id"`
-	OrderNo   string  `json:"order_no"`
-	Username  string  `json:"username"`
-	Amount    float64 `json:"amount"`
-	Payment   string  `json:"payment"`
-	Status    string  `json:"status"`
-	Plan      string  `json:"plan"`
-	CreatedAt string  `json:"created_at"`
+	ID       int64   `json:"id"`
+	OrderNo  string  `json:"order_no"`
+	Username string  `json:"username"`
+	Amount   float64 `json:"amount"`
+	Payment  string  `json:"payment"`
+	Status   string  `json:"status"`
+	Plan     string  `json:"plan"`
+	// 套餐快照：改价后历史单仍能看出当时买的是哪一档、多少天。
+	// 改版前的老订单这两列是 0，前端按"未记录"展示，别当成错误。
+	PlanID    int    `json:"plan_id"`
+	Days      int    `json:"days"`
+	CreatedAt string `json:"created_at"`
 }
 
 // AdminListOrders 分页查订单。
@@ -127,7 +131,8 @@ func (r *AdminOpsRepo) AdminListOrders(ctx context.Context, status string, page,
 	}
 	args = append(args, limit, (page-1)*limit)
 	rows, err := r.db.db.QueryContext(ctx, "SELECT o.id, o.order_no, COALESCE(a.username,''), o.amount, "+
-		"o.payment, o.status, o.plan, o.created_at FROM `order` o LEFT JOIN account a ON a.id = o.account_id "+
+		"o.payment, o.status, o.plan, o.plan_id, o.days, o.created_at FROM `order` o "+
+		"LEFT JOIN account a ON a.id = o.account_id "+
 		"WHERE "+cond+" ORDER BY o.id DESC LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询订单失败: %w", err)
@@ -139,7 +144,7 @@ func (r *AdminOpsRepo) AdminListOrders(ctx context.Context, status string, page,
 		var o AdminOrderRow
 		var created interface{ Format(string) string }
 		if err := rows.Scan(&o.ID, &o.OrderNo, &o.Username, &o.Amount, &o.Payment, &o.Status,
-			&o.Plan, &created); err != nil {
+			&o.Plan, &o.PlanID, &o.Days, &created); err != nil {
 			return nil, 0, fmt.Errorf("mysql: 扫描订单失败: %w", err)
 		}
 		o.CreatedAt = created.Format("2006-01-02 15:04")
@@ -166,12 +171,12 @@ func (r *AdminOpsRepo) AdminSetOrderStatus(ctx context.Context, orderNo, status 
 	if status != "paid" {
 		return false, fmt.Errorf("mysql: 非法订单状态 %q", status)
 	}
-	plan, cents, err := r.orderPlanCents(ctx, orderNo)
+	plan, days, cents, err := r.orderPlanCents(ctx, orderNo)
 	if err != nil {
 		return false, err
 	}
 	account := NewAccountRepo(r.db)
-	applied, err := account.SettleOrder(ctx, orderNo, "", payment.MonthsOf(plan), now)
+	applied, err := account.SettleOrder(ctx, orderNo, "", payment.MemberDays(days, plan), now)
 	if err != nil {
 		return false, err
 	}
@@ -182,21 +187,25 @@ func (r *AdminOpsRepo) AdminSetOrderStatus(ctx context.Context, orderNo, status 
 	return applied, nil
 }
 
-// orderPlanCents 读订单的套餐与金额（分），供后台结算使用。
-func (r *AdminOpsRepo) orderPlanCents(ctx context.Context, orderNo string) (string, int64, error) {
+// orderPlanCents 读订单的套餐、天数与金额（分），供后台结算使用。
+//
+// days 是下单时的套餐快照；0 表示改版前的老订单，交给 payment.MemberDays 回退推月。
+func (r *AdminOpsRepo) orderPlanCents(ctx context.Context, orderNo string) (string, int, int64, error) {
 	var (
 		plan  string
+		days  int
 		cents int64
 	)
 	err := r.db.db.QueryRowContext(ctx,
-		"SELECT plan, amount_cents FROM `order` WHERE order_no = ?", orderNo).Scan(&plan, &cents)
+		"SELECT plan, days, amount_cents FROM `order` WHERE order_no = ?", orderNo).
+		Scan(&plan, &days, &cents)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, ErrNotFound
+		return "", 0, 0, ErrNotFound
 	}
 	if err != nil {
-		return "", 0, fmt.Errorf("mysql: 查询订单失败: %w", err)
+		return "", 0, 0, fmt.Errorf("mysql: 查询订单失败: %w", err)
 	}
-	return plan, cents, nil
+	return plan, days, cents, nil
 }
 
 // withdrawTransition 是提现审核状态机：动作 → {允许的当前状态, 目标状态}。
@@ -273,6 +282,14 @@ func refundWithdraw(ctx context.Context, tx *sql.Tx, withdrawID int64) error {
 // SettleUngranted 补偿「钱到账但权益没发」的订单（转发到账号仓库，走同一条结算路径）。
 func (r *AdminOpsRepo) SettleUngranted(ctx context.Context, limit int, now time.Time) (int, error) {
 	return NewAccountRepo(r.db).SettleUngranted(ctx, limit, now)
+}
+
+// CloseExpiredOrders 关闭超时未支付的订单（转发到账号仓库，与客户端下单同一实现）。
+//
+// 不在后台侧另写一条 UPDATE：关单条件（只动 pending、只动超时前）必须只有一份，
+// 两边写法漂移会让"后台手工关单"和"定时关单"对同一张单给出不同结论。
+func (r *AdminOpsRepo) CloseExpiredOrders(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return NewAccountRepo(r.db).CloseExpiredOrders(ctx, before, limit)
 }
 
 // AdminUserRow 是后台用户行。

@@ -2,6 +2,9 @@ package schedule
 
 import (
 	"context"
+	"errors"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -49,4 +52,30 @@ func TestExecSkipsMissingDependencies(t *testing.T) {
 	if err != nil || msg != "" {
 		t.Fatalf("未知 action 应静默返回空，实际 %q / %v", msg, err)
 	}
+}
+
+// TestReconcilePendingSkipsWhenNotWired 未配置支付（未注入）时调度器必须静默跳过。
+//
+// nil 是合法状态：只跑采集/清理的部署不接支付，tick 里不能因此 panic，
+// 也不该每轮刷一条"主动查单失败"。
+func TestReconcilePendingSkipsWhenNotWired(t *testing.T) {
+	r := &Runner{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r.reconcilePending(context.Background()) // reconcile == nil：直接返回
+
+	var gotLimit int
+	r.SetReconcile(func(_ context.Context, limit int) (int, error) {
+		gotLimit = limit
+		return 0, nil
+	})
+	r.reconcilePending(context.Background())
+	if gotLimit != reconcileOrderBatch {
+		t.Fatalf("批量应为 %d，实际 %d", reconcileOrderBatch, gotLimit)
+	}
+}
+
+// TestReconcilePendingSwallowsError 查单失败只记日志，不能把 tick 打断。
+func TestReconcilePendingSwallowsError(t *testing.T) {
+	r := &Runner{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r.SetReconcile(func(context.Context, int) (int, error) { return 0, errors.New("平台超时") })
+	r.reconcilePending(context.Background())
 }

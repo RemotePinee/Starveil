@@ -82,7 +82,7 @@
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
 | GET | `v1.user/groups` | – | `MemberGroupCatalogDto` | `list` 是「组 id → 组」对象；VIP 组键 `"3"` |
-| POST | `v1.user/order` | `price`,`payment` | `OrderDto` | `price` 单位元 |
+| POST | `v1.user/order` | `plan_id`,`payment`(可空),`price`(可选) | `OrderDto` | 定价取 `member_plan`；`price` 与实价不符回 409，频控 429 |
 | GET | `v1.user/order` | `order_code` | `OrderStatusDto` | 同路径不同动词 |
 | POST | `v1.user/group` | `long`,`group_id`,`order_code` | `GroupUpgradeDto` | 订单已支付后才可调，服务端幂等 |
 | GET | `v1.user/payTip` | – | `PayTipDto` | 提示文案在 `msg` |

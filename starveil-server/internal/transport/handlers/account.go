@@ -190,12 +190,17 @@ func accountErrCode(err error) apierr.Code {
 		return apierr.Unauthorized
 	case errors.Is(err, service.ErrBanned):
 		return apierr.Forbidden
+	case errors.Is(err, service.ErrPriceChanged):
+		// 409：客户端展示的价与服务端实价不一致，属于"数据变了"而不是参数填错。
+		return apierr.Conflict
 	case errors.Is(err, service.ErrUsernameTaken),
 		errors.Is(err, service.ErrWeakInput),
 		errors.Is(err, service.ErrCardInvalid),
 		errors.Is(err, service.ErrWithdrawTooSmall),
 		errors.Is(err, service.ErrInsufficientPoints),
-		errors.Is(err, service.ErrOrderNotFound):
+		errors.Is(err, service.ErrOrderNotFound),
+		errors.Is(err, service.ErrPlanUnavailable),
+		errors.Is(err, service.ErrPayChannelInvalid):
 		return apierr.ParamInvalid
 	default:
 		return apierr.Internal

@@ -56,22 +56,26 @@ class PayContractTest {
         // 价目表是"组 -> 四个时长价"，不是套餐数组；取键 "3" 的 VIP 会员组
         assertEquals(4, plans.size)
         assertEquals(listOf(1.0, 7.0, 30.0, 360.0), plans.map { it.priceYuan })
-        assertEquals(listOf(1, 2, 3, 4), plans.map { it.id })
+        // 老口径（只有 points 字段）回退出来的 id 一律 0：它不是 member_plan.id，
+        // 拿来下单会买到别的档，仓库层会直接拒（见 PayMapper.toPlans）
+        assertEquals(listOf(0, 0, 0, 0), plans.map { it.id })
         assertEquals(PayPeriod.MONTH, plans[2].period)
         assertEquals(3, plans[2].groupId)
     }
 
     @Test
-    fun `create order posts price and payment form and maps order code`() = runTest {
+    fun `create order posts plan id with the displayed price for expiry check`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_user_order.json")))
 
         val payUrl = server.url("/pay").toString()
-        val order = requireNotNull(api.createOrder("30", "alipay").data).toDomain(payUrl)
+        val order = requireNotNull(api.createOrder(planId = 3, payment = "alipay", price = "30").data)
+            .toDomain(payUrl)
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/icciu_api.php/v1.user/order", pathOf(request))
-        assertEquals("price=30&payment=alipay", request.body.readUtf8())
+        // 定价权在服务端：plan_id 必填，price 只是"客户端展示价是否过期"的比对值
+        assertEquals("plan_id=3&payment=alipay&price=30", request.body.readUtf8())
         assertEquals("PAY20191120011606512230", order.orderCode)
         assertEquals("30", order.priceYuan)
         assertEquals(300, order.points)

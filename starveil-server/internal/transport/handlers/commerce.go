@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
@@ -36,14 +39,36 @@ func (h *Account) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
-	order, err := h.svc.CreateOrder(r.Context(), id,
-		parseFloat(amountOf(r)), r.PostFormValue("payment"),
-		r.PostFormValue("plan"), atoi(r.PostFormValue("group_id")))
+	// price 是可选的展示价：服务端只拿它判断"价格有没有变"，不参与定价。
+	order, err := h.svc.CreateOrder(r.Context(), id, atoi(r.PostFormValue("plan_id")),
+		r.PostFormValue("payment"), r.PostFormValue("price"))
 	if err != nil {
-		transport.Fail(w, accountErrCode(err))
+		orderErrOrFail(w, r, err)
 		return
 	}
 	transport.OK(w, toOrderCreateDTO(order))
+}
+
+// orderErrOrFail 给下单的三类失败各自一个状态码。
+//
+// 409 与 429 必须分开：价格已变要用户"刷新价目表再下单"（数据变了，参数没错），
+// 冷却要用户"等 N 秒再点"（参数与数据都没问题）。都归到 400 的话，
+// 客户端只能给一句"参数错误"，用户不知道该改什么。
+func orderErrOrFail(w http.ResponseWriter, r *http.Request, err error) {
+	var te *service.ContentThrottleError
+	switch {
+	case errors.As(err, &te):
+		transport.FailMsg(w, apierr.TooManyRequests, te.UserMessage())
+	case errors.Is(err, service.ErrPriceChanged):
+		transport.FailMsg(w, apierr.Conflict, "套餐价格已更新，请刷新后重新下单")
+	case errors.Is(err, service.ErrPlanUnavailable):
+		transport.FailMsg(w, apierr.ParamInvalid, "套餐不存在或已下架")
+	case errors.Is(err, service.ErrPayChannelInvalid):
+		// 渠道是客户端从 payChannels 列表里选的，传了不存在的说明列表已过期。
+		transport.FailMsg(w, apierr.ParamInvalid, "支付渠道不可用，请刷新后重试")
+	default:
+		accountErrOrFail(w, r, "下单失败", err)
+	}
 }
 
 func (h *Account) orderList(w http.ResponseWriter, r *http.Request) {
@@ -129,12 +154,4 @@ func (h *Account) withdraws(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, map[string]any{"list": list})
-}
-
-// amountOf 取充值金额：客户端表单字段是 price，旧插件传 amount，两条都认。
-func amountOf(r *http.Request) string {
-	if v := r.PostFormValue("price"); v != "" {
-		return v
-	}
-	return r.PostFormValue("amount")
 }

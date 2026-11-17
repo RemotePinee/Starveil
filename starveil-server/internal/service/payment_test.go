@@ -17,18 +17,37 @@ type fakePayRepo struct {
 	order    mysql.PayOrder
 	orderErr error
 
-	marked   bool // SettleOrder 返回 applied
-	granted  int
-	logs     []string
-	markCall int
+	// 主动查单：pending 是本批待核对订单；pendingFrom/To/Limit 记下服务层
+	// 实际传的时间窗与批量，用来断言"太新的单不查"。
+	pending      []mysql.PayOrder
+	pendingErr   error
+	pendingFrom  time.Time
+	pendingTo    time.Time
+	pendingLimit int
+
+	marked     bool // SettleOrder 返回 applied
+	granted    int
+	logs       []string
+	markCall   int
+	settleNos  []string
+	settleDays []int
 }
 
 func (f *fakePayRepo) OrderAmount(context.Context, string) (mysql.PayOrder, error) {
 	return f.order, f.orderErr
 }
 
-func (f *fakePayRepo) SettleOrder(context.Context, string, string, int, time.Time) (bool, error) {
+func (f *fakePayRepo) PendingOrdersForReconcile(
+	_ context.Context, newerThan, olderThan time.Time, limit int,
+) ([]mysql.PayOrder, error) {
+	f.pendingFrom, f.pendingTo, f.pendingLimit = newerThan, olderThan, limit
+	return f.pending, f.pendingErr
+}
+
+func (f *fakePayRepo) SettleOrder(_ context.Context, orderNo, _ string, days int, _ time.Time) (bool, error) {
 	f.markCall++
+	f.settleNos = append(f.settleNos, orderNo)
+	f.settleDays = append(f.settleDays, days)
 	if !f.marked {
 		return false, nil
 	}
@@ -119,8 +138,19 @@ func TestNotifyUnknownOrder(t *testing.T) {
 	}
 }
 
-func TestMonthsOf(t *testing.T) {
-	if monthsOf("year") != 12 || monthsOf("quarter") != 3 || monthsOf("") != 1 {
-		t.Fatal("套餐月数映射错误")
+func TestMemberDaysPrefersOrderSnapshot(t *testing.T) {
+	cases := []struct {
+		order mysql.PayOrder
+		want  int
+	}{
+		{mysql.PayOrder{Days: 7, Plan: "week"}, 7},      // 7 天体验卡：按快照，不按 week 推月
+		{mysql.PayOrder{Days: 90, Plan: "quarter"}, 90}, // 季卡 90 天
+		{mysql.PayOrder{Days: 0, Plan: "year"}, 360},    // 老订单：12 个月 × 30 天
+		{mysql.PayOrder{Days: 0, Plan: ""}, 30},         // 老订单且 plan 为空：1 个月兜底
+	}
+	for _, c := range cases {
+		if got := memberDaysOf(c.order); got != c.want {
+			t.Fatalf("days=%d plan=%q 期望 %d 天，实际 %d", c.order.Days, c.order.Plan, c.want, got)
+		}
 	}
 }
