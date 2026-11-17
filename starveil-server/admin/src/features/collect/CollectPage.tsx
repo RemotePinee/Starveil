@@ -228,7 +228,9 @@ export function CollectPage() {
             </label>
             ) : null}
             <p className="text-xs text-fg3">
-              点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。
+              {sourceID === ''
+                ? '手填地址只能直接入队；要预览目录与绑定状态，请先在上面选中已保存的采集源。'
+                : '点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。'}
             </p>
 
             {error ? <p className="rounded-chip bg-tomato px-2 py-1 text-xs text-ink">{error}</p> : null}
@@ -240,7 +242,12 @@ export function CollectPage() {
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || !status.enabled || source.trim() === ''}
+            /*
+             * 预览必须选已保存的采集源：预览接口按 source_id 取地址与绑定关系，
+             * 手填地址没有 id，拿不到「哪些分类已绑定」，预览会误导。
+             * 之前这里只检查手填地址——选下拉时它是空的，按钮永远是灰的。
+             */
+            disabled={busy || !status.enabled || sourceID === ''}
             onClick={() => setPreviewing(true)}
           >
             预览并采集
