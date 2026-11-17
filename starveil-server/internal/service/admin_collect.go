@@ -20,7 +20,8 @@ type AdminCollectRepo interface {
 	CollectSourceURL(ctx context.Context, id int) (string, error)
 	SaveCollectSource(ctx context.Context, s mysql.CollectSourceRow) (int, error)
 	DeleteCollectSource(ctx context.Context, id int) error
-	ListCollectJobs(ctx context.Context, limit int) ([]mysql.CollectJobRow, error)
+	ListCollectJobs(ctx context.Context, limit, offset int) ([]mysql.CollectJobRow, error)
+	CollectJobsTotal(ctx context.Context) (int, error)
 
 	ListCollectBinds(ctx context.Context, sourceID int) ([]mysql.CollectBindRow, error)
 	BoundTypeIDs(ctx context.Context, sourceID int) (map[int]bool, error)
@@ -130,13 +131,22 @@ func (s *AdminCollectService) SourceAPIURL(ctx context.Context, id int) (string,
 	return "", nil
 }
 
-// Jobs 返回采集任务历史（limit 由仓库归一到 20）。
-func (s *AdminCollectService) Jobs(ctx context.Context, limit int) ([]mysql.CollectJobRow, error) {
-	out, err := s.repo.ListCollectJobs(ctx, limit)
+// Jobs 返回一页采集任务历史（limit 由仓库归一到 10）。
+func (s *AdminCollectService) Jobs(ctx context.Context, limit, offset int) ([]mysql.CollectJobRow, error) {
+	out, err := s.repo.ListCollectJobs(ctx, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("service: 采集任务列表失败: %w", err)
 	}
 	return out, nil
+}
+
+// JobsTotal 返回采集任务总条数，供分页用。
+func (s *AdminCollectService) JobsTotal(ctx context.Context) (int, error) {
+	n, err := s.repo.CollectJobsTotal(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("service: 统计采集任务失败: %w", err)
+	}
+	return n, nil
 }
 
 // Binds 列出某个采集源的分类绑定（sourceID 为 0 时列全部）。

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 
 /**
  * 队列日志与运维操作。
@@ -33,22 +34,28 @@ type Payload = { pending: Job[]; dead: Job[]; paused: boolean };
 /** 一条任务的人话描述：哪来的、采什么、什么时候排的。 */
 function describe(j: Job): string {
   if (j.raw) return `无法解析的任务：${j.raw.slice(0, 120)}`;
-  const when = j.enqueued_at || '—';
-  if (j.ids && j.ids.length > 0) return `${when} · 指定 ${j.ids.length} 部（#${j.source_id}）`;
-  if (j.keyword) return `${when} · 关键词「${j.keyword}」${j.pages} 页`;
+  if (j.ids && j.ids.length > 0) return `指定 ${j.ids.length} 部 · 源 #${j.source_id}`;
+  if (j.keyword) return `关键词「${j.keyword}」· ${j.pages} 页`;
   if (j.recent_hours > 0) {
     const label = j.recent_hours === 24 ? '当天' : j.recent_hours === 168 ? '本周' : `最近 ${j.recent_hours} 小时`;
-    return `${when} · 采${label}${j.pages} 页`;
+    return `采${label} · ${j.pages} 页`;
   }
-  return `${when} · 全量 ${j.pages} 页`;
+  return `全量 ${j.pages} 页`;
 }
 
 export function QueuePanel({ onChange }: { onChange?: () => void }) {
+  const confirm = useConfirm();
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'pending' | 'dead'>('pending');
+  /*
+   * 自动滚动与手动滚动会互相打架：用户往上翻看旧日志时，
+   * 下一次刷新把视图拽回底部。暂停开关就是给这件事用的。
+   */
+  const [autoScroll, setAutoScroll] = useState(true);
+  const scroller = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +68,13 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // 新条目到达且没暂停时滚到底部（日志框的常规行为：最新的在最下面）
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !autoScroll) return;
+    el.scrollTop = el.scrollHeight;
+  }, [data, tab, autoScroll]);
 
   async function togglePause() {
     if (!data) return;
@@ -82,14 +96,19 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
 
   async function clear() {
     const what = tab === 'dead' ? '死信' : '待采任务';
-    // 清空不可逆，先确认一次
-    if (!window.confirm(`确定清空${what}？这一步不能撤销。`)) return;
+    const ok = await confirm({
+      title: `清空${what}？`,
+      body: tab === 'dead'
+        ? '死信是重试满次数后放弃的任务，清掉后无法再排查它们的失败原因。'
+        : '排队的任务会被直接丢弃，正在执行的那一条不受影响。',
+      okText: '清空',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError('');
     try {
-      const res = await api.del<{ cleared: number }>(
-        `collect/queue?dead=${tab === 'dead' ? '1' : '0'}`,
-      );
+      const res = await api.post<{ cleared: number }>('collect/queue/clear', { dead: tab === 'dead' });
       setNotice(`已清空 ${res.cleared} 条${what}`);
       await load();
       onChange?.();
@@ -144,26 +163,56 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
       {error ? <p className="text-xs break-all text-tomato">{error}</p> : null}
       {notice ? <p className="text-xs text-success">{notice}</p> : null}
 
-      {/* 列表最多 12rem 高，条目少时跟着内容收缩 */}
-      <div className="max-h-48 overflow-y-auto rounded-control bg-tile2">
+      {/* 日志框：等宽字体 + 行号 + 深底，和运维在终端里看到的形态一致 */}
+      <div className="rounded-control border border-line/40 bg-canvas">
+        <div className="flex items-center gap-2 border-b border-line/40 px-3 py-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-tomato" />
+          <span className="h-1.5 w-1.5 rounded-full bg-warn" />
+          <span className="h-1.5 w-1.5 rounded-full bg-success" />
+          <span className="ml-1 font-mono text-mini text-fg3">
+            {tab === 'dead' ? 'collect:dead' : 'collect:queue'}
+          </span>
+          <span className="ml-auto font-mono text-mini text-fg3">{rows.length} 条</span>
+          <button
+            type="button"
+            className="font-mono text-mini text-fg3 hover:text-fg"
+            onClick={() => setAutoScroll((v) => !v)}
+          >
+            {autoScroll ? '‖ 暂停滚动' : '▶ 恢复滚动'}
+          </button>
+        </div>
+
+        {/* h-56 是上限：队列再长也只占这么高，里面自己滚 */}
+        <div ref={scroller} className="h-56 overflow-auto">
+
         {rows.length === 0 ? (
-          <p className="p-4 text-center text-xs text-fg3">
-            {tab === 'dead' ? '没有死信' : '队列是空的'}
+          <p className="px-3 py-6 text-center font-mono text-mini text-fg3">
+            {tab === 'dead' ? '# 没有死信' : '# 队列是空的'}
           </p>
         ) : (
-          <ul>
+          <ol className="py-1">
             {rows.map((j, i) => (
-              <li key={`${j.id}-${i}`} className="flex flex-col gap-1 border-b border-line/40 px-3 py-2 last:border-0">
-                <span className="text-xs text-fg2">{describe(j)}</span>
-                <span className="truncate text-mini text-fg3">
-                  {j.source_url || j.raw || ''}
-                  {j.attempts > 0 ? ` · 已重试 ${j.attempts} 次` : ''}
+              <li
+                key={`${j.id}-${i}`}
+                className="flex gap-2 px-3 py-1 font-mono text-mini leading-relaxed hover:bg-tile2/40"
+              >
+                <span className="w-6 shrink-0 select-none text-right text-fg3/60">{i + 1}</span>
+                <span className="w-32 shrink-0 text-fg3">{j.enqueued_at || '—'}</span>
+                <span className="min-w-0 flex-1">
+                  <span className={tab === 'dead' ? 'text-tomato' : 'text-fg2'}>{describe(j)}</span>
+                  {j.attempts > 0 ? (
+                    <span className="text-warn">{` retry=${j.attempts}`}</span>
+                  ) : null}
+                </span>
+                <span className="max-w-md shrink-0 truncate text-fg3" title={j.source_url}>
+                  {j.source_url}
                 </span>
               </li>
             ))}
-          </ul>
+          </ol>
         )}
       </div>
+    </div>
     </div>
   );
 }

@@ -155,15 +155,27 @@ func (r *AdminOpsRepo) FinishCollectJob(ctx context.Context, id int64, imported,
 	return nil
 }
 
+// ListCollectJobs 返回一页采集任务与总条数。
+//
+// 两个 Query 各自构建：macCMS 的教训在这里同样成立——先 count 再 select
+// 共用同一个 Query 会让参数绑定互相污染。
+func (r *AdminOpsRepo) CollectJobsTotal(ctx context.Context) (int, error) {
+	var n int
+	if err := r.db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM collect_job").Scan(&n); err != nil {
+		return 0, fmt.Errorf("mysql: 统计采集任务失败: %w", err)
+	}
+	return n, nil
+}
+
 // ListCollectJobs 返回最近任务。
-func (r *AdminOpsRepo) ListCollectJobs(ctx context.Context, limit int) ([]CollectJobRow, error) {
+func (r *AdminOpsRepo) ListCollectJobs(ctx context.Context, limit, offset int) ([]CollectJobRow, error) {
 	if limit <= 0 || limit > 100 {
-		limit = 20
+		limit = 10
 	}
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, source_id, source_url, pages, imported, skipped, attempts,
  status, error, COALESCE(DATE_FORMAT(started_at,'%Y-%m-%d %H:%i'),''),
  COALESCE(DATE_FORMAT(finished_at,'%Y-%m-%d %H:%i'),'')
-FROM collect_job ORDER BY id DESC LIMIT ?`, limit)
+FROM collect_job ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询采集任务失败: %w", err)
 	}

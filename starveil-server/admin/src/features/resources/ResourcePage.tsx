@@ -4,6 +4,7 @@ import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { useDebouncedValue } from '@/lib/use-debounced';
 import { RESOURCES, type ResourceConfig, type RowAction } from './schema';
@@ -33,6 +34,7 @@ const EMPTY_FORM: Row = {};
 
 /** 通用资源页：左侧表格 + 右侧编辑面板，全部走真接口。 */
 export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
+  const confirm = useConfirm();
   const cfg = RESOURCES[name] as ResourceConfig;
   const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
@@ -154,7 +156,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
 
   /** 行内动作：POST 到配置的路径，成功后刷新列表。 */
   async function runRowAction(a: RowAction, row: Row) {
-    if (a.confirm && !window.confirm(a.confirm)) return;
+    // 二次确认走全局弹窗（原生 window.confirm 与后台视觉不一致）
+    if (a.confirm && !(await confirm({ title: a.confirm, okText: a.label, danger: true }))) return;
     setError('');
     setNotice('');
     try {
@@ -179,7 +182,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     // 主键统一转数字：后端 ids 是 []int64，字符串也能解，但别让 NaN 混进去
     const ids = [...picked].map(Number).filter(Number.isFinite);
     if (ids.length === 0) return;
-    if (!window.confirm(`确认把选中的 ${ids.length} 条${review.noun}标记为「${target.label}」？`)) return;
+    const ok = await confirm({ title: `把选中的 ${ids.length} 条${review.noun}标记为「${target.label}」？`, okText: target.label });
+    if (!ok) return;
     setBatchBusy(true);
     setError('');
     setNotice('');

@@ -340,13 +340,23 @@ func (h *AdminCollect) PauseQueue(w http.ResponseWriter, r *http.Request) {
 	transport.OKMsg(w, msg, map[string]bool{"paused": paused})
 }
 
-// ClearQueue 清空队列：?dead=1 清死信，否则清待采。
-func (h *AdminCollect) ClearQueue(w http.ResponseWriter, r *http.Request, _ int) {
+// ClearQueue 清空队列：body {"dead": true} 清死信，否则清待采。
+//
+// 走 POST 而不是 DELETE：后台的 DELETE 分发要求路径里带资源 id
+// （DELETE resource/{id}），而「清空整个队列」没有 id 可给，
+// 硬塞一个假 id 只会在路由层被 id<=0 拦成「接口不存在」。
+func (h *AdminCollect) ClearQueue(w http.ResponseWriter, r *http.Request) {
 	if h.queue == nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
 		return
 	}
-	dead := r.URL.Query().Get("dead") == "1"
+	var in struct {
+		Dead bool `json:"dead"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	dead := in.Dead
 	n, err := h.queue.Clear(r.Context(), dead)
 	if err != nil {
 		failInternal(w, r, "清空队列失败", err)
@@ -395,10 +405,27 @@ func (h *AdminCollect) DeleteSource(w http.ResponseWriter, r *http.Request, id i
 
 // ListJobs 返回采集任务历史。
 func (h *AdminCollect) ListJobs(w http.ResponseWriter, r *http.Request) {
-	list, err := h.svc.Jobs(r.Context(), atoi(r.URL.Query().Get("limit")))
+	q := r.URL.Query()
+	limit := atoi(q.Get("limit"))
+	if limit <= 0 || limit > 100 {
+		limit = 10
+	}
+	page := atoi(q.Get("page"))
+	if page <= 0 {
+		page = 1
+	}
+	list, err := h.svc.Jobs(r.Context(), limit, (page-1)*limit)
 	if err != nil {
 		failInternal(w, r, "采集任务列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": list})
+	total, err := h.svc.JobsTotal(r.Context())
+	if err != nil {
+		failInternal(w, r, "统计采集任务失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{
+		"list": list, "page": page, "limit": limit,
+		"total": total, "pages": (total + limit - 1) / limit,
+	})
 }

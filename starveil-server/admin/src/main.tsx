@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { router } from '@/router';
+import { ConfirmProvider } from '@/components/ui/ConfirmDialog';
 import { applyTheme, resolveInitialTheme } from '@/lib/theme';
 import '@/styles/global.css';
 
@@ -37,6 +38,9 @@ const queryClient = new QueryClient({
  */
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    <RouterProvider router={router} />
+    {/* 全局确认弹窗：所有 window.confirm 都该改走 useConfirm() */}
+    <ConfirmProvider>
+      <RouterProvider router={router} />
+    </ConfirmProvider>
   </QueryClientProvider>,
 );

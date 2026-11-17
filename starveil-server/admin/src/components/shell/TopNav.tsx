@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { logout } from '@/lib/api';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -75,6 +76,7 @@ const GROUPS: NavGroup[] = [
 ];
 
 export function TopNav() {
+  const confirm = useConfirm();
   const [open, setOpen] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
@@ -92,7 +94,13 @@ export function TopNav() {
    * 后台原来没有任何退出入口——共用电脑上换个运营就得清 cookie 才能换账号。
    */
   async function signOut() {
-    if (!window.confirm('确认退出登录？当前页未保存的修改会丢失。')) return;
+    const ok = await confirm({
+      title: '退出登录？',
+      body: '当前页未保存的修改会丢失。',
+      okText: '退出',
+      danger: true,
+    });
+    if (!ok) return;
     setSigningOut(true);
     try {
       await logout();
