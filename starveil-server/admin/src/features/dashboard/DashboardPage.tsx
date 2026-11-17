@@ -55,15 +55,7 @@ type DashboardData = {
 
 /** 宽屏阈值：与 styles/global.css 的 --breakpoint-wide（1100px）必须是同一个数。 */
 const WIDE_QUERY = '(min-width: 1100px)';
-/*
- * 最近入库的三档张数，分别对齐网格的三个断点：
- *   <768        单列，一块占满整行 → 一行 7 张
- *   768–1279    双列，约占半屏     → 两行 10 张
- *   ≥1280       十二列，占 8 栏    → 一行 5 张
- * 阈值必须和网格的 md / xl 是同一组数字，否则张数和容器宽度对不上。
- */
-const SINGLE_QUERY = '(max-width: 767px)';
-const XL_QUERY = '(min-width: 1280px)';
+
 import { StatCells, type StatData } from './stat-cells';
 
 
@@ -87,23 +79,9 @@ export function DashboardPage() {
    * （md: 压过 xl:、tablet: 压过 xl:、hidden 压过 xl:flex）。
    */
   const [wide, setWide] = useState(() => window.matchMedia(WIDE_QUERY).matches);
-  const [single, setSingle] = useState(() => window.matchMedia(SINGLE_QUERY).matches);
-  const [xl, setXl] = useState(() => window.matchMedia(XL_QUERY).matches);
   useEffect(() => {
     const mq = window.matchMedia(WIDE_QUERY);
     const onChange = () => setWide(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  useEffect(() => {
-    const mq = window.matchMedia(SINGLE_QUERY);
-    const onChange = () => setSingle(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, []);
-  useEffect(() => {
-    const mq = window.matchMedia(XL_QUERY);
-    const onChange = () => setXl(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
@@ -137,11 +115,15 @@ export function DashboardPage() {
   const stats = query.data?.stats;
   const latest = query.data?.latest ?? [];
   /*
-   * 三档：单列 7 张、双列 10 张（两行）、宽屏 5 张。
-   * 数字和格子必须同一份，所以张数在这里算，不在 CSS 里藏。
+   * 只取前 10 条，显示几张交给 CSS 网格决定（见下方 grid-rows / overflow）：
+   *   <768    grid-cols-7 grid-rows-1  → 一行 7 张，第 8-10 个溢出裁掉
+   *   768-1279 grid-cols-5 grid-rows-2 → 两行 10 张
+   *   ≥1280   grid-cols-5 grid-rows-1  → 一行 5 张
+   *
+   * 用 CSS 而不是 JS 判断：matchMedia 的结果和 Tailwind 的 xl: 曾出现对不上，
+   * 窗口已经并排了、张数却还按双列算。布局由网格自己决定，两边就不会打架。
    */
-  const latestCount = single ? 7 : xl ? 5 : 10;
-  const shown = latest.slice(0, latestCount);
+  const shown = latest.slice(0, 10);
   const queue = query.data?.queue ?? { enabled: false, queued: 0, dead: 0 };
   const jobs = query.data?.jobs ?? [];
   const orderTrend = query.data?.orderTrend ?? [];
@@ -316,7 +298,12 @@ export function DashboardPage() {
            * 后端固定取 10 条（宽屏 5 张 + 窄屏两排 10 张共用一份数据），
            * 直接把 latest.length 印上去，宽屏就会出现「10 条」配 5 张海报。
            */}
-          <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">{shown.length} 条</span>
+          {/* 三档各写一次，跟着网格的断点走，和画面永远一致 */}
+          <span className="ml-auto font-mono text-mini font-bold tracking-wide text-fg2">
+            <span className="md:hidden">{Math.min(7, shown.length)} 条</span>
+            <span className="hidden md:inline xl:hidden">{Math.min(10, shown.length)} 条</span>
+            <span className="hidden xl:inline">{Math.min(5, shown.length)} 条</span>
+          </span>
         </div>
         {/*
          * 宽屏一排 5 张、窄屏两排 10 张。
@@ -325,18 +312,22 @@ export function DashboardPage() {
          * 下面空出一截。改成整格撑满，海报 object-cover 自己裁。
          */}
         <div
-          className={`mt-3 grid min-h-0 gap-[var(--sf-space-2)] md:flex-1 ${
-            single
-              ? 'grid-cols-7 [&>*]:aspect-[2/3]'
-              : xl
-                ? 'grid-cols-5'
-                : 'grid-cols-5 grid-rows-2'
-          }`}
+          className="mt-3 grid min-h-0 grid-cols-7 gap-[var(--sf-space-2)] md:flex-1 md:grid-cols-5 md:grid-rows-2 xl:grid-rows-1"
         >
-          {shown.map((v) => (
+          {shown.map((v, i) => (
             <div
               key={v.id}
-              className="relative h-full min-w-0 overflow-hidden rounded-poster bg-tile2"
+              /*
+               * 显示几张完全交给这三个类，不再靠 overflow 裁：
+               *   索引 0-4  三档都显示（宽屏 5 张）
+               *   索引 5-6  双列与单列显示，宽屏隐藏（单列 7 张）
+               *   索引 7-9  仅双列显示（双列 10 张）
+               * overflow-hidden 会把第 8 张之后的整行裁掉，
+               * 而 aspect 撑高后容器不够高，看起来就像"只剩三个"。
+               */
+              className={`relative min-w-0 overflow-hidden rounded-poster bg-tile2 ${
+                i >= 7 ? 'hidden md:block' : ''
+              } ${i >= 5 ? 'xl:hidden' : ''} max-md:aspect-[2/3] md:h-full`}
               title={`${v.name}${v.updated_at ? ` · ${v.updated_at}` : ''}`}
             >
               {v.poster ? (
