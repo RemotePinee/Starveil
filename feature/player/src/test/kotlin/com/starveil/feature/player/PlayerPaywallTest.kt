@@ -2,6 +2,7 @@ package com.starveil.feature.player
 
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.TrySeeAccess
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -14,6 +15,7 @@ import org.junit.Assert.assertTrue
  * 而这条逻辑与"按账号算权限"的主路径是两回事——它防的是**内容侧**（服务端把 url 置空），
  * 两者失败时的表现不同，混在一个类里以后不好定位。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PlayerPaywallTest {
 
     @Test

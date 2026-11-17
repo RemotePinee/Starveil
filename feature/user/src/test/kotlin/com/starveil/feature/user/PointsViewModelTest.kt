@@ -7,6 +7,7 @@ import com.starveil.core.model.PointsStatus
 import com.starveil.core.model.PointsTask
 import com.starveil.core.model.ShareLink
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -21,6 +22,7 @@ import org.junit.Test
  * 余额不做本地加减（后端 `mac_user.user_points` 是唯一账本），断言都落在"刷新后的新值"上。
  * 用 `advanceUntilIdle` 而不是挂 Turbine 收流：这里只关心最终状态，不关心中间帧。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class PointsViewModelTest {
 
     @get:Rule

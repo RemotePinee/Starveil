@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import java.io.File
@@ -59,6 +60,9 @@ internal object VideoCache {
         instance ?: SimpleCache(
             File(context.applicationContext.cacheDir, DIR),
             LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+            // 显式传数据库：两参数版本已废弃，而且它内部会自己 new 一个
+            // StandaloneDatabaseProvider——"每进程一个实例"的要求正好违反在那一处。
+            StandaloneDatabaseProvider(context.applicationContext),
         ).also { instance = it }
     }
 }
