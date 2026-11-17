@@ -21,7 +21,7 @@ type AdminCatalogRepo interface {
 	AdminSaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error)
 	AdminDeleteGroup(ctx context.Context, id int) error
 
-	AdminListPlayers(ctx context.Context) ([]mysql.PlayerAdminRow, error)
+	AdminListPlayers(ctx context.Context, wd string, page, limit int) ([]mysql.PlayerAdminRow, int, error)
 	AdminSavePlayer(ctx context.Context, p mysql.PlayerAdminRow) (int, error)
 	AdminDeletePlayer(ctx context.Context, id int) error
 
@@ -137,13 +137,13 @@ func (s *AdminCatalogService) DeleteGroup(ctx context.Context, id int) error {
 	return nil
 }
 
-// Players 返回全部播放器配置。
-func (s *AdminCatalogService) Players(ctx context.Context) ([]mysql.PlayerAdminRow, error) {
-	out, err := s.repo.AdminListPlayers(ctx)
+// Players 分页返回播放器配置。
+func (s *AdminCatalogService) Players(ctx context.Context, wd string, page, limit int) ([]mysql.PlayerAdminRow, int, error) {
+	out, total, err := s.repo.AdminListPlayers(ctx, wd, page, limit)
 	if err != nil {
-		return nil, fmt.Errorf("service: 查询播放器失败: %w", err)
+		return nil, 0, fmt.Errorf("service: 查询播放器失败: %w", err)
 	}
-	return out, nil
+	return out, total, nil
 }
 
 // SavePlayer 保存播放器配置。

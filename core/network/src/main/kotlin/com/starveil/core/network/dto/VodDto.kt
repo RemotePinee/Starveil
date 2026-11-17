@@ -40,9 +40,22 @@ data class VodDto(
 )
 
 @Serializable
+/*
+ * 播放线路。
+ *
+ * `from` 是线路标识（vod_play_from 的标签，如 hema / ncat / youku），
+ * `show` 是给人看的名字（后端 vodplayer.show_name），`needParse` 决定这条线路
+ * 是直链播放还是要拼 `parseUrl` 走解析——三项都在后端「播放器」页维护。
+ *
+ * 老后端不返回后三项时：show 为空（UI 回落显示 from），needParse=0（按直链播）。
+ */
 data class PlaySourceDto(
     @SerialName("sid") val sid: Int = 0,
     @SerialName("from") val from: String = "",
+    @SerialName("show") val show: String = "",
+    @SerialName("need_parse") val needParse: Int = 0,
+    @SerialName("parse_url") val parseUrl: String = "",
+    @SerialName("tip") val tip: String = "",
     @SerialName("url_count") val urlCount: Int = 0,
     @SerialName("urls") val urls: List<PlayUrlDto> = emptyList(),
     @SerialName("player_info") val playerInfo: PlayerInfoDto = PlayerInfoDto(),

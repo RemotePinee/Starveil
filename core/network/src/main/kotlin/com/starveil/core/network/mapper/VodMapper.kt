@@ -34,10 +34,16 @@ fun PlaySourceDto.toDomain(index: Int): PlaySource = PlaySource(
     // 下标与 sid 是两个东西：下标给选集用，sid 是后端主键，单集购买要上报真 sid。
     // 后端 array_values 重排过，二者可能不一致，所以两个都保留。
     index = index,
-    name = from,
+    // 显示名优先用后端 vodplayer.show_name，缺配置时回落线路标识。
+    // 不在这里编「线路N」——那会把「这条线路没有播放器配置」藏起来。
+    name = show.ifBlank { from },
     episodes = urls.map { it.toDomain() },
     playerInfo = playerInfo.toDomain(),
     sid = sid,
+    code = from,
+    needParse = needParse == 1,
+    parseUrl = parseUrl,
+    tip = tip,
 )
 
 fun com.starveil.core.network.dto.PlayUrlDto.toDomain(): PlayUrl = PlayUrl(

@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // 后台播放器配置：对齐苹果CMS 的 vodplayer。
@@ -18,7 +19,7 @@ type PlayerAdminRow struct {
 	NeedParse int    `json:"need_parse"`
 	ParseURL  string `json:"parse_url"`
 	// CodeFile / CodeJS 是 Web 端渲染用的两块：播放器脚本路径与注入代码。
-	// App 不读它们（有自己的 Media3 渲染层），但同一个播放器配置要同时喂两端。
+	// App 不读它们（有自己的 Media3 渲染层），但同一个配置要同时喂两端。
 	CodeFile string `json:"code_file"`
 	CodeJS   string `json:"code_js"`
 	Target   string `json:"target"`
@@ -28,29 +29,50 @@ type PlayerAdminRow struct {
 	Status   string `json:"status"`
 }
 
-// AdminListPlayers 返回全部播放器配置。
+// AdminListPlayers 分页查播放器，wd 同时匹配 code / show_name。
 //
-// 不翻页：量级是几十条，运营手工维护。
-func (r *AdminOpsRepo) AdminListPlayers(ctx context.Context) ([]PlayerAdminRow, error) {
+// 播放器只有几十条，分页的意义不在于省流量，而是与其它资源页保持一致的
+// 交互（同一个表格组件、同一套「翻页 + 搜索」），运营不用记哪页有哪页没有。
+// 计数与列表各建一条 SQL：同一个 Query 上先 COUNT 再 SELECT 会污染绑定参数。
+func (r *AdminOpsRepo) AdminListPlayers(ctx context.Context, wd string, page, limit int) ([]PlayerAdminRow, int, error) {
+	where, args := "", []any{}
+	if wd = strings.TrimSpace(wd); wd != "" {
+		where = " WHERE (code LIKE ? OR show_name LIKE ?)"
+		like := "%" + wd + "%"
+		args = append(args, like, like)
+	}
+
+	// 计数与列表必须是两条独立 Query：同一个 Query 先 COUNT 再 SELECT 会污染绑定
+	var total int
+	if err := r.db.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM vodplayer"+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("mysql: 统计播放器失败: %w", err)
+	}
+
+	per := adminListLimit(limit)
+	if page <= 0 {
+		page = 1
+	}
+	listArgs := append(append([]any{}, args...), per, (page-1)*per)
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, code, show_name, need_parse,
  parse_url, code_file, COALESCE(code_js,''), target, tip, des, sort, status
-FROM vodplayer ORDER BY sort DESC, id`)
+FROM vodplayer`+where+` ORDER BY sort DESC, id LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询播放器失败: %w", err)
+		return nil, 0, fmt.Errorf("mysql: 查询播放器失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := make([]PlayerAdminRow, 0, 16)
+	out := make([]PlayerAdminRow, 0, per)
 	for rows.Next() {
 		var p PlayerAdminRow
 		if err := rows.Scan(&p.ID, &p.Code, &p.ShowName, &p.NeedParse,
 			&p.ParseURL, &p.CodeFile, &p.CodeJS, &p.Target, &p.Tip, &p.Des,
 			&p.Sort, &p.Status); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描播放器失败: %w", err)
+			return nil, 0, fmt.Errorf("mysql: 扫描播放器失败: %w", err)
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // AdminSavePlayer 新增或更新播放器。

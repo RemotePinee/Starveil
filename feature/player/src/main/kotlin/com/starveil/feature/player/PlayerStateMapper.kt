@@ -63,6 +63,25 @@ internal fun sourceOf(vod: Vod, session: PlaybackSession): PlaySource? =
 internal fun episodeOf(vod: Vod, session: PlaybackSession): PlayUrl? =
     sourceOf(vod, session)?.episodes?.getOrNull(session.episodeIndex)
 
+/**
+ * 真正交给播放器的地址。
+ *
+ * 苹果CMS 的线路分两类：ps=0 直链直接播，ps=1 要把地址交给解析接口。
+ * 后端「播放器」页的 need_parse / parse_url 就是这两个口径，缺配置时按直链处理。
+ *
+ * 解析前缀是**直接拼**而不是 URL 编码：各家解析站（如 ?url=）都期望原样拿到
+ * 播放地址，编码之后对方解析不了。这一点与苹果CMS 的 MacPlayer 行为一致。
+ */
+internal fun playableUrl(vod: Vod, session: PlaybackSession): String {
+    val raw = episodeOf(vod, session)?.url.orEmpty()
+    val source = sourceOf(vod, session)
+    val parsePrefix = source
+        ?.takeIf { it.needParse && it.parseUrl.isNotEmpty() }
+        ?.parseUrl
+        .orEmpty()
+    return if (raw.isEmpty()) "" else parsePrefix + raw
+}
+
 /** 当前源的选集标题；选集弹层的宫格按下标高亮，不在这里做过滤。 */
 internal fun episodesOf(vod: Vod, session: PlaybackSession): List<String> =
     sourceOf(vod, session)?.episodes?.map { it.title }.orEmpty()

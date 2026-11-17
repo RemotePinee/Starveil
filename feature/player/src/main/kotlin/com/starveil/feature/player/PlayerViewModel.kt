@@ -181,7 +181,8 @@ class PlayerViewModel(
         // 否则空地址进引擎只会报"解析失败"，把付费墙说成了故障（见 blockOnPaywall）。
         if (blockOnPaywall()) return
         // 命中「直链正则」就直接起播，不送解析站（原因见 ParseRules.isDirectLink）
-        val vodUrl = episodeOf(vod, session)?.url.orEmpty()
+        // 需要解析的线路在这里拼上解析前缀；直链线路原样返回
+        val vodUrl = playableUrl(vod, session)
         if (ParseRules.isDirectLink(vodUrl, session.playerInfo?.directLinkPatterns.orEmpty())) {
             session = PlaybackMachine.beginDirect(session, vodUrl)
             // 必须走 onPlaybackStarted：它才把 isPlaying 置 true 并 publish。

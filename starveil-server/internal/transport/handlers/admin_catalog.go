@@ -91,14 +91,15 @@ func (h *AdminCatalog) DeleteGroup(w http.ResponseWriter, r *http.Request, id in
 
 // ---- 播放器 ----
 
-// ListPlayers 返回全部播放器配置。
+// ListPlayers 分页查播放器，wd 同时匹配编码与显示名。
 func (h *AdminCatalog) ListPlayers(w http.ResponseWriter, r *http.Request) {
-	list, err := h.svc.Players(r.Context())
+	q := r.URL.Query()
+	list, total, err := h.svc.Players(r.Context(), q.Get("wd"), atoi(q.Get("page")), atoi(q.Get("limit")))
 	if err != nil {
 		failInternal(w, r, "播放器列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": list})
+	transport.OK(w, map[string]any{"list": list, "total": total})
 }
 
 // SavePlayer 新增或更新播放器配置。

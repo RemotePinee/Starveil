@@ -88,6 +88,9 @@ export const playersResource: ResourceConfig = {
   title: '播放器',
   endpoint: 'players',
   idKey: 'id',
+  // 后端已支持 page/limit/wd；播放器只有几十条，分页是为了与其它资源页交互一致
+  paged: true,
+  search: true,
   columns: [
     { key: 'code', label: '编码' },
     { key: 'show_name', label: '名称' },

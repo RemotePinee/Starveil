@@ -59,10 +59,19 @@ data class Vod(
  */
 data class PlaySource(
     val index: Int,
+    /** 显示名：后端 vodplayer.show_name，空时由 UI 回落显示 [code]。 */
     val name: String,
     val episodes: List<PlayUrl>,
     val playerInfo: PlayerInfo,
     val sid: Int = 0,
+    /** 线路标识（vod_play_from 的标签）。匹配播放器配置、拼弹幕参数都要它。 */
+    val code: String = "",
+    /** true 表示要把播放地址交给 [parseUrl] 解析后再播；false 直接播。 */
+    val needParse: Boolean = false,
+    /** 解析地址前缀，needParse 为 true 时有效。 */
+    val parseUrl: String = "",
+    /** 线路下方的提示文案，可为空。 */
+    val tip: String = "",
 )
 
 /**
