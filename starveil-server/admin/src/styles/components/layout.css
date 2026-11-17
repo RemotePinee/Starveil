@@ -45,6 +45,23 @@
 }
 
 /*
+ * 窄屏（<1120）时 workbench 降级成单列堆叠，分隔条没有可拖的东西了。
+ * 不隐藏的话它会变成一根悬在页中间的竖线，两侧还留着断点以上的列间距。
+ */
+@media (max-width: 1119px) {
+  .split-handle {
+    display: none;
+  }
+
+  /* 单列时上下间距按内容自然呼吸，不要复用两栏的 column-gap */
+  .workbench,
+  .workbench.with-side,
+  .workbench.with-list {
+    row-gap: var(--sf-space-3);
+  }
+}
+
+/*
  * 拖拽分隔条：整列都是热区（好点中），但只在鼠标附近画一小段竖条，
  * 不做整条通顶的绿线——那种太抢眼。
  */
