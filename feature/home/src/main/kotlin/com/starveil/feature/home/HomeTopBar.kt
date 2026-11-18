@@ -168,17 +168,27 @@ private val TOP_BAR_SOLID_THRESHOLD = Spacing.xxl
  * 只有两个状态：压在图上（白字 + 压暗）和落在底色上（深色字）。滚动一越过
  * [TOP_BAR_SOLID_THRESHOLD] 就往 1 走，回滚到阈值以上就往 0 走，中间由
  * [Motion.MediumMs] 的 tween 补完——所以它是"直接切、切得顺"，不留中间态。
+ *
+ * [hasBanner] 为假时恒为 1：没有轮播图就没有"压在图上"这个状态可退，
+ * 顶栏必须一直坐在页面底色上。以前只看滚动距离，没轮播的首页滑一下也会走一遍过渡，
+ * 顶栏在空底色上来回变色，看着像坏了。
  */
 @Composable
-internal fun rememberTopBarCoverProgress(scrollPx: Float): Float {
+internal fun rememberTopBarCoverProgress(scrollPx: Float, hasBanner: Boolean): Float {
     val threshold = with(LocalDensity.current) { TOP_BAR_SOLID_THRESHOLD.toPx() }
     val progress by animateFloatAsState(
-        targetValue = if (scrollPx > threshold) 1f else 0f,
+        targetValue = topBarCoverTarget(scrollPx, threshold, hasBanner),
         animationSpec = tween(Motion.MediumMs, easing = FastOutSlowInEasing),
         label = "top-bar-cover",
     )
     return progress
 }
+
+/**
+ * 顶栏落地的判定（纯函数，便于单测）：没有轮播 → 恒落地；有轮播 → 滚过阈值才落地。
+ */
+internal fun topBarCoverTarget(scrollPx: Float, thresholdPx: Float, hasBanner: Boolean): Float =
+    if (!hasBanner || scrollPx > thresholdPx) 1f else 0f
 /**
  * 顶部栏：一行操作区（logo 占位 / 搜索 / 筛选），一行分类。
  *

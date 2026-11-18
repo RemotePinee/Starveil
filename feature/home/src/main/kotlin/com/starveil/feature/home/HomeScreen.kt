@@ -103,10 +103,13 @@ fun HomeScreen(
     LaunchedEffect(Unit) { HomeTiming.mark("home-compose") }
     val bannerPager = rememberPagerState(pageCount = { banners.size.coerceAtLeast(1) })
     val listState = rememberLazyListState()
-    // 模糊底与轮播卡同速上移：一个走一个钉着，抠开的位置就会错开
-    val bannerScrollPx = rememberBannerScrollPx(listState)
-    // 顶栏压在轮播图上（白字）到落在页面底色上（深字）的过渡进度，跟着滚动走
-    val topBarCover = rememberTopBarCoverProgress(bannerScrollPx)
+    // 模糊底与轮播卡同速上移：一个走一个钉着，抠开的位置就会错开。
+    // 没有轮播图时这一层整个不参与（列表第 0 项不是轮播，不能按它算位移）。
+    val hasBanner = banners.isNotEmpty()
+    val bannerScrollPx = rememberBannerScrollPx(listState, hasBanner)
+    // 顶栏压在轮播图上（白字）到落在页面底色上（深字）的过渡进度，跟着滚动走；
+    // 没有轮播图就恒为落地态——否则一滑就变一次色，像坏了。
+    val topBarCover = rememberTopBarCoverProgress(bannerScrollPx, hasBanner)
     // 状态栏图标与顶栏同进同退：压在剧照上是浅色，落到页面底色上换深色。
     // 开屏还盖着的时候不插嘴——那一屏的底色归开屏，图标由它自己设。
     if (!LocalSplashCovering.current) SyncStatusBarIcons(topBarCover)

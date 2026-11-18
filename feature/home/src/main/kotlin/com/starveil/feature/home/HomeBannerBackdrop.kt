@@ -52,11 +52,16 @@ private const val BANNER_ITEM_INDEX = 0
  *
  * 抠洞钉在列表顶部、露出的就是模糊底；模糊底如果不跟着走，同一块屏幕位置每帧透出
  * 不同的像素，看着就是"底下漏出一块糊色"。
+ *
+ * [hasBanner] 必须传：列表第 0 项**不一定是轮播**（没配轮播图时它是第一个模块）。
+ * 以前这里只认下标 0，没有轮播的首页会把首个模块的位移当成轮播位移，
+ * 顶栏于是跟着滚动做"压在图上 → 落地"的过渡；没有轮播就该一直是落地态。
  */
 @Composable
-internal fun rememberBannerScrollPx(listState: LazyListState): Float {
-    val scroll by remember(listState) {
+internal fun rememberBannerScrollPx(listState: LazyListState, hasBanner: Boolean): Float {
+    val scroll by remember(listState, hasBanner) {
         derivedStateOf {
+            if (!hasBanner) return@derivedStateOf 0f
             val info = listState.layoutInfo
             val banner = info.visibleItemsInfo.firstOrNull { it.index == BANNER_ITEM_INDEX }
             when {
