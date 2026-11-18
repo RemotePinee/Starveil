@@ -28,6 +28,8 @@ import com.starveil.feature.detail.DetailViewModel
 import com.starveil.feature.detail.detailRoute
 import com.starveil.feature.pay.PAY_MODE_EPISODE
 import com.starveil.feature.pay.payRoute
+import com.starveil.core.designsystem.token.Motion
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 起播位置未设置：头图位置保持海报。 */
@@ -150,6 +152,15 @@ private fun DetailEntry(
                 // 关掉自动播时保持"停在海报、点播放键才开始"的老行为
                 if (autoStarted || !autoPlayOnEnter) return@LaunchedEffect
                 autoStarted = true
+                /*
+                 * 等 push 转场跑完再起播。
+                 *
+                 * 起播链路是"读断点 → 建 ExoPlayer → 请求试看闸门 → 解析/探测"，
+                 * 其中建实例与状态提交都在主线程；和 300ms 的转场动画抢同一批帧，
+                 * 用户看到的就是"进详情页过渡时卡一下"。延迟交给和转场同一个常量，
+                 * 转场一结束内容立刻开始加载，不额外多等。
+                 */
+                delay(Motion.TabSwitchMs.toLong())
                 startFrom(content.sourceIndex, content.episodeIndex)
             }
             InlineDetailHero(

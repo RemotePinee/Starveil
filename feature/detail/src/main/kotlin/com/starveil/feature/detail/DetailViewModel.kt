@@ -3,6 +3,8 @@ package com.starveil.feature.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.starveil.core.common.AppError
@@ -46,14 +48,15 @@ class DetailViewModel(
     private val vodId: Int,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow<DetailUiState>(
-        // 上次看过同一部片：直接铺内容，网络回来原地刷新，不再进来先转圈
-        deps.vodRepository.cachedDetail(vodId)
-            // 快照里的 `gate_degraded` 一律忽略（[DetailUiState.Content.gate] 默认 Ok）：
-            // 那是上一次响应的临时状态，冷启动时拿它报警只会让用户对着早已恢复的故障重试
-            ?.let { vod -> DetailUiState.Content(vod = vod) }
-            ?: DetailUiState.Loading,
-    )
+    /*
+     * 首帧先 Loading，快照在 IO 线程读。
+     *
+     * 以前在构造函数里同步 `cachedDetail()`：详情快照是"一片一个文件"，
+     * 上千集的片子光 JSON 解析就要几十毫秒，而 ViewModel 是在**转场动画开始那一帧**
+     * 被创建的——主线程被读盘+反序列化占住，用户看到的就是"进详情页卡一下"。
+     * 挪到 IO 之后最多多一两帧骨架，动画本身不再掉帧。
+     */
+    private val _state = MutableStateFlow<DetailUiState>(DetailUiState.Loading)
     val state: StateFlow<DetailUiState> = _state.asStateFlow()
 
     private val _events = Channel<DetailEvent>(Channel.BUFFERED)
@@ -86,7 +89,24 @@ class DetailViewModel(
     val comments: StateFlow<CommentSectionState> = commentController.state
 
     init {
+        seedFromSnapshot()
         load(keepContent = false)
+    }
+
+    /**
+     * 用上次的快照铺首帧（后台读，读到了且页面还在 Loading 才生效）。
+     *
+     * 条件判断必须带 `is Loading`：网络可能先回来（本地/缓存命中时很快），
+     * 这时再拿旧快照盖一遍就是"内容闪回旧数据"。
+     */
+    private fun seedFromSnapshot() {
+        viewModelScope.launch {
+            val cached = withContext(Dispatchers.IO) { deps.vodRepository.cachedDetail(vodId) }
+                ?: return@launch
+            // 快照里的 `gate_degraded` 一律忽略（[DetailUiState.Content.gate] 默认 Ok）：
+            // 那是上一次响应的临时状态，冷启动时拿它报警只会让用户对着早已恢复的故障重试
+            _state.compareAndSet(DetailUiState.Loading, DetailUiState.Content(vod = cached))
+        }
     }
 
     /** 错误态里的"重试"：整页回到 Loading 再拉一次。 */

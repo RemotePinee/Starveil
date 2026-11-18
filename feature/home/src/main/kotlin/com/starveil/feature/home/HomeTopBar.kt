@@ -130,18 +130,18 @@ private fun Modifier.topBarBackdrop(coverProgress: Float): Modifier {
 }
 
 /**
- * 顶栏落地以后的底色。
+ * 顶栏落地以后的底色：**与内容区严格同色**（`colorScheme.background`）。
  *
- * 深色模式落比页面底色亮一档的容器色：黑遮罩 → #252525 只差一点，肉眼读不出
- * "顶栏已经坐实了"，抬一档才有可辨的变化，也不用画分隔线。
+ * 深色模式曾经落 `surfaceCard`（比页面底色亮一档），用来给"顶栏坐实"一个可辨的变化；
+ * 实际观感是顶部一条比内容区更亮的横带：没有轮播时整屏只剩这块颜色不一样，
+ * 有轮播时滑到实色也会在内容上方留一条色差。深浅两套主题现在统一落页面底色——
+ * 顶栏与内容共用一块底，滚动的边界由内容本身（轮播卡、间距）决定，不靠色差。
+ *
+ * 注意：轮播"压在图上"时的模糊 + 压暗不在这里，那层由 [topBarBackdrop] 的 dim 分支
+ * 与 `HomeBannerBackdrop` 负责，保持原样。
  */
 @Composable
-private fun landedTopColor(): Color {
-    val dark = MaterialTheme.colorScheme.background.luminance() < DARK_LUMINANCE
-    // 深色必须落在比页面底色亮足一档的卡片色上：surfaceElevated 只比 #252525 亮 5 个色阶，
-    // 遮罩退、落地进这两步叠出来的亮度几乎不变，看着就是"啪"一下过去了。
-    return if (dark) starveilExtraColors.surfaceCard else MaterialTheme.colorScheme.background
-}
+private fun landedTopColor(): Color = MaterialTheme.colorScheme.background
 
 /**
  * 轮播卡片顶部抠洞里的压暗：接着顶栏底边的残余浓度淡到 0。

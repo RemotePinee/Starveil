@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   CartesianGrid,
   ComposedChart,
@@ -7,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { ChartHoverCard } from './ChartHoverCard';
 
 /**
  * 收入趋势图（recharts）。
@@ -31,11 +33,13 @@ export function RevenueChart({
   seriesLabel: string;
   valuePrefix?: string;
 }) {
+  // 悬浮卡要用容器的视口位置换算坐标，所以自己拿一个 ref
+  const hostRef = useRef<HTMLDivElement>(null);
   const max = points.reduce((acc, p) => Math.max(acc, p.value), 0);
   const summary = `${seriesLabel}：${points.length} 个数据点，最高 ${valuePrefix}${max.toFixed(2)}`;
 
   return (
-    <div className="min-h-0 w-full flex-1" role="img" aria-label={summary}>
+    <div ref={hostRef} className="min-h-0 w-full flex-1" role="img" aria-label={summary}>
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={points} margin={{ top: 10, right: 6, left: 0, bottom: 0 }}>
           <defs>
@@ -69,24 +73,24 @@ export function RevenueChart({
           />
 
           <Tooltip
+            // 同 InboundBars：portal 渲染，避免被卡片 overflow/圆角裁掉，靠边自动翻到左侧
+            content={
+              <ChartHoverCard
+                hostRef={hostRef}
+                format={(payload, label) => {
+                  const raw = payload?.[0]?.payload?.value;
+                  const amount = typeof raw === 'number' ? raw : Number(raw ?? 0);
+                  // 同 InboundBars：优先数据点自带的 label，缺了才退回轴上的值
+                  const rawLabel = payload?.[0]?.payload?.label ?? label;
+                  const title = rawLabel === undefined || rawLabel === null ? '' : String(rawLabel);
+                  return {
+                    title,
+                    rows: [{ name: seriesLabel, value: `${valuePrefix}${amount.toFixed(2)}` }],
+                  };
+                }}
+              />
+            }
             cursor={{ stroke: 'var(--sf-line)' }}
-            formatter={(value) => {
-              // recharts 3 的 value 是 ValueType | undefined，这里统一收敛成数字
-              const amount = typeof value === 'number' ? value : Number(value ?? 0);
-              return [`${valuePrefix}${amount.toFixed(2)}`, seriesLabel];
-            }}
-            labelFormatter={(label) => `${label}`}
-            contentStyle={{
-              background: 'var(--sf-tile)',
-              border: '1px solid var(--sf-line)',
-              borderRadius: 8,
-              padding: '6px 10px',
-              fontSize: 11,
-              color: 'var(--sf-fg)',
-              boxShadow: 'var(--sf-shadow-pop)',
-            }}
-            labelStyle={{ color: 'var(--sf-fg3)', marginBottom: 2 }}
-            itemStyle={{ color: 'var(--sf-fg)' }}
           />
 
           <Line

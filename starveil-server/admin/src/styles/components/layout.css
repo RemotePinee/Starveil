@@ -195,3 +195,40 @@
     transparent 100%
   );
 }
+
+/* ---------- 图表悬浮卡 ----------
+ * recharts 的自定义 Tooltip 渲染到 body（portal），因为图表的渐隐 mask 与卡片
+ * 圆角会把默认 Tooltip 淡掉/裁掉。这里只放视觉，定位由组件写 left/top。
+ */
+.chart-hover-card {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  background: var(--sf-scrim);
+  color: var(--sf-on-image);
+  border-radius: var(--sf-radius-tiny);
+  padding: 5px 9px;
+  font-size: var(--sf-text-mini);
+  line-height: 1.45;
+  white-space: nowrap;
+}
+
+.chart-hover-card__title {
+  opacity: 0.62;
+  font-size: var(--sf-text-fine);
+  margin-bottom: 2px;
+}
+
+.chart-hover-card__row {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.chart-hover-card__name {
+  opacity: 0.7;
+}
+
+.chart-hover-card__value {
+  font-variant-numeric: tabular-nums;
+}

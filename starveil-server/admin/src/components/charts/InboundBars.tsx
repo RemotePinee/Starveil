@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ChartHoverCard } from './ChartHoverCard';
 
 /**
  * 近 7 天每日入库——平滑曲线面积图（recharts）。
@@ -104,26 +105,21 @@ export function InboundBars({ points }: { points: InboundPoint[] }) {
                 />
 
                 <Tooltip
+                  // 自定义 content：默认 Tooltip 属于渐隐 mask 的后代，靠边会被淡掉/裁掉
+                  content={
+                    <ChartHoverCard
+                      hostRef={hostRef}
+                      format={(payload, label) => {
+                        const raw = payload?.[0]?.payload?.value;
+                        const amount = typeof raw === 'number' ? raw : Number(raw ?? 0);
+                        // 标题要用数据里的 label（11-17），不是 XAxis 的 key（p1/p2 那种内部序号）
+                        const rawLabel = payload?.[0]?.payload?.label ?? label;
+                        const title = typeof rawLabel === 'string' ? rawLabel : String(rawLabel ?? '');
+                        return { title, rows: [{ name: '入库', value: `${amount} 部` }] };
+                      }}
+                    />
+                  }
                   cursor={{ stroke: 'var(--sf-olive)', strokeWidth: 1, strokeDasharray: '3 3', strokeOpacity: 0.55 }}
-                  formatter={(value) => {
-                    const amount = typeof value === 'number' ? value : Number(value ?? 0);
-                    return [`${amount} 部`, '入库'];
-                  }}
-                  labelFormatter={(_, payload) => {
-                    const label = payload[0]?.payload?.label;
-                    return typeof label === 'string' ? label : '';
-                  }}
-                  contentStyle={{
-                    background: 'var(--sf-scrim)',
-                    border: 'none',
-                    borderRadius: 6,
-                    padding: '5px 9px',
-                    fontSize: 12,
-                    color: 'var(--sf-on-image)',
-                    boxShadow: 'none',
-                  }}
-                  labelStyle={{ color: 'var(--sf-on-image)', opacity: 0.62, marginBottom: 2, fontSize: 11 }}
-                  itemStyle={{ color: 'var(--sf-on-image)', fontSize: 12 }}
                 />
 
                 <Area
