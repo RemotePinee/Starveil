@@ -128,12 +128,14 @@ export function InboundBars({ points }: { points: InboundPoint[] }) {
 
                 <Area
                   /*
-                   * natural：自然三次样条，C2 连续，是所有"经过数据点"的插值里最圆润的一条。
-                   * monotone 在峰谷压平会出棱角，catmull-rom 也只是稍圆一点，basis 干脆不过点
-                   * （hover 的点会浮在曲线外）——只有 natural 既圆润、又让每个点都落在线上。
-                   * 代价是两点之间会有自然的拱起，所以下面把每个数据点都画出来做锚。
+                   * monotoneX：x 方向单调的三次插值。
+                   *
+                   * 之前用 natural（自然样条），数据平缓时确实最圆润；但入库量是"某天突然
+                   * 一批、其余为 0"的尖峰形态，natural 会在峰两侧向下过冲——实测曲线最低点
+                   * 比零基线还低 26px，填充跟着漏到卡片底边，看起来像图表溢出了卡片。
+                   * monotoneX 保证曲线不越过相邻两点构成的范围：非负数据永远不会画到零线以下。
                    */
-                  type="natural"
+                  type="monotoneX"
                   dataKey="value"
                   /* 显式基点，不让 recharts 推断 */
                   baseValue={0}
