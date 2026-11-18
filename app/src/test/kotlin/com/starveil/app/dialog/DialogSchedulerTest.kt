@@ -22,7 +22,32 @@ class DialogSchedulerTest {
         }
     }
 
-    private fun scheduler() = DialogScheduler(history = history, now = { clock })
+    /**
+     * 调度器。默认已 arm（首屏已可见）：绝大多数用例考的是排队规则本身，
+     * 只有"开屏期间不许出队"那一条需要开局不 arm。
+     */
+    private fun scheduler(armed: Boolean = true) =
+        DialogScheduler(history = history, now = { clock }).apply { if (armed) arm() }
+
+    @Test
+    fun `首屏可见前不出队，arm 之后照常按优先级出队`() {
+        val subject = scheduler(armed = false)
+        // 冷启动早期各个 gate 就会 offer（拿到启动配置就有条件），此时开屏还盖着
+        subject.offer(DialogRequest(AppDialogKind.Message, "message:1"))
+        subject.offer(DialogRequest(AppDialogKind.Consent, "consent"))
+        assertNull("开屏期间不该有任何弹窗出队", subject.current.value)
+
+        subject.arm()
+        assertEquals("consent", subject.current.value?.key)
+
+        // arm 幂等：重复调用不会把已经出队的打回去
+        subject.arm()
+        assertEquals("consent", subject.current.value?.key)
+
+        // 处理完照常轮到下一个：排队信息在 arm 之前没丢
+        subject.complete(DialogRequest(AppDialogKind.Consent, "consent"))
+        assertEquals("message:1", subject.current.value?.key)
+    }
 
     @Test
     fun `同一时刻只出一个，且按优先级出队`() {

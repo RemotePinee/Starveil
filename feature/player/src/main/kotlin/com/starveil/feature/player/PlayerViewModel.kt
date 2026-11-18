@@ -183,10 +183,9 @@ class PlayerViewModel(
         // 付费墙打开时服务端把这一集的地址全置空：探测前先看权限，非免费集直接落解锁态，
         // 否则空地址进引擎只会报"解析失败"，把付费墙说成了故障（见 blockOnPaywall）。
         if (blockOnPaywall()) return
-        // 命中「直链正则」就直接起播，不送解析站（原因见 ParseRules.isDirectLink）
-        // 需要解析的线路在这里拼上解析前缀；直链线路原样返回
+        // 直链还是解析：后台配了这条线路就按配置，没配才按 URL 正则兜底（见 needsParse）
         val vodUrl = playableUrl(vod, session)
-        if (ParseRules.isDirectLink(vodUrl, session.playerInfo?.directLinkPatterns.orEmpty())) {
+        if (!needsParse(vod, session)) {
             session = PlaybackMachine.beginDirect(session, vodUrl)
             // 必须走 onPlaybackStarted：它才把 isPlaying 置 true 并 publish。
             // 只 publish 的话 phase 到了 Playing，isPlaying 还是 false，

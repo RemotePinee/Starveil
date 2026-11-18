@@ -70,6 +70,25 @@ internal class DialogScheduler(
     val current: StateFlow<DialogRequest?> = _current.asStateFlow()
 
     /**
+     * 界面是否已经准备好接弹窗。
+     *
+     * 冷启动时首页还没露面，`offer` 就已经被各个 gate 调过了：隐私同意、强更、公告
+     * 全是"拿到启动配置就有条件"。如果直接出队，Dialog 是独立 window，会压在开屏图上——
+     * 用户先看到协议/公告、后看到开屏，看着像弹窗在开屏页弹出来。
+     *
+     * 所以排队照排、渲染压住：宿主在首屏真正可见时调一次 [arm]，
+     * 之前 [current] 恒为 null（排队信息不丢，到点自然出队）。
+     */
+    private var armed = false
+
+    /** 首屏可见后调用一次；重复调用无副作用。 */
+    fun arm() {
+        if (armed) return
+        armed = true
+        publish()
+    }
+
+    /**
      * 提交一个候选。
      *
      * 已经在队里、或还在冷却期内的直接忽略——宿主可以每次重组都调它，
@@ -107,7 +126,8 @@ internal class DialogScheduler(
     }
 
     private fun publish() {
-        _current.value = pending.values.minByOrNull { it.kind.priority }
+        // 没 arm 之前一律不出队（见 [armed] 的注释）
+        _current.value = if (armed) pending.values.minByOrNull { it.kind.priority } else null
     }
 
     private fun cooldownOf(kind: AppDialogKind): Long = when (kind) {

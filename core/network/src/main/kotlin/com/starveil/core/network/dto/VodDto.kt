@@ -64,6 +64,14 @@ data class PlaySourceDto(
     @SerialName("from") val from: String = "",
     @SerialName("show") val show: String = "",
     @SerialName("need_parse") val needParse: Int = 0,
+    /**
+     * 这条线路在后台「播放器」页有配置。
+     *
+     * `need_parse=0` 与"没有配置"在下发值上一样，只有这个标记能区分：
+     * 有配置就按配置播（ps=0 直链、ps=1 解析）；没有配置才沿用按 URL 正则猜的老逻辑。
+     * 老后端不返回该字段时默认 false（继续走正则兜底）。
+     */
+    @SerialName("has_player") val hasPlayer: Boolean = false,
     @SerialName("parse_url") val parseUrl: String = "",
     @SerialName("tip") val tip: String = "",
     @SerialName("url_count") val urlCount: Int = 0,

@@ -40,10 +40,12 @@ type VodItem struct {
 // PlayerInfo 留给全站通用规则（自定义头、红果解密）；线路级的解析配置在上面
 // 三个字段里，两者不混用。
 type PlaySource struct {
-	SID        int        `json:"sid"`
-	From       string     `json:"from"`
-	Show       string     `json:"show"`
-	NeedParse  int        `json:"need_parse"`
+	SID       int    `json:"sid"`
+	From      string `json:"from"`
+	Show      string `json:"show"`
+	NeedParse int    `json:"need_parse"`
+	// HasPlayer 线路在 vodplayer 表里有配置。客户端据此决定"按配置播"还是"按 URL 猜"。
+	HasPlayer  bool       `json:"has_player"`
 	ParseURL   string     `json:"parse_url"`
 	Tip        string     `json:"tip"`
 	URLCount   int        `json:"url_count"`

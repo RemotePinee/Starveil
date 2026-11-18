@@ -166,9 +166,15 @@ class SearchViewModel(
     companion object {
         private const val DEBOUNCE_MS = 300L
 
-        /** 推荐位：热播总榜第一页，取前 10 条。 */
+        /**
+         * 推荐位：全站热度榜第一页，取前 10 条。
+         *
+         * `type = 0` 是"不限分类"。这里曾经写死分类 id 1——那是联调站的第一个分类，
+         * 换个站要么指向无关分类、要么直接查不到（推荐位就空着，看起来像写死的假数据）。
+         * 推荐位本身就是"从热度榜切一刀"，没有数据时整块不渲染（见 SearchIdle）。
+         */
         private const val RECOMMEND_ORDER = "vod_hits desc"
-        private const val RECOMMEND_TYPE = 1
+        private const val RECOMMEND_TYPE = 0
         private const val RECOMMEND_LIMIT = 10
         private const val FIRST_PAGE = 1
 

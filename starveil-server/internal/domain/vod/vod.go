@@ -74,9 +74,14 @@ type Episode struct {
 // 配置缺失时 Show 为空，由客户端回落显示 From——不能在这里兜底成「线路N」，
 // 那会把「这条线路没有播放器配置」这个事实藏起来。
 type Source struct {
-	Index     int
-	From      string
-	Show      string
+	Index int
+	From  string
+	Show  string
+	// HasPlayer 表示 vodplayer 表里有这条线路的配置。
+	//
+	// 必须在 NeedParse 之外单独给：ps=0 与"整条线路没有配置"在下发值上都是 0，
+	// 客户端分不清就会沿用老的"按 URL 正则猜要不要解析"，于是运营在后台关掉解析也不生效。
+	HasPlayer bool
 	NeedParse int
 	ParseURL  string
 	Tip       string

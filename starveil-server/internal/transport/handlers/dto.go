@@ -62,6 +62,7 @@ func toDetailDTO(d vod.Detail) dto.VodItem {
 			From: s.From,
 			// 显示名与解析方式来自 vodplayer 表，缺配置时 Show 为空、客户端回落显示 From
 			Show:       s.Show,
+			HasPlayer:  s.HasPlayer,
 			NeedParse:  s.NeedParse,
 			ParseURL:   s.ParseURL,
 			Tip:        s.Tip,

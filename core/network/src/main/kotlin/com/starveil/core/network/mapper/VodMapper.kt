@@ -42,6 +42,7 @@ fun PlaySourceDto.toDomain(index: Int): PlaySource = PlaySource(
     playerInfo = playerInfo.toDomain(),
     sid = sid,
     code = from,
+    hasPlayer = hasPlayer,
     needParse = needParse == 1,
     parseUrl = parseUrl,
     tip = tip,

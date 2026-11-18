@@ -74,6 +74,8 @@ data class PlaySource(
     val sid: Int = 0,
     /** 线路标识（vod_play_from 的标签）。匹配播放器配置、拼弹幕参数都要它。 */
     val code: String = "",
+    /** 后台「播放器」页配了这条线路：此时 [needParse] 是权威口径，不再按 URL 猜。 */
+    val hasPlayer: Boolean = false,
     /** true 表示要把播放地址交给 [parseUrl] 解析后再播；false 直接播。 */
     val needParse: Boolean = false,
     /** 解析地址前缀，needParse 为 true 时有效。 */

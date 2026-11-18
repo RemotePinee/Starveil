@@ -1,5 +1,6 @@
 package com.starveil.feature.player
 
+import com.starveil.core.model.ParseRules
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.PlaybackSession
 import com.starveil.core.model.PlaySource
@@ -80,6 +81,29 @@ internal fun playableUrl(vod: Vod, session: PlaybackSession): String {
         ?.parseUrl
         .orEmpty()
     return if (raw.isEmpty()) "" else parsePrefix + raw
+}
+
+/**
+ * 这次起播要不要送解析站。
+ *
+ * 判据按"有没有权威配置"分两层：
+ *  1. 后台「播放器」页配了这条线路（[PlaySource.hasPlayer]）→ 按配置走：
+ *     `need_parse=1` 解析，`need_parse=0` 直链。这是苹果CMS 的口径，
+ *     也是运营在后台关掉解析时期望的结果。
+ *  2. 没有配置（老后端 / 新线路）→ 沿用「直链正则」兜底：命中就直接播，否则解析。
+ *
+ * 以前只认第 2 条：后台把解析关掉也没用，地址不在正则里就仍被送去解析，
+ * 表现是"关了解析还一直在解析"。
+ */
+internal fun needsParse(vod: Vod, session: PlaybackSession): Boolean {
+    val source = sourceOf(vod, session)
+    val patterns = session.playerInfo?.directLinkPatterns.orEmpty()
+    val directByPattern = ParseRules.isDirectLink(playableUrl(vod, session), patterns)
+    return when {
+        source == null -> false
+        source.hasPlayer -> source.needParse
+        else -> !directByPattern
+    }
 }
 
 /** 当前源的选集标题；选集弹层的宫格按下标高亮，不在这里做过滤。 */

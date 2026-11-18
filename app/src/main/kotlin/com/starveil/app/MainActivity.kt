@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import com.starveil.app.cast.CastSessionService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -151,6 +152,18 @@ class MainActivity : ComponentActivity() {
             StarveilTheme(skinCode = skinCode, darkTheme = darkTheme) {
                 // 开屏还盖着时状态栏归开屏管：首页那套"压着剧照用白图标"要暂时让位
                 var splashCovering by remember { mutableStateOf(!AdSplashGate.brandLayerGone()) }
+                /*
+                 * 首屏真正露出来之后才放行弹窗。
+                 *
+                 * 隐私同意、强更、公告在拿到启动配置时就都满足条件了，而开屏还盖在上面；
+                 * Dialog 是独立 window，会直接压在开屏图上——用户先看到协议、后看到开屏。
+                 * 这里等品牌开屏退场、再等一帧画完，才让调度器出队。
+                 */
+                LaunchedEffect(splashCovering, container) {
+                    if (splashCovering) return@LaunchedEffect
+                    withFrameNanos { }
+                    container.dialogScheduler.arm()
+                }
                 CompositionLocalProvider(LocalSplashCovering provides splashCovering) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         StarveilNavHost(container = container)

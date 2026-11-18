@@ -177,6 +177,7 @@ func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) 
 		}
 		for i := range sources {
 			if cfg, ok := players[sources[i].From]; ok {
+				sources[i].HasPlayer = true
 				sources[i].Show = cfg.ShowName
 				sources[i].NeedParse = cfg.NeedParse
 				sources[i].ParseURL = cfg.ParseURL
