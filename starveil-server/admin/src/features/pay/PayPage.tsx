@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
@@ -64,6 +64,8 @@ export function PayPage() {
     return_url: '',
   });
   const [baseDraft, setBaseDraft] = useState('');
+  const [editingNotify, setEditingNotify] = useState(false);
+  const notifyInput = useRef<HTMLInputElement>(null);
   const [notifyBusy, setNotifyBusy] = useState(false);
   const [delID, setDelID] = useState(0);
   const [error, setError] = useState('');
@@ -100,7 +102,6 @@ export function PayPage() {
       .then((res) => {
         if (!alive) return;
         setNotify(res);
-        setBaseDraft(res.base);
       })
       // 没配就留空：展示层退回路径提示，不弹错误（后台其它功能不受影响）
       .catch(() => undefined);
@@ -118,10 +119,6 @@ export function PayPage() {
    * 后台可能开在 vite 5173 或局域网某台机器上，网关打不到那个地址。
    */
   const callback = notify.notify_url;
-  // 只有"网关已开通但地址是回环"才是真风险：网关打不进来等于收不到钱。
-  // 网关压根没配时地址只是占位，不该在本机开发时天天飘一条黄条。
-  const localCallback =
-    notify.enabled && callback !== '' && /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(callback);
 
   function edit(ch: Channel) {
     setDelID(0);
@@ -203,8 +200,23 @@ export function PayPage() {
     }
   }
 
-  // 回调基地址是运行期配置：改域名/切生产不用登服务器改 .env，这里存进 setting 表，
-  // 下单接口在生成收银台地址时读同一份配置。
+  /*
+   * 回调地址是运行期配置：换域名、切生产都在这改，不用登服务器改 .env。
+   * 展示的永远是拼好的完整地址（路径由服务端固定），编辑时改的是主机部分；
+   * 服务端会把完整地址归一化成基地址存下来。
+   */
+  const notifyDirty = editingNotify && baseDraft.trim() !== callback.trim();
+
+  // 进编辑态直接把光标放进输入框（表单一行只有一个可编辑项，省一次点击）
+  useEffect(() => {
+    if (editingNotify) notifyInput.current?.focus();
+  }, [editingNotify]);
+
+  function startEditNotify() {
+    setBaseDraft(callback);
+    setEditingNotify(true);
+  }
+
   async function saveNotifyBase() {
     setNotifyBusy(true);
     setError('');
@@ -212,10 +224,8 @@ export function PayPage() {
     try {
       const res = await api.post<PayNotify>('paynotify', { base: baseDraft.trim() });
       setNotify(res);
-      setBaseDraft(res.base);
-      setNotice(
-        res.source === 'setting' ? '回调地址已保存（手动指定）' : '已恢复为自动识别',
-      );
+      setEditingNotify(false);
+      setNotice('回调地址已保存');
     } catch (err) {
       setError(errorText(err, '保存回调地址失败'));
     } finally {
@@ -307,32 +317,24 @@ export function PayPage() {
           />
         </div>
 
-        <div className="flex shrink-0 flex-col gap-1.5 rounded-tile bg-tile px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <span className="shrink-0 text-mini text-fg3">回调基地址</span>
+        <div className="flex shrink-0 items-center gap-3 rounded-tile bg-tile px-4 py-2.5">
+          <span className="shrink-0 text-mini text-fg3">异步回调地址</span>
+          {editingNotify ? (
             <input
               className="ctl min-w-0 flex-1"
+              ref={notifyInput}
               value={baseDraft}
-              placeholder={
-                notify.detected ? `留空 = 自动用 ${notify.detected}` : '留空 = 自动识别当前域名'
-              }
+              aria-label="异步回调地址"
               onChange={(e) => setBaseDraft(e.target.value)}
-              aria-label="支付回调基地址"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && notifyDirty) void saveNotifyBase();
+                if (e.key === 'Escape') setEditingNotify(false);
+              }}
             />
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={notifyBusy}
-              onClick={() => void saveNotifyBase()}
-            >
-              {notifyBusy ? '保存中…' : '保存'}
-            </button>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="shrink-0 text-mini text-fg3">回调地址</span>
-            <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg2">
-              {callback || '未配置（填上面的基地址，或设置 EPAY_NOTIFY_URL）'}
-            </code>
+          ) : (
+            <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg2">{callback}</code>
+          )}
+          {editingNotify ? null : (
             <button
               type="button"
               className="btn btn-ghost"
@@ -341,20 +343,15 @@ export function PayPage() {
             >
               复制
             </button>
-          </div>
-          {localCallback ? (
-            <span className="text-mini leading-relaxed text-tomato">
-              当前是回环地址，只在开发机内可达。上线前把基地址改成公网域名，
-              否则支付网关回调进不来，用户付了钱也开不了会员。
-            </span>
-          ) : null}
-          <span className="text-mini leading-relaxed text-fg3">
-            {notify.enabled
-              ? notify.source === 'setting'
-                ? '回调地址是手动指定的；清空后恢复为按当前访问域名自动识别。'
-                : '回调地址按当前访问域名自动识别；路径 /api/v1.Payment/notify 由服务端固定。'
-              : '在线支付网关尚未配置（EPAY_PID / EPAY_KEY / EPAY_API 为空），此地址仅为占位。'}
-          </span>
+          )}
+          <button
+            type="button"
+            className={notifyDirty ? 'btn btn-primary' : 'btn btn-ghost'}
+            disabled={notifyBusy || (editingNotify && !notifyDirty)}
+            onClick={() => (editingNotify ? void saveNotifyBase() : startEditNotify())}
+          >
+            {notifyBusy ? '保存中…' : notifyDirty ? '保存' : '编辑'}
+          </button>
         </div>
       </div>
     </>
