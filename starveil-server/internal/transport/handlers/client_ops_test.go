@@ -10,13 +10,16 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/service"
 )
 
-// fakeTrySeeRepo 只实现试看接口需要的两件事：读配置与按片价。
+// fakeTrySeeRepo 只实现试看判定需要的三件事：读配置、影片级试看窗口、按片价。
 //
 // 嵌入 nil 的 AccountRepo：其余方法被调到会 panic，正好暴露"试看接口偷偷多了依赖"。
+// 游客路径不查会员/解锁记录，所以这里不实现它们是有意的。
 type fakeTrySeeRepo struct {
 	service.AccountRepo
-	vodPrice int
-	settings map[string]int
+	vodPrice  int
+	vodTrySee int
+	settings  map[string]int
+	strs      map[string]string
 }
 
 func (f *fakeTrySeeRepo) SettingInt(_ context.Context, key string, def int) (int, error) {
@@ -26,28 +29,31 @@ func (f *fakeTrySeeRepo) SettingInt(_ context.Context, key string, def int) (int
 	return def, nil
 }
 
+func (f *fakeTrySeeRepo) SettingString(_ context.Context, key, def string) (string, error) {
+	if v, ok := f.strs[key]; ok {
+		return v, nil
+	}
+	return def, nil
+}
+
+func (f *fakeTrySeeRepo) TrySeeSeconds(context.Context, int) (int, error) { return f.vodTrySee, nil }
+
 func (f *fakeTrySeeRepo) EpisodePricePoints(context.Context, int) (int, error) {
 	return f.vodPrice, nil
 }
 
-// fakeTrySeeWindow 是试看窗口的来源（内容仓库侧）。
+// fakeTrySeeWindow 只为满足 ClientContentService 的构造：试看判定已经整体
+// 挪到 AccountService（与详情页同一套 playRule），内容仓库不再参与。
 type fakeTrySeeWindow struct {
 	service.ClientContentRepo
-	seconds int
-	needPay bool
-}
-
-func (f *fakeTrySeeWindow) TrySee(context.Context, int) (int, bool, error) {
-	return f.seconds, f.needPay, nil
 }
 
 // newTrySeeHandler 装配一个只跑 trySee 的处理器。
-func newTrySeeHandler(vodPrice, seconds int, needPay bool, settings map[string]int) *ClientContent {
+func newTrySeeHandler(vodPrice, vodTrySee int, settings map[string]int, strs map[string]string) *ClientContent {
 	accounts := NewAccount(service.NewAccountService(
-		&fakeTrySeeRepo{vodPrice: vodPrice, settings: settings}, nil, nil))
-	content := service.NewClientContentService(
-		&fakeTrySeeWindow{seconds: seconds, needPay: needPay}, nil)
-	return NewClientContent(accounts, content)
+		&fakeTrySeeRepo{vodPrice: vodPrice, vodTrySee: vodTrySee, settings: settings, strs: strs},
+		nil, nil))
+	return NewClientContent(accounts, service.NewClientContentService(&fakeTrySeeWindow{}, nil))
 }
 
 // trySeeData 请求接口并把 data 解成"线上键 -> 值"的表。
@@ -57,7 +63,8 @@ func newTrySeeHandler(vodPrice, seconds int, needPay bool, settings map[string]i
 func trySeeData(t *testing.T, h *ClientContent) map[string]any {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.user/checkVodTrySee?vod_id=7", nil)
+	// nid 是集号：判定按集成立（买没买这一集），缺了它只能回答"这部剧要不要钱"
+	req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.user/checkVodTrySee?vod_id=7&nid=1", nil)
 	h.trySee(rec, req)
 	env := decode(t, rec)
 	raw, err := json.Marshal(env.Data)
@@ -86,13 +93,22 @@ func numOf(t *testing.T, data map[string]any, key string) int {
 	return int(f)
 }
 
+// signedCDN 是"付费墙开着、CDN 签名可用"的配置：试看窗口成立的前提。
+func signedCDN(extra map[string]int) (map[string]int, map[string]string) {
+	settings := map[string]int{"paywall_enabled": 1, "cdn_enabled": 1}
+	for k, v := range extra {
+		settings[k] = v
+	}
+	return settings, map[string]string{"cdn_sign_key": "k"}
+}
+
 // TestTrySeeCarriesPriceAndCapabilities 是 N6 的主用例：
 // 单价与四个能力位都必须真的下发，价是 0 时 can_points 必须是明确的 0。
 func TestTrySeeCarriesPriceAndCapabilities(t *testing.T) {
 	cases := []struct {
 		name     string
 		vodPrice int
-		settings map[string]int
+		extra    map[string]int
 		// 依次是 points_price / can_points / can_vip / can_ad
 		want [4]int
 	}{
@@ -108,9 +124,14 @@ func TestTrySeeCarriesPriceAndCapabilities(t *testing.T) {
 	keys := []string{"points_price", "can_points", "can_vip", "can_ad"}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			data := trySeeData(t, newTrySeeHandler(c.vodPrice, 90, true, c.settings))
+			settings, strs := signedCDN(c.extra)
+			data := trySeeData(t, newTrySeeHandler(c.vodPrice, 90, settings, strs))
 			if got := numOf(t, data, "status"); got != 1 {
 				t.Fatalf("status 应为 1（需解锁），实际 %d", got)
+			}
+			// 试看窗口与签名的秒数是同一份口径：影片级 90 秒原样下发
+			if got := numOf(t, data, "trysee_seconds"); got != 90 {
+				t.Fatalf("trysee_seconds = %d，期望影片级的 90", got)
 			}
 			for i, key := range keys {
 				if got := numOf(t, data, key); got != c.want[i] {
@@ -126,16 +147,45 @@ func TestTrySeeCarriesPriceAndCapabilities(t *testing.T) {
 	}
 }
 
-// TestTrySeeFreeEpisodeSendsNoCapabilities 免费集（status=0）不下发能力位：
+// TestTrySeeFreeEpisodeSendsNoCapabilities 不需要解锁的集（status=0）不下发能力位：
 // 客户端没有解锁入口可画，发了反而可能多渲染一个点了没用的入口。
 func TestTrySeeFreeEpisodeSendsNoCapabilities(t *testing.T) {
-	data := trySeeData(t, newTrySeeHandler(80, 0, false, map[string]int{"episode_points": 80}))
+	// 付费墙关闭：与详情页同口径，任何片子都不再判定解锁
+	data := trySeeData(t, newTrySeeHandler(80, 90, map[string]int{"paywall_enabled": 0, "episode_points": 80}, nil))
 	if got := numOf(t, data, "status"); got != 0 {
-		t.Fatalf("免费集 status 应为 0，实际 %d", got)
+		t.Fatalf("付费墙关闭时 status 应为 0，实际 %d", got)
 	}
 	for _, key := range []string{"can_points", "can_vip", "can_ad"} {
 		if got := numOf(t, data, key); got != -1 {
 			t.Fatalf("免费集 %s 应为 null，实际 %d", key, got)
 		}
+	}
+}
+
+// TestTrySeeWithoutCDNStillGivesWindow 没接 CDN 时窗口照发：执行端是客户端。
+//
+// 这条是"两层"里的体验层——CDN 那层负责防抓包，这层负责让播放器在正确时刻停。
+// 无 CDN 的部署（直链源签不了名）不该因此失去试看。
+func TestTrySeeWithoutCDNStillGivesWindow(t *testing.T) {
+	// 付费墙开着、配了 6 分钟试看，但 cdn_enabled 没配（= 关）
+	data := trySeeData(t, newTrySeeHandler(0, 0,
+		map[string]int{"paywall_enabled": 1, "trysee_minutes": 6}, nil))
+	if got := numOf(t, data, "status"); got != 1 {
+		t.Fatalf("未解锁的集 status 应为 1，实际 %d", got)
+	}
+	if got := numOf(t, data, "trysee_seconds"); got != 360 {
+		t.Fatalf("无 CDN 时 trysee_seconds = %d，期望 360（客户端截断）", got)
+	}
+}
+
+// TestTrySeeWithoutEpisodeRejects 集号缺失按参数错误拒绝，而不是当成整部剧判定：
+// 丢掉集号只能回答"这部剧要不要钱"，已购用户会被要求再买一次。
+func TestTrySeeWithoutEpisodeRejects(t *testing.T) {
+	h := newTrySeeHandler(0, 0, map[string]int{"paywall_enabled": 1}, nil)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.user/checkVodTrySee?vod_id=7", nil)
+	h.trySee(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("缺 nid 应回 400，实际 %d", rec.Code)
 	}
 }

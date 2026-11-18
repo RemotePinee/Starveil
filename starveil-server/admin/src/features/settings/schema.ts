@@ -110,8 +110,18 @@ export const SETTING_GROUPS: SettingGroup[] = [
     title: '付费墙与试看',
     fields: [
       { key: 'paywall_enabled', label: '付费墙', type: SWITCH, hint: '关掉 = 全部免费，试看与积分都不参与' },
-      { key: 'trysee_minutes', label: '试看分钟数', type: 'number' },
-      { key: 'cdn_trysee_minutes', label: 'CDN 试看分钟数', type: 'number' },
+      {
+        key: 'trysee_minutes',
+        label: '试看分钟数',
+        type: 'number',
+        hint: '没接 CDN 时只靠客户端到点停播（抓包可绕过）；接了 CDN 才会按这个窗口签短地址',
+      },
+      {
+        key: 'cdn_trysee_minutes',
+        label: 'CDN 试看分钟数（兜底）',
+        type: 'number',
+        hint: '上面没配时才用这个值；只与"看多久"有关，不改变由谁来执行',
+      },
       { key: 'episode_points', label: '单集所需积分', type: 'number' },
       { key: 'sign_points', label: '签到积分', type: 'number' },
       { key: 'watch_points', label: '观看 30 分钟奖励', type: 'number' },

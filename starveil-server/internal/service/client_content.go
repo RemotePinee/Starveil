@@ -29,7 +29,6 @@ type ClientContentRepo interface {
 	ListDanmaku(ctx context.Context, in mysql.DanmakuSend) ([]mysql.DanmakuItem, int, error)
 	AddDanmaku(ctx context.Context, in mysql.DanmakuSend) error
 
-	TrySee(ctx context.Context, vodID int) (int, bool, error)
 	ClientLiveGroups(ctx context.Context) ([]map[string]any, error)
 	UnreadMessages(ctx context.Context, accountID int64) (int, error)
 }
@@ -266,14 +265,6 @@ func (s *ClientContentService) AddDanmaku(ctx context.Context, in mysql.DanmakuS
 		return err
 	}
 	return s.repo.AddDanmaku(ctx, in)
-}
-
-// TrySee 返回试看秒数与是否需要解锁。
-func (s *ClientContentService) TrySee(ctx context.Context, vodID int) (int, bool, error) {
-	if vodID <= 0 {
-		return 0, false, ErrWeakInput
-	}
-	return s.repo.TrySee(ctx, vodID)
 }
 
 // trimLen 去掉首尾空白并截断到 n 个字符。

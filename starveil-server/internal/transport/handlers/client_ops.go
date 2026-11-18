@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
@@ -264,44 +265,48 @@ func contentErrOrFail(w http.ResponseWriter, r *http.Request, msg string, err er
 //
 // 内层 code/msg 是播放页提示码（旧样例 code=1 / "开启试看模式"），不是成功判定；
 // 客户端真正读的是 `trysee_seconds`、`status`（0 免费 / 1 需解锁）和四个能力位。
-// 参数兼容两种写法：客户端传 id，旧插件传 vod_id。
+//
+// 参数：客户端传 id，旧插件传 vod_id；集号走 nid（1 起，与集号同口径）。
+// 集号必须参与判定——"这个人买没买这一集"是按集成立的，丢一个 nid 就只能回答
+// "这部剧要不要钱"，于是已购用户被要求再买一次。
+//
+// 判定整体交给 service.TrySeeGate：与详情页、单集接口同一套 playRule。
+// 这条接口过去自己按 setting 算秒数、既不看账号也不看付费墙开关，
+// 会员看到一半被拦、已购的集被再次收费、关掉付费墙后全站到点被拦，都长在那份私有判定上。
 func (h *ClientContent) trySee(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	vodID := atoi(q.Get("id"))
 	if vodID <= 0 {
 		vodID = atoi(q.Get("vod_id"))
 	}
-	seconds, needPay, err := h.svc.TrySee(r.Context(), vodID)
+	episode := atoi(q.Get("nid"))
+	// 游客按 accountID=0 判定、不写 401：试看本来就是给未登录用户看的，
+	// 会员与已购只是"有账号才成立"的额外条件。
+	accountID, _ := h.accounts.currentAccountOrZero(r)
+	decision, err := h.accounts.svc.TrySeeGate(r.Context(), accountID, vodID, episode)
 	if err != nil {
 		accountErrOrFail(w, r, "试看查询失败", err)
 		return
 	}
-	out := dto.TrySeeResp{Code: 1, Msg: "开启试看模式", TrySeeSeconds: seconds}
-	if needPay {
-		out.Status = 1
+	out := dto.TrySeeResp{Code: 1, Msg: "开启试看模式", TrySeeSeconds: decision.TrySeeSeconds}
+	if decision.Blocked {
 		// 只有"需解锁"的集才谈得上解锁按钮：免费集也发能力位，
 		// 客户端会多出一个点了没用的入口。
-		h.fillUnlockOptions(r.Context(), vodID, &out)
+		// 能力位一律显式下发 0/1，不留 null：null 在客户端等于"服务端没说"，
+		// 会退回老后端那套推断，没配价的片子照样冒出积分按钮。
+		out.Status = 1
+		out.PointsPrice = decision.PointsPrice
+		out.CanPoints = boolToPtr(decision.PointsPrice > 0)
+		out.CanVIP = boolToPtr(decision.MemberEnabled)
+		out.MemberEnabled = boolToPtr(decision.MemberEnabled)
+		out.CanAd = boolToPtr(decision.AdEnabled)
+	}
+	if decision.FreedByNoOutlet {
+		// 锁死没意义所以放行，但要留痕：这是运营少配了开关，不是正常状态
+		applog.From(r.Context()).Warn("付费墙三个解锁出口都没配，该集按放行处理",
+			"vod_id", vodID, "episode", episode)
 	}
 	transport.OK(w, out)
-}
-
-// fillUnlockOptions 填播放页浮层的单价与按钮能力位。
-//
-// 为什么必须填、不能留 null：null 的含义是"服务端没说这个能力"，客户端会退回
-// 老后端那套推断——can_points 缺省等于"需付费就给积分按钮"，于是**没配价**
-// （points_price=0）的片子照样出现积分解锁按钮，点下去才回 ErrEpisodeSaleOff；
-// points_price 缺省 0 则按钮永远不显示单价，按片定价之后同一部剧 50、另一部 80，
-// 用户扣完才知道扣了多少。所以价是 0 时 can_points 必须是明确的 0，而不是"没说"。
-func (h *ClientContent) fillUnlockOptions(ctx context.Context, vodID int, out *dto.TrySeeResp) {
-	price := h.accounts.svc.EpisodePrice(ctx, vodID)
-	vip := h.accounts.svc.MemberEnabled(ctx)
-	ad := h.accounts.svc.AdUnlockEnabled(ctx)
-	out.PointsPrice = price
-	out.CanPoints = boolToPtr(price > 0)
-	out.CanVIP = boolToPtr(vip)
-	out.MemberEnabled = boolToPtr(vip)
-	out.CanAd = boolToPtr(ad)
 }
 
 // boolToPtr 把开关转成 DTO 里的 *int：nil 是"服务端没说"，0/1 才是明确结论。

@@ -55,13 +55,16 @@ func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, si
 	}
 
 	info := PlayInfo{Episode: nid}
+	// 签名配置一次读齐：解不解锁、试看窗口、签名有效期三处共用同一份，
+	// 两次读之间改配置会让"下发的秒数"和"签出的有效期"对不上。
+	cdn := s.loadCDNConfig(ctx)
 	open, err := s.canPlay(ctx, accountID, vodID, nid)
 	if err != nil {
 		return PlayInfo{}, err
 	}
 	if open {
 		// 已解锁/免费：按常规 6 小时签发
-		info.URL = s.SignEpisodeURL(ctx, url, 0)
+		info.URL = cdn.sign(url, 0)
 		info.AlreadyOpen = true
 		return info, nil
 	}
@@ -71,7 +74,7 @@ func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, si
 	// 标称时长就被 403。
 	info = s.withTrySee(ctx, vodID, info)
 	if info.TrySeeSecs > 0 {
-		info.URL = s.SignEpisodeURL(ctx, url, info.TrySeeSecs)
+		info.URL = cdn.sign(url, info.TrySeeSecs)
 	}
 	return info, nil
 }
@@ -142,7 +145,7 @@ func (s *AccountService) loadCDNConfig(ctx context.Context) cdnConfig {
 // 的也是秒。签名窗口若按分钟算，非 60 整数倍的配置（90/150/210）就比客户端多放出
 // 几十秒，抓包即可多看。
 func (c cdnConfig) sign(raw string, trialSeconds int) string {
-	if raw == "" || !c.enabled || c.key == "" {
+	if raw == "" || !c.usable() {
 		return raw
 	}
 	u, err := url.Parse(raw)
@@ -162,10 +165,10 @@ func (c cdnConfig) sign(raw string, trialSeconds int) string {
 	return u.String()
 }
 
-// signedCDN 是单条地址的签名入口（单集接口用）；详情页走 loadCDNConfig 一次读配置。
-func (s *AccountService) signedCDN(ctx context.Context, raw string, trialSeconds int) string {
-	return s.loadCDNConfig(ctx).sign(raw, trialSeconds)
-}
+// usable 报告签名链路是否真的能用：开关开着但没配密钥时，sign 会原样返回地址，
+// 那等于"没签名"。所有"能不能靠 CDN 兜底"的判断都必须走它，而不是只看开关——
+// 试看窗口、下发地址、防盗链三处都依赖这个口径。
+func (c cdnConfig) usable() bool { return c.enabled && c.key != "" }
 
 // cdnTTL 是签名有效期：常规 6 小时；试看地址收紧到该秒数 + 30 秒起播余量。
 //

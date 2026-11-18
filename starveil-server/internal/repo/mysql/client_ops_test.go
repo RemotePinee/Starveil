@@ -2,18 +2,7 @@ package mysql
 
 import "testing"
 
-// TestTrySeeGlobalKeysOrder 钉住全局试看的读取顺序。
-//
-// 顺序一交换，trySeeGlobalMinutes 就会把 cdn_trysee_minutes 当成主值交出去，
-// 而 ResolveTrySeeSeconds 里的优先级看起来毫无变化——这正是历史上出现过的那类
-// 静默错位（`ORDER BY key_name` 让字母序把 cdn 排在 trysee 前面）。
-func TestTrySeeGlobalKeysOrder(t *testing.T) {
-	if trySeeGlobalKeys[0] != "trysee_minutes" || trySeeGlobalKeys[1] != "cdn_trysee_minutes" {
-		t.Fatalf("全局试看读取顺序被改了: %v", trySeeGlobalKeys)
-	}
-}
-
-// TestResolveTrySeeSeconds 是 checkVodTrySee 与详情签名窗口共用的唯一口径：
+// TestResolveTrySeeSeconds 是 checkVodTrySee、详情签名窗口、单集接口共用的唯一口径：
 // 三种来源都返回**秒**，影片级优先。
 func TestResolveTrySeeSeconds(t *testing.T) {
 	cases := []struct {

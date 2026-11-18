@@ -40,6 +40,12 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), gate).Register(d)
 	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
 	assertPlayGate(ctx, logger, gate, accountSvc)
+	// 试看只剩客户端一层时留痕：没接 CDN 就没有"到点 403"，抓包能拿到完整地址。
+	// 不拒绝启动——无 CDN 的直链部署本来就用这条降级模式，只是运营得知道它的强度。
+	if accountSvc != nil && accountSvc.TrialIsClientOnly(ctx) {
+		logger.Warn("试看未接 CDN，只靠客户端到点停播（抓包可绕过）",
+			"hint", "要服务端兜底请配置 cdn_enabled + cdn_sign_key", "setting", "trysee_minutes")
+	}
 	handlers.NewClientContent(accountHandler, service.NewClientContentService(
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
 
