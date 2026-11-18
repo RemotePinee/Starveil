@@ -47,7 +47,7 @@ class TrySeeRulesTest {
 
     @Test
     fun `ten minute window comes from trysee seconds`() {
-        // 服务端按秒下发（cdn_trysee_minutes × 60）：600 = 前 10 分钟可看
+        // 服务端按秒下发（影片级秒数 / 两个分钟配置按优先级换算）：600 = 前 10 分钟可看
         assertFalse(TrySeeRules.isExceeded(positionMs = 0, trySeeSeconds = 600))
         assertFalse(TrySeeRules.isExceeded(positionMs = 599_000, trySeeSeconds = 600))
         assertFalse(TrySeeRules.isExceeded(positionMs = 600_000, trySeeSeconds = 600))
@@ -56,7 +56,8 @@ class TrySeeRulesTest {
 
     @Test
     fun `zero seconds means no window at all`() {
-        // CDN 没接通 / 没配试看 / 已解锁，服务端都发 0：需解锁的集一开始就拦
+        // 没配试看 / 已解锁，服务端发 0：需解锁的集一开始就拦
+        // （CDN 关时窗口照发，那种部署由客户端这一层停播，不在此列）
         assertTrue(TrySeeRules.isExceeded(positionMs = 0, trySeeSeconds = 0))
         assertTrue(TrySeeRules.isExceeded(positionMs = 10_000_000, trySeeSeconds = -1))
     }
