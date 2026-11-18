@@ -86,6 +86,10 @@ func buildPlayPage(vodID int, detail vod.Detail, source *vod.Source, episode *vo
 	case vod.PlayKindPage:
 		page.EmbedURL = episode.URL
 		page.Notice = lockedNotice(*episode)
+	case vod.PlayKindJSON:
+		// JSON 解析接口在浏览器里只会显示一段文本，不做假装能播的 iframe
+		page.Notice = "这条线路使用 JSON 解析接口，网页端无法直接播放；请用 App 或在后台换一条网页型解析线路。"
+		page.OpenExternal = source.ParseURL
 	default:
 		page.Notice = lockedNotice(*episode)
 		if page.Notice == "" {

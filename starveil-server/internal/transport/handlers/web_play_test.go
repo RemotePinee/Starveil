@@ -88,6 +88,23 @@ func TestPlayPageParseLineEmbedsParseSite(t *testing.T) {
 	}
 }
 
+func TestPlayPageJSONParseLineIsNotEmbedded(t *testing.T) {
+	detail := playDetail()
+	detail.Sources[1].ParseURL = "https://api.example.com/json.php?url="
+
+	body := getPlay(t, playMux(detail), "/play/7/1/201").Body.String()
+
+	if !strings.Contains(body, `data-kind="json"`) {
+		t.Fatalf("JSON 解析线路应标记 json: %s", body)
+	}
+	if strings.Contains(body, "<iframe") {
+		t.Fatalf("JSON 解析接口不该被 iframe: %s", body)
+	}
+	if !strings.Contains(body, "JSON 解析接口") {
+		t.Fatalf("应说明网页端不支持该线路: %s", body)
+	}
+}
+
 func TestPlayPageLockedEpisodeShowsNotice(t *testing.T) {
 	detail := playDetail()
 	detail.Sources[1].Episodes[0].URL = ""

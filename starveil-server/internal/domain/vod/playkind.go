@@ -18,6 +18,10 @@ const (
 	// PlayKindParse 需要在解析站里播：`parse_url` + 原始地址，整页 iframe 进去。
 	// 解析站在它自己的 origin 里渲染播放器，所以浏览器端既没有 CORS 也没有嗅探需求。
 	PlayKindParse PlayKind = "parse"
+	// PlayKindJSON 解析接口返回的是 JSON（客户端用 OkHttp 直取再取 url 字段）。
+	// 浏览器里 iframe 一个 JSON 接口只会看到一段文本，所以 Web 端明确不支持：
+	// 要么在 App 内看，要么给这条线路换一个"网页型"解析站。
+	PlayKindJSON PlayKind = "json"
 	// PlayKindPage 地址本身就是一个网页播放页（第三方 iframe 播放器），直接嵌入。
 	PlayKindPage PlayKind = "page"
 	// PlayKindExternal 没有可用地址：付费墙锁着、采集缺集，或配置指向外站需新窗口打开。
@@ -55,12 +59,24 @@ func (s Source) PlayKind(ep Episode) PlayKind {
 		return PlayKindExternal
 	}
 	if s.NeedParse == 1 && strings.TrimSpace(s.ParseURL) != "" {
+		if usesJSONParse(s.ParseURL) {
+			return PlayKindJSON
+		}
 		return PlayKindParse
 	}
 	if isMediaURL(raw) {
 		return PlayKindDirect
 	}
 	return PlayKindPage
+}
+
+// usesJSONParse 判断解析接口是不是"返回 JSON"的那种。
+//
+// 与客户端 `ParseRules.usesJsonEndpoint` 同一组标记（含 `json` 或 `..`）：
+// 两端必须同判，否则会出现"App 能播、Web 把 JSON 原文 iframe 出来"。
+func usesJSONParse(parseURL string) bool {
+	lower := strings.ToLower(parseURL)
+	return strings.Contains(lower, "json") || strings.Contains(parseURL, "..")
 }
 
 // isMediaURL 只看路径后缀，忽略 query/fragment：CDN 常在地址后挂签名参数。

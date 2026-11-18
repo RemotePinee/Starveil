@@ -16,6 +16,18 @@ func TestSourcePlayKind(t *testing.T) {
 			want: PlayKindParse,
 		},
 		{
+			name: "JSON 型解析接口不进 iframe，Web 端明确不支持",
+			src:  Source{HasPlayer: true, NeedParse: 1, ParseURL: "https://api.example.com/json.php?url="},
+			ep:   Episode{URL: "https://cdn.example.com/a.m3u8"},
+			want: PlayKindJSON,
+		},
+		{
+			name: "带 .. 标记的 JSON 解析接口同样识别",
+			src:  Source{HasPlayer: true, NeedParse: 1, ParseURL: "https://api.example.com/?..url..="},
+			ep:   Episode{URL: "https://cdn.example.com/a.m3u8"},
+			want: PlayKindJSON,
+		},
+		{
 			name: "要解析但没填解析地址，退回按地址判定",
 			src:  Source{HasPlayer: true, NeedParse: 1},
 			ep:   Episode{URL: "https://cdn.example.com/a.m3u8"},

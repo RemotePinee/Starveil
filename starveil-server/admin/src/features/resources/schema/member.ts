@@ -128,7 +128,10 @@ export const playersResource: ResourceConfig = {
       key: 'parse_url',
       label: '接口地址',
       section: '基本设置',
-      hint: '独立解析接口，解析状态打开时必填；留空会回落到全站的 player_info 配置',
+      hint: '解析状态打开时必填。填"接口前缀"，播放地址会被拼在后面，'
+        + '例如 https://jx.example.com/?url= 。'
+        + '返回 JSON 的接口（地址里带 json 标记）App 用 HTTP 直取、Web 端不支持；'
+        + '返回播放页的接口（?url= 这类）两端都能用：App 走嗅探、Web 直接 iframe',
     },
     { key: 'sort', label: '排序', type: 'number', section: '基本设置', hint: '数值大的排前面' },
     {
