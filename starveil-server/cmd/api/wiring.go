@@ -34,6 +34,16 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		accountHandler.SetPayConfig(paySvc.Config())
 	}
 	accountHandler.Register(d)
+	/*
+	 * 首页/启动配置：v1.main/startup、banner、category、links、featured、hot、guess。
+	 *
+	 * 这里曾经漏了注册——`NewHome` 只在测试里出现过，线上所有 `v1.main/*` 都是
+	 * 9001 接口不存在：客户端拿不到 startup（皮肤、底部 dock、首页模块顺序、广告位、
+	 * 登录方式全是默认值），后台"首页装修"怎么改都不生效，而服务端日志里只有 404。
+	 * 装配少一行不报错、接口照样 200 给别的东西，这类"漏挂一整个域"必须由测试兜住：
+	 * handlers 包有 home_test.go 覆盖路由本身，main 侧靠这条注释提醒。
+	 */
+	handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(d)
 	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
 	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
 	gate := playGate(accountSvc)

@@ -37,7 +37,7 @@ func (s *HomeService) StartupPayload(ctx context.Context) (map[string]any, error
 	registerModes := jsonList(get("register_modes", `["account"]`))
 	homeModules := jsonList(get("home_modules", `[]`))
 	searchHot := jsonList(get("search_hot", `[]`))
-	bottomTabs := jsonList(get("bottom_tabs", `[]`))
+	bottomTabs := jsonObjects(get("bottom_tabs", `[]`))
 	shortplayTypes := splitIDs(get("shortplay_type_id", ""))
 
 	out := startupScalars(get, num)
@@ -155,6 +155,19 @@ func jsonList(raw string) []string {
 	var out []string
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return []string{}
+	}
+	return out
+}
+
+// jsonObjects 解析"对象数组"配置（`bottom_tabs` 是 [{id,label,icon,mode,...}]）。
+//
+// 与 [jsonList] 分开：jsonList 只认 []string，把对象数组喂给它会被静默解成空数组——
+// 后果是后台配好的底部 dock 永远到不了客户端，客户端只好退回内置底栏，
+// 而服务端既不报错也不打日志。类型不匹配就出空数组，让调用方按"没配"处理。
+func jsonObjects(raw string) []map[string]any {
+	var out []map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return []map[string]any{}
 	}
 	return out
 }

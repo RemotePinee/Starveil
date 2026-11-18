@@ -15,10 +15,12 @@ func toStartupDTO(m map[string]any) dto.StartupResp {
 	out.Payments = toPaymentDTOs(m["payments"])
 	out.Ads = toAdsDTO(m["ads"])
 	/*
-	 * bottom_tabs 仍是空的：service 只解析出逗号串，还没做成 {id,label,icon} 对象。
-	 * 客户端拿不到对象会退回内置底栏，比下发一堆空 label 项更好。
+	 * bottom_tabs 是后台「首页装修 → 底部 dock」写入的对象数组
+	 * （[{id,label,icon,mode,visible,order}]）。这里曾经把它固定成空数组，
+	 * 理由是"service 只解析出逗号串"——那是更早的实现，后来 service 已经按对象解析，
+	 * 而这一行没跟着改，结果后台怎么改底部菜单客户端都还是内置底栏。
 	 */
-	out.BottomTabs = []dto.BottomTabResp{}
+	out.BottomTabs = toBottomTabs(m["bottom_tabs"])
 	/*
 	 * 短剧三份分类数据与详情页三个开关。
 	 *
@@ -29,6 +31,29 @@ func toStartupDTO(m map[string]any) dto.StartupResp {
 	out.ShortplayTabs = toShortPlayTypes(m["shortplay_tabs"])
 	out.ShortplayCategories = toShortPlayCategories(m["shortplay_categories"])
 	out.DetailSections = toDetailSections(m["detail_sections"])
+	return out
+}
+
+// toBottomTabs 把后台 bottom_tabs（对象数组）转成契约类型。
+//
+// 字段缺失时按"没配"给默认：可见（visible 只有当值是 0/false 才隐藏）、
+// 顺序取 order 原值（后台保存时已按栏位写入），其余空串交给客户端的兜底逻辑。
+func toBottomTabs(v any) []dto.BottomTabResp {
+	list, ok := v.([]map[string]any)
+	if !ok {
+		return []dto.BottomTabResp{}
+	}
+	out := make([]dto.BottomTabResp, 0, len(list))
+	for _, t := range list {
+		out = append(out, dto.BottomTabResp{
+			ID:      anyString(t["id"]),
+			Label:   anyString(t["label"]),
+			Icon:    anyString(t["icon"]),
+			Visible: anyString(t["visible"]) != "0",
+			Order:   anyInt(t["order"]),
+			Mode:    anyString(t["mode"]),
+		})
+	}
 	return out
 }
 
