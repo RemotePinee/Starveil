@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{.VodName}} {{.EpisodeName}} - Starveil</title>
+<link rel="stylesheet" href="/play-static/assets/play.css">
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <h1 class="title">{{.VodName}}</h1>
+    <p class="subtitle">{{.EpisodeName}}</p>
+  </header>
+
+  {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
+  {{if .Tip}}<p class="tip">{{.Tip}}</p>{{end}}
+
+  <section class="stage" data-kind="{{.Kind}}"
+           data-media="{{.MediaURL}}">
+    {{if eq .Kind "direct"}}
+      <video id="player" class="player" controls playsinline preload="metadata"></video>
+      <p class="hint" id="hint" hidden></p>
+    {{else if .EmbedURL}}
+      <iframe class="player" src="{{.EmbedURL}}" title="{{.VodName}}"
+              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+              allowfullscreen referrerpolicy="origin"
+              sandbox="allow-same-origin allow-scripts allow-forms allow-popups"></iframe>
+      <p class="hint">画面由第三方解析站提供；空白或被拒绝嵌入时，用下方「新窗口打开」。</p>
+    {{else}}
+      <div class="empty">
+        <p>{{if .Notice}}{{.Notice}}{{else}}这一集暂时没有可播放的地址。{{end}}</p>
+      </div>
+    {{end}}
+  </section>
+
+  <div class="row">
+    {{if .OpenExternal}}
+      <a class="btn" href="{{.OpenExternal}}" target="_blank" rel="noopener noreferrer">新窗口打开</a>
+    {{end}}
+    <a class="btn ghost" href="/">返回首页</a>
+  </div>
+
+  {{if gt (len .Lines) 1}}
+    <nav class="lines" aria-label="线路">
+      {{range .Lines}}
+        <a class="chip{{if .Active}} active{{end}}" href="{{.Href}}">{{.Label}}</a>
+      {{end}}
+    </nav>
+  {{end}}
+
+  {{if .Episodes}}
+    <nav class="episodes" aria-label="选集">
+      {{range .Episodes}}
+        <a class="chip{{if .Active}} active{{end}}{{if .Locked}} locked{{end}}"
+           href="{{.Href}}">{{.Name}}</a>
+      {{end}}
+    </nav>
+  {{end}}
+</main>
+<script src="/play-static/assets/hls.light.min.js"></script>
+<script src="/play-static/assets/play.js"></script>
+</body>
+</html>

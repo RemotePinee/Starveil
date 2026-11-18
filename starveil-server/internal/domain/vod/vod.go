@@ -84,8 +84,12 @@ type Source struct {
 	HasPlayer bool
 	NeedParse int
 	ParseURL  string
-	Tip       string
-	Episodes  []Episode
+	// Target 是播放器的打开方式（苹果CMS 的 `_self` / `_blank`）。
+	// Web 端在被解析站拒绝嵌入（X-Frame-Options）时按它改在新窗口打开；
+	// App 不读这个字段，它有自己的播放层。
+	Target   string
+	Tip      string
+	Episodes []Episode
 }
 
 // Detail 是详情页需要的全部字段。

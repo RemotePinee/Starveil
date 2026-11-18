@@ -311,6 +311,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	var ready transport.Readiness
 	var adminHandler http.Handler
 	var accounts *handlers.Account
+	var webPlay http.Handler
 	var paySvc *service.PaymentService
 	if a.db != nil {
 		ready = a.ready
@@ -320,7 +321,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 			PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
 			NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
 		})
-		accounts = newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc)
+		accounts, webPlay = newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc)
 	}
 	a.startQueue(ctx, cfg, logger)
 	// 调度器无条件启动，ADMIN_PASSWORD 只决定下面这段后台路由挂不挂：删掉一个
@@ -335,7 +336,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	}
 	mux := transport.NewRouter(transport.Deps{
 		Logger: logger, Dispatcher: dispatcher, Ready: ready,
-		Admin: adminHandler, Owner: accountOwner(accounts),
+		Admin: adminHandler, Owner: accountOwner(accounts), WebPlay: webPlay,
 	})
 	return mux, limiter, nil
 }

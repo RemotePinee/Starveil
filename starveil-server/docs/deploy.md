@@ -130,11 +130,13 @@ sudo nginx -t && sudo systemctl reload nginx
 
 | location | 作用 | 漏了会怎样 |
 |---|---|---|
-| `/api/` | 客户端主接口（App 里写死的前缀） | App 所有接口 404 |
+| `/api/` | 客户端主接口（App 里写死的前缀，同时承载 Web 端的 JSON 接口） | App 所有接口 404 |
 | `/admin/api/` | 后台接口 | 后台登录 404 |
 | `/admin/` | 后台前端，alias 到 `admin/dist`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
 | `/assets/` | 后台资源兜底（正常构建走 `/admin/assets/`） | 换构建方式时白屏 |
 | `/uploads/`、`/upload/` | 用户上传（两个前缀是历史契约） | 头像、提现二维码 404 |
+| `/play/` | Web 播放页（服务端渲染，按线路判定直链/解析） | 网页播放全站 404 |
+| `/play-static/` | 播放页静态资源（hls.js / play.js / play.css） | 播放页白屏、直链无法播放 |
 
 另外四个必须显式设置的项：
 

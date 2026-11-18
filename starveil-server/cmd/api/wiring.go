@@ -25,7 +25,7 @@ import (
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
 func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Dispatcher,
 	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
-	paySvc *service.PaymentService) *handlers.Account {
+	paySvc *service.PaymentService) (*handlers.Account, http.Handler) {
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
@@ -47,7 +47,8 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
 	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
 	gate := playGate(accountSvc)
-	handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), gate).Register(d)
+	vodHandler := handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), gate)
+	vodHandler.Register(d)
 	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
 	assertPlayGate(ctx, logger, gate, accountSvc)
 	// 试看只剩客户端一层时留痕：没接 CDN 就没有"到点 403"，抓包能拿到完整地址。
@@ -60,7 +61,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
 
 	handlers.NewPayment(paySvc).Register(d)
-	return accountHandler
+	// Web 播放页复用同一个 Vod handler：付费墙、线路/剧集选取与 App 完全同源，
+	// 不让 Web 端再写一套"能不能看"的判断。
+	return accountHandler, http.HandlerFunc(vodHandler.PlayPage)
 }
 
 // playGate 决定注入给 NewVod 的判定器。

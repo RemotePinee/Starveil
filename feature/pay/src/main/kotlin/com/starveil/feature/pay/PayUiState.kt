@@ -30,7 +30,8 @@ enum class PayMode {
  * @param vodId 单集购买用，旧 的 `id`
  * @param episodeNumber 单集 nid，1 起
  * @param sourceIndex 播放源下标，0 起；只在 [sid] 缺失时给仓库兜底
- * @param sid 播放源的后端主键，1 起；0 表示没拿到（老数据/后端没下发），仓库退回下标 + 1
+ * @param sid 播放源下标（`source_index`，**0 起**，与详情接口的 `sid` 同值）。
+ *   单集购买已不按它定位（服务端只认 `vod_id` + 集号），保留是为了页面间传参口径一致。
  */
 data class PayArgs(
     val mode: PayMode = PayMode.MEMBERSHIP,
