@@ -99,7 +99,11 @@ internal fun BoxScope.PlayerStage(
         onWatchAd = handlers.onWatchAd,
     )
     if (stalled) {
-        StalledHint(onRetry = handlers.actions.onRetry, modifier = Modifier.align(Alignment.Center))
+        StalledHint(
+            onRetry = handlers.actions.onRetry,
+            onSwitchLine = handlers.actions.onSwitchLine,
+            modifier = Modifier.align(Alignment.Center),
+        )
     }
 }
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +42,17 @@ import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.TrySeeCopy
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import com.adamglin.phosphoricons.regular.WarningCircle
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.PhosphorIcons
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
 
 /** 解析阶段：还没拿到播放地址，文案是"正在接入线路"。 */
 private const val MSG_LOADING = "正在接入播放线路…"
@@ -59,6 +71,14 @@ private const val MSG_RETRY = "重试"
 
 /** 缓冲卡死时的提示：不报错、不重开线路，只给用户一个"重试"的出口。 */
 private const val MSG_STALLED = "线路没有响应"
+
+/** 卡片的补充说明：把"没响应"翻译成用户能判断的处境。 */
+private const val MSG_STALLED_HINT = "网络波动，或这条线路暂时不可用"
+
+/** 重试按钮的进行态文案与反馈时长。 */
+private const val MSG_RETRYING = "重新连接中…"
+private const val MSG_SWITCH_LINE = "换线路"
+private const val STALLED_RETRY_FEEDBACK_MS = 2_000L
 
 private const val STALLED_SCRIM_ALPHA = 0.72f
 
@@ -148,24 +168,84 @@ private fun OverlayScaffold(modifier: Modifier, content: @Composable ColumnScope
 /**
  * 卡死兜底：缓冲既没时长也没进度，说明这条线路没在出流。
  *
- * 与其让用户对着转圈等到放弃，不如给一个明确的重试入口（重试会清空失败集合重开）。
+ * 这里只解决"用户看得懂、点得动、点完有回声"三件事：
+ *  - 一张完整的卡片，不是浮在画面上的两行小字：标题 + 原因 + 两个出口；
+ *  - 「重新连接」是主按钮、「换线路」是次按钮——源站挂掉时换线往往比等它重连更有效；
+ *  - 点下去立刻禁用并换成"重新连接中…"，直到卡片消失或 2 秒后复位：
+ *    以前点完没有任何变化，用户分不清是没点上还是没救回来。
  */
 @Composable
-internal fun StalledHint(onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .clip(AppShape.medium)
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = STALLED_SCRIM_ALPHA))
-            .padding(horizontal = Spacing.xl, vertical = Spacing.md),
-        horizontalAlignment = Alignment.CenterHorizontally,
+internal fun StalledHint(
+    onRetry: () -> Unit,
+    onSwitchLine: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var retrying by remember { mutableStateOf(false) }
+    // 卡片不一定马上消失（重连也可能又卡住），给一个固定窗口把按钮复位，避免永远转圈
+    LaunchedEffect(retrying) {
+        if (!retrying) return@LaunchedEffect
+        delay(STALLED_RETRY_FEEDBACK_MS)
+        retrying = false
+    }
+    Surface(
+        shape = AppShape.large,
+        color = starveilExtraColors.scrimStrong.copy(alpha = STALLED_SCRIM_ALPHA),
+        modifier = modifier.widthIn(max = Spacing.xxl * 9),
     ) {
-        Text(
-            text = MSG_STALLED,
-            style = MaterialTheme.typography.bodyMedium,
-            color = starveilExtraColors.textMuted,
-        )
-        Spacer(Modifier.height(Spacing.sm))
-        TextButton(onClick = onRetry) { Text(text = MSG_RETRY) }
+        Column(
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = PhosphorIcons.Regular.WarningCircle,
+                contentDescription = null,
+                tint = starveilExtraColors.brandGold,
+                modifier = Modifier.size(IconSize.md),
+            )
+            Spacer(Modifier.height(Spacing.sm))
+            Text(
+                text = MSG_STALLED,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = starveilExtraColors.onImage,
+            )
+            Spacer(Modifier.height(Spacing.xxs))
+            Text(
+                text = MSG_STALLED_HINT,
+                style = MaterialTheme.typography.bodySmall,
+                color = starveilExtraColors.onImageSubtle,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(Spacing.md))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = {
+                        retrying = true
+                        onRetry()
+                    },
+                    enabled = !retrying,
+                    shape = AppShape.medium,
+                    contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
+                ) {
+                    if (retrying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(IconSize.sm),
+                            strokeWidth = Spacing.xxs,
+                            color = starveilExtraColors.onImage,
+                        )
+                        Spacer(Modifier.width(Spacing.xs))
+                    }
+                    Text(text = if (retrying) MSG_RETRYING else MSG_RETRY)
+                }
+                // 源站不可用时换线通常比原地重连更有效，所以给一个平级出口
+                TextButton(onClick = onSwitchLine, enabled = !retrying) {
+                    Text(text = MSG_SWITCH_LINE, color = starveilExtraColors.onImage)
+                }
+            }
+        }
     }
 }
 
