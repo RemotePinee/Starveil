@@ -13,7 +13,9 @@ import kotlinx.serialization.serializer
  *
  * 分类号由启动配置 `shortplay_type_id` 下发（后台「基础」页维护）。macCMS 的
  * `type_id` 是站点自增的，联调站是 30、另一个站可能是 11，写死在代码里就会变成
- * "每换一个站都得改代码发版"。只有后台没配时才回落到 [FALLBACK_SHORT_PLAY_TYPE_ID]。
+ * "每换一个站都得改代码发版"——所以**没配就不请求**，页面走空态，
+ * 绝不拿某个"兜底分类"充数（兜底号在新站里往往指向完全无关的分类，
+ * 最终表现是短剧页里混进别的内容，而运营以为是自己配错了）。
  *
  * 注意 `Vod.name` 在短剧场景下是剧名而不是文件名，`remarks`（"更新至 80 集"）不参与映射：
  * 集数以播放源为准，文案不作为数据。
@@ -37,6 +39,9 @@ class DefaultShortPlayRepository(
 
     override suspend fun feed(typeId: Int?, page: Int, limit: Int): AppResult<List<ShortPlay>> {
         val resolved = resolveTypeId(typeId)
+        // 后台没配短剧分类：一个请求都不发。type=0 在后端是"不限分类"，
+        // 配上兜底号又会指向无关分类——两种都比空态更糟。
+        if (resolved <= 0) return AppResult.Success(emptyList())
         return vodRepository.list(type = resolved, page = page, limit = limit)
             .map { vods -> vods.asPage(keyOf(resolved), page) }
     }
@@ -89,6 +94,8 @@ class DefaultShortPlayRepository(
         limit: Int,
     ): AppResult<List<ShortPlay>> {
         val resolved = resolveTypeId(typeId)
+        // 没配短剧分类就没有"短剧范围内"可搜，直接空结果，不去全站捞
+        if (resolved <= 0) return AppResult.Success(emptyList())
         return vodRepository.search(keyword = keyword, limit = limit, typeId = resolved)
             .map { vods -> vods.map { vod -> vod.toShortPlay() } }
     }
@@ -116,20 +123,16 @@ class DefaultShortPlayRepository(
     }
 
     /**
-     * 后台配置优先，0 或负数视为没配。
+     * 后台配置优先，0 或负数一律视为**没配**（返回 0，调用方据此走空态）。
      *
-     * 不能把 0 原样透给后端：`Vods::filteredQuery()` 只在 `type > 0` 时加条件，
+     * 不能把 0 透给后端：`Vods::filteredQuery()` 只在 `type > 0` 时加条件，
      * `type=0` 的含义是"不限分类"，剧场页会退化成全站影片混排。
+     * 也不能配一个写死的兜底分类号：macCMS 的 type_id 是站点自增的，
+     * 同一个号在另一个站可能是完全无关的分类（联调站的 30 在这里是"动画"）。
      */
     private fun resolveTypeId(typeId: Int?): Int =
-        (typeId ?: configuredTypeId()).takeIf { it > 0 } ?: FALLBACK_SHORT_PLAY_TYPE_ID
+        (typeId ?: configuredTypeId()).takeIf { it > 0 } ?: 0
 }
-
-/**
- * 后台没配 `shortplay_type_id` 时的兜底分类（联调站约定，计划 §2.1）。
- * 只作兜底，正常路径由启动配置下发。
- */
-const val FALLBACK_SHORT_PLAY_TYPE_ID: Int = 30
 
 /**
  * 播放源是"源 → 集"两层：短剧约定单源，多源时只认第一个源，

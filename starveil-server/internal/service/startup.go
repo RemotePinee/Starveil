@@ -99,32 +99,44 @@ func (s *HomeService) shortplayCategories(
 		return out
 	}
 
-	if ids := splitIDs(get("shortplay_type_ids", "")); len(ids) > 0 {
-		types = pick(ids)
-	} else {
-		types = pick(fallbackIDs)
-	}
-	tabs = pick(splitIDs(get("shortplay_tab_type_ids", "")))
-
 	/*
 	 * 分类树：一级是 parent_id=0，children 是它的直接子级。
 	 * 只做两层——客户端的 ShortPlayCategoryDto 也只有一层 children，
 	 * 更深的层级在 macCMS 里本来就不存在。
 	 */
 	children := make(map[int][]map[string]any, len(cats))
-	roots := make([]map[string]any, 0, 16)
 	for _, c := range cats {
 		if c.ParentID == 0 {
-			roots = append(roots, map[string]any{"id": c.ID, "name": c.Name, "children": []map[string]any{}})
 			continue
 		}
 		children[c.ParentID] = append(children[c.ParentID], map[string]any{"id": c.ID, "name": c.Name, "children": []map[string]any{}})
 	}
-	for _, root := range roots {
-		id, _ := root["id"].(int)
-		if kids, ok := children[id]; ok {
-			root["children"] = kids
+
+	// 只认后台真正维护的那个键（singular）：`shortplay_type_id`，多个用逗号分隔。
+	// 之前还读过一个复数键 `shortplay_type_ids`，后台没有任何地方写它——
+	// 同一个语义两个键名、其中一个永远为空，排查时会白找一轮。
+	configured := fallbackIDs
+	types = pick(configured)
+	tabs = pick(splitIDs(get("shortplay_tab_type_ids", "")))
+
+	/*
+	 * 树只按配置来，不给"全站兜底"。
+	 *
+	 * 曾经这里无条件返回所有一级分类（电影/剧集/动漫…），于是短剧分类页列出全站分类，
+	 * 点进任意一部都跳竖屏播放器——表现就是"没配短剧，所有分类却都归到短剧页"。
+	 * 没配就是没配：回空树，客户端显示"后台还没配短剧分类"，运营一眼能看出是配置缺失。
+	 */
+	roots := make([]map[string]any, 0, len(configured))
+	for _, id := range configured {
+		c, ok := byID[id]
+		if !ok {
+			continue
 		}
+		node := map[string]any{"id": c.ID, "name": c.Name, "children": []map[string]any{}}
+		if kids, ok := children[c.ID]; ok {
+			node["children"] = kids
+		}
+		roots = append(roots, node)
 	}
 	return types, tabs, roots
 }

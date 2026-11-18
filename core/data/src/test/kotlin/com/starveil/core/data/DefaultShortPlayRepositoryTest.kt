@@ -14,8 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 短剧仓库。短剧只是 `v1.vod` 的一个分类，所以这里守三件事：
- * 分类号取后台配置、没配才回落常量、`Vod` → `ShortPlay` 的字段映射不能猜。
+ * 短剧仓库。短剧只是 `v1.vod` 的一个分类，所以这里守四件事：
+ * 分类号取后台配置、没配就一个请求都不发（空态）、0 不透给后端、
+ * `Vod` → `ShortPlay` 的字段映射不能猜。
  */
 class DefaultShortPlayRepositoryTest {
 
@@ -37,10 +38,10 @@ class DefaultShortPlayRepositoryTest {
             )
 
             // 命名参数：feed 的首个位置参数是 typeId，位置传参会把分页数当成分类号
-            val feedResult = DefaultShortPlayRepository(vodRepository).feed(page = 2, limit = 10)
+            val feedResult = DefaultShortPlayRepository(vodRepository) { 11 }.feed(page = 2, limit = 10)
             val shortPlays = (feedResult as AppResult.Success).value
 
-            assertEquals(FALLBACK_SHORT_PLAY_TYPE_ID, vodRepository.requestedType)
+            assertEquals(11, vodRepository.requestedType)
             assertEquals(2, vodRepository.requestedPage)
             assertEquals(10, vodRepository.requestedLimit)
 
@@ -73,7 +74,7 @@ class DefaultShortPlayRepositoryTest {
     }
 
     @Test
-    fun `configured type id wins over fallback`() = runTest {
+    fun `configured type id is used as-is`() = runTest {
         val vodRepository = FakeVodRepository(result = AppResult.Success(emptyList()))
 
         DefaultShortPlayRepository(vodRepository) { 11 }.feed()
@@ -83,24 +84,32 @@ class DefaultShortPlayRepositoryTest {
     }
 
     @Test
-    fun `unset type id falls back instead of requesting every vod`() = runTest {
-        val vodRepository = FakeVodRepository(result = AppResult.Success(emptyList()))
+    fun `unset type id requests nothing instead of guessing a category`() = runTest {
+        val vodRepository = FakeVodRepository(result = AppResult.Success(listOf(vod(id = 1))))
 
-        DefaultShortPlayRepository(vodRepository) { 0 }.feed()
+        val result = DefaultShortPlayRepository(vodRepository) { 0 }.feed()
 
-        // 0 在后端等于「不限分类」，透下去剧场页会变成全站影片混排
-        assertEquals(FALLBACK_SHORT_PLAY_TYPE_ID, vodRepository.requestedType)
+        /*
+         * 没配短剧分类时不能发请求：
+         *   - type=0 在后端是「不限分类」→ 剧场页变成全站混排；
+         *   - 写死一个兜底号更糟：macCMS 的 type_id 是站点自增的，
+         *     同一个号在别的站指向完全无关的分类（联调站的 30 在这里是「动画」，
+         *     表现就是"短剧页里全是动画，运营以为自己配错了"）。
+         * 正确行为是空态，让运营看到"还没配短剧分类"。
+         */
+        assertTrue((result as AppResult.Success).value.isEmpty())
+        assertNull(vodRepository.requestedType)
     }
 
     @Test
-    fun `explicit zero type id is not passed through either`() = runTest {
-        val vodRepository = FakeVodRepository(result = AppResult.Success(emptyList()))
+    fun `explicit zero type id is treated as unset`() = runTest {
+        val vodRepository = FakeVodRepository(result = AppResult.Success(listOf(vod(id = 1))))
 
-        // 分类页一级「全部」传的是 null，不是 0：0 会跳过后台配置直接落到兜底常量。
-        // 这条守住"0 也不会透给后端"——透下去就是全站影片混排。
-        DefaultShortPlayRepository(vodRepository) { 11 }.feed(typeId = 0)
+        // 分类页一级「全部」传的是 null；真收到 0 也按"没配"处理，绝不透给后端
+        val result = DefaultShortPlayRepository(vodRepository) { 11 }.feed(typeId = 0)
 
-        assertEquals(FALLBACK_SHORT_PLAY_TYPE_ID, vodRepository.requestedType)
+        assertTrue((result as AppResult.Success).value.isEmpty())
+        assertNull(vodRepository.requestedType)
     }
 
     @Test
@@ -110,7 +119,8 @@ class DefaultShortPlayRepositoryTest {
                 result = AppResult.Success(listOf(vod(id = 21, typeName = "都市"), vod(id = 22, typeName = "  "))),
             )
 
-            val shortPlays = (DefaultShortPlayRepository(vodRepository).feed() as AppResult.Success).value
+            // 映射类用例都要先有分类：没配分类时仓库按"不发请求"处理（见空态用例）
+            val shortPlays = (DefaultShortPlayRepository(vodRepository) { 11 }.feed() as AppResult.Success).value
 
             assertEquals("都市", shortPlays[0].category)
             // 后端不下发 type_name，或分类名是空白：都不能生成一个叫"  "的 chip
@@ -123,7 +133,7 @@ class DefaultShortPlayRepositoryTest {
         runTest {
             val vodRepository = FakeVodRepository(result = AppResult.Success(emptyList()))
 
-            val result = DefaultShortPlayRepository(vodRepository).feed()
+            val result = DefaultShortPlayRepository(vodRepository) { 11 }.feed()
 
             assertTrue(result is AppResult.Success)
             assertTrue((result as AppResult.Success).value.isEmpty())
@@ -136,7 +146,7 @@ class DefaultShortPlayRepositoryTest {
             val failure = AppResult.Failure(AppError.Business(code = 500, message = "服务端错误"))
             val vodRepository = FakeVodRepository(result = failure)
 
-            val result = DefaultShortPlayRepository(vodRepository).feed()
+            val result = DefaultShortPlayRepository(vodRepository) { 11 }.feed()
 
             assertEquals(failure, result)
         }
@@ -149,7 +159,8 @@ class DefaultShortPlayRepositoryTest {
                 result = AppResult.Success(listOf(vod(id = 11, episodeCounts = intArrayOf(12, 3)))),
             )
 
-            val shortPlay = (DefaultShortPlayRepository(vodRepository).feed() as AppResult.Success).value.first()
+            val shortPlay =
+                (DefaultShortPlayRepository(vodRepository) { 11 }.feed() as AppResult.Success).value.first()
 
             assertEquals(12, shortPlay.episodeCount)
         }
@@ -178,7 +189,8 @@ class DefaultShortPlayRepositoryTest {
                 result = AppResult.Success(listOf(vod(id = 13, poster = null, episodeCounts = intArrayOf()))),
             )
 
-            val shortPlay = (DefaultShortPlayRepository(vodRepository).feed() as AppResult.Success).value.first()
+            val shortPlay =
+                (DefaultShortPlayRepository(vodRepository) { 11 }.feed() as AppResult.Success).value.first()
 
             assertEquals(0, shortPlay.episodeCount)
             assertNull(shortPlay.cover)

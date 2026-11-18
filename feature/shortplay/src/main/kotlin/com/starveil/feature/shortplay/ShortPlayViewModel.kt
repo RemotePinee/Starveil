@@ -221,13 +221,7 @@ class ShortPlayViewModel(
         val retainedId = previousId?.takeIf { id -> !resetPosition && shuffled.any { it.id == id } }
         collectionVersion++
         _state.value = if (shuffled.isEmpty()) {
-            ShortPlayUiState.Empty(
-                message = if (searchKeyword.isEmpty()) "暂无短剧" else "没有找到「$searchKeyword」",
-                // 空态没有按钮，这一步该做什么由文案说清楚：分类空就换分类，搜不到就换词。
-                hint = if (searchKeyword.isEmpty()) "换个分类看看，或稍后再来" else "换个关键词再试试",
-                types = types,
-                selectedTypeId = selectedTypeId,
-            )
+            emptyState()
         } else {
             ShortPlayUiState.Content(
                 plays = shuffled,
@@ -239,6 +233,35 @@ class ShortPlayViewModel(
                 pagesVersion = nextPagesVersion(),
             )
         }
+    }
+
+    /**
+     * 空态文案：搜不到 / 没配分类 / 分类里没内容，三种要说清"下一步做什么"。
+     *
+     * 单独一个函数是给 applyFirstPage 降复杂度用的；也是唯一构造空态的地方，
+     * 三档文案不会各写一句走偏。
+     */
+    private fun emptyState(): ShortPlayUiState.Empty {
+        val searching = searchKeyword.isNotEmpty()
+        // 后台一个短剧分类都没配时，仓库根本不会发请求（没有分类可查），
+        // 这时说"暂无短剧"会让人以为内容被删了——要点明是配置缺失。
+        val unconfigured = types.isEmpty() && !searching
+        val message = when {
+            searching -> "没有找到「$searchKeyword」"
+            unconfigured -> "后台还没有配置短剧分类"
+            else -> "暂无短剧"
+        }
+        val hint = when {
+            searching -> "换个关键词再试试"
+            unconfigured -> "在后台把短剧分类配好，再回到这一页"
+            else -> "换个分类看看，或稍后再来"
+        }
+        return ShortPlayUiState.Empty(
+            message = message,
+            hint = hint,
+            types = types,
+            selectedTypeId = selectedTypeId,
+        )
     }
 
     companion object {
