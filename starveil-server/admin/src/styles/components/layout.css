@@ -183,15 +183,15 @@
   -webkit-mask-image: linear-gradient(
     to right,
     transparent 0%,
-    white 2%,
-    white 98%,
+    white 0.8%,
+    white 99.2%,
     transparent 100%
   );
   mask-image: linear-gradient(
     to right,
     transparent 0%,
-    white 2%,
-    white 98%,
+    white 0.8%,
+    white 99.2%,
     transparent 100%
   );
 }
