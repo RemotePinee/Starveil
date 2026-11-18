@@ -232,9 +232,10 @@ export function DashboardPage() {
           {/*
            * 出血容器：-mx-4 抵消卡片的 px-4，图表因此拿到卡片全宽；
            * 曲线与渐变靠图表内部的负 margin 再压出内边距，点与悬停竖线仍留在内容区。
-           * -mb-3 抵消 py-3，填充才能落到卡片底边。
+           * 只做横向出血，**不贴卡片底边**：曲线与卡片下沿之间留出卡片自身的 py-3，
+           * 否则零基线会贴着卡片边缘，看起来像图表被裁断。
            */}
-          <div className="-mx-4 -mb-3 mt-4 min-h-0 flex-1">
+          <div className="-mx-4 mt-4 min-h-0 flex-1">
             <InboundBars points={inboundPoints} />
           </div>
         </div>

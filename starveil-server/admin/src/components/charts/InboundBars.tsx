@@ -88,7 +88,8 @@ export function InboundBars({ points }: { points: InboundPoint[] }) {
         <>
           <div className="chart-edge-fade absolute inset-0">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={plot} margin={{ top: 10, right: bleed, left: bleed, bottom: 0 }}>
+              {/* bottom 留白：零基线不贴卡片底边，曲线与渐变在下方有落点 */}
+              <AreaChart data={plot} margin={{ top: 10, right: bleed, left: bleed, bottom: 10 }}>
                 <defs>
                   <linearGradient id="inbound-fill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="var(--sf-olive)" stopOpacity={0.8} />
@@ -101,7 +102,13 @@ export function InboundBars({ points }: { points: InboundPoint[] }) {
                 <XAxis dataKey="key" hide height={0} />
                 <YAxis
                   hide
-                  domain={[(min: number) => Math.floor(min * 0.72), (max: number) => Math.ceil(max * 1.04)]}
+                  /*
+                   * 下界锁 0 + allowDataOverflow：曲线用 natural 才有圆润的过点弧线，
+                   * 而 natural 会在尖峰两侧向下过冲。让坐标轴把 0 以下裁掉，
+                   * 既保留圆润，又不会把填充画到零线以下（以前那 26px 的漏底就是这么来的）。
+                   */
+                  domain={[0, (max: number) => Math.ceil(max * 1.04)]}
+                  allowDataOverflow
                 />
 
                 <Tooltip
@@ -124,12 +131,12 @@ export function InboundBars({ points }: { points: InboundPoint[] }) {
 
                 <Area
                   /*
-                   * monotoneX：x 方向单调的三次插值。
+                   * monotoneX：x 方向单调的三次插值，过点且不会越过相邻点的取值范围。
                    *
-                   * 之前用 natural（自然样条），数据平缓时确实最圆润；但入库量是"某天突然
-                   * 一批、其余为 0"的尖峰形态，natural 会在峰两侧向下过冲——实测曲线最低点
-                   * 比零基线还低 26px，填充跟着漏到卡片底边，看起来像图表溢出了卡片。
-                   * monotoneX 保证曲线不越过相邻两点构成的范围：非负数据永远不会画到零线以下。
+                   * 曾用 natural（更圆），但它在尖峰两侧会向下过冲：实测最低点比零基线低 26px，
+                   * 填充被 SVG 视口裁成一条平边，看起来就是"图表溢出/被切断"。
+                   * recharts 不会裁剪样条过冲（allowDataOverflow 只影响数据点），
+                   * 所以圆润只能让位于"不出界"：monotoneX 的曲线同样平滑，但零线以下绝不落笔。
                    */
                   type="monotoneX"
                   dataKey="value"
