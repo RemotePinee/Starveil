@@ -12,6 +12,15 @@ export type Field = {
   label: string;
   type?: FieldType;
   /**
+   * switch 字段提交给后端的形态，默认 `int`（1/0）。
+   *
+   * 必须显式区分：Go 侧既有 int 列（`vodplayer.need_parse`）也有 bool 字段
+   * （会员组的 `is_default` / `ad_free`）。表单控件里开关一律是布尔，
+   * 提交时不按后端类型还原就是 400「请求体不是合法 JSON」——
+   * 播放器页那条"关了解析保存不了"就是这么来的。
+   */
+  switchAs?: 'int' | 'bool';
+  /**
    * 选项值允许数字（弹幕状态 0 / 1）：控件层按字符串渲染，
    * 回写时再还原成原来的类型，提交给后端的就是数字。
    */

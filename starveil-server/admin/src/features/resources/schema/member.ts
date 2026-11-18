@@ -53,6 +53,8 @@ export const groupsResource: ResourceConfig = {
       key: 'is_default',
       label: '注册后默认归入',
       type: 'switch',
+      // 后端 GroupAdminRow.IsDefault 是 bool：提交 1/0 会 400
+      switchAs: 'bool',
       hint: '打开后新用户自动进这个组；全局只有一个，打开它会把原来那个关掉。'
         + '它是注册入口，所以只要还是默认组就不允许删除。',
     },
@@ -71,6 +73,8 @@ export const groupsResource: ResourceConfig = {
       key: 'ad_free',
       label: '免广告',
       type: 'switch',
+      // 同 is_default：权限位在 Go 侧是 bool
+      switchAs: 'bool',
       section: '会员权益',
       hint: '开屏、暂停、信息流广告全部跳过；客户端 AdGateway 直接读它',
     },

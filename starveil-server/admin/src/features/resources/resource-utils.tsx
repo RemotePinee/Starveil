@@ -143,6 +143,16 @@ export function toBody(cfg: ResourceConfig, form: Row): Row {
       body[f.key] = Number(v);
       continue;
     }
+    if (f.type === 'switch') {
+      /*
+       * 开关控件回写的是布尔，后端字段却有 int 与 bool 两种。
+       * 不还原就是 400「请求体不是合法 JSON」：播放器页关掉「解析」后保存失败，
+       * 就是因为 `need_parse` 是 int 而这边发了 false。
+       */
+      const on = v === true || v === '1' || v === 1;
+      body[f.key] = f.switchAs === 'bool' ? on : (on ? 1 : 0);
+      continue;
+    }
     if (f.type === 'select') {
       const hit = f.options?.find((o) => String(o.value) === String(v));
       if (hit) body[f.key] = hit.value;
