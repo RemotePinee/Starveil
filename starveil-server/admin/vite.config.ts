@@ -20,11 +20,15 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: { '/api': backend, '/admin/api': backend },
+    // /uploads 是后台上传目录：开发期后台跑在 5173/4175，图片是相对路径，
+    // 不代理就会变成"后台能上传、缩略图全裂"。
+    proxy: { '/api': backend, '/admin/api': backend, '/uploads': backend },
   },
   preview: {
     port: 4173,
-    proxy: { '/api': backend, '/admin/api': backend },
+    // /uploads 是后台上传目录：开发期后台跑在 5173/4175，图片是相对路径，
+    // 不代理就会变成"后台能上传、缩略图全裂"。
+    proxy: { '/api': backend, '/admin/api': backend, '/uploads': backend },
   },
   build: {
     outDir: 'dist',

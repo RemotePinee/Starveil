@@ -13,6 +13,7 @@ import com.starveil.core.model.PayTips
 import com.starveil.core.network.ApiPaths
 import com.starveil.core.network.StarveilApi
 import com.starveil.core.network.dto.MemberGroupCatalogDto
+import com.starveil.core.network.dto.MemberGroupDto
 import com.starveil.core.network.mapper.toDomain
 import com.starveil.core.network.mapper.toPlans
 import kotlinx.serialization.serializer
@@ -142,14 +143,14 @@ class DefaultPayRepository(
 
     override fun cachedPlans(): List<PayPlan>? =
         snapshot?.read(PageSnapshotStore.KEY_PAY_PLANS, serializer<MemberGroupCatalogDto>())
-            ?.list?.get(PAID_GROUP_KEY)?.toPlans()
+            ?.planGroup()?.toPlans()
 
     override suspend fun plans(): AppResult<List<PayPlan>> =
         apiCall { api.memberGroups() }
             .onSuccess { envelope -> saveCatalog(envelope.data) }
             .flatMap { envelope ->
                 envelope.data
-                    ?.let { catalog -> AppResult.Success(catalog.list[PAID_GROUP_KEY]?.toPlans().orEmpty()) }
+                    ?.let { catalog -> AppResult.Success(catalog.planGroup()?.toPlans().orEmpty()) }
                     ?: businessFailure(envelope.code, envelope.msg)
             }
 
@@ -277,7 +278,26 @@ private const val PLAN_INCOMPLETE_MESSAGE = "套餐信息不完整，请刷新�
 
 
 /** 只读 group_id=3 的 VIP 会员组。 */
+/**
+ * 后台默认的会员组 id（苹果CMS 习惯用 3）。
+ *
+ * 只作为**优先项**，不再是唯一来源：组被重建或运营换了 id 时，价目表会整个变空，
+ * 会员页连套餐区都出不来（看起来像"页面没做设计"，其实是没数据）。
+ */
 private const val PAID_GROUP_KEY = "3"
+
+/**
+ * 从目录里挑"卖套餐的那个组"：优先 [PAID_GROUP_KEY]，否则取带套餐且套餐最多的组。
+ *
+ * 兜底规则是必要的：价目表挂在组上，组 id 由后台自增决定，客户端写死任何一个 id
+ * 都会在换库/重建组之后失效。没有套餐的组（免费组）永远不参与比较。
+ */
+private fun MemberGroupCatalogDto.planGroup(): MemberGroupDto? =
+    list[PAID_GROUP_KEY]?.takeIf { it.plans.isNotEmpty() }
+        ?: list.values
+            .filter { it.plans.isNotEmpty() }
+            .sortedWith(compareByDescending<MemberGroupDto> { it.plans.size }.thenBy { it.groupId })
+            .firstOrNull()
 
 
 /** H5 支付页的查询参数名：`UserController::getPay` 只读这两个。 */

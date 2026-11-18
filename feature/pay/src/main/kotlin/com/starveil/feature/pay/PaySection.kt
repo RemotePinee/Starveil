@@ -1,16 +1,23 @@
 package com.starveil.feature.pay
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.starveil.core.designsystem.starveilExtraColors
@@ -59,12 +66,25 @@ internal fun PaySectionTitle(text: String, hint: String? = null) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            // 左侧 3dp 主色短杠：三个区块标题共用，页面因此有"分节"的节奏
+            Box(
+                modifier = Modifier
+                    .width(SECTION_ACCENT_WIDTH)
+                    .height(SECTION_ACCENT_HEIGHT)
+                    .clip(AppShape.full)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
         if (hint != null) {
             Text(
                 text = hint,
@@ -74,3 +94,7 @@ internal fun PaySectionTitle(text: String, hint: String? = null) {
         }
     }
 }
+
+/** 区块标题左侧短杠的尺寸：高 14dp、宽 3dp，比标题字高略矮，像一条书签。 */
+private val SECTION_ACCENT_WIDTH = Spacing.xxs + Spacing.hairline
+private val SECTION_ACCENT_HEIGHT = Spacing.md + Spacing.xxs

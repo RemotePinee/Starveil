@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { api } from '@/lib/api';
 
 type Uploaded = { url: string; size: number; time: string };
@@ -38,6 +39,8 @@ export function MediaPicker({
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState('');
+  const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   /*
@@ -107,6 +110,31 @@ export function MediaPicker({
     };
   }, [open]);
 
+  /*
+   * 删图是**硬删除**：服务端直接 os.Remove，不进回收站。
+   * 图库只是素材选择器，留下的每一张都会被运营翻到，软删除等于让列表越来越脏。
+   * 这里先弹一次确认（删了找不回来），成功后从本地列表摘掉，不整页重载。
+   */
+  async function remove(url: string) {
+    const ok = await confirm({
+      title: '删除这张图片？',
+      body: '会直接从服务器文件夹删除，无法恢复；已经引用它的页面会变成裂图。',
+      okText: '删除',
+      danger: true,
+    });
+    if (!ok) return;
+    setDeleting(url);
+    setError('');
+    try {
+      await api.del(`uploads?path=${encodeURIComponent(url)}`);
+      setList((prev) => prev.filter((f) => f.url !== url));
+    } catch {
+      setError('删除失败，请稍后重试');
+    } finally {
+      setDeleting('');
+    }
+  }
+
   async function upload(file: File) {
     // 上传中再点一次不排队：否则同一张图会传两遍
     if (busy) return;
@@ -166,27 +194,37 @@ export function MediaPicker({
           ) : (
             <div className="grid grid-cols-4 gap-2 xl:grid-cols-6">
               {list.map((f) => (
-                <button
-                  key={f.url}
-                  type="button"
-                  onClick={() => {
-                    onPick(f.url);
-                    onClose();
-                  }}
-                  className="group flex flex-col gap-1 rounded-control p-1 text-left transition-colors hover:bg-tile2"
-                >
-                  <img
-                    src={f.url}
-                    alt=""
-                    className="aspect-square w-full rounded-tiny bg-tile2 object-cover"
-                    onError={(e) => {
-                      e.currentTarget.style.visibility = 'hidden';
+                <div key={f.url} className="group relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onPick(f.url);
+                      onClose();
                     }}
-                  />
-                  <span className="truncate font-mono text-kicker text-fg3">
-                    {(f.size / 1024).toFixed(0)}KB · {f.time}
-                  </span>
-                </button>
+                    className="flex w-full flex-col gap-1 rounded-control p-1 text-left transition-colors hover:bg-tile2"
+                  >
+                    <img
+                      src={f.url}
+                      alt=""
+                      className="aspect-square w-full rounded-tiny bg-tile2 object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.visibility = 'hidden';
+                      }}
+                    />
+                    <span className="truncate font-mono text-kicker text-fg3">
+                      {(f.size / 1024).toFixed(0)}KB · {f.time}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="删除这张图片"
+                    disabled={deleting === f.url}
+                    onClick={() => void remove(f.url)}
+                    className="absolute top-1.5 right-1.5 rounded-pill bg-ink/70 px-2 py-0.5 text-kicker text-fg opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+                  >
+                    {deleting === f.url ? '…' : '删除'}
+                  </button>
+                </div>
               ))}
             </div>
           )}

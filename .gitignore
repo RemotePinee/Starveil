@@ -65,3 +65,6 @@ starveil-server/.dev-tls/
 
 # IP 地区库（11MB，部署时由 scripts/fetch-geoip.sh 下载，不入库）
 starveil-server/data/ip2region.xdb
+
+# 后台上传的图片是运行期数据（图库/封面/广告素材），不进仓库
+starveil-server/data/uploads/

@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,39 +19,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.PayPlan
 
 /**
- * 套餐区：横向滑动的卡片，一屏能看到两张以上。
+ * 套餐区：三列等宽卡片，一屏内选完。
  *
- * 历史版本是整页竖排的三张单选行（`RadioButton` + 价格在右），一屏只放得下套餐，支付方式要往下滚
- * 才看得见。这里改成卡片：[PayPlan.period] 小字在上、[PayPlan.priceYuan] 大字在下、
- * 日均价垫底，选中用主色描边 + `primaryContainer` 底，不再依赖 RadioButton。
+ * 与上一版的差别（都是视觉层面的）：
+ * - 每张卡顶部留一条固定的「角标位」，最划算的那档打「推荐」，其余留白，卡片高度一致；
+ * - 价格是卡片的视觉主体：¥ 小一档、金额大一档、日均价压在最底；
+ * - 选中不再只是变底色，而是**加粗描边 + 角标翻成实心「已选」**，扫一眼就知道选了哪档。
  *
- * 卡片宽度固定（[PLAN_CARD_WIDTH]），套餐数量由后端下发（日/周/月/年），横滑比写死两列更稳。
+ * 「最划算」按 `单价 / 天数` 取最小，不猜哪个套餐是运营主推——后端没有这个字段。
  */
 @Composable
 internal fun PayPlanSection(state: PayUiState, onSelect: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         PaySectionTitle(text = SECTION_TITLE)
-        /*
-         * 没有套餐只提示这一块，不把整页变成空态：会员页还有会员状态、卡密兑换、
-         * 充值提示等内容，整页空掉等于把能用的东西一起藏了。
-         */
         if (state.plans.isEmpty()) {
             PlanEmptyHint()
             return@Column
         }
-        // 每行最多 3 张，等宽铺满；套餐再多就换行，绝不横向溢出
+        val bestId = bestValuePlanId(state.plans)
         state.plans.chunked(PLANS_PER_ROW).forEach { rowPlans ->
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 rowPlans.forEach { plan ->
                     PlanCard(
                         plan = plan,
                         selected = plan.id == state.selectedPlanId,
+                        recommended = plan.id == bestId,
                         onClick = { onSelect(plan.id) },
                         modifier = Modifier.weight(1f),
                     )
@@ -61,6 +62,12 @@ internal fun PayPlanSection(state: PayUiState, onSelect: (Int) -> Unit) {
         }
     }
 }
+
+/** 日均价最低的那档当作「推荐」；天数非正的脏数据不参与比较。 */
+private fun bestValuePlanId(plans: List<PayPlan>): Int? =
+    plans.filter { it.period.days > 0 }
+        .minByOrNull { it.priceYuan / it.period.days }
+        ?.id
 
 @Composable
 private fun PlanEmptyHint() {
@@ -80,30 +87,35 @@ private fun PlanEmptyHint() {
 private fun PlanCard(
     plan: PayPlan,
     selected: Boolean,
+    recommended: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        starveilExtraColors.surfaceCard
-    }
-    val borderColor = MaterialTheme.colorScheme.primary
     Column(
         modifier = modifier
             .clip(AppShape.large)
-            .background(container)
-            .then(
+            .background(
                 if (selected) {
-                    Modifier.border(width = Spacing.xxs, color = borderColor, shape = AppShape.large)
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    Modifier
+                    starveilExtraColors.surfaceCard
                 },
             )
+            .border(
+                width = if (selected) SELECTED_BORDER else Spacing.hairline,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    starveilExtraColors.divider
+                },
+                shape = AppShape.large,
+            )
             .clickable(onClick = onClick)
-            .padding(Spacing.md),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            .padding(horizontal = Spacing.sm, vertical = Spacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
+        PlanBadge(selected = selected, recommended = recommended)
         Text(
             text = plan.period.title,
             style = MaterialTheme.typography.labelMedium,
@@ -121,13 +133,14 @@ private fun PlanCard(
             Text(
                 text = CURRENCY,
                 style = MaterialTheme.typography.labelMedium,
-                color = starveilExtraColors.brandGold,
+                color = planPriceColor(selected),
+                modifier = Modifier.padding(bottom = CURRENCY_BASELINE),
             )
             Text(
                 text = plan.priceText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = starveilExtraColors.brandGold,
+                color = planPriceColor(selected),
                 maxLines = 1,
             )
         }
@@ -141,7 +154,56 @@ private fun PlanCard(
     }
 }
 
+/**
+ * 卡片顶部的角标位：固定高度，保证三张卡的小标题在同一条水平线上。
+ *
+ * 已选 > 推荐 > 空。角标底色不用 `primary` 的容器色，而是实心主色块，
+ * 在深色卡面上更抓眼。
+ */
+@Composable
+private fun PlanBadge(selected: Boolean, recommended: Boolean) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        when {
+            selected -> BadgePill(text = BADGE_SELECTED, filled = true)
+            recommended -> BadgePill(text = BADGE_RECOMMENDED, filled = false)
+            else -> Spacer(modifier = Modifier.height(BADGE_HEIGHT))
+        }
+    }
+}
+
+@Composable
+private fun BadgePill(text: String, filled: Boolean) {
+    val accent = MaterialTheme.colorScheme.primary
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(AppShape.full)
+            .background(if (filled) accent else accent.copy(alpha = BADGE_BG_ALPHA))
+            .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
+    )
+}
+
+/** 价格色：选中跟主色，未选保持会员金（价格是这张卡的卖点）。 */
+@Composable
+private fun planPriceColor(selected: Boolean) =
+    if (selected) MaterialTheme.colorScheme.primary else starveilExtraColors.brandGold
+
 private const val SECTION_TITLE = "选择套餐"
 private const val CURRENCY = "¥"
-
+private const val BADGE_SELECTED = "已选"
+private const val BADGE_RECOMMENDED = "推荐"
 private const val PLANS_PER_ROW = 3
+private const val BADGE_BG_ALPHA = 0.18f
+
+/** 角标位高度：恰好容下一枚胶囊，让三张卡的小标题对齐。 */
+private val BADGE_HEIGHT: Dp = Spacing.lg + Spacing.xxs
+
+/** 选中描边用 2dp：1dp 在深色底上几乎看不出来。 */
+private val SELECTED_BORDER: Dp = Spacing.xxs
+
+/** ¥ 与金额底部对齐时抬 2dp，避免符号压住数字的基线。 */
+private val CURRENCY_BASELINE: Dp = Spacing.xxs

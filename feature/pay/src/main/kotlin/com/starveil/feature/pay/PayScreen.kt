@@ -3,7 +3,9 @@ package com.starveil.feature.pay
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,11 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowLeft
+import com.adamglin.phosphoricons.regular.ClockCounterClockwise
 import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.component.StarveilLoadingScreen
 import com.starveil.core.designsystem.LocalDockInset
@@ -42,6 +46,7 @@ import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
+import com.starveil.core.model.PayPlan
 import com.starveil.core.model.PayTips
 
 /**
@@ -195,6 +200,7 @@ private fun MembershipBody(state: PayUiState, actions: PayActions) {
     if (hasPlans) {
         PayOrderNotice(state = state)
         PayPlanSection(state = state, onSelect = actions.onSelectPlan)
+        state.renewalHint?.let { RenewalHint(text = it) }
         PayPaymentSection(state = state, onSelect = actions.onSelectPayment)
     } else {
         PayOnlineClosedNotice()
@@ -206,6 +212,32 @@ private fun MembershipBody(state: PayUiState, actions: PayActions) {
         primary = !hasPlans,
     )
     TipsBlock(tips = state.tips, onOpenExternal = actions.onOpenExternal)
+}
+
+/** 续费提示：一行小字说明"这次续费后到期日是哪天"，顺延而不是覆盖剩余天数。 */
+@Composable
+private fun RenewalHint(text: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Icon(
+            imageVector = PhosphorIcons.Regular.ClockCounterClockwise,
+            contentDescription = null,
+            tint = starveilExtraColors.brandGold,
+            modifier = Modifier.size(IconSize.sm),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = starveilExtraColors.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /**
@@ -289,50 +321,6 @@ private fun TipsBlock(tips: PayTips?, onOpenExternal: (String) -> Unit) {
     }
 }
 
-/**
- * 底部固定提交栏：一条分隔线 + 一个通栏主色按钮。
- *
- * 禁用态给 `chipBackground` 底 + 三级文字，和页面里可点的主色按钮明显区分；提交中在按钮内
- * 换成同尺寸指示器，高度不跳。价格只在 [PayUiState.submitLabel] 里出现一次。
- */
-@Composable
-internal fun PayBottomBar(
-    state: PayUiState,
-    onPay: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface),
-    ) {
-        Button(
-            onClick = onPay,
-            enabled = state.canSubmit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.md)
-                .height(ACTION_HEIGHT),
-            shape = AppShape.medium,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                disabledContainerColor = starveilExtraColors.chipBackground,
-                disabledContentColor = starveilExtraColors.textFaint,
-            ),
-        ) {
-            when {
-                state.isSubmitting -> CircularProgressIndicator(
-                    modifier = Modifier.size(IconSize.item),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    strokeWidth = Spacing.xxs,
-                )
-
-                else -> Text(text = state.submitLabel, style = MaterialTheme.typography.titleMedium)
-            }
-        }
-    }
-}
-
 @Composable
 private fun PayError(message: String, onRetry: () -> Unit) {
     Column(
@@ -356,7 +344,4 @@ private const val TITLE_MEMBERSHIP = "会员中心"
 private const val TITLE_EPISODE = "积分兑换"
 private const val EXTERNAL_RECHARGE = "在线充值"
 private const val WEIGHT_FULL = 1f
-
-/** 提交按钮高度 48dp：拇指热区内，且比 Material 默认的 40dp 更"可点"。 */
-private val ACTION_HEIGHT = Spacing.xxl + Spacing.lg
 

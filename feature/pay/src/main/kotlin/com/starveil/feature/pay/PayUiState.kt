@@ -2,6 +2,8 @@ package com.starveil.feature.pay
 
 import com.starveil.core.common.AppError
 import com.starveil.core.model.MembershipStatus
+import com.starveil.core.model.memberDateLabel
+import com.starveil.core.model.renewalEndTime
 import com.starveil.core.model.PayOrderStatus
 import com.starveil.core.model.PayPlan
 import com.starveil.core.model.PayTips
@@ -130,6 +132,23 @@ data class PayUiState(
     /** Hero 副标题：未登录 / 未开通 / 到期日，文案由 [MembershipStatus.label] 给。 */
     val memberStatusLabel: String
         get() = membershipStatus.label
+
+    /**
+     * 续费提示：已经是会员且选了套餐时，告诉用户"这钱买到的到期日是哪天"。
+     *
+     * 口径与结算一致：在剩余时长上顺延（`renewalEndTime`），不是从今天重新算。
+     * 非会员不显示——他们看到的应该是"开通后有效期至 …"以外的常规引导，
+     * 这里只解决续费场景里"买了会不会覆盖掉剩余天数"这个疑问。
+     */
+    val renewalHint: String?
+        get() {
+            val plan = selectedPlan ?: return null
+            val status = membershipStatus
+            if (status !is MembershipStatus.Active) return null
+            val end = renewalEndTime(status.endTimeSeconds, plan.period.days, nowSeconds())
+            val label = memberDateLabel(end)
+            return if (label.isEmpty()) null else "续费${plan.period.title}后有效期至 $label"
+        }
 }
 
 /** 一次性事件：支付页不自己开浏览器，URL 上抛给 `:app`（AGENTS.md 第 1 节依赖方向）。 */
@@ -146,3 +165,8 @@ internal fun AppError.toPayMessage(): String = when (this) {
     is AppError.Serialization -> "数据解析失败，请稍后重试"
     is AppError.Unknown -> "未知错误，请稍后重试"
 }
+
+/** 当前时间（秒）。抽出来是为了让 [PayUiState.renewalHint] 只有一个取时钟的地方。 */
+private fun nowSeconds(): Long = System.currentTimeMillis() / MILLIS_PER_SECOND
+
+private const val MILLIS_PER_SECOND = 1000L

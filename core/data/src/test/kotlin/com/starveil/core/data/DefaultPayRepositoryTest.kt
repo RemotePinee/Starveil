@@ -272,7 +272,7 @@ class DefaultPayRepositoryTest {
 }
 
 /** 只实现本类用到的两个接口，其余方法由 [StubStarveilApi] 兜底抛异常。 */
-private class FakePayApi(
+internal class FakePayApi(
     private val groups: () -> ApiEnvelopeDto<MemberGroupCatalogDto> = { unusedPayApi() },
     private val order: () -> ApiEnvelopeDto<OrderDto> = { unusedPayApi() },
     private val status: () -> ApiEnvelopeDto<OrderStatusDto> = { unusedPayApi() },
@@ -322,11 +322,11 @@ private class FakePayApi(
     }
 }
 
-private fun success(catalog: MemberGroupCatalogDto) =
+internal fun success(catalog: MemberGroupCatalogDto) =
     ApiEnvelopeDto(code = 200, msg = "success", data = catalog)
 
 /** 只有老口径 group_points_* 的价目表：没有 member_plan 行，客户端不再据此造档位。 */
-private fun groupCatalog() = MemberGroupCatalogDto(
+internal fun groupCatalog() = MemberGroupCatalogDto(
     list = mapOf(
         "3" to MemberGroupDto(
             groupId = 3,
@@ -346,7 +346,7 @@ private fun groupCatalog() = MemberGroupCatalogDto(
  * 月卡 id=3 价 30、年卡 id=4 价 360，与上面 groupCatalog 的积分档位一一对应，
  * 便于对照"同一份后台配置在新旧口径下的差别"。
  */
-private fun planCatalog() = MemberGroupCatalogDto(
+internal fun planCatalog() = MemberGroupCatalogDto(
     list = mapOf(
         "3" to MemberGroupDto(
             groupId = 3,
@@ -361,7 +361,7 @@ private fun planCatalog() = MemberGroupCatalogDto(
 )
 
 /** 站点根地址只用于拼 H5 地址，测试里用保留域名，不指向真实站点。 */
-private const val TEST_HOST = "https://starveil.test"
+internal const val TEST_HOST = "https://starveil.test"
 
 private fun unusedPayApi(): Nothing = throw UnsupportedOperationException("not used in this test")
 

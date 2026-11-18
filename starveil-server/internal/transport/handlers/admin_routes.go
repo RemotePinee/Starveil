@@ -5,12 +5,15 @@ import "net/http"
 // buildContentTable 首页装修 / 内容 / 交易 / 用户相关的路由。
 func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
-		"home/banners":  {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
-		"home/blocks":   {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
-		"home/links":    {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
-		"settings":      {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
-		"upload":        {http.MethodPost: r.Upload},
-		"uploads":       {http.MethodGet: r.ListUploads},
+		"home/banners": {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
+		"home/blocks":  {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
+		"home/links":   {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
+		"settings":     {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
+		"upload":       {http.MethodPost: r.Upload},
+		"uploads": {
+			http.MethodGet:    r.ListUploads,
+			http.MethodDelete: r.DeleteUpload,
+		},
 		"vods":          {http.MethodGet: r.vod.Search},
 		"vods/list":     {http.MethodGet: r.manage.ListVods},
 		"vods/detail":   {http.MethodGet: r.manage.VodDetail},

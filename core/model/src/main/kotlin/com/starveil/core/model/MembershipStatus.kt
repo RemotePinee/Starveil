@@ -1,8 +1,5 @@
 package com.starveil.core.model
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * 会员状态。**唯一**的会员判定与文案来源：
@@ -40,7 +37,7 @@ sealed interface MembershipStatus {
             Guest -> LABEL_GUEST
             NotSubscribed -> LABEL_NOT_SUBSCRIBED
             ActiveWithoutExpiry -> LABEL_ACTIVE_WITHOUT_EXPIRY
-            is Active -> LABEL_EXPIRY_PREFIX + endTimeSeconds.toMemberDate()
+            is Active -> LABEL_EXPIRY_PREFIX + memberDateLabel(endTimeSeconds)
         }
 }
 
@@ -61,16 +58,10 @@ fun UserProfile?.toMembershipStatus(isLoggedIn: Boolean?): MembershipStatus = wh
     else -> MembershipStatus.NotSubscribed
 }
 
-/** 秒级时间戳 → yyyy-MM-dd。每次新建 formatter：`SimpleDateFormat` 非线程安全。 */
-private fun Long.toMemberDate(): String =
-    SimpleDateFormat(MEMBER_DATE_PATTERN, Locale.getDefault())
-        .format(Date(this * MILLIS_PER_SECOND))
 
 private const val LABEL_PENDING = "——"
 private const val LABEL_GUEST = "登录后查看会员状态"
 private const val LABEL_NOT_SUBSCRIBED = "尚未开通会员，开通后可畅看会员专区"
 private const val LABEL_ACTIVE_WITHOUT_EXPIRY = "会员有效中"
 private const val LABEL_EXPIRY_PREFIX = "会员有效期至 "
-private const val MEMBER_DATE_PATTERN = "yyyy-MM-dd"
-private const val MILLIS_PER_SECOND = 1000L
 private const val NO_MEMBER_END = 0L
