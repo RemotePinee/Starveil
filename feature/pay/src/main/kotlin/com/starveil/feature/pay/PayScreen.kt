@@ -125,7 +125,6 @@ private fun PayContent(state: PayUiState, actions: PayActions, modifier: Modifie
                     message = state.errorMessage.orEmpty(),
                     onRetry = actions.onRetry,
                 )
-                state.isEmpty -> PayEmpty(onBack = actions.onBack)
                 else -> PayBody(state = state, actions = actions)
             }
         }
@@ -173,7 +172,10 @@ private fun PayBody(state: PayUiState, actions: PayActions) {
                 MembershipBody(state = state, actions = actions)
             }
         }
-        PayBottomBar(state = state, onPay = actions.onPay)
+        // 会员页没有套餐可买时不摆提交栏：按钮永远是灰的，只会让人以为坏了
+        if (state.isEpisodeMode || state.plans.isNotEmpty()) {
+            PayBottomBar(state = state, onPay = actions.onPay)
+        }
     }
 }
 
@@ -310,24 +312,6 @@ private fun PayError(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** 后端没给会员组配价时的空态（旧页会显示一堆 0 元套餐，这里不展示）。 */
-@Composable
-private fun PayEmpty(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(Spacing.pageHorizontal),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = "暂无可购买的套餐",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(onClick = onBack, modifier = Modifier.padding(top = Spacing.md)) { Text("返回") }
-    }
-}
 
 private const val TITLE_MEMBERSHIP = "会员中心"
 private const val TITLE_EPISODE = "积分兑换"

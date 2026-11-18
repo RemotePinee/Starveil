@@ -93,9 +93,6 @@ data class PayUiState(
 
     val isEpisodeMode: Boolean get() = args.mode == PayMode.EPISODE
 
-    /** 会员模式下价目表为空且没有错误：后端没配价。 */
-    val isEmpty: Boolean get() = !isEpisodeMode && plans.isEmpty() && !isLoading && errorMessage == null
-
     /** 会员模式要"套餐 + 支付方式"都选好；单集模式只要有影片与集数。 */
     val canSubmit: Boolean
         get() = !isSubmitting && if (isEpisodeMode) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +35,14 @@ import com.starveil.core.model.PayPlan
 internal fun PayPlanSection(state: PayUiState, onSelect: (Int) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         PaySectionTitle(text = SECTION_TITLE)
+        /*
+         * 没有套餐只提示这一块，不把整页变成空态：会员页还有会员状态、卡密兑换、
+         * 充值提示等内容，整页空掉等于把能用的东西一起藏了。
+         */
+        if (state.plans.isEmpty()) {
+            PlanEmptyHint()
+            return@Column
+        }
         // 每行最多 3 张，等宽铺满；套餐再多就换行，绝不横向溢出
         state.plans.chunked(PLANS_PER_ROW).forEach { rowPlans ->
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -51,6 +60,20 @@ internal fun PayPlanSection(state: PayUiState, onSelect: (Int) -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun PlanEmptyHint() {
+    Text(
+        text = "暂无可购买的套餐，稍后再来看看",
+        style = MaterialTheme.typography.bodySmall,
+        color = starveilExtraColors.textMuted,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShape.small)
+            .background(starveilExtraColors.chipBackground)
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+    )
 }
 
 @Composable
