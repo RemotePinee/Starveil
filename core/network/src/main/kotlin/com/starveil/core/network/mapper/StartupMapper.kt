@@ -46,7 +46,7 @@ fun StartupDto.toDomain(localThemeOverride: String? = null): StartupConfig = Sta
     ads = ads.toDomain(),
     // 详情页三块：缺字段（null）按显示处理，与加开关之前的行为一致
     detailSections = detailSectionsOf(),
-    payments = payments.map { PaymentMethod(code = it.code, name = it.name, status = it.status) },
+    payments = payments.map { PaymentMethod(it.code, it.name, it.status, it.icon) },
     searchHot = searchHot,
     homeModules = homeModulesOf(homeModules),
     bottomTabs = bottomTabsOf(bottomTabs.map {

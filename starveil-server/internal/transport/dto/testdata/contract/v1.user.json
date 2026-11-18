@@ -123,7 +123,7 @@
   },
   "pay": {
     "status": 302,
-    "location": "https://pay.example.com/submit.php?money=30.00\u0026name=%E4%BC%9A%E5%91%98%E5%BC%80%E9%80%9A\u0026notify_url=https%3A%2F%2Fapi.example.com%2Ficciu_api.php%2Fv1.Payment%2Fnotify\u0026out_trade_no=SF1763318400A1B2C3\u0026pid=1001\u0026return_url=https%3A%2F%2Fapi.example.com%2Ficciu_api.php%2Fv1.Payment%2Freturn\u0026sign=555bbb56f0f560a2ca2875dd71bb4cc0\u0026sign_type=MD5\u0026sitename=%E4%BC%9A%E5%91%98%E5%BC%80%E9%80%9A\u0026type=alipay"
+    "location": "https://pay.example.com/submit.php?money=30.00\u0026name=%E4%BC%9A%E5%91%98%E5%BC%80%E9%80%9A\u0026notify_url=https%3A%2F%2Fapi.example.com%2Fapi%2Fv1.Payment%2Fnotify\u0026out_trade_no=SF1763318400A1B2C3\u0026pid=1001\u0026return_url=https%3A%2F%2Fapi.example.com%2Fapi%2Fv1.Payment%2Freturn\u0026sign=ab452bc4fb7195ce9dafec163f023822\u0026sign_type=MD5\u0026sitename=%E4%BC%9A%E5%91%98%E5%BC%80%E9%80%9A\u0026type=alipay"
   },
   "payTip": {
     "url": "https://pay.example.com/index"

@@ -191,4 +191,6 @@ data class PaymentMethod(
     val code: String,
     val name: String,
     val status: Int,
+    /** 渠道图标 URL（后台图库/外链）；空串表示没配，UI 用内置图标兜底。 */
+    val icon: String = "",
 )

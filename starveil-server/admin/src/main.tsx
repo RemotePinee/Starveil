@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { IconContext } from '@phosphor-icons/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { router } from '@/router';
@@ -38,12 +39,19 @@ const queryClient = new QueryClient({
  * 取舍放在这里说明清楚，而不是默默删掉。
  */
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={queryClient}>
-    {/* 全局弹层：确认弹窗 + 右下角提示。行内提示一律改走 toast */}
-    <ToastHost>
-      <ConfirmProvider>
-        <RouterProvider router={router} />
-      </ConfirmProvider>
-    </ToastHost>
-  </QueryClientProvider>,
+  /*
+   * 图标统一 `bold`：后台信息密度高、字号小，细线图标在 14~16px 下容易糊成灰点；
+   * bold 的笔画更实、端点圆润，和这套"药丸 + 圆角"的版式对得上。
+   * 放在入口一处，页面里不用逐个传 weight。
+   */
+  <IconContext.Provider value={{ weight: 'bold' }}>
+    <QueryClientProvider client={queryClient}>
+      {/* 全局弹层：确认弹窗 + 右下角提示。行内提示一律改走 toast */}
+      <ToastHost>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
+      </ToastHost>
+    </QueryClientProvider>
+  </IconContext.Provider>,
 );

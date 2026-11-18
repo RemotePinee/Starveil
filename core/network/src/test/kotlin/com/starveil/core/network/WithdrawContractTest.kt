@@ -47,7 +47,7 @@ class WithdrawContractTest {
 
         val tips = requireNotNull(api.goldTip().data).toWithdrawTips()
 
-        assertEquals("/icciu_api.php/v1.user/goldTip", pathOf(server.takeRequest()))
+        assertEquals("/api/v1.user/goldTip", pathOf(server.takeRequest()))
         // 后端把数字写在中文文案里：msg = 最低提现20元，info 里带可提现金额与比例
         assertEquals("最低提现20元", tips.hint)
         assertEquals(20, tips.minAmountYuan)
@@ -83,7 +83,7 @@ class WithdrawContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.user/goldWithdrawApply", pathOf(request))
+        assertEquals("/api/v1.user/goldWithdrawApply", pathOf(request))
         val body = request.body.readUtf8()
         assertTrue(body.contains("num=20"))
         assertTrue(body.contains("type=2"))
@@ -128,7 +128,7 @@ class WithdrawContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.upload/withdraw", pathOf(request))
+        assertEquals("/api/v1.upload/withdraw", pathOf(request))
         val body = request.body.readUtf8()
         assertTrue(body.contains("name=\"file\""))
         assertTrue(body.contains("filename=\"qrcode.jpg\""))

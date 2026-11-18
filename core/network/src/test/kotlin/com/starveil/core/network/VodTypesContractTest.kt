@@ -42,7 +42,7 @@ class VodTypesContractTest {
 
         val envelope = typeApi.vodTypes()
         val request = server.takeRequest()
-        assertEquals("/icciu_api.php/v1.vod/types", request.path.orEmpty().substringBefore('?'))
+        assertEquals("/api/v1.vod/types", request.path.orEmpty().substringBefore('?'))
 
         val types = requireNotNull(envelope.data).list.map { it.toDomain() }
         val movie = types.first()

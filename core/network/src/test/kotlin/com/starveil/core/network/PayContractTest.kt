@@ -50,7 +50,7 @@ class PayContractTest {
         val catalog = requireNotNull(api.memberGroups().data)
         val vip = catalog.list.getValue("3")
 
-        assertEquals("/icciu_api.php/v1.user/groups", pathOf(server.takeRequest()))
+        assertEquals("/api/v1.user/groups", pathOf(server.takeRequest()))
         // 只有 group_points_* 的老口径已经随服务端下线：没有 member_plan 行就没有可下单的套餐，
         // 页面走「后台未配置套餐」的空态，客户端不再编造 id=0 的档位
         assertEquals(0, vip.plans.size)
@@ -67,7 +67,7 @@ class PayContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.user/order", pathOf(request))
+        assertEquals("/api/v1.user/order", pathOf(request))
         // 定价权在服务端：plan_id 必填，price 只是"客户端展示价是否过期"的比对值
         assertEquals("plan_id=3&payment=alipay&price=30", request.body.readUtf8())
         assertEquals("PAY20191120011606512230", order.orderCode)
@@ -81,7 +81,7 @@ class PayContractTest {
 
         val envelope = api.payTip()
 
-        assertEquals("/icciu_api.php/v1.user/payTip", pathOf(server.takeRequest()))
+        assertEquals("/api/v1.user/payTip", pathOf(server.takeRequest()))
         // 提示文案在响应壳 msg 上，data 里只有 url
         assertEquals("充值后自动到账，请勿重复支付", envelope.msg)
         assertEquals("https://example.com/user/recharge", envelope.data?.url)
@@ -93,7 +93,7 @@ class PayContractTest {
 
         val data = requireNotNull(api.goldTip().data)
 
-        assertEquals("/icciu_api.php/v1.user/goldTip", pathOf(server.takeRequest()))
+        assertEquals("/api/v1.user/goldTip", pathOf(server.takeRequest()))
         assertEquals("最低提现20元", data.msg)
         assertEquals("当前可提现金额5000元，提现比例10金币=1元", data.info)
     }
@@ -107,7 +107,7 @@ class PayContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.user/buy", pathOf(request))
+        assertEquals("/api/v1.user/buy", pathOf(request))
         assertEquals("card_pwd=CARD-123456", request.body.readUtf8())
         // 老字段 data.msg 仍要能解析，部分调用方只看响应壳 code
         assertEquals("兑换成功", envelope.data?.msg)
@@ -166,7 +166,7 @@ class PayContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.shortPlay/unlock", pathOf(request))
+        assertEquals("/api/v1.shortPlay/unlock", pathOf(request))
         val body = request.body.readUtf8()
         assertTrue(body.contains("vod_id=101"))
         assertTrue(body.contains("episode_index=3"))
@@ -201,7 +201,7 @@ class PayContractTest {
         val request = server.takeRequest()
         assertEquals("GET", request.method)
         // 与下单同路径，只有 HTTP 方法与 query 不同
-        assertEquals("/icciu_api.php/v1.user/order", pathOf(request))
+        assertEquals("/api/v1.user/order", pathOf(request))
         // 签名由拦截器追加，所以只断言目标参数存在，不比较整串 query
         assertEquals(
             "PAY20191120011606512230",
@@ -240,7 +240,7 @@ class PayContractTest {
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         // R5：正式名，旧的 v1.user/group 别名已从服务端注册表删掉
-        assertEquals("/icciu_api.php/v1.user/redeemPlan", pathOf(request))
+        assertEquals("/api/v1.user/redeemPlan", pathOf(request))
         // 只有一个表单字段：plan_id 是 member_plan 主键，天数与积分价由服务端按套餐查
         assertEquals("plan_id=3", request.body.readUtf8())
         assertEquals("会员开通成功", envelope.data?.msg)

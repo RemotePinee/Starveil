@@ -170,7 +170,7 @@ vod_play_url  = implode('$$$', ['第1集$url#第2集$url'...])
 | 观测 | `slog` + OpenTelemetry + Prometheus | 单一日志出口 |
 | 测试 | `testing` + `testcontainers-go` + `httptest` 契约快照 | 用客户端 DTO 夹具当基线 |
 | 后台 | **React 19 + Vite + Tailwind v4 + shadcn/ui + TanStack Table/Query** | 表格表单生产力、源码可控、视觉不受模板绑架 |
-| 部署 | Docker Compose → K8s 可选；nginx 把 `/icciu_api.php/*` rewrite 到 Go | 客户端零改动 |
+| 部署 | Docker Compose → K8s 可选；nginx 把 `/api/*` rewrite 到 Go | 客户端零改动 |
 
 **不选**：ThinkPHP 5（EOL，PHP 8 弃用告警会被 `think\Error` throw 成 500）、Laravel、Next.js（后台是内网 SPA）。
 
@@ -208,7 +208,7 @@ favorite(account_id, vod_id, created_at)
 
 | 兼容点 | 做法 |
 |---|---|
-| `/icciu_api.php/v1.<domain>/<action>` | nginx rewrite 到 Go，路径一字不改 |
+| `/api/v1.<domain>/<action>` | nginx rewrite 到 Go，路径一字不改 |
 | 响应壳 `{code,msg,data}` | 统一中间件，错误码集中 |
 | 登录 cookie `md5(user_random-user_name-user_id-)` | 自持 `user_random`，算法照抄 |
 | 密码哈希 | 保留原 md5/bcrypt + `password_algo`，登录即升级 bcrypt |

@@ -14,7 +14,7 @@ package com.starveil.core.network
 object ApiPaths {
 
     /** 相对 Retrofit baseUrl 的前缀。baseUrl 必须精确到本串末尾的斜杠。 */
-    const val PREFIX = "icciu_api.php/"
+    const val PREFIX = "api/"
 
     // ---- 启动与配置 ---------------------------------------------------------
     const val STARTUP = "v1.main/startup"

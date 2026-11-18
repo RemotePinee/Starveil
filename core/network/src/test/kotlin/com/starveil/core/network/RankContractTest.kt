@@ -53,7 +53,7 @@ class RankContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.vod/vodphb", pathOf(request))
+        assertEquals("/api/v1.vod/vodphb", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         // order_by 是带空格和方向的排序串，不能被压成 vod_hits_month
         assertEquals("vod_hits_month desc", url.queryParameter("order_by"))
@@ -83,7 +83,7 @@ class RankContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.vod/vodPhbAll", pathOf(request))
+        assertEquals("/api/v1.vod/vodPhbAll", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         assertNull(url.queryParameter("page"))
         assertNull(url.queryParameter("order_by"))

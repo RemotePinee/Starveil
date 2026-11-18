@@ -3,7 +3,7 @@ package dto
 // 首页域：启动配置、轮播、专区、快捷入口、三个固定卡片位、每日推荐、消息中心、在线更新。
 // 全部对齐客户端 StartupDto / HomeContentDto / MessageDto。
 
-// StartupResp —— GET /icciu_api.php/v1.main/startup
+// StartupResp —— GET /api/v1.main/startup
 //
 // 客户端 StartupDto 是**扁平对象**（配置项直接在 data 顶层），不是 `{list:[...]}`。
 // 开关类字段在客户端声明成 JsonPrimitive，数字与字符串都收；这里统一出 "1"/"0"，
@@ -74,7 +74,9 @@ type BottomTabResp struct {
 type PaymentResp struct {
 	Payment string `json:"payment"`
 	Name    string `json:"name"`
-	Status  int    `json:"status"`
+	// Icon 是渠道图标 URL（图库/外链）；空表示客户端用内置图标。
+	Icon   string `json:"icon"`
+	Status int    `json:"status"`
 }
 
 // DetailSectionsResp 是详情页三个区块开关（1 显示 / 0 隐藏）。
@@ -132,7 +134,7 @@ type TradPlusResp struct {
 	Banner string `json:"banner"`
 }
 
-// BannerListResp —— GET /icciu_api.php/v1.main/banner
+// BannerListResp —— GET /api/v1.main/banner
 type BannerListResp struct {
 	List []BannerResp `json:"list"`
 }
@@ -148,7 +150,7 @@ type BannerResp struct {
 	Style    string `json:"style"`
 }
 
-// BlockListResp —— GET /icciu_api.php/v1.main/category
+// BlockListResp —— GET /api/v1.main/category
 type BlockListResp struct {
 	List []BlockResp `json:"list"`
 }
@@ -162,7 +164,7 @@ type BlockResp struct {
 	Vods     []VodItem `json:"vods"`
 }
 
-// LinkListResp —— GET /icciu_api.php/v1.main/links
+// LinkListResp —— GET /api/v1.main/links
 type LinkListResp struct {
 	List []LinkResp `json:"list"`
 }
@@ -177,7 +179,7 @@ type LinkResp struct {
 	URL        string `json:"url"`
 }
 
-// SpotlightResp —— GET /icciu_api.php/v1.main/{featured,hot,guess}
+// SpotlightResp —— GET /api/v1.main/{featured,hot,guess}
 //
 // 三个卡片位同构，客户端共用一个 DTO；标题原样透传（含空串），
 // 回退文案由 UI 按位置决定，服务端不替它选。
@@ -187,12 +189,12 @@ type SpotlightResp struct {
 	Vods     []VodItem `json:"vods"`
 }
 
-// PushResp —— GET /icciu_api.php/v1.main/push，只有未读条数。
+// PushResp —— GET /api/v1.main/push，只有未读条数。
 type PushResp struct {
 	Count int `json:"count"`
 }
 
-// MessageListResp —— GET /icciu_api.php/v1.main/messages
+// MessageListResp —— GET /api/v1.main/messages
 //
 // 与通用分页壳不同：客户端多读 `unread`（铃铛红点），所以单独成型。
 type MessageListResp struct {
@@ -219,7 +221,7 @@ type MessageResp struct {
 	Force       bool   `json:"force"`
 }
 
-// VersionResp —— GET /icciu_api.php/v1.main/version
+// VersionResp —— GET /api/v1.main/version
 //
 // `code` 是 build 号（与客户端 VERSION_CODE 比大小），0 表示后端没配版本。
 type VersionResp struct {

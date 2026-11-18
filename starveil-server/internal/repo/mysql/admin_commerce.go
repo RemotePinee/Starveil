@@ -128,11 +128,54 @@ func (r *AdminOpsRepo) AdminVoidCard(ctx context.Context, id int64) error {
 	return nil
 }
 
+// AdminSettings 读取全部配置键值（支付回调基地址就存在这里）。
+//
+// 挂在 AdminOpsRepo 上（交易域共用的那个仓库），不另开实现。
+func (r *AdminOpsRepo) AdminSettings(ctx context.Context) (map[string]string, error) {
+	rows, err := r.db.db.QueryContext(ctx, "SELECT key_name, value FROM setting")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询配置失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]string, 8)
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描配置失败: %w", err)
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+// AdminSaveSettings 批量 upsert 配置项。
+func (r *AdminOpsRepo) AdminSaveSettings(ctx context.Context, pairs map[string]string) error {
+	if len(pairs) == 0 {
+		return nil
+	}
+	keys := make([]any, 0, len(pairs)*2)
+	holders := make([]string, 0, len(pairs))
+	for k, v := range pairs {
+		holders = append(holders, "(?,?)")
+		keys = append(keys, k, v)
+	}
+	//nolint:gosec // 占位符数量来自 map 长度，值全部走参数
+	sqlText := "INSERT INTO setting (key_name, value) VALUES " + strings.Join(holders, ",") +
+		" ON DUPLICATE KEY UPDATE value=VALUES(value)"
+	if _, err := r.db.db.ExecContext(ctx, sqlText, keys...); err != nil {
+		return fmt.Errorf("mysql: 保存配置失败: %w", err)
+	}
+	return nil
+}
+
 // PayChannelRow 是后台支付渠道行（config.key 只回掩码）。
 type PayChannelRow struct {
-	ID       int              `json:"id"`
-	Code     string           `json:"code"`
-	Name     string           `json:"name"`
+	ID   int    `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	// Icon 是渠道图标 URL（图库 /uploads/... 或外链）；空表示客户端用内置图标。
+	Icon     string           `json:"icon"`
 	Provider string           `json:"provider"`
 	Driver   string           `json:"driver"`
 	Config   PayChannelConfig `json:"config"`
@@ -164,7 +207,7 @@ const PayKeyMask = "******"
 //
 //nolint:dupl // 与其它列表 scan 同形，抽泛型会让列映射更难核对
 func (r *AdminOpsRepo) AdminListPayChannels(ctx context.Context) ([]PayChannelRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, code, name, provider, driver, config, sort, status
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, code, name, icon, provider, driver, config, sort, status
 FROM pay_channel ORDER BY sort, id`)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询支付渠道失败: %w", err)
@@ -175,7 +218,7 @@ FROM pay_channel ORDER BY sort, id`)
 	for rows.Next() {
 		var p PayChannelRow
 		var raw []byte
-		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.Provider, &p.Driver, &raw,
+		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.Icon, &p.Provider, &p.Driver, &raw,
 			&p.Sort, &p.Status); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描支付渠道失败: %w", err)
 		}
@@ -211,19 +254,20 @@ func (r *AdminOpsRepo) AdminSavePayChannel(ctx context.Context, p PayChannelRow)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 序列化支付配置失败: %w", err)
 	}
+	icon := strings.TrimSpace(p.Icon)
 	if p.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx, `INSERT INTO pay_channel
- (code, name, provider, driver, config, sort, status) VALUES (?,?,?,?,?,?,?)`,
-			code, p.Name, provider, driver, raw, p.Sort, p.Status)
+ (code, name, icon, provider, driver, config, sort, status) VALUES (?,?,?,?,?,?,?,?)`,
+			code, p.Name, icon, provider, driver, raw, p.Sort, p.Status)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增支付渠道失败: %w", err)
 		}
 		id, _ := res.LastInsertId()
 		return int(id), nil
 	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE pay_channel SET code=?, name=?, provider=?,
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE pay_channel SET code=?, name=?, icon=?, provider=?,
  driver=?, config=?, sort=?, status=? WHERE id=?`,
-		code, p.Name, provider, driver, raw, p.Sort, p.Status, p.ID); err != nil {
+		code, p.Name, icon, provider, driver, raw, p.Sort, p.Status, p.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新支付渠道失败: %w", err)
 	}
 	return p.ID, nil

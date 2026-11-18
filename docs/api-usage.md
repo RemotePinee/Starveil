@@ -1,13 +1,13 @@
 # 客户端接口清单
 
-客户端只连一个接口前缀（`/icciu_api.php/`），外加一个交给系统浏览器的 H5 支付页。本文说明：用了哪些接口、分别由谁提供、升级时哪一部分会断。
+客户端只连一个接口前缀（`/api/`），外加一个交给系统浏览器的 H5 支付页。本文说明：用了哪些接口、分别由谁提供、升级时哪一部分会断。
 
 ## 0. 两个入口
 
 | 入口 | 前缀 | 提供方 | 契约强度 |
 |---|---|---|---|
-| 插件接口 | `/icciu_api.php/` | 本仓库的 `server/starveilapi` | **强**：随本仓库演进，改字段必须两端同 PR |
-| H5 支付页 | `/icciu_api.php/v1.user/pay` | 插件 | 中：交给系统浏览器，302 跳网关 |
+| 客户端接口 | `/api/` | `starveil-server`（Go） | **强**：随本仓库演进，改字段必须两端同 PR |
+| H5 支付页 | `/api/v1.user/pay` | `starveil-server`（Go，302 跳易支付网关） | 中：交给系统浏览器 |
 
 `ApiClient` 只有一个 Retrofit 实例，成功判定也只剩一种：`code == 200`。苹果CMS 原生前缀 `/api.php/` 已删除——弹幕原来是那儿唯一的使用者，现在走 `v1.danmu`（见 §2）。
 
@@ -130,9 +130,9 @@
 
 | 步骤 | 位置 |
 |---|---|
-| 1. 注册路由 | `server/starveilapi/src/Kernel.php` 的 `ROUTES` |
-| 2. 实现方法 | `server/starveilapi/src/Controller/*Controller.php` |
-| 3. 需要登录就加闸门 | 控制器里调 `$this->requireLogin()`。客户端不用登记：`StarveilCookieJar` 对同 host 全量发 cookie，不存在"漏登记就静默变游客" |
+| 1. 注册路由 | `internal/transport/handlers/*.go` 的 `Register`（`d.Handle(方法, 域, 动作, handler)`） |
+| 2. 实现方法 | 同文件的 handler，禁止在 `transport` 里直接写 SQL |
+| 3. 需要登录就加闸门 | handler 里用 `currentAccount`；客户端不用登记：`StarveilCookieJar` 对同 host 全量发 cookie，不存在"漏登记就静默变游客" |
 | 4. 客户端 | `ApiPaths` 常量 + 接口类方法 + DTO/mapper，并把本文 §1 补上 |
 
 两端必须在同一个 PR 里改，原因见 §4。

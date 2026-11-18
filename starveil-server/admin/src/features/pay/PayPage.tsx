@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
-import { Select } from '@/components/ui/Select';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { copyText } from '@/lib/clipboard';
+import { PayChannelForm } from './PayChannelForm';
+import { EMPTY, type Form } from './pay-form';
 
 type PayConfig = {
   driver: string;
@@ -16,10 +17,26 @@ type PayConfig = {
   type: string;
 };
 
+/** 服务端下发的易支付回调/跳转地址（来自 EPAY_NOTIFY_URL / EPAY_RETURN_URL）。 */
+type PayNotify = {
+  /** 网关参数（EPAY_PID/KEY/API）是否齐全；没配时回调地址只是占位。 */
+  enabled: boolean;
+  /** 运营手填的基地址（只到域名）；空表示跟随部署地址。 */
+  base: string;
+  /** 本次请求识别到的部署地址，用于占位提示与"自动"说明。 */
+  detected: string;
+  /** setting = 后台手动纠正，auto = 按当前访问域名自动识别。 */
+  source: 'setting' | 'auto';
+  notify_url: string;
+  return_url: string;
+};
+
 type Channel = {
   id: number;
   code: string;
   name: string;
+  /** 渠道图标 URL（图库/外链）；空表示客户端用内置图标。 */
+  icon: string;
   provider: string;
   driver: string;
   config: PayConfig;
@@ -27,44 +44,6 @@ type Channel = {
   sort: number;
   status: string;
 };
-
-type Form = {
-  id: number;
-  code: string;
-  name: string;
-  driver: string;
-  url: string;
-  pid: string;
-  key: string;
-  type: string;
-  sort: string;
-  status: string;
-};
-
-const EMPTY: Form = {
-  id: 0,
-  code: '',
-  name: '',
-  driver: 'epay',
-  url: '',
-  pid: '',
-  key: '',
-  type: 'alipay',
-  sort: '10',
-  status: 'published',
-};
-
-const DRIVERS = [{ value: 'epay', label: '易支付（epay）' }];
-
-const METHODS = [
-  { value: 'alipay', label: '支付宝' },
-  { value: 'wxpay', label: '微信支付' },
-];
-
-const STATUS_OPTIONS = [
-  { value: 'published', label: '启用' },
-  { value: 'offline', label: '停用' },
-];
 
 /** 标识会作为客户端 payment 参数传给后端，字符集与 service 层校验保持一致。 */
 const CODE_RE = /^[a-z0-9_]+$/;
@@ -76,6 +55,16 @@ export function PayPage() {
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Channel[]>([]);
   const [form, setForm] = useState<Form>(EMPTY);
+  const [notify, setNotify] = useState<PayNotify>({
+    enabled: false,
+    base: '',
+    detected: '',
+    source: 'auto',
+    notify_url: '',
+    return_url: '',
+  });
+  const [baseDraft, setBaseDraft] = useState('');
+  const [notifyBusy, setNotifyBusy] = useState(false);
   const [delID, setDelID] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -104,11 +93,35 @@ export function PayPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let alive = true;
+    api
+      .get<PayNotify>('paynotify', undefined, { silent: true })
+      .then((res) => {
+        if (!alive) return;
+        setNotify(res);
+        setBaseDraft(res.base);
+      })
+      // 没配就留空：展示层退回路径提示，不弹错误（后台其它功能不受影响）
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   useAuthGuard(authed);
 
   const patch = (part: Partial<Form>) => setForm((prev) => ({ ...prev, ...part }));
   const editing = rows.find((r) => r.id === form.id);
-  const callback = `${window.location.origin}/icciu_api.php/v1.Payment/notify`;
+  /*
+   * 回调地址只认服务端配置。用 window.location.origin 拼是错的：
+   * 后台可能开在 vite 5173 或局域网某台机器上，网关打不到那个地址。
+   */
+  const callback = notify.notify_url;
+  // 只有"网关已开通但地址是回环"才是真风险：网关打不进来等于收不到钱。
+  // 网关压根没配时地址只是占位，不该在本机开发时天天飘一条黄条。
+  const localCallback =
+    notify.enabled && callback !== '' && /localhost|127\.0\.0\.1|0\.0\.0\.0/.test(callback);
 
   function edit(ch: Channel) {
     setDelID(0);
@@ -118,6 +131,7 @@ export function PayPage() {
       id: ch.id,
       code: ch.code,
       name: ch.name,
+      icon: ch.icon ?? '',
       driver: ch.driver || ch.provider || 'epay',
       url: ch.config.url,
       pid: ch.config.pid,
@@ -189,6 +203,26 @@ export function PayPage() {
     }
   }
 
+  // 回调基地址是运行期配置：改域名/切生产不用登服务器改 .env，这里存进 setting 表，
+  // 下单接口在生成收银台地址时读同一份配置。
+  async function saveNotifyBase() {
+    setNotifyBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await api.post<PayNotify>('paynotify', { base: baseDraft.trim() });
+      setNotify(res);
+      setBaseDraft(res.base);
+      setNotice(
+        res.source === 'setting' ? '回调地址已保存（手动指定）' : '已恢复为自动识别',
+      );
+    } catch (err) {
+      setError(errorText(err, '保存回调地址失败'));
+    } finally {
+      setNotifyBusy(false);
+    }
+  }
+
   async function copyCallback() {
     const ok = await copyText(callback);
     setNotice(ok ? '已复制回调地址' : '复制失败，请手动选择');
@@ -240,7 +274,7 @@ export function PayPage() {
                 actions={(row) => {
                   const ch = row as unknown as Channel;
                   return (
-                    <>
+                    <div className="flex items-center justify-end gap-1.5">
                       <button type="button" className="row-act" onClick={() => edit(ch)}>
                         编辑
                       </button>
@@ -254,7 +288,7 @@ export function PayPage() {
                       >
                         {delID === ch.id ? '确认' : '删除'}
                       </button>
-                    </>
+                    </div>
                   );
                 }}
               />
@@ -263,131 +297,64 @@ export function PayPage() {
 
           <SplitHandle target="side" />
 
-          <section className="pane">
-            <div className="pane-head">
-              <h3 className="text-sm font-semibold text-fg">
-                {form.id === 0 ? '新增通道' : `编辑 #${form.id}`}
-              </h3>
-              <span className="flex-1" />
-              {form.id !== 0 ? (
-                <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
-                  新建
-                </button>
-              ) : null}
-            </div>
-            <div className="pane-body">
-              <div className="flex flex-col gap-3 p-4">
-                <label className="flex flex-col gap-1.5" htmlFor="pay-code">
-                  <span className="text-xs text-fg3">标识（小写字母 / 数字 / 下划线）</span>
-                  <input
-                    className="ctl" id="pay-code"
-                    value={form.code}
-                    placeholder="epay"
-                    onChange={(e) => patch({ code: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5" htmlFor="pay-name">
-                  <span className="text-xs text-fg3">名称</span>
-                  <input
-                    className="ctl" id="pay-name"
-                    value={form.name}
-                    placeholder="易支付"
-                    onChange={(e) => patch({ name: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5" htmlFor="pay-driver">
-                  <span className="text-xs text-fg3">驱动</span>
-                  <Select
-                    value={form.driver}
-                    options={DRIVERS}
-                    onChange={(v) => patch({ driver: v })}
-                    ariaLabel="支付驱动" id="pay-driver"
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5" htmlFor="pay-url">
-                  <span className="text-xs text-fg3">网关地址</span>
-                  <input
-                    className="ctl" id="pay-url"
-                    value={form.url}
-                    placeholder="https://pay.example.com/"
-                    onChange={(e) => patch({ url: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5" htmlFor="pay-pid">
-                  <span className="text-xs text-fg3">商户号 PID</span>
-                  <input
-                    className="ctl" id="pay-pid"
-                    value={form.pid}
-                    placeholder="1001"
-                    onChange={(e) => patch({ pid: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5" htmlFor="pay-key">
-                  <span className="text-xs text-fg3">商户密钥 KEY</span>
-                  <input
-                    className="ctl" id="pay-key"
-                    type="password"
-                    value={form.key}
-                    placeholder={editing?.has_key ? '已保存，留空则沿用' : '易支付商户密钥'}
-                    onChange={(e) => patch({ key: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5" htmlFor="pay-method">
-                  <span className="text-xs text-fg3">支付方式</span>
-                  <Select
-                    value={form.type}
-                    options={METHODS}
-                    onChange={(v) => patch({ type: v })}
-                    ariaLabel="支付方式" id="pay-method"
-                  />
-                </label>
-                <div className="flex gap-3">
-                  <label className="flex flex-1 flex-col gap-1.5" htmlFor="pay-sort">
-                    <span className="text-xs text-fg3">排序</span>
-                    <input
-                      className="ctl" id="pay-sort"
-                      inputMode="numeric"
-                      value={form.sort}
-                      onChange={(e) => patch({ sort: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex flex-1 flex-col gap-1.5" htmlFor="pay-status">
-                    <span className="text-xs text-fg3">状态</span>
-                    <Select
-                      value={form.status}
-                      options={STATUS_OPTIONS}
-                      onChange={(v) => patch({ status: v })}
-                      ariaLabel="通道状态" id="pay-status"
-                    />
-                  </label>
-                </div>
-                <p className="text-mini leading-relaxed text-fg3">
-                  密钥只回显掩码；留空保存表示沿用库里已存的那一份，不会把密钥清空。
-                </p>
-              </div>
-            </div>
-            <div className="pane-foot">
-              <span className="flex-1" />
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy}
-                onClick={() => void save()}
-              >
-                {busy ? '保存中…' : form.id === 0 ? '新增' : '保存'}
-              </button>
-            </div>
-          </section>
+          <PayChannelForm
+            form={form}
+            hasSavedKey={editing?.has_key === true}
+            busy={busy}
+            patch={patch}
+            onReset={() => setForm(EMPTY)}
+            onSave={() => void save()}
+          />
         </div>
 
-        <div className="flex shrink-0 items-center gap-3 rounded-tile bg-tile px-4 py-2.5">
-          <span className="shrink-0 text-mini text-fg3">异步回调地址</span>
-          <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg2">
-            {callback}
-          </code>
-          <button type="button" className="btn btn-ghost" onClick={() => void copyCallback()}>
-            复制
-          </button>
+        <div className="flex shrink-0 flex-col gap-1.5 rounded-tile bg-tile px-4 py-2.5">
+          <div className="flex items-center gap-3">
+            <span className="shrink-0 text-mini text-fg3">回调基地址</span>
+            <input
+              className="ctl min-w-0 flex-1"
+              value={baseDraft}
+              placeholder={
+                notify.detected ? `留空 = 自动用 ${notify.detected}` : '留空 = 自动识别当前域名'
+              }
+              onChange={(e) => setBaseDraft(e.target.value)}
+              aria-label="支付回调基地址"
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={notifyBusy}
+              onClick={() => void saveNotifyBase()}
+            >
+              {notifyBusy ? '保存中…' : '保存'}
+            </button>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="shrink-0 text-mini text-fg3">回调地址</span>
+            <code className="min-w-0 flex-1 truncate font-mono text-xs text-fg2">
+              {callback || '未配置（填上面的基地址，或设置 EPAY_NOTIFY_URL）'}
+            </code>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={!callback}
+              onClick={() => void copyCallback()}
+            >
+              复制
+            </button>
+          </div>
+          {localCallback ? (
+            <span className="text-mini leading-relaxed text-tomato">
+              当前是回环地址，只在开发机内可达。上线前把基地址改成公网域名，
+              否则支付网关回调进不来，用户付了钱也开不了会员。
+            </span>
+          ) : null}
+          <span className="text-mini leading-relaxed text-fg3">
+            {notify.enabled
+              ? notify.source === 'setting'
+                ? '回调地址是手动指定的；清空后恢复为按当前访问域名自动识别。'
+                : '回调地址按当前访问域名自动识别；路径 /api/v1.Payment/notify 由服务端固定。'
+              : '在线支付网关尚未配置（EPAY_PID / EPAY_KEY / EPAY_API 为空），此地址仅为占位。'}
+          </span>
         </div>
       </div>
     </>
@@ -400,6 +367,7 @@ function payloadOf(f: Form, status: string) {
     id: f.id,
     code: f.code.trim(),
     name: f.name.trim(),
+    icon: f.icon.trim(),
     provider: f.driver,
     driver: f.driver,
     config: {
@@ -420,6 +388,7 @@ function rowPayload(ch: Channel, status: string) {
     id: ch.id,
     code: ch.code,
     name: ch.name,
+    icon: ch.icon ?? '',
     provider: ch.provider || ch.driver,
     driver: ch.driver || 'epay',
     config: {

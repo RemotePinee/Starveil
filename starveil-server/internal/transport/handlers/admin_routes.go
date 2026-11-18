@@ -55,6 +55,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"cards/void":      {http.MethodPost: r.commerce.VoidCard},
 		"cards/export":    {http.MethodGet: r.commerce.ExportCards},
 		"paychannels":     {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
+		"paynotify":       {http.MethodGet: r.commerce.PayNotify, http.MethodPost: r.commerce.SavePayNotify},
 	}
 }
 

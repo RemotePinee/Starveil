@@ -47,7 +47,7 @@ class TopicContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.topic/topicList", pathOf(request))
+        assertEquals("/api/v1.topic/topicList", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         // 旧 getTopicList() 无参；apikey/keytime 是拦截器统一注入的，不算业务参数
         assertNull(url.queryParameter("page"))
@@ -79,7 +79,7 @@ class TopicContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.topic/topicDetail", pathOf(request))
+        assertEquals("/api/v1.topic/topicDetail", pathOf(request))
         assertEquals("3", requireNotNull(request.requestUrl).queryParameter("topic_id"))
     }
 

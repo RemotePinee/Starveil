@@ -36,7 +36,7 @@ func TestRecoverTurnsPanicIntoEnvelope(t *testing.T) {
 		panic("boom")
 	}))
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail", nil))
 
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("panic 应回 500，实际 %d", rec.Code)
@@ -56,7 +56,7 @@ func TestBodyLimitRejectsOversizedBody(t *testing.T) {
 	}))
 	body := strings.NewReader(strings.Repeat("x", 64))
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/icciu_api.php/v1.auth/login", body))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1.auth/login", body))
 
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("超限请求体应被拒，实际 %d", rec.Code)
@@ -69,7 +69,7 @@ func TestTimeoutCancelsContext(t *testing.T) {
 		w.WriteHeader(http.StatusGatewayTimeout)
 	}))
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail", nil))
 
 	if rec.Code != http.StatusGatewayTimeout {
 		t.Fatalf("超时后 context 应被取消，实际 %d", rec.Code)

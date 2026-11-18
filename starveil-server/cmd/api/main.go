@@ -348,8 +348,8 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 func uploadPaths() []string {
 	return []string{
 		"/admin/api/upload",
-		"/icciu_api.php/v1.upload",
-		"/icciu_api.php/v1.user/upload",
+		"/api/v1.upload",
+		"/api/v1.user/upload",
 	}
 }
 

@@ -58,7 +58,7 @@ func trySeeData(t *testing.T, h *ClientContent) map[string]any {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	// nid 是集号：判定按集成立（买没买这一集），缺了它只能回答"这部剧要不要钱"
-	req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.user/checkVodTrySee?vod_id=7&nid=1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1.user/checkVodTrySee?vod_id=7&nid=1", nil)
 	h.trySee(rec, req)
 	env := decode(t, rec)
 	raw, err := json.Marshal(env.Data)
@@ -174,7 +174,7 @@ func TestTrySeeWithoutCDNStillGivesWindow(t *testing.T) {
 func TestTrySeeWithoutEpisodeRejects(t *testing.T) {
 	h := newTrySeeHandler(map[string]int{"paywall_enabled": 1}, nil)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.user/checkVodTrySee?vod_id=7", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1.user/checkVodTrySee?vod_id=7", nil)
 	h.trySee(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("缺 nid 应回 400，实际 %d", rec.Code)

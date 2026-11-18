@@ -53,7 +53,7 @@ class CommentContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.comment", pathOf(request))
+        assertEquals("/api/v1.comment", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         assertEquals("7", url.queryParameter("vod_id"))
         assertEquals("1", url.queryParameter("page"))
@@ -94,7 +94,7 @@ class CommentContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.comment", pathOf(request))
+        assertEquals("/api/v1.comment", pathOf(request))
         val body = request.body.readUtf8()
         assertTrue(body.contains("vod_id=7"))
         // 中文按 UTF-8 percent-encoding，与后端 `input->str('content')` 解出的一致

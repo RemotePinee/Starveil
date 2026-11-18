@@ -102,7 +102,7 @@ class DefaultPayRepositoryTest {
         assertEquals("alipay", api.lastPayment)
         assertEquals("PAY1", payOrder.orderCode)
         assertEquals(
-            "$TEST_HOST/icciu_api.php/v1.user/pay?payment=alipay&order_code=PAY1",
+            "$TEST_HOST/api/v1.user/pay?payment=alipay&order_code=PAY1",
             payOrder.payUrl,
         )
     }

@@ -12,12 +12,12 @@ func TestParseRoute(t *testing.T) {
 		method, path string
 		want         Route
 	}{
-		{"GET", "/icciu_api.php/v1.vod/detail", Route{Verb: "GET", Domain: "v1.vod", Action: "detail"}},
-		{"post", "/icciu_api.php/v1.user/order", Route{Verb: "POST", Domain: "v1.user", Action: "order"}},
-		{"GET", "/icciu_api.php/v1.ad/ssv/", Route{Verb: "GET", Domain: "v1.ad", Action: "ssv"}},
+		{"GET", "/api/v1.vod/detail", Route{Verb: "GET", Domain: "v1.vod", Action: "detail"}},
+		{"post", "/api/v1.user/order", Route{Verb: "POST", Domain: "v1.user", Action: "order"}},
+		{"GET", "/api/v1.ad/ssv/", Route{Verb: "GET", Domain: "v1.ad", Action: "ssv"}},
 		// 客户端有多个"域名即接口"的路径（v1.vod / v1.zhibo / v1.gbook / v1.comment），
 		// 没有 action 段，必须解析成默认动作。
-		{"GET", "/icciu_api.php/v1.vod", Route{Verb: "GET", Domain: "v1.vod", Action: ""}},
+		{"GET", "/api/v1.vod", Route{Verb: "GET", Domain: "v1.vod", Action: ""}},
 	}
 	for _, c := range ok {
 		got, err := ParseRoute(c.method, c.path)
@@ -30,10 +30,10 @@ func TestParseRoute(t *testing.T) {
 	}
 
 	bad := []string{
-		"/v1.vod/detail",                  // 缺前缀
-		"/icciu_api.php/",                 // 空
-		"/icciu_api.php/v2.vod/detail",    // 非 v1
-		"/icciu_api.php/v1.vod/../../etc", // 路径穿越
+		"/v1.vod/detail",        // 缺前缀
+		"/api/",                 // 空
+		"/api/v2.vod/detail",    // 非 v1
+		"/api/v1.vod/../../etc", // 路径穿越
 	}
 	for _, p := range bad {
 		if _, err := ParseRoute(http.MethodGet, p); err == nil {
@@ -45,7 +45,7 @@ func TestParseRoute(t *testing.T) {
 func TestDispatcherUnknownActionIs9001(t *testing.T) {
 	d := NewDispatcher()
 	rec := httptest.NewRecorder()
-	d.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail", nil))
+	d.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail", nil))
 
 	var env Envelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
@@ -69,7 +69,7 @@ func TestDispatcherRoutesByVerb(t *testing.T) {
 	})
 
 	rec := httptest.NewRecorder()
-	d.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/icciu_api.php/v1.user/order", nil))
+	d.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1.user/order", nil))
 
 	var env Envelope
 	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {

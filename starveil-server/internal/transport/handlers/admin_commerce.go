@@ -15,11 +15,80 @@ import (
 // AdminCommerce 是卡密与支付渠道的后台处理器。
 type AdminCommerce struct {
 	svc *service.AdminCommerceService
+	// pay 只用来读配置里的回调地址；渠道增删改仍走 svc。
+	pay *service.PaymentService
 }
 
 // NewAdminCommerce 构造处理器。
-func NewAdminCommerce(svc *service.AdminCommerceService) *AdminCommerce {
-	return &AdminCommerce{svc: svc}
+func NewAdminCommerce(svc *service.AdminCommerceService, pay *service.PaymentService) *AdminCommerce {
+	return &AdminCommerce{svc: svc, pay: pay}
+}
+
+// PayNotify 返回支付回调地址的当前口径：后台设置优先，环境变量兜底。
+//
+// 回调地址是运行期配置，不是发版内容：换域名、切生产、临时换公网入口都应在这里改，
+// 不该让运营去服务器上编辑 .env 再重启。
+func (h *AdminCommerce) PayNotify(w http.ResponseWriter, r *http.Request) {
+	h.respondPayNotify(w, r, "", false)
+}
+
+// SavePayNotify 保存回调基地址：{base}，只填到域名（或直接粘完整回调地址）。
+func (h *AdminCommerce) SavePayNotify(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Base string `json:"base"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	base, err := h.svc.SavePayNotify(r.Context(), in.Base)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	// fromSave=true：回包按刚保存的值算，不再回读库（清空时尤其重要）
+	h.respondPayNotify(w, r, base, true)
+}
+
+// respondPayNotify 统一回包：手动基地址、自动识别到的地址、生效地址、通道是否可用。
+//
+// 字段刻意分开：`base` 是运营手填的值（空表示跟随部署），`detected` 是这次请求
+// 实际打到的主机。两者混成一个字段的话，清空后无法区分"自动"和"手动填了同值"。
+func (h *AdminCommerce) respondPayNotify(w http.ResponseWriter, r *http.Request, base string, fromSave bool) {
+	detected := requestBaseURL(r)
+	if h.pay == nil {
+		transport.OK(w, map[string]any{
+			"enabled": false, "base": base, "detected": detected, "source": "auto",
+			"notify_url": "", "return_url": "",
+		})
+		return
+	}
+	if base == "" && !fromSave {
+		stored, err := h.svc.PayNotifySetting(r.Context())
+		if err != nil {
+			failInternal(w, r, "读取支付回调配置失败", err)
+			return
+		}
+		base = stored
+	}
+	effective := base
+	source := "setting"
+	if effective == "" {
+		source = "auto"
+		effective = detected
+		if effective == "" {
+			// 极端情况（HTTP/1.0 无 Host）：退回环境变量，至少不是空地址
+			effective, _ = service.NormalizeNotifyBase(h.pay.Config().NotifyURL)
+		}
+	}
+	cfg := h.pay.Config().WithNotifyBase(effective)
+	transport.OK(w, map[string]any{
+		"enabled":    h.pay.Config().Enabled(),
+		"base":       base,
+		"detected":   detected,
+		"source":     source,
+		"notify_url": cfg.NotifyURL,
+		"return_url": cfg.ReturnURL,
+	})
 }
 
 // ListCards 返回卡密列表。
@@ -108,9 +177,11 @@ func (h *AdminCommerce) ListPayChannels(w http.ResponseWriter, r *http.Request) 
 // 等于把内部状态交给前端定义。不解码 mysql.PayChannelRow 也是同一道理：
 // 仓库行以后再加列，后台不会自动多出一个可写字段。
 type payChannelIn struct {
-	ID       int                    `json:"id"`
-	Code     string                 `json:"code"`
-	Name     string                 `json:"name"`
+	ID   int    `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+	// Icon 是渠道图标 URL（后台图库上传的站内路径或外链），空表示客户端用内置图标。
+	Icon     string                 `json:"icon"`
 	Provider string                 `json:"provider"`
 	Driver   string                 `json:"driver"`
 	Config   mysql.PayChannelConfig `json:"config"`
@@ -121,7 +192,7 @@ type payChannelIn struct {
 // row 转成仓库行；has_key 保持零值，密钥沿用逻辑由仓库按库里那份处理。
 func (in payChannelIn) row() mysql.PayChannelRow {
 	return mysql.PayChannelRow{
-		ID: in.ID, Code: in.Code, Name: in.Name, Provider: in.Provider,
+		ID: in.ID, Code: in.Code, Name: in.Name, Icon: in.Icon, Provider: in.Provider,
 		Driver: in.Driver, Config: in.Config, Sort: in.Sort, Status: in.Status,
 	}
 }

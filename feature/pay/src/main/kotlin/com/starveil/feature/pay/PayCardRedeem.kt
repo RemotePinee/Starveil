@@ -39,8 +39,13 @@ internal fun PayCardRedeem(
     state: PayUiState,
     onCodeChange: (String) -> Unit,
     onRedeem: () -> Unit,
+    /** 本页是否只有卡密这一个动作（没有在线套餐）：标题与说明换成"开通"口径。 */
+    primary: Boolean = false,
 ) {
-    PaySectionCard(title = SECTION_TITLE, hint = HINT) {
+    PaySectionCard(
+        title = if (primary) PRIMARY_TITLE else SECTION_TITLE,
+        hint = HINT,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -126,6 +131,8 @@ private fun CardCodeField(
 }
 
 private const val SECTION_TITLE = "卡密兑换"
+/** 没有在线套餐时这张卡是本页唯一动作，标题用"开通"而不是"兑换"。 */
+private const val PRIMARY_TITLE = "使用卡密开通"
 private const val HINT = "会员卡 / 金币卡"
 private const val PLACEHOLDER = "请输入卡密"
 private const val CAPTION = "兑换成功后按卡密类型到账：会员卡延长期限，金币卡充入金币"

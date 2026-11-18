@@ -45,12 +45,35 @@ class StartupContractTest {
     }
 
     @Test
+    fun `payments carry the admin icon url`() = runTest {
+        // 后台配的渠道图标必须原样到领域层：支付页用它替换内置钱包图标，
+        // 少映射这一层，后台怎么配客户端都画内置图标。
+        server.enqueue(
+            json(
+                """
+                {"code":200,"msg":"ok","data":{"payments":[
+                  {"payment":"epay","name":"易支付","icon":"https://cdn.example.com/epay.png","status":1},
+                  {"payment":"card","name":"卡密","status":1}
+                ]}}
+                """.trimIndent(),
+            ),
+        )
+
+        val payments = requireNotNull(api.startup().data).toDomain().payments
+
+        assertEquals("epay", payments[0].code)
+        assertEquals("https://cdn.example.com/epay.png", payments[0].icon)
+        // 没配图标时是空串，UI 据此回落内置图标
+        assertEquals("", payments[1].icon)
+    }
+
+    @Test
     fun `startup fixture drives skin tab and layout`() = runTest {
         server.enqueue(json(fixture("v1_main_startup.json")))
 
         val config = requireNotNull(api.startup().data).toDomain()
 
-        assertEquals("/icciu_api.php/v1.main/startup", server.takeRequest().path.orEmpty().substringBefore('?'))
+        assertEquals("/api/v1.main/startup", server.takeRequest().path.orEmpty().substringBefore('?'))
         assertEquals(SkinId.BILIBILI, config.skin.skin)
         assertEquals(SecondTab.TOPIC, config.secondTab)
         assertEquals(StartupConfig.TWO_COLUMN_HOME, config.homeCardColumns)

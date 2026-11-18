@@ -52,7 +52,7 @@ class VodContractTest {
 
         val request = server.takeRequest()
         val url = requireNotNull(request.requestUrl)
-        assertEquals("/icciu_api.php/v1.vod", request.path.orEmpty().substringBefore('?'))
+        assertEquals("/api/v1.vod", request.path.orEmpty().substringBefore('?'))
         assertEquals("1", url.queryParameter("type"))
         assertEquals("2", url.queryParameter("page"))
         assertEquals("20", url.queryParameter("limit"))
@@ -194,7 +194,7 @@ class VodContractTest {
 
         val request = server.takeRequest()
         val url = requireNotNull(request.requestUrl)
-        assertEquals("/icciu_api.php/v1.vod", request.path.orEmpty().substringBefore('?'))
+        assertEquals("/api/v1.vod", request.path.orEmpty().substringBefore('?'))
         assertEquals("3", url.queryParameter("type"))
         assertEquals("1", url.queryParameter("page"))
         assertEquals("6", url.queryParameter("limit"))

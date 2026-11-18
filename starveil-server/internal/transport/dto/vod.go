@@ -80,7 +80,7 @@ type PlayerInfo struct {
 	PlayLocked string `json:"play_locked,omitempty"`
 }
 
-// VodTypeListResp —— GET /icciu_api.php/v1.vod/types
+// VodTypeListResp —— GET /api/v1.vod/types
 type VodTypeListResp struct {
 	List []VodType `json:"list"`
 }
@@ -104,7 +104,7 @@ type VodTypeExtend struct {
 	Lang  []string `json:"lang"`
 }
 
-// RankBoardResp —— GET /icciu_api.php/v1.vod/vodphb
+// RankBoardResp —— GET /api/v1.vod/vodphb
 //
 // 只有 list，没有 total：客户端靠"本次返回条数"判断还有没有下一页，
 // 补一个恒为 0 的 total 反而会让它误判到底了。
@@ -112,7 +112,7 @@ type RankBoardResp struct {
 	List []VodItem `json:"list"`
 }
 
-// RankCatalogResp —— GET /icciu_api.php/v1.vod/vodPhbAll
+// RankCatalogResp —— GET /api/v1.vod/vodPhbAll
 //
 // `zhui` 与 `list` 都是「分类 -> 影片」两层结构。客户端会丢掉
 // `vod_type_id == 0` 或名字为空的分组（标签画不出来），所以分组必须带真实分类。
@@ -132,7 +132,7 @@ type RankGroup struct {
 	Vods      []VodItem `json:"vod_list"`
 }
 
-// VideoProgressResp —— GET /icciu_api.php/v1.vod/videoProgress
+// VideoProgressResp —— GET /api/v1.vod/videoProgress
 //
 // `progress_sec` 是当前播放位置（秒），不是累计时长；`updated_at` 是秒级时间戳。
 type VideoProgressResp struct {
@@ -147,7 +147,7 @@ type VideoProgressResp struct {
 	UpdatedAt    int64  `json:"updated_at"`
 }
 
-// VideoProgressListResp —— GET /icciu_api.php/v1.user/videoProgressList
+// VideoProgressListResp —— GET /api/v1.user/videoProgressList
 type VideoProgressListResp struct {
 	List []VideoProgressResp `json:"list"`
 }

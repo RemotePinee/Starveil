@@ -19,7 +19,7 @@
 | Android 客户端 | Kotlin / Compose / Media3 / Retrofit | `app/` `core/` `feature/` | 约 27,000 行 Kotlin，17 个 Gradle 模块 |
 | 苹果 CMS 插件 | PHP 8.1+ / ThinkPHP 5.0.24 | `server/starveilapi/` | 约 13,500 行 PHP，29 张 `cuican_*` 表 |
 
-插件不改苹果 CMS 核心文件，全部数据表独立前缀，随核心升级不受影响。客户端按 `{code,msg,data}` 响应壳调用 `/icciu_api.php/v1.*` 接口。
+插件不改苹果 CMS 核心文件，全部数据表独立前缀，随核心升级不受影响。客户端按 `{code,msg,data}` 响应壳调用 `/api/v1.*` 接口。
 
 ## 它不包含什么
 
@@ -77,7 +77,7 @@ cd starveil-android
 需要 PHP 8.1+、MySQL 5.7+（utf8mb4，8.0 未实测）、苹果 CMS V10。
 
 1. `server/starveilapi/` 整个放进站点 `addons/starveilapi/`
-2. `server/icciu_api.php` 放到站点根（与 `index.php` 同级）
+2. `server/api` 放到站点根（与 `index.php` 同级）
 3. 后台「应用 → 插件」启用，自动建 26 张表、写默认配置、生成会话密钥
 4. 配置项、路由、Nginx/Apache 的 `PATH_INFO` 重写、后台菜单挂载、升级与卸载方式，**全部**在 [`server/starveilapi/README.md`](server/starveilapi/README.md)
 

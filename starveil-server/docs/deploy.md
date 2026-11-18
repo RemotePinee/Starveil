@@ -10,7 +10,7 @@
 | Go | 见 `starveil-server/go.mod` | 编译 `cmd/api`、`cmd/migrate`、`tools/smoke` |
 | MySQL | 5.7+ / 8.0+ | 库 `starveil`，utf8mb4；排序规则由 `0034` 统一钉成 `utf8mb4_unicode_ci`（两个大版本都支持这个规则，所以迁移链能在 5.7 与 8.0 上跑同一套 SQL） |
 | Redis | 7+ | 采集队列（可选；不配则采集页显示"未配置"，不影响客户端接口） |
-| Nginx | 1.20+ | 反代 `/icciu_api.php/`、`/admin/api/`，托管 `/admin/` 与上传目录 |
+| Nginx | 1.20+ | 反代 `/api/`、`/admin/api/`，托管 `/admin/` 与上传目录 |
 | Node | 22 | 只在构建机上用（打后台前端产物），服务器不需要 |
 
 ## 2. 目录约定（一套，不要再分叉）
@@ -130,7 +130,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 | location | 作用 | 漏了会怎样 |
 |---|---|---|
-| `/icciu_api.php/` | 客户端主接口（App 里写死的前缀） | App 所有接口 404 |
+| `/api/` | 客户端主接口（App 里写死的前缀） | App 所有接口 404 |
 | `/admin/api/` | 后台接口 | 后台登录 404 |
 | `/admin/` | 后台前端，alias 到 `admin/dist`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
 | `/assets/` | 后台资源兜底（正常构建走 `/admin/assets/`） | 换构建方式时白屏 |
@@ -260,7 +260,7 @@ ENABLED = true
 > 日对账（`reconcile_diff`）走的是同一个查单接口，没开就一条都核不动。
 > 上线前用**一个不存在的单号**手工查一次，能返回结构正确的 JSON 才算开通。
 
-1. 易支付后台把异步通知地址填成 `EPAY_NOTIFY_URL`（`https://<域名>/icciu_api.php/v1.Payment/notify`）；
+1. 易支付后台把异步通知地址填成 `EPAY_NOTIFY_URL`（`https://<域名>/api/v1.Payment/notify`）；
 2. 本服务处理回调时的顺序是：解析白名单 → 验签 → 金额比对（本地 `order.amount_cents`）
    → **主动查单** → 幂等更新 → 发权益；任一步失败回 `fail`；
 3. 每条回调都写 `payment_log`，出问题先查这张表。

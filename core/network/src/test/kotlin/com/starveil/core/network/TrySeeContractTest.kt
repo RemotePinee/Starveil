@@ -48,7 +48,7 @@ class TrySeeContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.user/checkVodTrySee", pathOf(request))
+        assertEquals("/api/v1.user/checkVodTrySee", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         assertEquals("101", url.queryParameter("id"))
         assertEquals("3", url.queryParameter("nid"))

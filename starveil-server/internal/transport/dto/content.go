@@ -3,7 +3,7 @@ package dto
 // 内容域：专题、直播、评论、留言、弹幕。
 // 对齐客户端 TopicDto / TopicDetailDto / LiveDto / LivePageDto / CommentDto / DanmuDto。
 
-// TopicResp 是专题列表条目（GET /icciu_api.php/v1.topic/topicList 的 list 元素）。
+// TopicResp 是专题列表条目（GET /api/v1.topic/topicList 的 list 元素）。
 //
 // `topic_id` 在客户端是 **String**（旧页面把它塞进 Intent 传下去），
 // 后端表里是 int：这里必须转成字符串，出数字会让整个分页解析失败。
@@ -15,7 +15,7 @@ type TopicResp struct {
 	TopicContent string `json:"topic_content"`
 }
 
-// TopicDetailResp —— GET /icciu_api.php/v1.topic/topicDetail
+// TopicDetailResp —— GET /api/v1.topic/topicDetail
 //
 // 详情把影片直接内嵌成数组，没有分页：后端不认 page/limit 参数。
 type TopicDetailResp struct {
@@ -27,7 +27,7 @@ type TopicDetailResp struct {
 	VodList      []VodItem `json:"vod_list"`
 }
 
-// LivePageResp —— GET /icciu_api.php/v1.zhibo
+// LivePageResp —— GET /api/v1.zhibo
 //
 // 不用通用分页壳：客户端还要 `groups`（分类 + 每组数量），左侧分类栏一次拿全。
 type LivePageResp struct {
@@ -56,12 +56,12 @@ type LiveGroup struct {
 	Count int    `json:"count"`
 }
 
-// LiveGroupListResp —— GET /icciu_api.php/v1.zhibo/group（旧路径，客户端已合并进 LivePageResp）
+// LiveGroupListResp —— GET /api/v1.zhibo/group（旧路径，客户端已合并进 LivePageResp）
 type LiveGroupListResp struct {
 	List []LiveGroup `json:"list"`
 }
 
-// CommentListResp —— GET /icciu_api.php/v1.comment
+// CommentListResp —— GET /api/v1.comment
 type CommentListResp struct {
 	Total int           `json:"total"`
 	Page  int           `json:"page"`
@@ -82,7 +82,7 @@ type CommentResp struct {
 	CreatedAt    int64  `json:"created_at"`
 }
 
-// GbookListResp —— GET /icciu_api.php/v1.gbook（后台留言板，客户端只走 POST）
+// GbookListResp —— GET /api/v1.gbook（后台留言板，客户端只走 POST）
 type GbookListResp struct {
 	List []GbookResp `json:"list"`
 }
@@ -96,7 +96,7 @@ type GbookResp struct {
 	CreatedAt    int64  `json:"created_at"`
 }
 
-// DanmuListResp —— GET /icciu_api.php/v1.danmu
+// DanmuListResp —— GET /api/v1.danmu
 //
 // total 是**筛选后**的总数（这一集里当前账号可见的条数），不是本页条数：
 // 客户端拿它显示「共 N 条」，用本页条数顶替时越翻越少。

@@ -123,7 +123,7 @@ func (r *AccountRepo) OrderByNo(ctx context.Context, orderNo string, accountID i
 //nolint:dupl // 与首页仓库的同名方法同形，合并会让依赖方向变乱
 func (r *AccountRepo) PayChannels(ctx context.Context) ([]map[string]string, error) {
 	rows, err := r.db.db.QueryContext(ctx,
-		"SELECT code, name FROM pay_channel WHERE status = 'published' ORDER BY sort, id")
+		"SELECT code, name, icon FROM pay_channel WHERE status = 'published' ORDER BY sort, id")
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询支付渠道失败: %w", err)
 	}
@@ -131,11 +131,11 @@ func (r *AccountRepo) PayChannels(ctx context.Context) ([]map[string]string, err
 
 	out := make([]map[string]string, 0, 4)
 	for rows.Next() {
-		var code, name string
-		if err := rows.Scan(&code, &name); err != nil {
+		var code, name, icon string
+		if err := rows.Scan(&code, &name, &icon); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描支付渠道失败: %w", err)
 		}
-		out = append(out, map[string]string{"code": code, "name": name})
+		out = append(out, map[string]string{"code": code, "name": name, "icon": icon})
 	}
 	return out, rows.Err()
 }

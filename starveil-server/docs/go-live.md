@@ -48,7 +48,7 @@
 2. **Gitea Actions 开关**：`.gitea/workflows/ci.yml` 已就绪，但 `app.ini [actions] ENABLED=false`
    是关闭状态。开启方式见 `deploy.md`；不开启则 CI 永远不跑。
 3. **广告 SSV 密钥**：`ad_ssv_secret` 在后台设置页填，广告平台侧回调地址填
-   `https://<域名>/icciu_api.php/v1.ad/ssv`。
+   `https://<域名>/api/v1.ad/ssv`。
 
 ## 五、部署动作（按顺序）
 

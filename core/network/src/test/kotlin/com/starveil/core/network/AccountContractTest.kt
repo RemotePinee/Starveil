@@ -51,7 +51,7 @@ class AccountContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.auth/register", pathOf(request))
+        assertEquals("/api/v1.auth/register", pathOf(request))
         val body = request.body.readUtf8()
         assertTrue(body.contains("user_name=demo"))
         assertTrue(body.contains("user_pwd=pwd123"))
@@ -68,7 +68,7 @@ class AccountContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.auth/registerSms", pathOf(request))
+        assertEquals("/api/v1.auth/registerSms", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         assertEquals("15682522328", url.queryParameter("to"))
         assertEquals("phone", url.queryParameter("ac"))
@@ -87,7 +87,7 @@ class AccountContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.auth/findpass", pathOf(request))
+        assertEquals("/api/v1.auth/findpass", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         assertEquals("15682522328", url.queryParameter("to"))
         assertEquals("12345678", url.queryParameter("user_pwd"))
@@ -104,7 +104,7 @@ class AccountContractTest {
         api.sendResetCode(phone = "15682522328")
 
         val request = server.takeRequest()
-        assertEquals("/icciu_api.php/v1.auth/findpasssms", pathOf(request))
+        assertEquals("/api/v1.auth/findpasssms", pathOf(request))
         assertEquals("15682522328", requireNotNull(request.requestUrl).queryParameter("to"))
     }
 

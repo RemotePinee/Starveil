@@ -42,6 +42,8 @@ func (h *Home) startup(w http.ResponseWriter, r *http.Request) {
 	// 客户端 StartupDto 是扁平对象；service 给的是 map[string]any，
 	// 这里收成契约类型，避免 any 里的 int/string 混型流到线上。
 	out := toStartupDTO(startup)
+	// 渠道图标可能是后台上传的站内相对路径，补成绝对地址客户端才加载得出来
+	absolutizePaymentIcons(r, out.Payments)
 	// 激励视频片源不在 StartupPayload 的广告位表里：它有两个来源（后台上传 / 外链），
 	// 判定口径必须与 v1.ad/session 共用一份（adRewardVideoFrom），所以从原始配置里按
 	// 同一组键读。多一次 setting 读取换来"片源只有一处定义"；读失败只影响这一个字段，

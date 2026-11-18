@@ -1,6 +1,12 @@
 package handlers
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/RemotePinee/starveil-server/internal/transport/dto"
+)
 
 // TestStartupKeepsConfiguredBottomTabs 钉住"后台配的底部 dock 必须真的下发"。
 //
@@ -50,5 +56,29 @@ func TestStartupWithoutBottomTabsStaysEmpty(t *testing.T) {
 	}
 	if len(out.BottomTabs) != 0 {
 		t.Fatalf("没配底栏时不该有内容: %+v", out.BottomTabs)
+	}
+}
+
+func TestAbsolutizePaymentIcons(t *testing.T) {
+	list := []dto.PaymentResp{
+		{Payment: "epay", Name: "易支付", Icon: "/uploads/202611/a.png"},
+		{Payment: "wx", Name: "微信", Icon: "https://cdn.example.com/wx.png"},
+		{Payment: "none", Name: "无图标", Icon: ""},
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1.main/startup", nil)
+	req.Host = "api.example.com"
+	req.Header.Set("X-Forwarded-Proto", "https")
+
+	absolutizePaymentIcons(req, list)
+
+	// 站内相对路径补成绝对地址，外链与空值保持原样
+	if got := list[0].Icon; got != "https://api.example.com/uploads/202611/a.png" {
+		t.Fatalf("相对路径应补成绝对地址，实际 %q", got)
+	}
+	if got := list[1].Icon; got != "https://cdn.example.com/wx.png" {
+		t.Fatalf("外链不应被改写，实际 %q", got)
+	}
+	if got := list[2].Icon; got != "" {
+		t.Fatalf("空图标应保持为空，实际 %q", got)
 	}
 }

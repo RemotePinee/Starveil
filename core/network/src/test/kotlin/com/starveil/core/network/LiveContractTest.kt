@@ -45,7 +45,7 @@ class LiveContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.zhibo", pathOf(request))
+        assertEquals("/api/v1.zhibo", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         // 早期客户端不传分页，后端默认只回 20 条，后台导几百个频道也只显示 20 个
         assertEquals("3", url.queryParameter("page"))

@@ -92,7 +92,7 @@ func TestParseDanmakuFormLimits(t *testing.T) {
 		if c.typeRaw != "" {
 			c.form.Set("type", c.typeRaw)
 		}
-		req := httptest.NewRequest(http.MethodPost, "/icciu_api.php/v1.danmu/add", strings.NewReader(c.form.Encode()))
+		req := httptest.NewRequest(http.MethodPost, "/api/v1.danmu/add", strings.NewReader(c.form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		in, err := parseDanmakuForm(req, 9)
 		if c.wantErr {

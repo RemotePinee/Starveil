@@ -44,7 +44,7 @@ class AdUnlockContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.ad/session", pathOf(request))
+        assertEquals("/api/v1.ad/session", pathOf(request))
         val form = formOf(request)
         assertEquals("101", form["vod_id"])
         assertEquals("3", form["episode_number"])
@@ -60,7 +60,7 @@ class AdUnlockContractTest {
         val data = requireNotNull(api.adProgress(token = "tok-123", positionSec = 10).data)
 
         val request = server.takeRequest()
-        assertEquals("/icciu_api.php/v1.ad/progress", pathOf(request))
+        assertEquals("/api/v1.ad/progress", pathOf(request))
         val form = formOf(request)
         assertEquals("tok-123", form["token"])
         // 位置是秒：传 10 就必须原样发 10，不能乘 1000 变成毫秒
@@ -75,7 +75,7 @@ class AdUnlockContractTest {
         val data = requireNotNull(api.adComplete(token = "tok-123").data)
 
         val request = server.takeRequest()
-        assertEquals("/icciu_api.php/v1.ad/complete", pathOf(request))
+        assertEquals("/api/v1.ad/complete", pathOf(request))
         val form = formOf(request)
         assertEquals("tok-123", form["token"])
         // 只带 token：多带 vod/集号会让服务端按另一个口径校验

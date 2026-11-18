@@ -179,19 +179,58 @@ private fun PayBody(state: PayUiState, actions: PayActions) {
     }
 }
 
-/** 会员模式：Hero → 订单提示 → 套餐 → 支付方式 → 卡密 → 充值提示。 */
+/**
+ * 会员模式。
+ *
+ * 有套餐：Hero → 订单提示 → 套餐 → 支付方式 → 卡密 → 充值提示。
+ *
+ * **没有套餐**：套餐与支付方式两块一起隐藏（选不出套餐时支付方式没有意义），
+ * 但不能把整页留空——会员页还有状态、权益与卡密。这时改成
+ * Hero → 说明 → 卡密（本页唯一动作）→ 充值提示，卡密卡成为页面的主块。
+ */
 @Composable
 private fun MembershipBody(state: PayUiState, actions: PayActions) {
+    val hasPlans = state.plans.isNotEmpty()
     PayMembershipHero(state = state)
-    PayOrderNotice(state = state)
-    PayPlanSection(state = state, onSelect = actions.onSelectPlan)
-    PayPaymentSection(state = state, onSelect = actions.onSelectPayment)
+    if (hasPlans) {
+        PayOrderNotice(state = state)
+        PayPlanSection(state = state, onSelect = actions.onSelectPlan)
+        PayPaymentSection(state = state, onSelect = actions.onSelectPayment)
+    } else {
+        PayOnlineClosedNotice()
+    }
     PayCardRedeem(
         state = state,
         onCodeChange = actions.onCardCodeChange,
         onRedeem = actions.onRedeemCard,
+        primary = !hasPlans,
     )
     TipsBlock(tips = state.tips, onOpenExternal = actions.onOpenExternal)
+}
+
+/**
+ * 在线购买未开放时的说明条。
+ *
+ * 不用整块空卡，也不弹错误：这是运营没配价，不是用户操作失败。
+ * 一句话说清"现在只能用什么"，比留一块空白专业。
+ */
+@Composable
+private fun PayOnlineClosedNotice() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShape.medium)
+            .background(starveilExtraColors.chipBackground)
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        Text(
+            text = "在线购买暂未开放，可用下方卡密直接开通会员。",
+            style = MaterialTheme.typography.bodySmall,
+            color = starveilExtraColors.textMuted,
+        )
+    }
 }
 
 /**
@@ -220,7 +259,7 @@ private fun TipsBlock(tips: PayTips?, onOpenExternal: (String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(AppShape.small)
+            .clip(AppShape.medium)
             .background(starveilExtraColors.chipBackground)
             .padding(start = Spacing.md, end = Spacing.xs, top = Spacing.xs, bottom = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,

@@ -44,7 +44,7 @@ import com.starveil.core.network.dto.SignStateDto
 import com.starveil.core.network.dto.PointsTaskListDto
 
 /**
- * 后端接口定义。baseUrl 已包含 /icciu_api.php/ 前缀（见 [ApiClient]）。
+ * 后端接口定义。baseUrl 已包含 /api/ 前缀（见 [ApiClient]）。
  * 路径陷阱（必须保留注释，否则后人会改错）：
  * - /v1.vod 同时承担 banner、榜单、分类列表、搜索四种语义，
  * 只靠 type / class / level / wd / request_type 参数区分；

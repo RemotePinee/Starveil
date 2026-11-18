@@ -46,7 +46,7 @@ class FavoriteContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.user/favs", pathOf(request))
+        assertEquals("/api/v1.user/favs", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         assertEquals("1", url.queryParameter("page"))
         assertEquals("10", url.queryParameter("limit"))
@@ -86,7 +86,7 @@ class FavoriteContractTest {
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.user/ulog", pathOf(request))
+        assertEquals("/api/v1.user/ulog", pathOf(request))
         val body = request.body.readUtf8()
         assertTrue(body.contains("id=101"))
         assertTrue(body.contains("mid=1"))
@@ -101,7 +101,7 @@ class FavoriteContractTest {
 
         val request = server.takeRequest()
         assertEquals("DELETE", request.method)
-        assertEquals("/icciu_api.php/v1.user/ulog", pathOf(request))
+        assertEquals("/api/v1.user/ulog", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         // ids 是影片 id 逗号串，不是 ulog_id，逗号不能被编码成 %2C 之外的东西
         assertEquals("101,102", url.queryParameter("ids"))

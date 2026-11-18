@@ -150,7 +150,7 @@ func (s *HomeService) payments(ctx context.Context) []map[string]any {
 	out := make([]map[string]any, 0, len(channels))
 	for _, c := range channels {
 		out = append(out, map[string]any{
-			"payment": c["code"], "name": c["name"], "status": 1,
+			"payment": c["code"], "name": c["name"], "icon": c["icon"], "status": 1,
 		})
 	}
 	return out

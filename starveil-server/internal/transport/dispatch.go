@@ -7,11 +7,12 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 )
 
-// APIPrefix 是客户端写死的入口前缀（`ApiPaths.PREFIX`）。
+// APIPrefix 是客户端接口的入口前缀（与 `ApiPaths.PREFIX` 一字不差）。
 //
-// 客户端不认别的路径，所以这个前缀必须原样保留；nginx 把 `/icciu_api.php/*`
-// 反代到本服务即可，不需要客户端发版。
-const APIPrefix = "/icciu_api.php/"
+// `/api/` 是两端共同的契约：客户端按 `ApiPaths.PREFIX` 拼、nginx 把 `/api/*`
+// 反代到本服务。上传接口也在同一前缀下（见 cmd/api/main.go 的静态段）。
+// 后台接口不走这里，它在 `/admin/api/`（[AdminPrefix]）。
+const APIPrefix = "/api/"
 
 // Route 是从 URL 解析出的目标。
 //
@@ -29,8 +30,8 @@ func (r Route) Key() string { return r.Verb + " " + r.Domain + "/" + r.Action }
 // ParseRoute 解析路径。
 //
 // 接受两种形态：
-//   - `/icciu_api.php/v1.<domain>`：domain 自带的默认动作（客户端的 `v1.vod`、`v1.zhibo` 都是这种）；
-//   - `/icciu_api.php/v1.<domain>/<action>`：显式动作，如 `v1.vod/detail`。
+//   - `/api/v1.<domain>`：domain 自带的默认动作（客户端的 `v1.vod`、`v1.zhibo` 都是这种）；
+//   - `/api/v1.<domain>/<action>`：显式动作，如 `v1.vod/detail`。
 //
 // domain 必须以 `v1.` 开头，避免把未来的 `v2` 静默当成 v1；
 // action 允许子路径，但拒绝 `..` 与 `//`。

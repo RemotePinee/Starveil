@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"net/http"
+	"strings"
+
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
@@ -165,10 +168,32 @@ func toPaymentDTOs(v any) []dto.PaymentResp {
 		out = append(out, dto.PaymentResp{
 			Payment: anyString(c["payment"]),
 			Name:    anyString(c["name"]),
+			Icon:    anyString(c["icon"]),
 			Status:  anyInt(c["status"]),
 		})
 	}
 	return out
+}
+
+// absolutizePaymentIcons 把支付渠道的站内相对图标补成绝对地址。
+//
+// 后台图库上传返回的是 `/uploads/202611/x.png`（相对应用根），客户端拿它直接喂图片
+// 加载器只会失败；而后台又允许直接填外链，所以只补以 `/` 开头的那一类。
+// 补在这里而不是客户端：客户端有多个图片加载入口，漏一处就是"图标不显示"。
+func absolutizePaymentIcons(r *http.Request, list []dto.PaymentResp) {
+	if r == nil || len(list) == 0 {
+		return
+	}
+	scheme := "http"
+	if isHTTPS(r) {
+		scheme = "https"
+	}
+	prefix := scheme + "://" + r.Host
+	for i := range list {
+		if strings.HasPrefix(list[i].Icon, "/") {
+			list[i].Icon = prefix + list[i].Icon
+		}
+	}
 }
 
 // toAdsDTO 把 service 的广告位表转成客户端 AdsDto。

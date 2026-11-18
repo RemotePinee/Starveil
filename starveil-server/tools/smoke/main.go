@@ -75,7 +75,7 @@ func (c *client) publicSmoke() {
 }
 
 // probeSmoke 校验两个探针：/livez 只证明进程活着，/readyz 还要求 DB 可 ping 且 schema 一致。
-// 它们不在 /icciu_api.php/ 前缀下，所以用 rawGET 直连。
+// 它们不在 /api/ 前缀下，所以用 rawGET 直连。
 func (c *client) probeSmoke() {
 	status, body := c.rawGET("/livez")
 	if status != http.StatusOK || strings.TrimSpace(body) != "ok" {
@@ -99,7 +99,7 @@ func (c *client) probeSmoke() {
 }
 
 /*
- * danmakuSmoke 校验弹幕列表：v1.danmu，走 /icciu_api.php/ 前缀，成功码 code==200。
+ * danmakuSmoke 校验弹幕列表：v1.danmu，走 /api/ 前缀，成功码 code==200。
  *
  * 探针没有真实影片 id：以前传占位值 vod_id=0，必然被参数校验拒（code 400），
  * 而断言只接受 0/1，于是"每次部署都在冒烟处中止"和"接口真挂了"分不开。
@@ -301,7 +301,7 @@ func (c *client) form(path string, values url.Values) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// rawGET 直连不带 /icciu_api.php/ 前缀的路径（/livez、/readyz 两个探针）。
+// rawGET 直连不带 /api/ 前缀的路径（/livez、/readyz 两个探针）。
 func (c *client) rawGET(path string) (int, string) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.base+path, nil)
 	if err != nil {
@@ -316,12 +316,12 @@ func (c *client) rawGET(path string) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-// apiPath 客户端接口统一挂在 /icciu_api.php/ 下，后台走 /admin/api/。
+// apiPath 客户端接口统一挂在 /api/ 下，后台走 /admin/api/。
 func apiPath(path string) string {
 	if strings.HasPrefix(path, "admin/") {
 		return "/" + path
 	}
-	return "/icciu_api.php/" + path
+	return "/api/" + path
 }
 
 func ok(label, extra string) {

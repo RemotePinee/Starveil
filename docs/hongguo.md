@@ -202,7 +202,7 @@ body 大于 1KB 且客户端声明 `Accept-Encoding: gzip` 时启用 gzip（`api
 
 ### 2.5 客户端拿到的开关：`vod_play_list[].player_info`
 
-详情接口是 `GET /icciu_api.php/v1.vod/detail`。`starveilapi` 在 `Vods::playSources()`
+详情接口是 `GET /api/v1.vod/detail`。`starveilapi` 在 `Vods::playSources()`
 （`server/starveilapi/src/Repo/Vods.php:500-535`）里给每条播放源附一份 `player_info`：
 附一份 `player_info`：
 

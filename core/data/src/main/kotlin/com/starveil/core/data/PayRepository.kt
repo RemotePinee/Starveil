@@ -42,7 +42,7 @@ interface PayRepository {
      *
      * 两段旧逻辑合成一次调用：
      * 1. `POST v1.user/order`（表单 `plan_id` / `payment` / `price`）拿到 `order_code`；
-     * 2. 拼 `{host}/icciu_api.php/v1.user/pay?payment={paymentCode}&order_code={orderCode}`
+     * 2. 拼 `{host}/api/v1.user/pay?payment={paymentCode}&order_code={orderCode}`
      * 交给 WebView 打开。
      *
      * [planId] 是 [PayPlan.id]，即后端的 `member_plan.id`：金额由服务端按套餐定。

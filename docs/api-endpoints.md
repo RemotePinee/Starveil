@@ -10,7 +10,7 @@
 
 | 项 | 值 |
 |---|---|
-| 前缀 | `https://{host}/icciu_api.php/`（`ApiPaths.PREFIX`）——弹幕 `v1.danmu` 也在这下面，没有第二套前缀 |
+| 前缀 | `https://{host}/api/`（`ApiPaths.PREFIX`）——弹幕 `v1.danmu` 也在这下面，没有第二套前缀 |
 | 路径形态 | `v1.<domain>/<action>`，方法名大小写不敏感，后端按 action 前缀反射分发 `get*/post*/delete*` |
 | 响应壳 | `{ code: Int, msg: String, data: T? }`，`code == 200` 为成功；业务码沿用旧值（401 未登录、403 禁登、900x 参数/风控） |
 | 签名 | 每个请求带 `apikey` / `keytime`（`ApiSignatureInterceptor`）——**后端不校验，客户端仍发，勿当安全机制** |

@@ -29,7 +29,7 @@ internal fun PayOrderNotice(state: PayUiState) {
     if (!state.hasOrderNotice) return
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = AppShape.medium,
+        shape = AppShape.large,
         colors = CardDefaults.cardColors(containerColor = starveilExtraColors.surfaceElevated),
     ) {
         Column(

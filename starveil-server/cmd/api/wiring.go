@@ -134,7 +134,7 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		// 启动期 new 一次，开销可忽略。
 		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo), newCollectFetcher(context.Background(), a.db)),
 		Catalog:    handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo)),
-		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo)),
+		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo), paySvc),
 		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),
 		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
 		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),

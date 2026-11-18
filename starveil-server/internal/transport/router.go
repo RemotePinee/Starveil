@@ -11,7 +11,7 @@ import (
 // Readiness 是就绪检查：返回 nil 表示可接流量。
 type Readiness func(ctx context.Context) error
 
-// AdminPrefix 是后台接口前缀，与客户端 /icciu_api.php/ 完全隔离。
+// AdminPrefix 是后台接口前缀，与客户端 /api/ 完全隔离。
 const AdminPrefix = "/admin/api/"
 
 // Deps 是新路由需要的依赖。

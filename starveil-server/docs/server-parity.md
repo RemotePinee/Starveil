@@ -100,7 +100,7 @@
 ### P2 工程收尾
 9. 全量真库冒烟脚本入库（tools/smoke）
 10. GitHub Actions 恢复（或 Gitea Actions 打开）跑三闸门
-11. 部署文档：nginx 反代 `/icciu_api.php/` 与 `/admin/`、Redis、MySQL 迁移
+11. 部署文档：nginx 反代 `/api/` 与 `/admin/`、Redis、MySQL 迁移
 
 ## 五、历史表名对照（排障用）
 

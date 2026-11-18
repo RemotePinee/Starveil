@@ -67,7 +67,7 @@ func newGateServer(t *testing.T, gate PlayGate) http.Handler {
 func detailItem(t *testing.T, srv http.Handler) dto.VodItem {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail?vod_id=101", nil))
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail?vod_id=101", nil))
 	if env := decode(t, rec); env.Code != 200 {
 		t.Fatalf("详情应成功，实际 %+v", env)
 	}
@@ -190,7 +190,7 @@ func TestDetailWithoutGateLogsOnce(t *testing.T) {
 	counter := &countHandler{}
 	logger := slog.New(counter)
 	for i := 0; i < 3; i++ {
-		req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail?vod_id=101", nil)
+		req := httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail?vod_id=101", nil)
 		req = req.WithContext(applog.Into(req.Context(), logger))
 		d.ServeHTTP(httptest.NewRecorder(), req)
 	}

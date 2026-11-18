@@ -3,7 +3,7 @@ package dto
 // 账号域：登录态、资料、签到、任务、分享、收藏、试看、会员组、上传、设备登录。
 // 对齐客户端 UserDto / PointsDto / FavoriteDto / TrySeeDto / PayDto / AvatarDto / DeviceLoginDto。
 
-// UserInfoResp —— GET /icciu_api.php/v1.user/detail（登录、注册、找回密码的 data 同形）
+// UserInfoResp —— GET /api/v1.user/detail（登录、注册、找回密码的 data 同形）
 //
 // 客户端 UserInfoDto 的每个字段都带默认值，缺字段不会报错，只会让页面显示 0/空；
 // 所以这里把客户端会读的字段全部列出来，缺一个就等于那个功能没有数据。
@@ -46,7 +46,7 @@ type UserGroupResp struct {
 	GroupPointsFree  int    `json:"group_points_free"`
 }
 
-// SignStateResp —— GET /icciu_api.php/v1.user/sign
+// SignStateResp —— GET /api/v1.user/sign
 //
 // `signed` 客户端声明为 Int：这里出 1/0，出布尔会让整个响应解析失败。
 type SignStateResp struct {
@@ -77,12 +77,12 @@ type PointsTaskResp struct {
 	Claimed  int    `json:"claimed"`
 }
 
-// PointsTaskListResp —— GET /icciu_api.php/v1.user/task
+// PointsTaskListResp —— GET /api/v1.user/task
 type PointsTaskListResp struct {
 	List []PointsTaskResp `json:"list"`
 }
 
-// ShareInfoResp —— GET /icciu_api.php/v1.user/shareInfo
+// ShareInfoResp —— GET /api/v1.user/shareInfo
 type ShareInfoResp struct {
 	ShareURL         string `json:"share_url"`
 	ShareLogo        string `json:"share_logo"`
@@ -90,7 +90,7 @@ type ShareInfoResp struct {
 	ShareDescription string `json:"share_description"`
 }
 
-// FavoriteResp 是收藏列表的一行（GET /icciu_api.php/v1.user/favs）。
+// FavoriteResp 是收藏列表的一行（GET /api/v1.user/favs）。
 //
 // 字段名用插件扁平格式 `vod_id` / `title` / `poster` / `created_at`：
 // 客户端 mapper 优先读这四个，读不到才退回旧 macCMS 的嵌套 `data`。
@@ -102,7 +102,7 @@ type FavoriteResp struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
-// TrySeeResp —— GET /icciu_api.php/v1.user/checkVodTrySee
+// TrySeeResp —— GET /api/v1.user/checkVodTrySee
 //
 // 内层 code/msg 是播放页提示码（旧样例 code=1 / "开启试看模式"），不是成功判定：
 // 外层壳的 code==200 才是成功，客户端不拿它判 200。
@@ -128,7 +128,7 @@ type TrySeeResp struct {
 	PointsPrice   int    `json:"points_price"`
 }
 
-// MemberGroupCatalogResp —— GET /icciu_api.php/v1.user/groups
+// MemberGroupCatalogResp —— GET /api/v1.user/groups
 //
 // `list` 是**对象不是数组**：键是组 id 的字符串，客户端只读键 "3" 的 VIP 组。
 type MemberGroupCatalogResp struct {
@@ -172,7 +172,7 @@ type MemberPlanResp struct {
 	PointsPrice int     `json:"points_price"`
 }
 
-// GroupUpgradeResp —— POST /icciu_api.php/v1.user/group（会员兑换 / 升级）
+// GroupUpgradeResp —— POST /api/v1.user/group（会员兑换 / 升级）
 type GroupUpgradeResp struct {
 	Msg string `json:"msg"`
 }
@@ -185,7 +185,7 @@ type UploadFileResp struct {
 	File string `json:"file"`
 }
 
-// DeviceLoginResp —— POST /icciu_api.php/v1.auth/deviceLogin
+// DeviceLoginResp —— POST /api/v1.auth/deviceLogin
 //
 // 客户端把 `data.token` 落盘（重装恢复时服务端会换发新 token），
 // 空 token 表示"沿用本地那份"，所以这个字段必须在，且不能是对象。

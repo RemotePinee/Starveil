@@ -48,7 +48,7 @@ class HomeContentContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.main/featured", pathOf(request))
+        assertEquals("/api/v1.main/featured", pathOf(request))
         // 内容按站点配置下发，没有分页语义；apikey/keytime 由拦截器统一注入，不算业务参数
         assertNull(requireNotNull(request.requestUrl).queryParameter("page"))
         assertNull(requireNotNull(request.requestUrl).queryParameter("limit"))
@@ -89,7 +89,7 @@ class HomeContentContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.main/hot", pathOf(request))
+        assertEquals("/api/v1.main/hot", pathOf(request))
         assertNull(requireNotNull(request.requestUrl).queryParameter("page"))
     }
 
@@ -122,7 +122,7 @@ class HomeContentContractTest {
 
         val push = requireNotNull(api.push().data)
 
-        assertEquals("/icciu_api.php/v1.main/push", pathOf(server.takeRequest()))
+        assertEquals("/api/v1.main/push", pathOf(server.takeRequest()))
         assertEquals(3, push.count)
     }
 

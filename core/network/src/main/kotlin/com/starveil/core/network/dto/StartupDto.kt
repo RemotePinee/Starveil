@@ -111,6 +111,8 @@ data class DetailSectionsDto(
 data class PaymentDto(
     @SerialName("payment") val code: String = "",
     @SerialName("name") val name: String = "",
+    /** 渠道图标 URL（后台图库/外链）；空表示用内置图标。 */
+    @SerialName("icon") val icon: String = "",
     @SerialName("status") val status: Int = 0,
 )
 

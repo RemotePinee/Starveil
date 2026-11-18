@@ -72,7 +72,7 @@ func TestBannerPassesCategoryFilter(t *testing.T) {
 	f := &fakeHome{banners: []home.Banner{{ID: 1, Title: "轮播一", Pic: "a.jpg", VodID: 3}}}
 	h := newHomeServer(f)
 
-	code, data := homeRequest(t, h, "/icciu_api.php/v1.main/banner?type_id=7")
+	code, data := homeRequest(t, h, "/api/v1.main/banner?type_id=7")
 	if code != 200 {
 		t.Fatalf("code 应为 200，实际 %d", code)
 	}
@@ -96,7 +96,7 @@ func TestCategoryReturnsBlocksWithVods(t *testing.T) {
 	}}}
 	h := newHomeServer(f)
 
-	code, data := homeRequest(t, h, "/icciu_api.php/v1.main/category")
+	code, data := homeRequest(t, h, "/api/v1.main/category")
 	if code != 200 {
 		t.Fatalf("code 应为 200，实际 %d", code)
 	}
@@ -114,7 +114,7 @@ func TestCategoryReturnsBlocksWithVods(t *testing.T) {
 func TestSpotlightFallsBackToDefaultTitle(t *testing.T) {
 	h := newHomeServer(&fakeHome{}) // 该 slot 没有可用组
 
-	code, data := homeRequest(t, h, "/icciu_api.php/v1.main/hot")
+	code, data := homeRequest(t, h, "/api/v1.main/hot")
 	if code != 200 {
 		t.Fatalf("空卡片位不应报错，实际 code=%d", code)
 	}
@@ -130,7 +130,7 @@ func TestSpotlightUsesConfiguredTitle(t *testing.T) {
 	f := &fakeHome{blocks: []home.Block{{Title: "本周必看", Subtitle: "编辑推荐"}}}
 	h := newHomeServer(f)
 
-	_, data := homeRequest(t, h, "/icciu_api.php/v1.main/featured")
+	_, data := homeRequest(t, h, "/api/v1.main/featured")
 	if data["title"] != "本周必看" || data["subtitle"] != "编辑推荐" {
 		t.Fatalf("应使用运营配置的标题: %#v", data)
 	}
@@ -146,7 +146,7 @@ func TestStartupMapsToClientContract(t *testing.T) {
 	}}
 	h := newHomeServer(f)
 
-	code, data := homeRequest(t, h, "/icciu_api.php/v1.main/startup")
+	code, data := homeRequest(t, h, "/api/v1.main/startup")
 	if code != 200 {
 		t.Fatalf("code 应为 200，实际 %d", code)
 	}
@@ -174,7 +174,7 @@ func TestLinksShape(t *testing.T) {
 	f := &fakeHome{links: []home.Link{{Title: "排行榜", TargetType: "url", URL: "https://x"}}}
 	h := newHomeServer(f)
 
-	_, data := homeRequest(t, h, "/icciu_api.php/v1.main/links")
+	_, data := homeRequest(t, h, "/api/v1.main/links")
 	list, _ := data["list"].([]any)
 	if len(list) != 1 {
 		t.Fatalf("期望 1 条入口，实际 %d", len(list))

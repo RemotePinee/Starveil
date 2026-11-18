@@ -360,11 +360,13 @@
       {
         "payment": "alipay",
         "name": "支付宝",
+        "icon": "",
         "status": 1
       },
       {
         "payment": "wxpay",
         "name": "微信支付",
+        "icon": "",
         "status": 1
       }
     ],

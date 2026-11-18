@@ -280,12 +280,10 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'collect_concurrency', label: '并发数（1–8）', type: 'number' },
     ],
   },
-  {
-    title: '支付',
-    fields: [
-      { key: 'pay_enabled', label: '启用支付', type: SWITCH },
-      { key: 'pay_notify_base', label: '回调基地址', hint: '支付平台回调到这里的 /icciu_api.php/v1.Payment/notify' },
-      { key: 'pay_order_ttl_minutes', label: '订单有效期（分钟）', type: 'number' },
-    ],
-  },
+  /*
+   * 支付这一组曾经有 `pay_enabled` / `pay_order_ttl_minutes` / `pay_notify_base` 三项，
+   * 但前两项没有任何服务端代码读它们（改了不起作用，比不提供更糟），
+   * 回调地址则挪到了「支付」页底部——那里能直接看到拼好的完整回调地址和来源。
+   * 渠道本身在「支付」页维护，设置页不再保留空的支付分组。
+   */
 ];

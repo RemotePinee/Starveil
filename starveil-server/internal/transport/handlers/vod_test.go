@@ -69,7 +69,7 @@ func TestListMapsQueryAndPageShape(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"/icciu_api.php/v1.vod?type=3&page=2&limit=10&wd=%E8%B0%B7&by=hits&type_ids=25,26,abc", nil))
+		"/api/v1.vod?type=3&page=2&limit=10&wd=%E8%B0%B7&by=hits&type_ids=25,26,abc", nil))
 
 	env := decode(t, rec)
 	if env.Code != int(200) {
@@ -110,7 +110,7 @@ func TestDetailNotFound(t *testing.T) {
 	srv := newTestServer(t, &fakeReader{err: mysql.ErrNotFound})
 
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail?vod_id=9", nil))
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail?vod_id=9", nil))
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("找不到详情应回 404，实际 %d", rec.Code)
@@ -124,7 +124,7 @@ func TestTypesReturnsList(t *testing.T) {
 	srv := newTestServer(t, &fakeReader{})
 
 	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/types", nil))
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/types", nil))
 
 	env := decode(t, rec)
 	data, _ := json.Marshal(env.Data)

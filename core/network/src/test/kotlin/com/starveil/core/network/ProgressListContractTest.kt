@@ -45,7 +45,7 @@ class ProgressListContractTest {
 
         val request = server.takeRequest()
         assertEquals("GET", request.method)
-        assertEquals("/icciu_api.php/v1.user/videoProgressList", pathOf(request))
+        assertEquals("/api/v1.user/videoProgressList", pathOf(request))
         val url = requireNotNull(request.requestUrl)
         // 签名拦截器会补 apikey/keytime，所以不能断言 querySize=0；只断言不再传 limit
         assertNull(url.queryParameter("limit"))

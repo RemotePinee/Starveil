@@ -70,7 +70,7 @@ private fun PlanEmptyHint() {
         color = starveilExtraColors.textMuted,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(AppShape.small)
+            .clip(AppShape.medium)
             .background(starveilExtraColors.chipBackground)
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
     )
@@ -91,11 +91,11 @@ private fun PlanCard(
     val borderColor = MaterialTheme.colorScheme.primary
     Column(
         modifier = modifier
-            .clip(AppShape.medium)
+            .clip(AppShape.large)
             .background(container)
             .then(
                 if (selected) {
-                    Modifier.border(width = Spacing.xxs, color = borderColor, shape = AppShape.medium)
+                    Modifier.border(width = Spacing.xxs, color = borderColor, shape = AppShape.large)
                 } else {
                     Modifier
                 },

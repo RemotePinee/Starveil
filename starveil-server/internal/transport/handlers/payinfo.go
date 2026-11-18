@@ -68,6 +68,21 @@ func submitEndpoint(apiURL string) string {
 	return strings.TrimRight(u, "/") + "/submit.php"
 }
 
+// effectivePayConfig 返回本次下单使用的商户配置。
+//
+// 回调基地址的优先级：后台手动设置 > 本次请求的部署地址 > 环境变量。
+// 默认取请求 Host 是因为"路径固定、域名随部署变"，读当下入口就不会出现
+// 换了域名忘了改配置；后台保留手动覆盖用于纠正反代没传头之类的场景。
+func (h *Account) effectivePayConfig(r *http.Request) service.PaymentConfig {
+	base, err := h.svc.Setting(r.Context(), service.PayNotifyBaseKey, "")
+	if err == nil {
+		if normalized, nerr := service.NormalizeNotifyBase(base); nerr == nil && normalized != "" {
+			return h.payCfg.WithNotifyBase(normalized)
+		}
+	}
+	return h.payCfg.WithNotifyBase(requestBaseURL(r))
+}
+
 // cashierTarget 校验商户参数并拼出 302 目标；返回空串 + 文案表示不能跳转。
 //
 // NotifyURL 必须非空：易支付对空值直接跳过签名，收银台照样能收钱，但支付结果
@@ -112,7 +127,7 @@ func (h *Account) payInfo(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "订单已支付或已关闭")
 		return
 	}
-	target, why := cashierTarget(h.payCfg, order.OrderNo, order.Payment, order.AmountCents)
+	target, why := cashierTarget(h.effectivePayConfig(r), order.OrderNo, order.Payment, order.AmountCents)
 	if why != "" {
 		transport.FailMsg(w, apierr.ParamInvalid, why)
 		return

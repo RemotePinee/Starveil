@@ -16,6 +16,10 @@ type AdminCommerceRepo interface {
 	AdminDeleteCard(ctx context.Context, id int64) error
 	AdminVoidCard(ctx context.Context, id int64) error
 
+	// AdminSettings / AdminSaveSettings 只服务支付回调基地址这一项运行期配置。
+	AdminSettings(ctx context.Context) (map[string]string, error)
+	AdminSaveSettings(ctx context.Context, pairs map[string]string) error
+
 	AdminListPayChannels(ctx context.Context) ([]mysql.PayChannelRow, error)
 	AdminSavePayChannel(ctx context.Context, p mysql.PayChannelRow) (int, error)
 	AdminDeletePayChannel(ctx context.Context, id int) error
