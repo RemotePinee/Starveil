@@ -60,5 +60,8 @@ starveil-server/admin/.env.local
 # 架构决策记录只留本地，不随仓库发布
 docs/architecture.md
 
+# 本机联调用的 TLS 证书与 Caddyfile（scripts/dev-tls.sh 生成，绝不入库）
+starveil-server/.dev-tls/
+
 # IP 地区库（11MB，部署时由 scripts/fetch-geoip.sh 下载，不入库）
 starveil-server/data/ip2region.xdb
