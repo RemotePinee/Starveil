@@ -14,6 +14,7 @@
     "gate": "npm run typecheck && npm run lint && node scripts/check-tokens.mjs && npm run gate:length && npm test"
   },
   "dependencies": {
+    "@paper-design/shaders-react": "^0.0.82",
     "@tanstack/react-query": "^5.62.0",
     "@tanstack/react-router": "^1.90.0",
     "clsx": "^2.1.1",

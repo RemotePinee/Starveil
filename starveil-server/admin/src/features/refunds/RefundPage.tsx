@@ -5,11 +5,13 @@ import { Select } from '@/components/ui/Select';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { yuanText } from '@/features/pay/money';
 import { REFUND_COLUMNS } from './refund-columns';
 import {
   REFUND_STATUS_OPTIONS,
   canConfirmRefund,
   canReopenRefund,
+  refundConfirmErrorText,
   refundRequestErrorText,
   validateRefundForm,
   type RefundRow,
@@ -39,6 +41,13 @@ export function RefundPage() {
    * 点错没有撤销入口（后端也刻意不做反向接口）。
    */
   const [confirmNo, setConfirmNo] = useState('');
+  /*
+   * 确认时填的平台流水号。
+   *
+   * requested 的单必须带（后端强制）：它是"我去商户后台核对过这笔流水"的凭据。
+   * processing 的单可留空，但填上能让对账少查一次平台后台。
+   */
+  const [tradeNo, setTradeNo] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // 错误走右下角浮层：留在页面里会顶动表格布局
@@ -67,6 +76,8 @@ export function RefundPage() {
   useAuthGuard(authed);
 
   const pageCount = Math.max(1, Math.ceil(total / LIMIT));
+  // 正在等待确认的那一行：行内按钮只负责选中，真正的确认在下方确认栏里。
+  const confirmRow = rows.find((r) => r.refund_no === confirmNo) ?? null;
 
   async function submit() {
     const invalid = validateRefundForm(orderNo, reason);
@@ -102,18 +113,29 @@ export function RefundPage() {
     }
   }
 
+  /*
+   * 选中一行等待确认（再点一下是取消）。
+   *
+   * 第一下只选中、不提交：确认要同时决定"平台流水号"，而这一步之后会员时长
+   * 立刻回退、没有撤销入口（后端也刻意不做反向接口）。
+   */
+  function armConfirm(refundNo: string) {
+    setConfirmNo(confirmNo === refundNo ? '' : refundNo);
+    setTradeNo('');
+  }
+
   async function confirmRefund(row: RefundRow) {
-    if (confirmNo !== row.refund_no) {
-      setConfirmNo(row.refund_no);
+    // requested 的单后端强制要流水号：先在这里挡住，省一次必然失败的往返。
+    if (row.status === 'requested' && tradeNo.trim() === '') {
+      setError('平台已受理、本地未落账：请先在商户后台核对流水，填上平台流水号再确认');
       return;
     }
-    setConfirmNo('');
     setBusy(true);
     setError('');
     try {
       const res = await api.post<{ refund_no: string; status: string; revoked_days: number }>(
         'refunds/confirm',
-        { refund_no: row.refund_no },
+        { refund_no: row.refund_no, platform_trade_no: tradeNo.trim() },
       );
       // revoked_days 是「回退了多少天会员」：客服要对得上用户被收走的那段时长
       toast.success(
@@ -121,9 +143,12 @@ export function RefundPage() {
           ? `已确认退款 ${res.refund_no}，回退 ${res.revoked_days} 天会员`
           : `已确认退款 ${res.refund_no}`,
       );
+      // 只有成功才收起确认栏：失败时把流水号留着，运营改一个字就能重试
+      setConfirmNo('');
+      setTradeNo('');
       await load();
     } catch (err) {
-      setError(errorText(err, '确认退款失败，请重试'));
+      setError(refundConfirmErrorText(err));
     } finally {
       setBusy(false);
     }
@@ -224,9 +249,46 @@ export function RefundPage() {
           />
           <span className="flex-1" />
           <span className="text-mini text-fg3">
-            失败的单可以重新发起；处理中的需先在商户后台退款再回来确认
+            失败的单可以重新发起；待确认的需先在商户后台退完再回来确认
           </span>
         </div>
+
+        {confirmRow ? (
+          /*
+           * 确认栏：行内按钮只负责选中，真正的确认在这里。
+           * 平台流水号必须单独给一个输入框——停在 requested 的单没有它确认不了，
+           * 而操作列只有 240px，塞不下"输入框 + 两颗按钮"。
+           */
+          <div className="flex flex-wrap items-center gap-2 border-b border-line/40 bg-tile2/40 px-4 py-2">
+            <span className="text-xs text-fg3">
+              确认退款单 <span className="text-fg">{confirmRow.refund_no}</span>（
+              {yuanText(confirmRow.amount_cents)}）
+            </span>
+            {confirmRow.status === 'requested' ? (
+              <span className="text-mini text-fg3">
+                平台已受理、本地未落账：核对平台流水后点确认（流水号必填）
+              </span>
+            ) : null}
+            <input
+              className="ctl w-64"
+              value={tradeNo}
+              placeholder="平台流水号（商户后台核对后填写，建议填）"
+              aria-label="平台流水号"
+              onChange={(e) => setTradeNo(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={() => void confirmRefund(confirmRow)}
+            >
+              {busy ? '确认中…' : '确认退款'}
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmNo('')}>
+              取消
+            </button>
+          </div>
+        ) : null}
 
         <div className="pane-body">
           <DataTable
@@ -235,8 +297,9 @@ export function RefundPage() {
             columns={REFUND_COLUMNS}
             empty="暂无退款单"
             actions={(row) => {
-              // 失败的行给「重新发起」，处理中的行给「确认已退款」：两者互斥，
-              // 一行的状态只可能是其中一个，同时摆两颗按钮只会点错。
+              // 失败的行给「重新发起」，可确认的行（requested / processing）给
+              // 「确认已退款」：两者互斥，一行的状态只可能是其中一个，
+              // 同时摆两颗按钮只会点错。
               if (canReopenRefund(row.status)) {
                 return (
                   <button
@@ -256,23 +319,16 @@ export function RefundPage() {
               }
               const armed = confirmNo === row.refund_no;
               return (
-                <>
-                  <button
-                    type="button"
-                    className={armed ? 'row-act row-act-danger' : 'row-act'}
-                    disabled={busy}
-                    // 单号列只放订单号，退款单号靠 title 给：要跟商户后台的对账单核
-                    title={`退款单号 ${row.refund_no}`}
-                    onClick={() => void confirmRefund(row)}
-                  >
-                    {armed ? '确认退款' : '确认已退款'}
-                  </button>
-                  {armed ? (
-                    <button type="button" className="row-act" onClick={() => setConfirmNo('')}>
-                      取消
-                    </button>
-                  ) : null}
-                </>
+                <button
+                  type="button"
+                  className={armed ? 'row-act row-act-danger' : 'row-act'}
+                  disabled={busy}
+                  // 单号列只放订单号，退款单号靠 title 给：要跟商户后台的对账单核
+                  title={`退款单号 ${row.refund_no}`}
+                  onClick={() => armConfirm(row.refund_no)}
+                >
+                  {armed ? '取消' : '确认已退款'}
+                </button>
               );
             }}
           />

@@ -1,0 +1,214 @@
+/*
+ * 登录页专用样式。
+ *
+ * 这一页固定深色（背景是着色器画的暗色色斑，卡片是深炭黑玻璃），不跟随主题。
+ * 所以颜色一律走 `--sf-login-*` 那组固定令牌，不用 tile/fg 那套主题色——
+ * 主题色在浅色下是白底深字，套到这张卡上会整块反色。
+ */
+
+/* ---------- 卡片本体 ---------- */
+
+/*
+ * 深炭黑 + 高不透明度（94%），只留一点点背景渗透。
+ *
+ * 为什么不走常见的玻璃拟态：卡片背后是一整片粉紫流动光斑，玻璃越透，
+ * 卡片就越像那块渐变上的一层膜，边界和层次全没了。这里用近乎实心的炭黑把内容托住，
+ * 只让极弱的冷色从边缘透上来，看起来是"嵌在场景里的一块屏"。
+ *
+ * 阴影用大范围低透明度：卡片是页面里最重的一块，需要一层柔和投影把它从背景上抬起来，
+ * 但不要黑边——硬阴影会让它看起来像贴纸。
+ */
+.login-card {
+  border: 1px solid var(--sf-login-card-border);
+  border-radius: 19px;
+  background: color-mix(in srgb, var(--sf-login-card) 94%, transparent);
+  backdrop-filter: blur(20px);
+  /*
+   * 两条阴影都走 color-mix 而不是色彩函数字面量：颜色值只允许出现在 tokens.css，
+   * 这里用 on-image（纯白）与 scrim（纯黑）两个语义色混出来，深浅主题都不用改。
+   * 第一条是 1px 内高光（卡片顶边的一道反射），第二条是把卡片从背景上抬起来的环境阴影。
+   */
+  box-shadow:
+    0 1px 0 0 color-mix(in srgb, var(--sf-on-image) 4%, transparent) inset,
+    0 24px 64px -12px color-mix(in srgb, var(--sf-scrim) 68%, transparent);
+}
+
+/* ---------- 输入框 ---------- */
+
+/*
+ * 48px 高、12px 圆角、深灰底 + 细边框。
+ *
+ * 和之前的透明输入块相比：那个是"白 8% 的透明块"，在深色卡片上几乎看不见边界；
+ * 这个给了明确的底色和边框，输入区域是可辨识的实体，更接近成熟 SaaS 后台的观感。
+ *
+ * 聚焦用品牌青柠描边 + 一圈极淡外环：外环只是把描边晕开，不是发光效果——
+ * 发光在深色界面上会显得廉价。
+ */
+.login-field {
+  width: 100%;
+  height: var(--sf-login-field-height);
+  padding: 0 14px;
+  border: 1px solid var(--sf-login-field-border);
+  border-radius: 12px;
+  background: var(--sf-login-field);
+  color: var(--sf-login-field-ink);
+  font-size: var(--sf-text-body);
+  line-height: 1;
+  outline: none;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.login-field::placeholder {
+  color: var(--sf-login-field-ph);
+}
+
+.login-field:hover {
+  border-color: var(--sf-login-field-border-hover);
+}
+
+.login-field:focus {
+  border-color: var(--sf-lime);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sf-lime) 16%, transparent);
+}
+
+.login-field:focus::placeholder {
+  color: transparent;
+}
+
+/* ---------- 提交按钮 ---------- */
+
+/*
+ * 整张卡片唯一需要强调的元素。
+ *
+ * 用品牌青柠实色底 + 近黑字：这个组合在深色界面上对比极强，一眼能找到"下一步"。
+ * hover 只提亮一点、active 下压 1px，不做缩放动画——
+ * 表单按钮的反馈应该短促，不该有弹跳感。
+ */
+.login-submit {
+  height: var(--sf-login-submit-height);
+  border-radius: 999px;
+  background: var(--sf-login-submit);
+  color: var(--sf-login-submit-ink);
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    filter 150ms ease,
+    transform 120ms ease;
+}
+
+.login-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.login-submit:active:not(:disabled) {
+  transform: translateY(1px);
+  filter: brightness(0.96);
+}
+
+.login-submit:disabled {
+  cursor: not-allowed;
+  /* 禁用态降低透明度而不是换暗黄色：换色后那颗按钮看着像坏了 */
+  opacity: 0.55;
+}
+
+/* ---------- 卡片品牌标 ---------- */
+/*
+ * 卡片顶部的品牌标不做底板、不做边框，只给"光"和"影"：
+ *
+ *   - 晕：图形背后一团完全化开的柔光（radial + blur，没有边界），
+ *         标看起来是自己发着光浮在卡面上，而不是一块贴上去的方块；
+ *   - 影：一层下偏的 drop-shadow，把图形从卡面上抬起来。同一张透明 PNG，
+ *         有没有这层影，立体感差一个档次。
+ *
+ * 上一版套了炭黑圆角底板 + 描边，那读起来是一枚 UI 控件（按钮/头像框），
+ * 压在这张已经半透的玻璃卡上又重又硬。品牌标本身就有形体，
+ * 让光和影把它托住即可，再套底板等于给线稿上相框。
+ *
+ * 原始 PNG 是 216×216 的透明底线稿（内容 145×198，竖向偏瘦），
+ * 标本身比画布更瘦，柔光按 150% 铺开刚好托住它，不糊到下方标题上。
+ */
+.login-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: max-content;
+  margin-inline: auto;
+}
+
+/* 柔光用 abspos 居中而不是撑满容器：容器是 max-content 宽，撑满会被拉成横条 */
+.login-mark::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 160%;
+  height: 160%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--sf-on-image) 32%, transparent),
+    transparent 70%
+  );
+  filter: blur(16px);
+}
+
+/* 图压在晕之上：两者都是定位元素，按文档顺序后者胜出 */
+.login-mark > img {
+  position: relative;
+  filter: drop-shadow(0 9px 18px color-mix(in srgb, var(--sf-scrim) 85%, transparent));
+}
+
+/* ---------- 登录页暗角 ---------- */
+/*
+ * 四周压到纯黑、中间留一圈亮：这是"颜色压得住"的关键。
+ *
+ * 着色器自己的输出是均匀铺满的，四个角跟中心一样艳；暗角把彩色收进中部，
+ * 左侧大标题和右侧卡片才立得住。
+ */
+.login-vignette {
+  background: radial-gradient(
+    118% 96% at 50% 44%,
+    transparent 26%,
+    color-mix(in srgb, var(--sf-scrim) 55%, transparent) 62%,
+    var(--sf-scrim) 100%
+  );
+}
+
+/* ---------- 圆角输入框（参考 modern-stunning-sign-in） ---------- */
+/*
+ * 无边框、靠"白 10%"的底色区分边界，聚焦时一圈极淡的 lime 环。
+ *
+ * 和上文的 .login-field 相比：那个是"深灰底 + 细边框"的控制台质感，
+ * 这个是更轻的"半透明块"——放在渐变卡片上（from-onimage/8 to-scrim）时，
+ * 输入框会跟着卡片底色的深浅一起变化，而不是一块独立的深色方块。
+ */
+.login-input {
+  width: 100%;
+  padding: 0.75rem 1.25rem;
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--sf-on-image) 10%, transparent);
+  color: var(--sf-on-image);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  outline: none;
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.login-input::placeholder {
+  color: color-mix(in srgb, var(--sf-on-image) 38%, transparent);
+}
+
+.login-input:focus {
+  background: color-mix(in srgb, var(--sf-on-image) 14%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sf-lime) 38%, transparent);
+}
+
+.login-input:focus::placeholder {
+  color: transparent;
+}

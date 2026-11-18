@@ -57,13 +57,16 @@ export function refundBadgeClass(status: string): string {
 }
 
 /**
- * 只有 processing 能人工确认。
+ * 能人工确认的状态：processing 与 requested。
  *
- * requested 是刚建单、平台还在处理；success 已完成（重复确认虽幂等，但没有意义）；
- * failed 要重新发起退款，不是确认。
+ * processing 是平台已受理（或平台没有退款接口、运营已在商户后台退完），点确认即可落账。
+ * requested 也必须给入口：它表示单建好了但本地没见过落账成功的凭据——平台可能确实
+ * 受理了而本地落账失败。不给按钮，这张单会永远停在列表里没有下一步，只能改库。
+ * 这种单确认时必须带商户后台核对过的平台流水号（后端强制校验）。
+ * success 重复确认没有意义；failed 是平台明确拒绝、钱一分没退，要重新发起，不是确认。
  */
 export function canConfirmRefund(status: string): boolean {
-  return status === 'processing';
+  return status === 'processing' || status === 'requested';
 }
 
 /**
@@ -102,6 +105,9 @@ export function validateRefundForm(orderNo: string, reason: string): string {
  */
 export function refundRequestErrorText(err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.message.includes('未落账')) {
+      return '平台已受理、本地未落账：请到商户后台核对流水，再点「确认已退款」并填写平台流水号';
+    }
     if (err.message.includes('退款正在处理中')) {
       return '该订单有一笔退款正在处理中：请先到商户后台完成退款，再回来点「确认已退款」';
     }
@@ -113,4 +119,27 @@ export function refundRequestErrorText(err: unknown): string {
     }
   }
   return errorText(err, '发起退款失败，请重试');
+}
+
+/**
+ * 确认退款的错误文案。
+ *
+ * 两种拒绝都是**操作指令**，被 errorText 折成「确认退款失败，请重试」就等于
+ * 让运营在同一个按钮上反复点：
+ * - 平台拒绝过 → 这张单不能确认，先「重新发起」；
+ * - 平台已受理但本地没落账（后端回 409）→ 去商户后台核对流水，填上流水号再确认。
+ *
+ * 后端文案里带 mysql: 前缀，errorText 会判成"不是写给人看的"而兜底，
+ * 所以这里按关键片段自己映射，而不是指望透传。
+ */
+export function refundConfirmErrorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.message.includes('平台拒绝')) {
+      return '平台拒绝，请先重新发起（钱一分没退，这张单不能直接确认）';
+    }
+    if (err.message.includes('核对流水') || err.message.includes('未落账')) {
+      return '平台已受理、本地未落账：请到商户后台核对这笔流水，填上平台流水号后再点确认';
+    }
+  }
+  return errorText(err, '确认退款失败，请重试');
 }

@@ -5,6 +5,7 @@ import {
   canConfirmRefund,
   canReopenRefund,
   refundBadgeClass,
+  refundConfirmErrorText,
   refundRequestErrorText,
   refundStatusText,
   validateRefundForm,
@@ -42,11 +43,14 @@ describe('退款徽标与可操作状态', () => {
     expect(refundBadgeClass('processing')).not.toContain('badge-warn');
   });
 
-  it('只有 processing 能人工确认', () => {
+  it('processing 与 requested 都能人工确认，success / failed 不行', () => {
     expect(canConfirmRefund('processing')).toBe(true);
-    expect(canConfirmRefund('requested')).toBe(false);
+    // requested 必须给入口：平台可能已受理而本地落账失败，这张单否则永远没有按钮
+    expect(canConfirmRefund('requested')).toBe(true);
     expect(canConfirmRefund('success')).toBe(false);
+    // failed 是平台拒绝、钱一分没退，只能重新发起
     expect(canConfirmRefund('failed')).toBe(false);
+    expect(canConfirmRefund('')).toBe(false);
   });
 
   it('只有 failed 能重新发起，processing 不给（钱可能已经在退）', () => {
@@ -102,5 +106,37 @@ describe('发起退款错误文案', () => {
     expect(refundRequestErrorText(new ApiError(9500, 'sql: connection refused'))).toBe(
       '服务端异常，请稍后重试',
     );
+  });
+});
+
+describe('确认退款错误文案', () => {
+  it('平台拒绝过的单：指向重新发起，而不是让人反复点确认', () => {
+    const rejected = new ApiError(400, '这张退款单是平台拒绝的，钱一分没退，请先重新发起');
+    expect(refundConfirmErrorText(rejected)).toBe(
+      '平台拒绝，请先重新发起（钱一分没退，这张单不能直接确认）',
+    );
+  });
+
+  it('本地没落账（409）：指去商户后台核对流水并填流水号', () => {
+    const pending = new ApiError(
+      409,
+      '平台已受理但本地未落账，请先在商户后台核对流水再确认',
+    );
+    expect(refundConfirmErrorText(pending)).toContain('核对这笔流水');
+    expect(refundConfirmErrorText(pending)).toContain('平台流水号');
+  });
+
+  it('后端包装过的原文兜底成通用文案，不把 mysql 细节抛给运营', () => {
+    expect(refundConfirmErrorText(new ApiError(9500, 'service: 确认退款失败: mysql: dial tcp'))).toBe(
+      '服务端异常，请稍后重试',
+    );
+  });
+});
+
+describe('发起退款遇到"已受理但本地没落账"', () => {
+  it('409 要指向确认入口并提示填流水号，不能折成请重试', () => {
+    const settleFailed = new ApiError(409, '平台已受理但本地未落账，请核对平台流水后确认');
+    expect(refundRequestErrorText(settleFailed)).toContain('平台流水号');
+    expect(refundRequestErrorText(settleFailed)).toContain('核对流水');
   });
 });

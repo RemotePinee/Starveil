@@ -90,6 +90,8 @@
   /* 浮层阴影：下拉、Toast、手机预览共用 */
   --shadow-pop: var(--sf-shadow-pop);
   --shadow-phone: var(--sf-shadow-phone);
+  /* 常驻卡片：比浮层轻一档，见 tokens.css 里为什么分两档 */
+  --shadow-card: var(--sf-shadow-card);
 }
 
 @layer base {
