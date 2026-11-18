@@ -47,8 +47,11 @@ type RefundRepo interface {
 	ReopenFailedRefund(ctx context.Context, orderNo, newRefundNo, operator string, now time.Time) (mysql.RefundRow, error)
 	SetRefundState(ctx context.Context, refundNo, status, platformMsg string, now time.Time) error
 	ListRefunds(ctx context.Context, status string, page, limit int) ([]mysql.RefundRow, int, error)
-	// ConfirmRefund 事务内完成「退款单 success + 订单 refunded + 回退权益」。
-	ConfirmRefund(ctx context.Context, refundNo, operator string, now time.Time) (mysql.RefundOutcome, error)
+	// ConfirmRefund 人工确认：requested / processing → success（同一事务里回退权益）。
+	// requested 单必须带平台流水号，见 mysql.confirmGate 的状态表。
+	ConfirmRefund(ctx context.Context, refundNo, operator, platformTradeNo string, now time.Time) (mysql.RefundOutcome, error)
+	// SettleRefund 平台回包确认：平台自己说退了，不需要人工流水号。
+	SettleRefund(ctx context.Context, refundNo, operator string, now time.Time) (mysql.RefundOutcome, error)
 	LogCallback(ctx context.Context, orderNo, tradeNo, raw string, verifyOK, queryOK bool, cents int64, result string)
 }
 
@@ -316,54 +319,6 @@ func refundUnsupportedMsg(msg string) bool {
 		}
 	}
 	return false
-}
-
-// settle 落账：退款单 success + 订单 refunded + 回退权益（同一事务）。
-func (s *RefundService) settle(ctx context.Context, row mysql.RefundRow) (RefundResult, error) {
-	out, err := s.repo.ConfirmRefund(ctx, row.RefundNo, row.Operator, s.now())
-	if err != nil {
-		// 平台说退了但本地没落上：这是必须人工核对的账，日志里留全。
-		s.log(ctx, row.OrderNo, row.AmountCents, "refund:confirm-failed")
-		return RefundResult{}, fmt.Errorf("service: 平台已受理但本地落账失败: %w", err)
-	}
-	s.log(ctx, out.OrderNo, out.AmountCents, "refund:success")
-	return RefundResult{RefundNo: row.RefundNo, Status: mysql.RefundSuccess}, nil
-}
-
-// ConfirmRefund 人工确认退款已完成，随后回退权益。
-//
-// 标准版只能手动退，所以这个入口不是"备选方案"而是主路径之一；
-// 重复确认是幂等的（返回 Already=true），后台点两次不会重复扣权益。
-func (s *RefundService) ConfirmRefund(
-	ctx context.Context, refundNo, operator string,
-) (mysql.RefundOutcome, error) {
-	refundNo = strings.TrimSpace(refundNo)
-	if refundNo == "" {
-		return mysql.RefundOutcome{}, invalidInput("service: 退款单号不能为空")
-	}
-	out, err := s.repo.ConfirmRefund(ctx, refundNo, operator, s.now())
-	if errors.Is(err, mysql.ErrNotFound) {
-		return mysql.RefundOutcome{}, s.notFoundReason(ctx, refundNo)
-	}
-	if err != nil {
-		return mysql.RefundOutcome{}, fmt.Errorf("service: 确认退款失败: %w", err)
-	}
-	if !out.Already {
-		s.log(ctx, out.OrderNo, out.AmountCents, "refund:success")
-	}
-	return out, nil
-}
-
-// notFoundReason 把仓库的 ErrNotFound 拆成两句运营能看懂的提示。
-//
-// 仓库层的同一个哨兵对应两种完全不同的现场：单号打错了，或订单在确认前
-// 被并发改成了别的状态（后台关单、另一笔退款先落账）。回一句笼统的
-// "不存在"会让运营一直重试，而真正的原因其实需要他去查订单。
-func (s *RefundService) notFoundReason(ctx context.Context, refundNo string) error {
-	if _, err := s.repo.RefundByNo(ctx, refundNo); errors.Is(err, mysql.ErrNotFound) {
-		return invalidInput("service: 退款单 %s 不存在", refundNo)
-	}
-	return invalidInput("service: 退款单 %s 的订单已不是已支付状态", refundNo)
 }
 
 // advance 推进退款单状态；写失败只留审计、不打断主流程。

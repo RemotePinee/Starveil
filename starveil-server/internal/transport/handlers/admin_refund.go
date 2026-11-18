@@ -50,6 +50,10 @@ func (h *AdminRefund) ListRefunds(w http.ResponseWriter, r *http.Request) {
 //
 // 平台不支持线上退款时仍然回 200：这不是失败，而是流程进入了"人工退款"分支。
 // 回包里必须带 refund_no——运营要靠它回来点确认，前端也要靠它展示待办。
+//
+// 平台**已受理**但本地落账失败时回 409（不是 500）：钱已经离开平台，
+// 参数没错、服务也没崩，只是账没落上。回包带 refund_no + status，
+// 前端靠它们把这一行摆回"可确认"，运营才知道拿哪个单号去商户后台核对。
 func (h *AdminRefund) RequestRefund(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		OrderNo string `json:"order_no"`
@@ -61,6 +65,9 @@ func (h *AdminRefund) RequestRefund(w http.ResponseWriter, r *http.Request) {
 	res, err := h.svc.RequestRefund(r.Context(), service.RefundRequest{
 		OrderNo: in.OrderNo, Reason: in.Reason, Operator: h.operator(r),
 	})
+	if settleFailedReply(w, res, err) {
+		return
+	}
 	if errors.Is(err, service.ErrRefundManual) {
 		transport.OKMsg(w, "需在商户后台手动退款后确认", map[string]any{
 			"refund_no": res.RefundNo, "status": res.Status,
@@ -76,18 +83,43 @@ func (h *AdminRefund) RequestRefund(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ConfirmRefund 人工确认退款已完成：{refund_no}。
+// settleFailedReply 处理"平台已受理、本地落账失败"：回 409 + 单号，而不是 500。
+//
+// 409 而不是 500：参数没错、服务也没崩，是本地账没落上。客户端该做的是拿着
+// refund_no 去商户后台核对流水后重新确认，所以回包必须同时带 refund_no 与
+// status——否则前端只剩一句"发起退款失败"，这张单在列表里也没有可点的按钮
+// （确认按钮只给可确认的状态），等于把这个入口整个丢掉。
+func settleFailedReply(w http.ResponseWriter, res service.RefundResult, err error) bool {
+	if !errors.Is(err, service.ErrRefundSettleFailed) {
+		return false
+	}
+	transport.WriteJSON(w, http.StatusConflict, transport.Envelope{
+		Code: int(apierr.Conflict),
+		Msg:  "平台已受理但本地未落账，请核对平台流水后确认",
+		Data: map[string]any{
+			"refund_no": res.RefundNo, "status": res.Status, "reason": res.PlatformMsg,
+		},
+	})
+	return true
+}
+
+// ConfirmRefund 人工确认退款已完成：{refund_no, platform_trade_no}。
 //
 // 确认之后才回退权益：钱先退、权益后扣，顺序反过来会在退款失败时
 // 让用户白白丢掉会员时长，而平台侧的钱一分没动。
+//
+// platform_trade_no 是运营在商户后台核对到的平台流水号。可选但强烈建议：
+// 停在 requested 的单**必须**带（那是"我看过平台流水"的唯一凭据），
+// processing 的单可以不带——那种状态说明平台已经受理过。
 func (h *AdminRefund) ConfirmRefund(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		RefundNo string `json:"refund_no"`
+		RefundNo        string `json:"refund_no"`
+		PlatformTradeNo string `json:"platform_trade_no"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	out, err := h.svc.ConfirmRefund(r.Context(), in.RefundNo, h.operator(r))
+	out, err := h.svc.ConfirmRefund(r.Context(), in.RefundNo, h.operator(r), in.PlatformTradeNo)
 	if err != nil {
 		h.fail(w, r, "确认退款失败", err)
 		return

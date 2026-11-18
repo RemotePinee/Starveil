@@ -265,9 +265,9 @@ ENABLED = true
    → **主动查单** → 幂等更新 → 发权益；任一步失败回 `fail`；
 3. 每条回调都写 `payment_log`，出问题先查这张表。
 
-> **单集解锁价格是全局的**：由 `setting.episode_points` 统一配置，全站所有片同价。
-> 要按片定价，需要在 `vod` 上加 `unlock_points` 字段——现在的表没有这一列，
-> 后台也还没有按片改价的地方，别指望在片单里给某一部单独定价。
+> **单集解锁价**：`vod.episode_price_points` 优先（NULL/0 回落 `setting.episode_points`）。
+> 按片定价就改这一列（后台片单编辑目前只改分类与状态，还没有这一列的入口，直接改库即可生效）；
+> 客户端展示的单价来自 `checkVodTrySee` 的 `points_price` 字段。
 
 ## 12. 备份与恢复
 

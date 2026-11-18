@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -261,4 +262,54 @@ func clampDiffPage(page, limit int) (int, int) {
 		limit = 20
 	}
 	return page, limit
+}
+
+// reconcile_run 是日对账的断点表（迁移 0058）：一天一行，存"核到哪个 order.id 了"
+// 与"这一天核完没有"。
+//
+// 为什么和差异表放在同一个文件：两者是同一件事的两半——reconcile_diff 存核出来的
+// 差异，reconcile_run 存核到哪了。分开两个文件，读的人要来回跳才能回答
+// "这一天到底核完没有"，而这正是排查"日对账失败"的第一个问题。
+//
+// 为什么不能从 reconcile_diff 推：差异表只留"对不上的单"，对得上的单一行都没有，
+// 推不出游标；也没有"已完成"状态（0 条差异的一天与没跑过的一天完全一样）。
+
+// loadReconcileRunSQL 读回某一天的断点。day 是字符串（yyyy-mm-dd），
+// 不做时区换算：归属日就是调度器本地时间的"昨天"，换算只会把它挪一天（同列表的口径）。
+const loadReconcileRunSQL = "SELECT `cursor`, done FROM reconcile_run WHERE `day` = ?"
+
+// LoadReconcileRun 读回某一天的 (cursor, done)；没有这一行时返回 (0, false, nil)。
+//
+// "没有记录"不是错误：它是第一天跑这一天的正常状态，游标 0 的语义就是"从第一条开始"。
+// 报成 error 会让刚部署完的调度器每分钟刷一条告警，而它其实什么都没坏。
+func (r *AdminOpsRepo) LoadReconcileRun(ctx context.Context, day string) (int64, bool, error) {
+	var cursor int64
+	var done bool
+	err := r.db.db.QueryRowContext(ctx, loadReconcileRunSQL, day).Scan(&cursor, &done)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, fmt.Errorf("mysql: 读取日对账断点失败: %w", err)
+	}
+	return cursor, done, nil
+}
+
+// saveReconcileRunSQL 写回断点：一天一行，同一天反复跑就原地更新。
+//
+// 不走先 SELECT 再 INSERT/UPDATE：两个进程（或一次重启前后）同时进来会插两行；
+// PRIMARY KEY(day) + ON DUPLICATE KEY 让"一天一行"由库保证，而不是由调用方的顺序保证。
+const saveReconcileRunSQL = "INSERT INTO reconcile_run (`day`, `cursor`, done) VALUES (?,?,?)" +
+	" ON DUPLICATE KEY UPDATE `cursor` = VALUES(`cursor`), done = VALUES(done)"
+
+// SaveReconcileRun 写回某一天的断点与完成标记。
+//
+// cursor 直接覆盖、不取 GREATEST：单实例单 goroutine 顺序写（schedule 包开头已声明
+// 只支持单实例），游标本来就只增不减；用 GREATEST 只会在游标被写坏时把问题藏起来，
+// 让人以为"它自己会涨回去"。
+func (r *AdminOpsRepo) SaveReconcileRun(ctx context.Context, day string, cursor int64, done bool) error {
+	if _, err := r.db.db.ExecContext(ctx, saveReconcileRunSQL, day, cursor, done); err != nil {
+		return fmt.Errorf("mysql: 写回日对账断点失败: %w", err)
+	}
+	return nil
 }

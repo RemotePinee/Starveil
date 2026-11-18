@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/payment"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -25,97 +24,6 @@ import (
 //
 // 放在测试里而不是业务文件：仓库侧少一个方法，本包先跑红，不必等 main.go 装配完才发现。
 var _ RefundRepo = (*mysql.AccountRepo)(nil)
-
-type fakeRefundRepo struct {
-	order      mysql.RefundOrder
-	orderErr   error
-	byOrder    map[string]*mysql.RefundRow
-	byNo       map[string]*mysql.RefundRow
-	created    []mysql.RefundRow
-	logs       []string
-	confirmNos []string
-	confirmErr error
-	listErr    error
-}
-
-func newFakeRefundRepo() *fakeRefundRepo {
-	return &fakeRefundRepo{
-		byOrder: map[string]*mysql.RefundRow{},
-		byNo:    map[string]*mysql.RefundRow{},
-	}
-}
-
-func (f *fakeRefundRepo) RefundOrder(context.Context, string) (mysql.RefundOrder, error) {
-	return f.order, f.orderErr
-}
-
-func (f *fakeRefundRepo) RefundByNo(_ context.Context, refundNo string) (mysql.RefundRow, error) {
-	if row, ok := f.byNo[refundNo]; ok {
-		return *row, nil
-	}
-	return mysql.RefundRow{}, mysql.ErrNotFound
-}
-
-func (f *fakeRefundRepo) RefundByOrderNo(_ context.Context, orderNo string) (mysql.RefundRow, error) {
-	if row, ok := f.byOrder[orderNo]; ok {
-		return *row, nil
-	}
-	return mysql.RefundRow{}, mysql.ErrNotFound
-}
-
-func (f *fakeRefundRepo) CreateRefund(_ context.Context, in mysql.RefundRow) (int64, error) {
-	if _, ok := f.byOrder[in.OrderNo]; ok {
-		return 0, mysql.ErrRefundExists
-	}
-	row := in
-	f.created = append(f.created, in)
-	f.byOrder[in.OrderNo] = &row
-	f.byNo[in.RefundNo] = &row
-	return int64(len(f.created)), nil
-}
-
-func (f *fakeRefundRepo) SetRefundState(_ context.Context, refundNo, status, msg string, _ time.Time) error {
-	if row, ok := f.byNo[refundNo]; ok {
-		row.Status, row.PlatformMsg = status, msg
-	}
-	return nil
-}
-
-func (f *fakeRefundRepo) ListRefunds(context.Context, string, int, int) ([]mysql.RefundRow, int, error) {
-	return nil, 0, f.listErr
-}
-
-// ConfirmRefund 模拟仓库事务：置 success，并只在发过权益时回退天数。
-func (f *fakeRefundRepo) ConfirmRefund(
-	_ context.Context, refundNo, operator string, _ time.Time,
-) (mysql.RefundOutcome, error) {
-	f.confirmNos = append(f.confirmNos, refundNo)
-	if f.confirmErr != nil {
-		return mysql.RefundOutcome{}, f.confirmErr
-	}
-	row, ok := f.byNo[refundNo]
-	if !ok {
-		return mysql.RefundOutcome{}, mysql.ErrNotFound
-	}
-	out := mysql.RefundOutcome{
-		OrderNo: row.OrderNo, RefundNo: refundNo,
-		AmountCents: row.AmountCents, Status: mysql.RefundSuccess,
-	}
-	if row.Status == mysql.RefundSuccess {
-		out.Already = true
-		return out, nil
-	}
-	row.Status, row.Operator = mysql.RefundSuccess, operator
-	if f.order.Granted {
-		out.Revoked = true
-		out.Days = payment.MemberDays(f.order.Days, f.order.Plan)
-	}
-	return out, nil
-}
-
-func (f *fakeRefundRepo) LogCallback(_ context.Context, _, _, _ string, _, _ bool, _ int64, result string) {
-	f.logs = append(f.logs, result)
-}
 
 // refundPlatform 是假易支付：act=order 回金额，act=refund 先验签再回指定内容。
 type refundPlatform struct {
@@ -395,7 +303,7 @@ func TestConfirmRefundRevokesOnlyGrantedOrders(t *testing.T) {
 			repo.byNo[row.RefundNo] = &row
 			svc := NewRefundService(repo, nil)
 
-			out, err := svc.ConfirmRefund(context.Background(), row.RefundNo, "admin:9")
+			out, err := svc.ConfirmRefund(context.Background(), row.RefundNo, "admin:9", "")
 			if err != nil {
 				t.Fatalf("确认退款失败: %v", err)
 			}
@@ -421,10 +329,10 @@ func TestConfirmRefundIsIdempotent(t *testing.T) {
 	repo.byNo[row.RefundNo] = &row
 	svc := NewRefundService(repo, nil)
 
-	if _, err := svc.ConfirmRefund(context.Background(), row.RefundNo, "admin:9"); err != nil {
+	if _, err := svc.ConfirmRefund(context.Background(), row.RefundNo, "admin:9", ""); err != nil {
 		t.Fatalf("首次确认失败: %v", err)
 	}
-	out, err := svc.ConfirmRefund(context.Background(), row.RefundNo, "admin:9")
+	out, err := svc.ConfirmRefund(context.Background(), row.RefundNo, "admin:9", "")
 	if err != nil {
 		t.Fatalf("重复确认不该报错: %v", err)
 	}
@@ -442,7 +350,7 @@ func TestConfirmRefundRejectsUnknownNo(t *testing.T) {
 	svc := NewRefundService(repo, nil)
 
 	var invalid InvalidInput
-	if _, err := svc.ConfirmRefund(context.Background(), "RF-NOPE", "admin:9"); !errors.As(err, &invalid) {
+	if _, err := svc.ConfirmRefund(context.Background(), "RF-NOPE", "admin:9", ""); !errors.As(err, &invalid) {
 		t.Fatalf("未知退款单应返回参数错误，得到 %v", err)
 	}
 }

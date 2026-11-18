@@ -20,6 +20,14 @@ type VodItem struct {
 	TypeName       string       `json:"type_name"`
 	TypeParentName string       `json:"type_parent_name"`
 	PlayList       []PlaySource `json:"vod_play_list"`
+	// GateDegraded 只可能在详情里出现：付费墙判定失败（查询报错，或判定条数与
+	// 集数对不上）时置真，此时所有集都按未解锁下发。
+	//
+	// 为什么需要它：真实"没买"与"判定挂了"的响应原本一模一样，已付费用户看到的
+	// 就是"会员失效"并去投诉。客户端据此显示"播放信息获取失败，正在重试"，
+	// 并自动重拉一次详情——重拉成功就是短暂故障，失败才让用户找客服。
+	// 用 omitempty：判定正常时整个键不出现，契约快照不会因为新增字段而变红。
+	GateDegraded bool `json:"gate_degraded,omitempty"`
 }
 
 // PlaySource 是一个播放源。

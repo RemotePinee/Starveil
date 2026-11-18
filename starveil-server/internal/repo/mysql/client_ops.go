@@ -338,46 +338,93 @@ func danmakuTypeOrScroll(t int) int {
 	return t
 }
 
-// TrySee 读取试看配置与影片级开关，单位秒。
+// ResolveTrySeeSeconds 是试看窗口的唯一口径，单位秒。
 //
-// 优先级与 service.resolveTrySee 一致：vod.try_see_seconds > trysee_minutes >
-// cdn_trysee_minutes。旧实现用 `key_name IN (...) ORDER BY key_name LIMIT 1` 取值，
-// 字母序把 cdn_trysee_minutes 排在 trysee_minutes 前面，CDN 值反而盖掉了运营配的
-// 主值——顺序必须写在代码里，不能交给排序规则。
+// 优先级：vod.try_see_seconds > setting.trysee_minutes > setting.cdn_trysee_minutes。
+// 为什么必须只有一份：详情/单集按这个窗口签 CDN 地址（到点 403），checkVodTrySee
+// 把同一个窗口下发给客户端去截断播放。两边各算一套就会出现"服务端签 120 秒、
+// 客户端 90 秒停"——抓包能多看 30 秒；反过来则是试看没放完就 403。
+//
+// 单位也只在这里换算一次：影片级本来就是秒，两个 setting 是分钟。以前
+// service.resolveTrySee 把秒向上取整成分钟、调用方再乘回 60，90 → 120 秒，
+// 所有非 60 整数倍的配置（90/150/210）全部多放 30~60 秒。
+func ResolveTrySeeSeconds(filmLevelSecs, tryseeMinutes, cdnMinutes int) int {
+	switch {
+	case filmLevelSecs > 0:
+		return filmLevelSecs
+	case tryseeMinutes > 0:
+		return tryseeMinutes * 60
+	case cdnMinutes > 0:
+		return cdnMinutes * 60
+	}
+	return 0
+}
+
+// TrySee 读取试看窗口（秒）与"是否需要解锁"，供 checkVodTrySee 使用。
+//
+// 秒数来自 ResolveTrySeeSeconds，与详情页的签名窗口是同一个函数：这条接口
+// 以前自己按 key_name 排序取 setting，cdn_trysee_minutes 字母序在前，CDN 值
+// 反而盖掉运营配的主值，两处对"能看多久"的说法就这么分叉了。
 func (r *AdminOpsRepo) TrySee(ctx context.Context, vodID int) (int, bool, error) {
-	seconds, err := r.trySeeGlobalSeconds(ctx)
+	filmLevel, err := r.trySeeFilmLevel(ctx, vodID)
 	if err != nil {
 		return 0, false, err
 	}
-	var filmLevel int
-	if err := r.db.db.QueryRowContext(ctx,
-		`SELECT COALESCE(try_see_seconds,0) FROM vod WHERE id = ?`, vodID).Scan(&filmLevel); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, false, ErrNotFound
-		}
-		return 0, false, fmt.Errorf("mysql: 读取影片试看失败: %w", err)
+	trysee, cdn, err := r.trySeeGlobalMinutes(ctx)
+	if err != nil {
+		return 0, false, err
 	}
-	if filmLevel > 0 {
-		seconds = filmLevel
-	}
+	seconds := ResolveTrySeeSeconds(filmLevel, trysee, cdn)
 	return seconds, seconds > 0, nil
 }
 
-// trySeeGlobalSeconds 取全局试看窗口（秒）：trysee_minutes 为 0 才回落到 cdn_trysee_minutes。
-func (r *AdminOpsRepo) trySeeGlobalSeconds(ctx context.Context) (int, error) {
-	for _, key := range []string{"trysee_minutes", "cdn_trysee_minutes"} {
-		var v int
-		err := r.db.db.QueryRowContext(ctx,
-			`SELECT COALESCE(CAST(value AS SIGNED),0) FROM setting WHERE key_name = ?`, key).Scan(&v)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return 0, fmt.Errorf("mysql: 读取试看配置失败: %w", err)
-		}
-		if v > 0 {
-			return v * 60, nil
-		}
+// trySeeFilmLevel 读影片级试看时长（秒）；影片不存在返回 ErrNotFound。
+func (r *AdminOpsRepo) trySeeFilmLevel(ctx context.Context, vodID int) (int, error) {
+	var secs int
+	err := r.db.db.QueryRowContext(ctx,
+		`SELECT COALESCE(try_see_seconds,0) FROM vod WHERE id = ?`, vodID).Scan(&secs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
 	}
-	return 0, nil
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 读取影片试看失败: %w", err)
+	}
+	return secs, nil
 }
+
+// trySeeGlobalMinutes 读两个全局试看配置（分钟），顺序见 trySeeGlobalKeys。
+//
+// 两个键都读、不短路：短路会把"优先级"藏进控制流里，改一行顺序就悄悄换了口径，
+// 而 ResolveTrySeeSeconds 里的优先级不会跟着变。checkVodTrySee 是单人单次接口，
+// 多读一个主键可以忽略。
+func (r *AdminOpsRepo) trySeeGlobalMinutes(ctx context.Context) (int, int, error) {
+	var got [2]int
+	for i, key := range trySeeGlobalKeys {
+		v, err := r.trySeeSettingInt(ctx, key)
+		if err != nil {
+			return 0, 0, err
+		}
+		got[i] = v
+	}
+	return got[0], got[1], nil
+}
+
+// trySeeSettingInt 读单个整数配置；键不存在按 0（等于没配）处理。
+func (r *AdminOpsRepo) trySeeSettingInt(ctx context.Context, key string) (int, error) {
+	var v int
+	err := r.db.db.QueryRowContext(ctx,
+		`SELECT COALESCE(CAST(value AS SIGNED),0) FROM setting WHERE key_name = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 读取试看配置失败: %w", err)
+	}
+	return v, nil
+}
+
+// trySeeGlobalKeys 是全局试看的读取顺序，必须与 ResolveTrySeeSeconds 的优先级一致。
+//
+// 用有序数组而不是 `ORDER BY key_name`：字母序会把 cdn_trysee_minutes 排在
+// trysee_minutes 前面，CDN 值反而盖掉运营配的主值——顺序要写在代码里。
+var trySeeGlobalKeys = [2]string{"trysee_minutes", "cdn_trysee_minutes"} //nolint:gochecknoglobals // 只读顺序表，不是可变状态

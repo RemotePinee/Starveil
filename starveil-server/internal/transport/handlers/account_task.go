@@ -32,7 +32,7 @@ func (h *Account) RegisterTask(d *transport.Dispatcher) {
 	d.Handle(http.MethodPost, "v1.upload", "withdraw", h.uploadWithdraw)
 	d.Handle(http.MethodPost, "v1.user", "upload", h.uploadAvatar)
 	d.Handle(http.MethodGet, "v1.user", "groups", h.groups)
-	d.Handle(http.MethodPost, "v1.user", "group", h.upgradeGroup)
+	d.Handle(http.MethodPost, "v1.user", "redeemPlan", h.redeemPlan)
 }
 
 func (h *Account) task(w http.ResponseWriter, r *http.Request) {
@@ -158,12 +158,18 @@ func (h *Account) groups(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, toMemberGroupCatalog(list))
 }
 
-// upgradeGroup 是 v1.user/group：用积分兑换会员套餐（POST，参数 plan_id）。
+// redeemPlan 是 v1.user/redeemPlan：用积分兑换会员套餐（POST，参数 plan_id）。
+//
+// 为什么改名：v1.user/group 是"升级会员组"时代的名字，真实语义早就变成
+// "按 member_plan.points_price 扣积分 + 按 plan.days 发会员"。名与义错位的结果是
+// 每个读代码的人都要先反推它到底扣不扣钱，后台与客服也容易按旧名理解成"改组"。
+// 旧客户端的 v1.user/group 别名已随客户端切版删掉：两条路径并存时，
+// "哪条才是正式的"又变成要反推的问题，而别名本身不再有调用方。
 //
 // 参数从旧模型的 group_id 换成 plan_id：积分价挂在 member_plan 上（迁移 0053），
 // 同一个会员组可以有好几档套餐，只传组 id 无从知道用户换的是哪一档、多少天、
 // 该扣多少积分。响应仍是 GroupUpgradeDto（只有 msg），客户端结构不用改。
-func (h *Account) upgradeGroup(w http.ResponseWriter, r *http.Request) {
+func (h *Account) redeemPlan(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.currentAccount(w, r)
 	if !ok {
 		return

@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/collect"
-	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
 	"github.com/RemotePinee/starveil-server/internal/platform/dsn"
 	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
@@ -26,7 +25,6 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/platform/migrate"
 	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
-	"github.com/RemotePinee/starveil-server/internal/schedule"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/handlers"
@@ -322,7 +320,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 			PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
 			NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
 		})
-		accounts = newClientHandlers(dispatcher, a.db, limiter, a.geo, paySvc)
+		accounts = newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc)
 	}
 	a.startQueue(ctx, cfg, logger)
 	// 调度器无条件启动，ADMIN_PASSWORD 只决定下面这段后台路由挂不挂：删掉一个
@@ -340,68 +338,6 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		Admin: adminHandler, Owner: accountOwner(accounts),
 	})
 	return mux, limiter, nil
-}
-
-// newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
-//
-// runner 由 startScheduler 创建并已启动，这里只把它交给 cron 面板的"立即执行"：
-// 再 new 一个就是两个调度器实例，cron 任务会被跑两遍。
-func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
-	a *app, paySvc *service.PaymentService, runner *schedule.Runner) (http.Handler, error) {
-	authStore := mysql.NewAdminAuthStore(a.db)
-	auth := admin.NewAuth(authStore)
-	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
-	// 已存在账号则不动，避免每次重启把口令改回环境变量里的值。
-	if created, err := auth.Seed(ctx, cfg.AdminUsername, cfg.AdminPassword); err != nil {
-		return nil, err
-	} else if created {
-		logger.Warn("已用环境变量创建初始管理员，请尽快登录后台修改口令",
-			slog.String("username", cfg.AdminUsername))
-	}
-	opsRepo := mysql.NewAdminOpsRepo(a.db)
-	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc))
-	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
-	return router, nil
-}
-
-// adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
-func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
-	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService) handlers.AdminDeps {
-	return handlers.AdminDeps{
-		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
-		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
-		Ops:    handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
-		Manage: handlers.NewAdminManage(service.NewAdminManageService(opsRepo)),
-		// 分类拉取与连通性测试要发真实 HTTP 请求，用与 worker 同配置的 Fetcher；
-		// 启动期 new 一次，开销可忽略。
-		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo), newCollectFetcher(context.Background(), a.db)),
-		Catalog:    handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo)),
-		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo)),
-		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),
-		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
-		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),
-		Reconcile:  handlers.NewAdminReconcile(paySvc, mysql.NewAccountRepo(a.db)),
-	}
-}
-
-// newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
-func newClientHandlers(d *transport.Dispatcher, db *mysql.DB,
-	limiter *ratelimit.Limiter, geo *geoip.Resolver, paySvc *service.PaymentService) *handlers.Account {
-	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
-	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
-	accountHandler := handlers.NewAccount(accountSvc)
-	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
-	if paySvc != nil {
-		accountHandler.SetPayConfig(paySvc.Config())
-	}
-	accountHandler.Register(d)
-	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定；nil 即不判定。
-	handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), accountSvc).Register(d)
-	handlers.NewClientContent(accountHandler, service.NewClientContentService(
-		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
-
-	handlers.NewPayment(paySvc).Register(d)
-	return accountHandler
 }
 
 // uploadPaths 是绕过全局 BodyLimit 的上传入口。

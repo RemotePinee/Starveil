@@ -84,7 +84,7 @@
 | GET | `v1.user/groups` | – | `MemberGroupCatalogDto` | `list` 是「组 id → 组」对象；VIP 组键 `"3"`；`plans[].points_price` 为 0 表示该档不支持积分兑换 |
 | POST | `v1.user/order` | `plan_id`,`payment`(可空),`price`(可选) | `OrderDto` | 定价取 `member_plan`；`price` 与实价不符回 409，频控 429 |
 | GET | `v1.user/order` | `order_code` | `OrderStatusDto` | 同路径不同动词；`order_status`：0 待支付 / 1 已支付 / 2 已退款 / 3 已关闭或失败 |
-| POST | `v1.user/group` | `plan_id` | `GroupUpgradeDto` | 积分兑换会员：扣积分、按套餐天数加会员；失败 400，`msg` 就是给用户看的那句 |
+| POST | `v1.user/redeemPlan` | `plan_id` | `GroupUpgradeDto` | 积分兑换会员：扣积分、按套餐天数加会员；失败 400，`msg` 就是给用户看的那句。旧名 `v1.user/group` 已下线（别名已删，旧客户端会拿到 9001） |
 | GET | `v1.user/payTip` | – | `PayTipDto` | 提示文案在 `msg` |
 | GET | `v1.user/goldTip` | – | `GoldTipDto` | 最低提现额在 `msg` |
 | POST | `v1.user/goldWithdrawApply` | `num`,`type`,`account`,`realname`,`qrcode?` | `WithdrawApplyResultDto` | 只表示已提交 |

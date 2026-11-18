@@ -152,3 +152,28 @@ func TestClampDayLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestReconcileRunSQLShape 断点表的读写语句形状（迁移 0058）。
+//
+// 这几处错一个都不会编译报错：
+//   - 写入漏了 ON DUPLICATE KEY → 同一天跑第二次时主键冲突，日对账从"续跑"
+//     变成"每分钟都写回失败"，而日志只会说写回失败；
+//   - 写入漏了某个列 → 断点或 done 永远不更新，重启后从旧位置重打平台接口；
+//   - 读取漏了 `cursor` 或 done → 游标恒为 0，等于没落库。
+func TestReconcileRunSQLShape(t *testing.T) {
+	for _, want := range []string{"reconcile_run", "`cursor`", "done", "VALUES (?,?,?)"} {
+		if !strings.Contains(saveReconcileRunSQL, want) {
+			t.Fatalf("写入语句缺少 %q\n%s", want, saveReconcileRunSQL)
+		}
+	}
+	// day 是主键：命中已有行只能更新 cursor/done，绝不能把 day 也 UPDATE 掉。
+	if !strings.Contains(saveReconcileRunSQL, "ON DUPLICATE KEY UPDATE") {
+		t.Fatalf("写入必须是 upsert（一天一行）:\n%s", saveReconcileRunSQL)
+	}
+	if strings.Contains(saveReconcileRunSQL, "`day` = VALUES") {
+		t.Fatalf("day 是主键，不允许更新:\n%s", saveReconcileRunSQL)
+	}
+	if !strings.Contains(loadReconcileRunSQL, "FROM reconcile_run WHERE `day` = ?") {
+		t.Fatalf("读取必须按归属日取一行:\n%s", loadReconcileRunSQL)
+	}
+}

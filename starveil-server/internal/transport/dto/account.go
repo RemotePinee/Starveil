@@ -108,8 +108,12 @@ type FavoriteResp struct {
 // 外层壳的 code==200 才是成功，客户端不拿它判 200。
 //
 // `trysee` 已废弃但必须出现：老客户端还在读，恒发 0。
-// 能力位（member_enabled / can_vip / can_points / can_ad）用 *int：
-// 服务端没有这些开关时出 null，客户端按"老后端"的旧行为推断按钮。
+//
+// 能力位（member_enabled / can_vip / can_points / can_ad）用 *int，null 与 0 语义不同：
+// null 是"服务端没说"，客户端会退回"需付费就给积分按钮"的老推断；现在需解锁的集
+// 一律下发明确的 0/1，免费集（status=0）维持 null——那种集没有解锁入口可画。
+// points_price 是**这一集的**解锁单价（按片定价之后同站不同剧不同价），
+// 0 表示后台没配价，此时 can_points 必须为 0：否则按钮会出现，点下去必然报"暂未开放"。
 type TrySeeResp struct {
 	Code          int    `json:"code"`
 	Msg           string `json:"msg"`

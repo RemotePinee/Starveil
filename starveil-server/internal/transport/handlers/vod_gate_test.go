@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
+	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
@@ -108,6 +110,11 @@ func TestDetailAppliesGateDecisions(t *testing.T) {
 	if src.PlayerInfo.PlayLocked != "1" {
 		t.Fatalf("线路里有锁住的集，play_locked 应为 \"1\"，实际 %q", src.PlayerInfo.PlayLocked)
 	}
+	// 判定成功就必须把 gate_degraded 留空（omitempty），否则客户端会误以为
+	// 判定挂了而去重拉详情
+	if item.GateDegraded {
+		t.Fatal("判定成功时不该标 gate_degraded")
+	}
 }
 
 func TestDetailPaywallOffKeepsRawURLs(t *testing.T) {
@@ -140,6 +147,10 @@ func TestDetailGateFailureLocksEverything(t *testing.T) {
 	if src.PlayerInfo.PlayLocked != "1" {
 		t.Fatalf("全锁时 play_locked 应为 \"1\"，实际 %q", src.PlayerInfo.PlayLocked)
 	}
+	// 防白送的同时必须能区分"判定挂了"和"真的没买"：已付费用户看到前者会去投诉
+	if !item.GateDegraded {
+		t.Fatal("判定失败时 gate_degraded 必须为 true")
+	}
 }
 
 func TestDetailWithoutGateKeepsRawURLs(t *testing.T) {
@@ -148,6 +159,43 @@ func TestDetailWithoutGateKeepsRawURLs(t *testing.T) {
 
 	if got := item.PlayList[0].URLs[1].URL; got != "https://play.example.com/101/2.m3u8" {
 		t.Fatalf("没有 gate 时地址应原样下发，实际 %q", got)
+	}
+	if item.GateDegraded {
+		t.Fatal("没有 gate 时谈不上判定失败，不该标 gate_degraded")
+	}
+}
+
+// countHandler 只数 Error 条数：用来断言"装配漏传 gate"只喊一次。
+type countHandler struct{ errors int }
+
+func (c *countHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (c *countHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Level >= slog.LevelError {
+		c.errors++
+	}
+	return nil
+}
+
+func (c *countHandler) WithAttrs([]slog.Attr) slog.Handler { return c }
+
+func (c *countHandler) WithGroup(string) slog.Handler { return c }
+
+// TestDetailWithoutGateLogsOnce 是 N5 的兜底：gate 为 nil 时详情照常原样下发，
+// 但必须留下一条能定位的 Error，且同一个处理器只留一条——详情页会被反复重拉，
+// 逐请求刷屏反而把真正的错误淹掉。
+func TestDetailWithoutGateLogsOnce(t *testing.T) {
+	d := transport.NewDispatcher()
+	NewVod(nil, service.NewVodService(&fakeReader{detail: gateDetail()}), nil).Register(d)
+	counter := &countHandler{}
+	logger := slog.New(counter)
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.vod/detail?vod_id=101", nil)
+		req = req.WithContext(applog.Into(req.Context(), logger))
+		d.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if counter.errors != 1 {
+		t.Fatalf("gate 为 nil 时 3 次请求只应打 1 条 Error，实际 %d 条", counter.errors)
 	}
 }
 
@@ -163,5 +211,8 @@ func TestDetailGateShortResultLocksEverything(t *testing.T) {
 		if u.URL != "" || !u.Locked {
 			t.Fatalf("判定条数不足时必须整片按未解锁: %+v", u)
 		}
+	}
+	if !item.GateDegraded {
+		t.Fatal("条数对不上同样是判定失败，必须标 gate_degraded")
 	}
 }

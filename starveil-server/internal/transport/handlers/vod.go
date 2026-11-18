@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"sync"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
@@ -21,9 +22,14 @@ type Vod struct {
 	// 详情页游客必须能看，所以鉴权缺失不是错误，只是"0 = 未登录"。
 	accounts *Account
 	svc      *service.VodService
-	// gate 是付费墙判定；nil 表示不做判断、原样下发地址
-	// （单测与未接支付的装配）。不注入时这条路径没有任何额外查询。
+	// gate 是付费墙判定；nil 表示不做判断、原样下发地址。
+	// **nil 只允许出现在单测里**：真装配必须把 AccountService 传进来（main.go 无条件传）。
+	// 漏传时付费墙整体失效，而进程照常启动、接口照常 200、测试照常全绿，
+	// 线上只表现为"付费内容被白嫖"——所以 applyPlayGate 会为它打一条 Error。
 	gate PlayGate
+	// warnNoGate 让"没注入 gate"这条 Error 每个处理器只打一次：
+	// 详情页会被反复重拉，逐请求刷屏反而把真正的错误淹掉。
+	warnNoGate sync.Once
 }
 
 // PlayGate 是付费墙判定的抽象，实现见 service.AccountService.DecidePlay。
@@ -38,6 +44,10 @@ type PlayGate interface {
 }
 
 // NewVod 构造处理器。
+//
+// gate 传 nil 只允许出现在单测里：付费墙开着却没有判定器时，详情接口会把库里的
+// 原始地址原样下发，而响应仍然是 200——编译、静态检查、契约快照都发现不了，
+// 只有 applyPlayGate 的一次性 Error 会喊出来。
 func NewVod(accounts *Account, svc *service.VodService, gate PlayGate) *Vod {
 	return &Vod{accounts: accounts, svc: svc, gate: gate}
 }
@@ -90,27 +100,44 @@ func (h *Vod) detail(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	h.applyPlayGate(r, &detail)
-	transport.OK(w, toDetailDTO(detail))
+	degraded := h.applyPlayGate(r, &detail)
+	out := toDetailDTO(detail)
+	// gate_degraded 是"判定挂了、不是你没买"的唯一信号：客户端据此重试一次详情
+	out.GateDegraded = degraded
+	transport.OK(w, out)
 }
 
 // applyPlayGate 对详情页每一集做付费墙判定，就地改写 URL 与 locked。
 //
+// 返回 degraded 表示"判定不可用、整片已按未解锁下发"：调用方把它写进 dto 的
+// gate_degraded，客户端据此提示"播放信息获取失败，正在重试"并自动重拉一次详情。
+// 没有这个字段时，"判定挂了"与"真的没买"在响应里完全一样，已付费用户只会看到
+// 会员失效然后去投诉。
+//
 // 判定失败时按"整片锁住"下发而不是放行：这是防盗链的最后一道闸，
 // 读不到解锁记录就当成没买——宁可让已购用户重试一次，也不能把整部剧白送出去。
-func (h *Vod) applyPlayGate(r *http.Request, d *vod.Detail) {
-	if h.gate == nil || len(d.Sources) == 0 {
-		return
+func (h *Vod) applyPlayGate(r *http.Request, d *vod.Detail) (degraded bool) {
+	// 装配漏传 gate：付费墙整体失效而进程照常启动、接口照常 200，日志里一片安静。
+	// 这里必须喊一声，且每个处理器只喊一次。
+	if h.gate == nil {
+		h.warnNoGate.Do(func() {
+			applog.From(r.Context()).Error("付费墙处理器未注入，详情接口会下发原始地址",
+				"hint", "NewVod 的第三个参数必须是付费墙判定器（AccountService）")
+		})
+		return false
+	}
+	if len(d.Sources) == 0 {
+		return false
 	}
 	// 开关先看：付费墙关着就不解析登录态，详情页走的还是原来那条零额外查询的路径
 	if !h.gate.PaywallOn(r.Context()) {
-		return
+		return false
 	}
 	targets := playTargets(d)
 	decisions, err := h.gate.DecidePlay(r.Context(), h.viewerID(r), d.ID, targets)
 	// 判定途中配置被关掉（DecidePlay 自己也会读开关）：原样下发
 	if err == nil && decisions == nil {
-		return
+		return false
 	}
 	// 判定出错、或结果条数与集数对不上，都按"整片未解锁"处理：
 	// 地址按下标对齐，条数不对就有集会被漏掉、带着原始地址下发。
@@ -118,9 +145,10 @@ func (h *Vod) applyPlayGate(r *http.Request, d *vod.Detail) {
 		applog.From(r.Context()).Error("付费墙判定不可用，按未解锁下发",
 			"err", err, "vod_id", d.ID, "want", len(targets), "got", len(decisions))
 		lockAllEpisodes(d)
-		return
+		return true
 	}
 	applyPlayDecisions(d, decisions)
+	return false
 }
 
 // viewerID 解析登录态，未登录返回 0。

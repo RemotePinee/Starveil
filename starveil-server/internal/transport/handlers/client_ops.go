@@ -263,7 +263,7 @@ func contentErrOrFail(w http.ResponseWriter, r *http.Request, msg string, err er
 // trySee 出客户端 TrySeeDto。
 //
 // 内层 code/msg 是播放页提示码（旧样例 code=1 / "开启试看模式"），不是成功判定；
-// 客户端真正读的是 `trysee_seconds` 与 `status`（0 免费 / 1 需解锁）。
+// 客户端真正读的是 `trysee_seconds`、`status`（0 免费 / 1 需解锁）和四个能力位。
 // 参数兼容两种写法：客户端传 id，旧插件传 vod_id。
 func (h *ClientContent) trySee(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -279,6 +279,36 @@ func (h *ClientContent) trySee(w http.ResponseWriter, r *http.Request) {
 	out := dto.TrySeeResp{Code: 1, Msg: "开启试看模式", TrySeeSeconds: seconds}
 	if needPay {
 		out.Status = 1
+		// 只有"需解锁"的集才谈得上解锁按钮：免费集也发能力位，
+		// 客户端会多出一个点了没用的入口。
+		h.fillUnlockOptions(r.Context(), vodID, &out)
 	}
 	transport.OK(w, out)
+}
+
+// fillUnlockOptions 填播放页浮层的单价与按钮能力位。
+//
+// 为什么必须填、不能留 null：null 的含义是"服务端没说这个能力"，客户端会退回
+// 老后端那套推断——can_points 缺省等于"需付费就给积分按钮"，于是**没配价**
+// （points_price=0）的片子照样出现积分解锁按钮，点下去才回 ErrEpisodeSaleOff；
+// points_price 缺省 0 则按钮永远不显示单价，按片定价之后同一部剧 50、另一部 80，
+// 用户扣完才知道扣了多少。所以价是 0 时 can_points 必须是明确的 0，而不是"没说"。
+func (h *ClientContent) fillUnlockOptions(ctx context.Context, vodID int, out *dto.TrySeeResp) {
+	price := h.accounts.svc.EpisodePrice(ctx, vodID)
+	vip := h.accounts.svc.MemberEnabled(ctx)
+	ad := h.accounts.svc.AdUnlockEnabled(ctx)
+	out.PointsPrice = price
+	out.CanPoints = boolToPtr(price > 0)
+	out.CanVIP = boolToPtr(vip)
+	out.MemberEnabled = boolToPtr(vip)
+	out.CanAd = boolToPtr(ad)
+}
+
+// boolToPtr 把开关转成 DTO 里的 *int：nil 是"服务端没说"，0/1 才是明确结论。
+func boolToPtr(v bool) *int {
+	n := 0
+	if v {
+		n = 1
+	}
+	return &n
 }

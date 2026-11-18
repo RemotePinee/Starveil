@@ -44,6 +44,9 @@ type AdminManageRepo interface {
 	ReviewWithdraw(ctx context.Context, id int64, action, remark string) error
 	AdminListUsers(ctx context.Context, keyword string, page, limit int) ([]mysql.AdminUserRow, int, error)
 	AdminUpdateUser(ctx context.Context, id int64, groupID int, status string, now time.Time) error
+	// AdminGroupIsPublished 判断会员组是否存在且已上架：后台把用户改成某个组之前
+	// 唯一能拦住"到期时间有了、权限位一条不生效"的检查点。
+	AdminGroupIsPublished(ctx context.Context, groupID int) (bool, error)
 	AdminListWithdraws(ctx context.Context, status string, page, limit int) ([]mysql.AdminWithdrawRow, int, error)
 	AdminOverview(ctx context.Context) (mysql.AdminOverviewRow, error)
 	AdminTrend(ctx context.Context, days int) ([]mysql.TrendPoint, error)
@@ -170,6 +173,15 @@ func (s *AdminManageService) Users(ctx context.Context, keyword string, page, li
 }
 
 // UpdateUser 改用户组与状态。
+//
+// groupID > 0 时必须先确认这个组存在且 status='published'。删组/下线组之后，
+// account.group_id 里留着的是一个仍然"合法"的数字，UPDATE 照样成功、后台照样弹
+// 「已更新」；可 IsVIP 与权限位读的是组的状态，于是出现最典型的一种对不上：
+// 到期时间写进去了，权限一条都不生效，用户投诉时后台看起来一切正常。
+// 删组那边已经有对称防护（admin_group.go 会检查 account/member_plan 引用），
+// 这里补的是反方向那条路径：把用户改到一个坏组。
+//
+// groupID == 0 放行：语义是"降级成普通用户"，本来就没有组要校验。
 func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID int, status string) error {
 	switch status {
 	case "active", "banned", "deleted":
@@ -178,6 +190,18 @@ func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID i
 	}
 	if id <= 0 {
 		return invalidInput("service: 非法用户 id")
+	}
+	if groupID < 0 {
+		return invalidInput("service: 非法会员组 id")
+	}
+	if groupID > 0 {
+		ok, err := s.repo.AdminGroupIsPublished(ctx, groupID)
+		if err != nil {
+			return fmt.Errorf("service: 校验会员组失败: %w", err)
+		}
+		if !ok {
+			return invalidInput("该会员组已下架或不存在，请先在会员组里上架")
+		}
 	}
 	if err := s.repo.AdminUpdateUser(ctx, id, groupID, status, s.now()); err != nil {
 		return fmt.Errorf("service: 更新用户失败: %w", err)

@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
 // 详情页付费墙：一次批量判定整部剧每一集能不能出地址。
@@ -69,7 +71,7 @@ type playRule struct {
 	vip bool
 	// open 是已解锁的集号集合。
 	open map[int]struct{}
-	// trySee 是未解锁集的试看窗口（分钟），0 表示不给试看。
+	// trySee 是未解锁集的试看窗口（秒），0 表示不给试看。
 	trySee int
 }
 
@@ -116,7 +118,7 @@ func decideByRule(r playRule, cdn cdnConfig, t PlayTarget) PlayDecision {
 	return PlayDecision{Locked: true}
 }
 
-// resolveTrySee 是试看窗口的**唯一口径**，单位分钟。优先级：
+// resolveTrySee 是试看窗口的**唯一口径**，单位秒。优先级：
 // vod.try_see_seconds（>0 优先）→ setting.trysee_minutes → setting.cdn_trysee_minutes。
 //
 // 影片级必须优先：单部剧配的试看时长就是这一部的定价策略，被全局值盖掉等于
@@ -124,22 +126,28 @@ func decideByRule(r playRule, cdn cdnConfig, t PlayTarget) PlayDecision {
 // （cdn_trysee_minutes 排在 trysee_minutes 前面），CDN 值反而盖掉主值——
 // 两处各写一套，才会两处都错。
 //
-// 秒向上取整成分钟：向下取整会把 90 秒压成 60 秒，试看比配置的更短。
+// 单位统一到秒：`vod.try_see_seconds` 本来就是秒，两个 setting 是分钟。以前这里
+// 把秒向上取整成分钟、调用方再乘回 60，90 秒的配置被算成 120 秒的签名窗口，
+// 而 checkVodTrySee 下发的是原始 90 秒——两处对"能看多久"各说一套，抓包正好
+// 多出那 30~60 秒。换算只在 mysql.ResolveTrySeeSeconds 里做一次，
+// checkVodTrySee 走的是同一个函数，口径不会再分叉。
+//
 // 读影片级失败按"没有影片级配置"处理：补一个可选配置不该让详情页整页 500。
 func (s *AccountService) resolveTrySee(ctx context.Context, vodID int) int {
+	filmLevel := 0
 	if secs, err := s.repo.TrySeeSeconds(ctx, vodID); err == nil && secs > 0 {
-		return (secs + 59) / 60
+		filmLevel = secs
 	}
-	if m := settingOr(ctx, s, "trysee_minutes"); m > 0 {
-		return m
-	}
-	return settingOr(ctx, s, "cdn_trysee_minutes")
+	return mysql.ResolveTrySeeSeconds(filmLevel,
+		settingOr(ctx, s, "trysee_minutes"), settingOr(ctx, s, "cdn_trysee_minutes"))
 }
 
-// SignEpisodeURL 给单集地址加 CDN 防盗链签名，有效期规则见 signedCDN。
+// SignEpisodeURL 给单集地址加 CDN 防盗链签名，有效期规则见 cdnTTL。
 //
 // 导出是为了让详情页能按集签名：整片共用一份签名意味着过期时间取最长的那一集，
-// 试看窗口会被放大到整部片的时长。trySeeMinutes > 0 表示这是试看地址。
-func (s *AccountService) SignEpisodeURL(ctx context.Context, url string, trySeeMinutes int) string {
-	return s.signedCDN(ctx, url, trySeeMinutes)
+// 试看窗口会被放大到整部片的时长。trySeeSeconds > 0 表示这是试看地址，
+// 有效期 = 该秒数 + 30 秒起播余量；参数曾经是"分钟"，与下发给客户端的秒数是
+// 两套口径，现在两端都只认秒。
+func (s *AccountService) SignEpisodeURL(ctx context.Context, url string, trySeeSeconds int) string {
+	return s.signedCDN(ctx, url, trySeeSeconds)
 }

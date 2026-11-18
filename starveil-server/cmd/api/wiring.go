@@ -1,0 +1,127 @@
+// wiring.go 收拢 HTTP handler 的装配：客户端接口、后台路由，以及付费墙判定器的启动期断言。
+//
+// 从 main.go 拆出来的直接原因是 main.go 贴着 450 行硬上限；更实际的理由是
+// "把 gate 传给 NewVod" 与 "检查 gate 是不是 nil" 必须写在同一个函数里——
+// 分开写，改一处漏一处就会悄悄退回 fail-open，而这正是要防的那种回归。
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"github.com/RemotePinee/starveil-server/internal/platform/admin"
+	"github.com/RemotePinee/starveil-server/internal/platform/config"
+	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
+	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
+	"github.com/RemotePinee/starveil-server/internal/schedule"
+	"github.com/RemotePinee/starveil-server/internal/service"
+	"github.com/RemotePinee/starveil-server/internal/transport"
+	"github.com/RemotePinee/starveil-server/internal/transport/handlers"
+)
+
+// newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
+func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Dispatcher,
+	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
+	paySvc *service.PaymentService) *handlers.Account {
+	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
+	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
+	accountHandler := handlers.NewAccount(accountSvc)
+	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
+	if paySvc != nil {
+		accountHandler.SetPayConfig(paySvc.Config())
+	}
+	accountHandler.Register(d)
+	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
+	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
+	gate := playGate(accountSvc)
+	handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), gate).Register(d)
+	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
+	assertPlayGate(ctx, logger, gate, accountSvc)
+	handlers.NewClientContent(accountHandler, service.NewClientContentService(
+		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
+
+	handlers.NewPayment(paySvc).Register(d)
+	return accountHandler
+}
+
+// playGate 决定注入给 NewVod 的判定器。
+//
+// 返回 nil 是给单测留的口子（handlers 的付费墙测试不需要真账号服务）；
+// 生产装配下付费墙开着却拿到 nil，由 assertPlayGate 在启动期拦下。
+// 用显式分支而不是直接传 accountSvc：把 nil 指针塞进接口是 Go 的经典坑，
+// 那样 gate != nil 会成立，直到调用 PaywallOn 才 panic，错误现场离病根很远。
+func playGate(svc *service.AccountService) handlers.PlayGate {
+	if svc == nil {
+		return nil
+	}
+	return svc
+}
+
+// assertPlayGate 在启动期断言"付费墙开着就一定有判定器"。
+//
+// 为什么不能只靠 applyPlayGate 里的 sync.Once 兜底：那条 Error 要等第一个详情
+// 请求才写，上线初期没人盯日志、或详情页全走客户端快照时，这行可能永远不出现，
+// 而接口一直 200 下发原始地址——付费墙等于没开。"漏了就是白送"的开关不该由
+// 运行期日志兜底，这里直接拒绝启动。
+//
+// 用 os.Exit 而不是返回 error：main 的错误路径只会打一行 "startup failed: ..."，
+// 看不出是哪把开关没落实；运维要的是这一行带名字的日志。此时服务还没开始监听，
+// 也没有需要 defer 的清理工作。
+//
+// 开关从 accountSvc 读而不是从 gate 读：gate 正是被检查的对象，拿它自证等于
+// 让被检查者当检查标准。读开关失败按"关"处理，与 PaywallOn 的口径一致。
+func assertPlayGate(ctx context.Context, logger *slog.Logger, gate handlers.PlayGate,
+	accountSvc *service.AccountService) {
+	if gate != nil || accountSvc == nil || !accountSvc.PaywallOn(ctx) {
+		return
+	}
+	logger.Error("付费墙已开启但判定器未注入，拒绝启动",
+		"hint", "NewVod 的第三个参数必须是付费墙判定器（AccountService）",
+		"setting", "paywall_enabled")
+	os.Exit(1)
+}
+
+// newAdminHandler 装配后台路由（与 newServer 分开，避免主装配函数超长）。
+//
+// runner 由 startScheduler 创建并已启动，这里只把它交给 cron 面板的"立即执行"：
+// 再 new 一个就是两个调度器实例，cron 任务会被跑两遍。
+func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
+	a *app, paySvc *service.PaymentService, runner *schedule.Runner) (http.Handler, error) {
+	authStore := mysql.NewAdminAuthStore(a.db)
+	auth := admin.NewAuth(authStore)
+	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
+	// 已存在账号则不动，避免每次重启把口令改回环境变量里的值。
+	if created, err := auth.Seed(ctx, cfg.AdminUsername, cfg.AdminPassword); err != nil {
+		return nil, err
+	} else if created {
+		logger.Warn("已用环境变量创建初始管理员，请尽快登录后台修改口令",
+			slog.String("username", cfg.AdminUsername))
+	}
+	opsRepo := mysql.NewAdminOpsRepo(a.db)
+	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc))
+	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
+	return router, nil
+}
+
+// adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
+func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
+	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService) handlers.AdminDeps {
+	return handlers.AdminDeps{
+		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
+		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
+		Ops:    handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
+		Manage: handlers.NewAdminManage(service.NewAdminManageService(opsRepo)),
+		// 分类拉取与连通性测试要发真实 HTTP 请求，用与 worker 同配置的 Fetcher；
+		// 启动期 new 一次，开销可忽略。
+		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo), newCollectFetcher(context.Background(), a.db)),
+		Catalog:    handlers.NewAdminCatalog(service.NewAdminCatalogService(opsRepo)),
+		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo)),
+		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),
+		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
+		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),
+		Reconcile:  handlers.NewAdminReconcile(paySvc, mysql.NewAccountRepo(a.db)),
+	}
+}

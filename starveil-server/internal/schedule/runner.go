@@ -36,11 +36,15 @@ type Runner struct {
 	// 参数是归属日、单批上限与该批的起点订单 id（断点续跑）。
 	// nil 表示未配置支付：与 reconcile 一样跳过。
 	reconcileDay func(ctx context.Context, day time.Time, limit int, afterID int64) (DayResult, error)
-	// reconciledDay 是本进程**已核完**的那一天（yyyy-mm-dd）。
+	// reconciledDay 是本进程已核完的那一天（yyyy-mm-dd）。
 	// 跨天时"昨天"变了，比较自然失效，不需要显式清空。
 	reconciledDay string
 	// dayRun 是"当前这一天的对账跑到哪了"：单批被上限截断后，下一次 tick 从这里继续。
+	// 落库版本见 daily_reconcile.go。
 	dayRun dayRunState
+	// runStore 是断点持久化（reconcile_run 表，迁移 0058），由 New 从 repo 注入。
+	// nil 表示只在内存里记，行为与落库前一致：单测与无库部署走这条分支。
+	runStore reconcileRunStore
 }
 
 // DayResult 是一轮日对账的结果。
@@ -56,20 +60,6 @@ type DayResult struct {
 	Cursor int64
 	// Remaining 为 true 表示本批被单批上限截断，这一天还有单没核。
 	Remaining bool
-}
-
-// dayRunState 记录正在对账的那一天与断点。
-//
-// 为什么必须有显式断点：reconcileDay 每次都从"当天第一条"开始翻页，
-// ORDER BY id 只保证顺序、不保留进度。只靠 Remaining 在同一整天里反复重跑，
-// 结果永远是"再核一遍前 2000 单"，第 2000 单之后照样排不到队——那正是要修的东西。
-//
-// 断点只在进程内：重启后游标归零，会从当天第一条重核一次（幂等，只是多打几次
-// 平台接口），之后的 tick 再按新游标往下走。为这点损失引入状态表不值——
-// schedule 包已经声明只支持单实例，重启本来就会丢掉整个进程的调度状态。
-type dayRunState struct {
-	label  string // 正在对账的归属日 yyyy-mm-dd
-	cursor int64  // 已核到的最后一条订单 id
 }
 
 // 订单超时与关单批次。
@@ -145,11 +135,17 @@ func (r *Runner) SetDailyReconcile(
 }
 
 // New 构造调度器。
+//
+// runStore 直接取 repo：*mysql.AdminOpsRepo 同时实现了对账差异与断点两套读写，
+// 而调度器只认 reconcileRunStore 这个小接口（单测要能塞一个假的进去）。
 func New(repo *mysql.AdminOpsRepo, auth *mysql.AdminAuthStore, queue *collect.Queue, log *slog.Logger) *Runner {
-	return &Runner{repo: repo, auth: auth, queue: queue, log: log, now: time.Now}
+	return &Runner{repo: repo, auth: auth, queue: queue, log: log, now: time.Now, runStore: repo}
 }
 
 // Run 阻塞运行，直到 ctx 取消。
+//
+// 启动时立刻 tick 一次：日对账的断点就是在这一次的 prepareDayRun 里从 reconcile_run
+// 读回来的——重启之后不需要额外一步"恢复状态"，第一轮就已经带着上次的游标在跑。
 func (r *Runner) Run(ctx context.Context) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -202,61 +198,6 @@ func (r *Runner) reconcilePending(ctx context.Context) {
 	case n > 0:
 		r.log.Info("主动查单补结算订单", "count", n)
 	}
-}
-
-// dailyReconcile 每天核一遍前一天（本地时间）创建的全部订单。
-//
-// 为什么进程内标记就够：schedule 包开头已声明只支持单实例部署（没有 leader election）。
-// 多实例时同一个"昨天"会被每个实例各跑一次，靠 reconcile_diff 的 uk_order_day_kind
-// 幂等——重复跑只是多打几次平台接口，不会多记一条差异，也不会重复处置。
-// 反过来为这个标记引入一张状态表或分布式锁，是把"已声明单实例"的前提
-// 用更大的复杂度再补一遍，收益为零。
-//
-// 失败不写标记：下一分钟继续重试，直到当天成功为止；成功才写，
-// 保证"这一天的账只跑一次"是真的跑完过，而不是尝试过一次。
-//
-// 被单批上限截断时同样不写标记：那一批之外的单还没核，写下去等于宣布"这一天核完了"，
-// 而且是永久性的（跨天之后 reconciledDay 再也对不上这一天，没人会回来补）。
-func (r *Runner) dailyReconcile(ctx context.Context) {
-	if r.reconcileDay == nil {
-		return
-	}
-	now := r.now()
-	if now.Hour() < dailyReconcileHour {
-		return
-	}
-	day, label := previousDay(now)
-	if r.reconciledDay == label {
-		return
-	}
-	if r.dayRun.label != label {
-		// 换了一天：断点归零，新的归属日从第一条开始。
-		r.dayRun = dayRunState{label: label}
-	}
-	res, err := r.reconcileDay(ctx, day, dailyReconcileBatch, r.dayRun.cursor)
-	if err != nil {
-		r.log.Warn("日对账失败", "day", label, "err", err)
-		return
-	}
-	if res.Remaining {
-		r.dayRun.cursor = res.Cursor
-		r.log.Warn("日对账达到单批上限，本日未完成，下一次 tick 继续",
-			"day", label, "checked", res.Checked, "cursor", res.Cursor)
-		return
-	}
-	r.reconciledDay = label
-	r.dayRun = dayRunState{}
-	r.log.Info("日对账完成", "day", label, "checked", res.Checked, "diffs", res.Diffs)
-}
-
-// previousDay 返回"昨天"这一天的零点与日期标签（本地时区）。
-//
-// 单独摘出来是因为 dailyReconcile 的主线已经够长：日期构造的两行噪声
-// 混在里面，读的人要先把它们从业务判断里剥出来才看得懂续跑逻辑。
-func previousDay(now time.Time) (time.Time, string) {
-	y := now.AddDate(0, 0, -1)
-	day := time.Date(y.Year(), y.Month(), y.Day(), 0, 0, 0, 0, now.Location())
-	return day, day.Format("2006-01-02")
 }
 
 // tick 扫一次到期任务，并顺带跑订单治理：主动查单、补发权益、关闭超时单、日对账。

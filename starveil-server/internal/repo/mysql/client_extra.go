@@ -106,6 +106,23 @@ func (r *AccountRepo) TrySeeSeconds(ctx context.Context, vodID int) (int, error)
 	return secs, nil
 }
 
+// EpisodePricePoints 读影片级的单集解锁积分价；NULL/0 表示走全局配置。
+//
+// 与 TrySeeSeconds 同一套取舍：读取失败按 0 处理，不把"补一个可选配置"变成详情页 500。
+// 调用方拿 0 就回落到 setting.episode_points，行为与加这一列之前完全一致。
+func (r *AccountRepo) EpisodePricePoints(ctx context.Context, vodID int) (int, error) {
+	var points int
+	err := r.db.db.QueryRowContext(ctx,
+		`SELECT COALESCE(episode_price_points,0) FROM vod WHERE id = ?`, vodID).Scan(&points)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 读取影片单集价格失败: %w", err)
+	}
+	return points, nil
+}
+
 // AddUnlock 写解锁记录（唯一键保证幂等）。
 //
 // source 记的是解锁途径（ad/points/vip/card），不是线路，也不参与唯一键：
