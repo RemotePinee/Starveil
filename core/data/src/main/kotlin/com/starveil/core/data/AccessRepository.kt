@@ -9,8 +9,8 @@ import com.starveil.core.network.mapper.toDomain
 /**
  * 付费墙判定（调用点 ）。
  *
- * 服务端已改成单一开关：只回答"要不要解锁"（`status`）与剩余免费次数，
- * `trysee` 秒数已废弃。[TrySeeGate.access] 由 `TrySeeRules.access` 统一折算，
+ * 服务端已改成单一开关：只回答"要不要解锁"（`status`）与能试看多久
+ * （`trysee_seconds`）。[TrySeeGate.access] 由 `TrySeeRules.access` 统一折算，
  * 播放器不要再自己写一套判定。
  */
 interface AccessRepository {

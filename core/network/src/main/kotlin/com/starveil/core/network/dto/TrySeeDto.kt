@@ -16,9 +16,7 @@ import kotlinx.serialization.Serializable
  *   `0` = 没有可看窗口（后台没配试看、或用户已解锁）。**CDN 没接通时照样发窗口**——
  *   那种部署靠客户端到点停播，没有服务端 403 兜底、抓包可绕过；
  *   "CDN 关就该发 0"不是约定，别当回归改回去；
- * - `trysee`：**已废弃**，服务端恒发 0，只为老客户端的键位兼容留着，这里不读它；
  * - `status`：单一开关，0 免费 / 1 需解锁（2 是历史取值，服务端不再下发）；
- * - `user_video`：剩余免费次数，> 0 时即使 status 是 1 也放行；
  * - `member_enabled` / `can_vip` / `can_points` / `can_ad` / `points_price`：
  * 服务端给播放器浮层的**按钮能力位**。会员关闭时 `can_vip=0`，客户端据此少渲染一个按钮，
  * 不再自己拿开关判断；`can_ad` 只表示广告总开关开着，广告位与素材由客户端按
@@ -31,13 +29,8 @@ import kotlinx.serialization.Serializable
 data class TrySeeDto(
     @SerialName("code") val code: Int = 0,
     @SerialName("msg") val msg: String? = null,
-    /**
-     * 已废弃：服务端恒发 0，分钟口径作废。时长一律读 [trySeeSeconds]，别让两条路并存。
-     */
-    @SerialName("trysee") val legacyTrySee: Int = 0,
     @SerialName("trysee_seconds") val trySeeSeconds: Int = 0,
     @SerialName("status") val status: Int = 0,
-    @SerialName("user_video") val freeCount: Int = 0,
     @SerialName("member_enabled") val memberEnabled: Int? = null,
     @SerialName("can_vip") val canVip: Int? = null,
     @SerialName("can_points") val canPoints: Int? = null,

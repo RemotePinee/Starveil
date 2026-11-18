@@ -17,13 +17,13 @@ import org.junit.Test
  * 三件必须守住的旧行为：
  * 1. 请求只有 `id` / `nid` / `mid` 三个 query，`mid` 恒为模块 id `"1"`；
  * 2. 播放源下标不上传；
- * 3. `access` 走 `TrySeeRules.access`，剩免费次数优先于 VIP 状态。
+ * 3. `access` 走 `TrySeeRules.access`（status 单一开关，不再有第二套判定）。
  */
 class DefaultAccessRepositoryTest {
 
     @Test
     fun `check try see forwards vod and episode with fixed module id`() = runTest {
-        val api = FakeTrySeeApi(gateResponse = gateOf(status = 0, freeCount = 0))
+        val api = FakeTrySeeApi(gateResponse = gateOf(status = 0))
 
         DefaultAccessRepository(api).checkTrySee(vodId = 101, episodeNumber = 3, sourceIndex = 0)
 
@@ -31,19 +31,19 @@ class DefaultAccessRepositoryTest {
     }
 
     @Test
-    fun `remaining free count wins over vip status`() = runTest {
-        val api = FakeTrySeeApi(gateResponse = gateOf(status = 1, freeCount = 5, trySeeSeconds = 360))
+    fun `vip requirement still carries the trial window`() = runTest {
+        val api = FakeTrySeeApi(gateResponse = gateOf(status = 1, trySeeSeconds = 360))
 
         val gate = (DefaultAccessRepository(api)
             .checkTrySee(vodId = 101, episodeNumber = 3, sourceIndex = 0) as AppResult.Success).value
 
-        assertEquals(TrySeeAccess.FREE, gate.access)
+        assertEquals(TrySeeAccess.NEED_VIP, gate.access)
         assertEquals(360, gate.trySeeSeconds)
     }
 
     @Test
-    fun `paid episode without free count needs pay`() = runTest {
-        val api = FakeTrySeeApi(gateResponse = gateOf(status = 2, freeCount = 0, trySeeSeconds = 0))
+    fun `paid episode needs pay`() = runTest {
+        val api = FakeTrySeeApi(gateResponse = gateOf(status = 2, trySeeSeconds = 0))
 
         val gate = (DefaultAccessRepository(api)
             .checkTrySee(vodId = 101, episodeNumber = 9, sourceIndex = 1) as AppResult.Success).value
@@ -76,12 +76,11 @@ class DefaultAccessRepositoryTest {
 
     private fun gateOf(
         status: Int,
-        freeCount: Int,
         trySeeSeconds: Int = 360,
     ): ApiEnvelopeDto<TrySeeDto> = ApiEnvelopeDto(
         code = 200,
         msg = "success",
-        data = TrySeeDto(trySeeSeconds = trySeeSeconds, status = status, freeCount = freeCount),
+        data = TrySeeDto(trySeeSeconds = trySeeSeconds, status = status),
     )
 }
 

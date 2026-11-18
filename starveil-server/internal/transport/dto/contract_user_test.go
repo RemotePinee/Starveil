@@ -143,10 +143,8 @@ func userCases() []contractCase {
 			value: dto.TrySeeResp{
 				Code:          1,
 				Msg:           "开启试看模式",
-				Trysee:        0,
 				TrySeeSeconds: 360,
 				Status:        1,
-				UserVideo:     2,
 				MemberEnabled: intPtr(1),
 				CanVIP:        intPtr(1),
 				CanPoints:     intPtr(0),

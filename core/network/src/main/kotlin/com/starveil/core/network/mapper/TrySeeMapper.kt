@@ -9,14 +9,14 @@ import com.starveil.core.network.dto.TrySeeDto
  * 试看 DTO -> 领域模型，判定口径与旧播放页一致：
  * 直接调 [TrySeeRules.access]，不在映射层另写一套 if-else。
  *
- * 旧播放页还叠加了"用户是不是 VIP""本地还有没有免看次数"两条本地判断
- * 仓库层拿不到这两项，不在这一层猜。
+ * 旧播放页还叠加过"用户是不是 VIP""本地还有没有免看次数"两条本地判断：
+ * 前者由服务端算（status + 能力位），后者从未实现过（契约里那个字段已删），
+ * 这一层不再猜任何一条。
  */
 fun TrySeeDto.toDomain(): TrySeeGate {
-    val access = TrySeeRules.access(status = status, freeCount = freeCount)
+    val access = TrySeeRules.access(status = status)
     return TrySeeGate(
         access = access,
-        // 服务端唯一有效的时长字段：秒。旧的 `trysee`（分钟）恒 0，不再读
         trySeeSeconds = trySeeSeconds,
         // 老后端没有能力位：退回"需会员只给会员按钮、需积分只给积分按钮"的旧行为
         canUpgrade = canVip?.let { it == 1 } ?: (access == TrySeeAccess.NEED_VIP),

@@ -107,20 +107,20 @@ type FavoriteResp struct {
 // 内层 code/msg 是播放页提示码（旧样例 code=1 / "开启试看模式"），不是成功判定：
 // 外层壳的 code==200 才是成功，客户端不拿它判 200。
 //
-// `trysee` 已废弃但必须出现：老客户端还在读，恒发 0。
-//
 // 能力位（member_enabled / can_vip / can_points / can_ad）用 *int，null 与 0 语义不同：
 // null 是"服务端没说"，客户端会退回"需付费就给积分按钮"的老推断；现在需解锁的集
 // 一律下发明确的 0/1，免费集（status=0）维持 null——那种集没有解锁入口可画。
 // points_price 是**这一集的**解锁单价（按片定价之后同站不同剧不同价），
 // 0 表示后台没配价，此时 can_points 必须为 0：否则按钮会出现，点下去必然报"暂未开放"。
+//
+// 已删除两个空字段：`trysee`（分钟口径，早期版本就恒发 0）与 `user_video`
+// （"剩余免费次数"，Go 与旧 PHP 两个后端都从未计算过，配额功能并不存在）。
+// 契约里留一个永远为 0 的字段，只会让人以为功能在、只是没配。
 type TrySeeResp struct {
 	Code          int    `json:"code"`
 	Msg           string `json:"msg"`
-	Trysee        int    `json:"trysee"`
 	TrySeeSeconds int    `json:"trysee_seconds"`
 	Status        int    `json:"status"`
-	UserVideo     int    `json:"user_video"`
 	MemberEnabled *int   `json:"member_enabled"`
 	CanVIP        *int   `json:"can_vip"`
 	CanPoints     *int   `json:"can_points"`

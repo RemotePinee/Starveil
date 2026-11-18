@@ -10,10 +10,8 @@
   "checkVodTrySee": {
     "code": 1,
     "msg": "开启试看模式",
-    "trysee": 0,
     "trysee_seconds": 360,
     "status": 1,
-    "user_video": 2,
     "member_enabled": 1,
     "can_vip": 1,
     "can_points": 0,

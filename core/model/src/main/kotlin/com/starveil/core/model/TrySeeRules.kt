@@ -21,17 +21,19 @@ object TrySeeRules {
     const val STATUS_NEED_PAY = 2
 
     /**
-     * 服务端 `status` + `user_video`（剩余免费次数）→ 观看权限。
+     * 服务端 `status` → 观看权限。
      *
-     * 单一开关后 `status` 只会是 0（免费）或 1（需解锁）；
-     * 剩余免费次数 > 0 也免费；未知 status 按免费处理。
-     * `STATUS_NEED_PAY`（2）只是历史取值，服务端不会再下发。
+     * 单一开关后 `status` 只会是 0（免费）或 1（需解锁），未知取值按免费处理
+     * （老后端不下发时不能把用户挡在门外）。`STATUS_NEED_PAY`（2）只是历史取值，
+     * 服务端不会再下发。
+     *
+     * 早期还有一个"剩余免费次数"入参（`user_video`）：那个字段两个后端都从未算过，
+     * 已从契约里删掉，这里不再保留一条永远不会命中的分支。
      */
-    fun access(status: Int, freeCount: Int): TrySeeAccess = when {
-        status == STATUS_FREE -> TrySeeAccess.FREE
-        freeCount > 0 -> TrySeeAccess.FREE
-        status == STATUS_NEED_VIP -> TrySeeAccess.NEED_VIP
-        status == STATUS_NEED_PAY -> TrySeeAccess.NEED_PAY
+    fun access(status: Int): TrySeeAccess = when (status) {
+        STATUS_FREE -> TrySeeAccess.FREE
+        STATUS_NEED_VIP -> TrySeeAccess.NEED_VIP
+        STATUS_NEED_PAY -> TrySeeAccess.NEED_PAY
         else -> TrySeeAccess.FREE
     }
 

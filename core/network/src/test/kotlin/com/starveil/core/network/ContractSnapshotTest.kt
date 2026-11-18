@@ -428,7 +428,6 @@ class ContractSnapshotUserTest {
         val trySee = fixture<TrySeeDto>("v1.user.checkVodTrySee")
         assertEquals(360, trySee.trySeeSeconds)
         assertEquals(1, trySee.status)
-        assertEquals(2, trySee.freeCount)
         assertEquals(1, trySee.memberEnabled)
         assertEquals(0, trySee.canPoints)
         // 能力位为 null 表示老后端没下发，与"下发了 0"是两回事。

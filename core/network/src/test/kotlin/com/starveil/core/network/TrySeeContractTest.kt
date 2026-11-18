@@ -57,13 +57,13 @@ class TrySeeContractTest {
     }
 
     @Test
-    fun `try see fixture prefers remaining free count over vip status`() = runTest {
+    fun `vip requirement keeps the trial window`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_user_checkVodTrySee.json")))
 
         val gate = requireNotNull(api.checkVodTrySee("101", "3").data).toDomain()
 
-        // status=1 本来要 VIP，但 user_video=5 还有免费次数，按 TrySeeRules 放行
-        assertEquals(TrySeeAccess.FREE, gate.access)
+        // status=1 → 需解锁；同一份响应里的 trysee_seconds 决定试看能看多久
+        assertEquals(TrySeeAccess.NEED_VIP, gate.access)
         assertEquals(360, gate.trySeeSeconds)
     }
 
@@ -97,7 +97,7 @@ class TrySeeContractTest {
         server.enqueue(
             jsonResponse(
                 """{"code":200,"msg":"success","data":{"code":1,"msg":"开启试看模式",""" +
-                    """"trysee_seconds":90,"status":1,"user_video":0,"can_vip":0,""" +
+                    """"trysee_seconds":90,"status":1,"can_vip":0,""" +
                     """"can_points":0,"can_ad":0,"points_price":0}}""",
             ),
         )
@@ -117,7 +117,7 @@ class TrySeeContractTest {
         server.enqueue(
             jsonResponse(
                 """{"code":200,"msg":"success","data":{"code":1,"msg":"免费",""" +
-                    """"trysee_seconds":0,"status":0,"user_video":0}}""",
+                    """"trysee_seconds":0,"status":0}}""",
             ),
         )
 

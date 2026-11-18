@@ -12,23 +12,18 @@ class TrySeeRulesTest {
 
     @Test
     fun `status zero means free`() {
-        assertEquals(TrySeeAccess.FREE, TrySeeRules.access(status = 0, freeCount = 0))
-    }
-
-    @Test
-    fun `remaining free count overrides vip requirement`() {
-        assertEquals(TrySeeAccess.FREE, TrySeeRules.access(status = 1, freeCount = 2))
+        assertEquals(TrySeeAccess.FREE, TrySeeRules.access(status = 0))
     }
 
     @Test
     fun `vip and pay statuses are distinguished`() {
-        assertEquals(TrySeeAccess.NEED_VIP, TrySeeRules.access(status = 1, freeCount = 0))
-        assertEquals(TrySeeAccess.NEED_PAY, TrySeeRules.access(status = 2, freeCount = 0))
+        assertEquals(TrySeeAccess.NEED_VIP, TrySeeRules.access(status = 1))
+        assertEquals(TrySeeAccess.NEED_PAY, TrySeeRules.access(status = 2))
     }
 
     @Test
     fun `unknown status falls back to free like the legacy else branch`() {
-        assertEquals(TrySeeAccess.FREE, TrySeeRules.access(status = 99, freeCount = 0))
+        assertEquals(TrySeeAccess.FREE, TrySeeRules.access(status = 99))
     }
 
     @Test
