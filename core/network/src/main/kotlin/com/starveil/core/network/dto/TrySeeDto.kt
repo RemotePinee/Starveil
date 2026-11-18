@@ -11,11 +11,11 @@ import kotlinx.serialization.Serializable
  * 且旧样例是 `code:1` / `msg:"开启试看模式"`，
  * 说明内层 code 是播放页提示码，不是成功判定，别拿来判 `== 200`。
  *
- * - `trysee_seconds`：可看时长**秒数**。后端把影片级秒数与两个分钟配置按
- *   `vod.try_see_seconds` > `trysee_minutes` > `cdn_trysee_minutes` 的优先级换算成秒；
- *   `0` = 没有可看窗口（后台没配试看、或用户已解锁）。**CDN 没接通时照样发窗口**——
- *   那种部署靠客户端到点停播，没有服务端 403 兜底、抓包可绕过；
- *   "CDN 关就该发 0"不是约定，别当回归改回去；
+ * - `trysee_seconds`：可看时长**秒数**。后端把两个全局分钟配置
+ *   （`trysee_minutes` > `cdn_trysee_minutes`）换算成秒；影片级的按片配置已删除，
+ *   因为那个开关没有任何后台入口。`0` = 没有可看窗口（后台没配试看、或用户已解锁）。
+ *   **CDN 没接通时照样发窗口**——那种部署靠客户端到点停播，没有服务端 403 兜底、
+ *   抓包可绕过；"CDN 关就该发 0"不是约定，别当回归改回去；
  * - `status`：单一开关，0 免费 / 1 需解锁（2 是历史取值，服务端不再下发）；
  * - `member_enabled` / `can_vip` / `can_points` / `can_ad` / `points_price`：
  * 服务端给播放器浮层的**按钮能力位**。会员关闭时 `can_vip=0`，客户端据此少渲染一个按钮，

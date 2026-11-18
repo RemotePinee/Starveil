@@ -114,13 +114,20 @@ export function ToastHost({ children }: { children: React.ReactNode }) {
  *
  * 没套 Provider 时退化成 console：静默丢掉会让「点了没反应」变得无从排查，
  * 至少控制台里有一条。
+ *
+ * 这四个 console 是这条兜底的唯一实现，不是遗留调试语句：
+ * oxlint 的 no-console 在这里按行放行，改回静默等于把排查线索删掉。
  */
 export function useToast(): ToastApi {
   const ctx = useContext(ToastContext);
   return ctx ?? {
+    // oxlint-disable-next-line no-console -- 没套 Provider 时的兜底（见上方注释）
     success: (t) => console.info('[toast]', t),
+    // oxlint-disable-next-line no-console -- 同上
     error: (t) => console.error('[toast]', t),
+    // oxlint-disable-next-line no-console -- 同上
     warn: (t) => console.warn('[toast]', t),
+    // oxlint-disable-next-line no-console -- 同上
     info: (t) => console.info('[toast]', t),
     dismiss: () => undefined,
   };

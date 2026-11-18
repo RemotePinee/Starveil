@@ -337,25 +337,24 @@ func danmakuTypeOrScroll(t int) int {
 	return t
 }
 
-// ResolveTrySeeSeconds 是试看窗口的唯一口径，单位秒。
+// ResolveTrySeeSeconds 是试看窗口的唯一口径，单位**秒**。
 //
-// 优先级：vod.try_see_seconds > setting.trysee_minutes > setting.cdn_trysee_minutes。
+// 来源只有两个全局配置，优先级：setting.trysee_minutes > setting.cdn_trysee_minutes。
 // 为什么必须只有一份：详情/单集按这个窗口签 CDN 地址（到点 403），checkVodTrySee
 // 把同一个窗口下发给客户端去截断播放。两边各算一套就会出现"服务端签 120 秒、
 // 客户端 90 秒停"——抓包能多看 30 秒；反过来则是试看没放完就 403。
 //
-// 单位也只在这里换算一次：影片级本来就是秒，两个 setting 是分钟。以前
-// service.resolveTrySee 把秒向上取整成分钟、调用方再乘回 60，90 → 120 秒，
-// 所有非 60 整数倍的配置（90/150/210）全部多放 30~60 秒。
+// 影片级 `vod.try_see_seconds` 已在 0060 删除：它没有任何后台入口，只能手改库，
+// 等于一个没有校验也没有审计的隐藏旋钮。要按片配试看，先把入口做出来再加列。
+//
+// 换算只在这里做一次：两个 setting 是分钟，调用方与客户端都只认秒。
 //
 // 窗口本身与 CDN 无关，两种部署各有各的执行端：
 //   - CDN 签名可用：地址按"窗口 + 30 秒余量"签发，到点 403，抓包也只能拿到这一段；
 //   - CDN 不可用：窗口照给，靠客户端到点停播——**这条抓包能绕过**，是明确的降级模式，
 //     后台「试看分钟数」的提示里写着；要真正的兜底只能接 CDN。
-func ResolveTrySeeSeconds(filmLevelSecs, tryseeMinutes, cdnMinutes int) int {
+func ResolveTrySeeSeconds(tryseeMinutes, cdnMinutes int) int {
 	switch {
-	case filmLevelSecs > 0:
-		return filmLevelSecs
 	case tryseeMinutes > 0:
 		return tryseeMinutes * 60
 	case cdnMinutes > 0:

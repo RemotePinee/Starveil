@@ -10,16 +10,14 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/service"
 )
 
-// fakeTrySeeRepo 只实现试看判定需要的三件事：读配置、影片级试看窗口、按片价。
+// fakeTrySeeRepo 只实现试看判定需要的配置读取。
 //
 // 嵌入 nil 的 AccountRepo：其余方法被调到会 panic，正好暴露"试看接口偷偷多了依赖"。
 // 游客路径不查会员/解锁记录，所以这里不实现它们是有意的。
 type fakeTrySeeRepo struct {
 	service.AccountRepo
-	vodPrice  int
-	vodTrySee int
-	settings  map[string]int
-	strs      map[string]string
+	settings map[string]int
+	strs     map[string]string
 }
 
 func (f *fakeTrySeeRepo) SettingInt(_ context.Context, key string, def int) (int, error) {
@@ -36,12 +34,6 @@ func (f *fakeTrySeeRepo) SettingString(_ context.Context, key, def string) (stri
 	return def, nil
 }
 
-func (f *fakeTrySeeRepo) TrySeeSeconds(context.Context, int) (int, error) { return f.vodTrySee, nil }
-
-func (f *fakeTrySeeRepo) EpisodePricePoints(context.Context, int) (int, error) {
-	return f.vodPrice, nil
-}
-
 // fakeTrySeeWindow 只为满足 ClientContentService 的构造：试看判定已经整体
 // 挪到 AccountService（与详情页同一套 playRule），内容仓库不再参与。
 type fakeTrySeeWindow struct {
@@ -49,10 +41,12 @@ type fakeTrySeeWindow struct {
 }
 
 // newTrySeeHandler 装配一个只跑 trySee 的处理器。
-func newTrySeeHandler(vodPrice, vodTrySee int, settings map[string]int, strs map[string]string) *ClientContent {
+//
+// 单价与试看窗口都只来自 settings（影片级那两列已在 0060 删除），
+// 所以这里只喂配置，不喂"按片"数据。
+func newTrySeeHandler(settings map[string]int, strs map[string]string) *ClientContent {
 	accounts := NewAccount(service.NewAccountService(
-		&fakeTrySeeRepo{vodPrice: vodPrice, vodTrySee: vodTrySee, settings: settings, strs: strs},
-		nil, nil))
+		&fakeTrySeeRepo{settings: settings, strs: strs}, nil, nil))
 	return NewClientContent(accounts, service.NewClientContentService(&fakeTrySeeWindow{}, nil))
 }
 
@@ -93,9 +87,10 @@ func numOf(t *testing.T, data map[string]any, key string) int {
 	return int(f)
 }
 
-// signedCDN 是"付费墙开着、CDN 签名可用"的配置：试看窗口成立的前提。
+// signedCDN 是"付费墙开着、CDN 签名可用、试看 2 分钟"的配置：
+// 窗口成立的前提，也是 120 秒这个断言值的来源。
 func signedCDN(extra map[string]int) (map[string]int, map[string]string) {
-	settings := map[string]int{"paywall_enabled": 1, "cdn_enabled": 1}
+	settings := map[string]int{"paywall_enabled": 1, "cdn_enabled": 1, "trysee_minutes": 2}
 	for k, v := range extra {
 		settings[k] = v
 	}
@@ -106,32 +101,27 @@ func signedCDN(extra map[string]int) (map[string]int, map[string]string) {
 // 单价与四个能力位都必须真的下发，价是 0 时 can_points 必须是明确的 0。
 func TestTrySeeCarriesPriceAndCapabilities(t *testing.T) {
 	cases := []struct {
-		name     string
-		vodPrice int
-		extra    map[string]int
+		name  string
+		extra map[string]int
 		// 依次是 points_price / can_points / can_vip / can_ad
 		want [4]int
 	}{
-		{"按片定价", 80, map[string]int{"episode_points": 50, "member_enabled": 1, "ad_enabled": 1},
-			[4]int{80, 1, 1, 1}},
-		{"没配按片价回落全局", 0, map[string]int{"episode_points": 50},
-			[4]int{50, 1, 1, 1}},
-		{"全局也没配价", 0, map[string]int{"episode_points": 0},
-			[4]int{0, 0, 1, 1}},
-		{"会员与广告开关都关", 50, map[string]int{"member_enabled": 0, "ad_enabled": 0},
+		{"配了全局单集价", map[string]int{"episode_points": 80}, [4]int{80, 1, 1, 1}},
+		{"没配价", map[string]int{"episode_points": 0}, [4]int{0, 0, 1, 1}},
+		{"会员与广告开关都关", map[string]int{"episode_points": 50, "member_enabled": 0, "ad_enabled": 0},
 			[4]int{50, 1, 0, 0}},
 	}
 	keys := []string{"points_price", "can_points", "can_vip", "can_ad"}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			settings, strs := signedCDN(c.extra)
-			data := trySeeData(t, newTrySeeHandler(c.vodPrice, 90, settings, strs))
+			data := trySeeData(t, newTrySeeHandler(settings, strs))
 			if got := numOf(t, data, "status"); got != 1 {
 				t.Fatalf("status 应为 1（需解锁），实际 %d", got)
 			}
-			// 试看窗口与签名的秒数是同一份口径：影片级 90 秒原样下发
-			if got := numOf(t, data, "trysee_seconds"); got != 90 {
-				t.Fatalf("trysee_seconds = %d，期望影片级的 90", got)
+			// 试看窗口与签名共用分钟→秒的换算：2 分钟必须下发 120 秒
+			if got := numOf(t, data, "trysee_seconds"); got != 120 {
+				t.Fatalf("trysee_seconds = %d，期望 2 分钟换算出的 120", got)
 			}
 			for i, key := range keys {
 				if got := numOf(t, data, key); got != c.want[i] {
@@ -151,7 +141,8 @@ func TestTrySeeCarriesPriceAndCapabilities(t *testing.T) {
 // 客户端没有解锁入口可画，发了反而可能多渲染一个点了没用的入口。
 func TestTrySeeFreeEpisodeSendsNoCapabilities(t *testing.T) {
 	// 付费墙关闭：与详情页同口径，任何片子都不再判定解锁
-	data := trySeeData(t, newTrySeeHandler(80, 90, map[string]int{"paywall_enabled": 0, "episode_points": 80}, nil))
+	data := trySeeData(t, newTrySeeHandler(
+		map[string]int{"paywall_enabled": 0, "episode_points": 80}, nil))
 	if got := numOf(t, data, "status"); got != 0 {
 		t.Fatalf("付费墙关闭时 status 应为 0，实际 %d", got)
 	}
@@ -168,7 +159,7 @@ func TestTrySeeFreeEpisodeSendsNoCapabilities(t *testing.T) {
 // 无 CDN 的部署（直链源签不了名）不该因此失去试看。
 func TestTrySeeWithoutCDNStillGivesWindow(t *testing.T) {
 	// 付费墙开着、配了 6 分钟试看，但 cdn_enabled 没配（= 关）
-	data := trySeeData(t, newTrySeeHandler(0, 0,
+	data := trySeeData(t, newTrySeeHandler(
 		map[string]int{"paywall_enabled": 1, "trysee_minutes": 6}, nil))
 	if got := numOf(t, data, "status"); got != 1 {
 		t.Fatalf("未解锁的集 status 应为 1，实际 %d", got)
@@ -181,7 +172,7 @@ func TestTrySeeWithoutCDNStillGivesWindow(t *testing.T) {
 // TestTrySeeWithoutEpisodeRejects 集号缺失按参数错误拒绝，而不是当成整部剧判定：
 // 丢掉集号只能回答"这部剧要不要钱"，已购用户会被要求再买一次。
 func TestTrySeeWithoutEpisodeRejects(t *testing.T) {
-	h := newTrySeeHandler(0, 0, map[string]int{"paywall_enabled": 1}, nil)
+	h := newTrySeeHandler(map[string]int{"paywall_enabled": 1}, nil)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/icciu_api.php/v1.user/checkVodTrySee?vod_id=7", nil)
 	h.trySee(rec, req)

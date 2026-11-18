@@ -7,18 +7,13 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
-// fakePriceRepo 只实现判价链路需要的两个方法。
+// fakePriceRepo 只实现判价链路需要的配置读取。
 //
 // 嵌入 AccountRepo 接口（nil）：其余方法被调用会 panic，正好暴露"判价偷偷多了依赖"。
 type fakePriceRepo struct {
 	AccountRepo
 
-	vodPoints int
-	settings  map[string]int
-}
-
-func (f *fakePriceRepo) EpisodePricePoints(context.Context, int) (int, error) {
-	return f.vodPoints, nil
+	settings map[string]int
 }
 
 func (f *fakePriceRepo) SettingInt(_ context.Context, key string, def int) (int, error) {
@@ -28,33 +23,27 @@ func (f *fakePriceRepo) SettingInt(_ context.Context, key string, def int) (int,
 	return def, nil
 }
 
-// TestEpisodePricePrefersVodLevel 钉住按片定价的优先级。
+// TestEpisodePriceComesFromSetting 钉住单集价的唯一来源。
 //
-// 影片级 > 0 时必须用它：热门剧贵一点、冷门剧便宜一点，是这一列存在的唯一理由；
-// 拿全局价覆盖等于这列白加。
-func TestEpisodePricePrefersVodLevel(t *testing.T) {
+// 影片级的 `vod.episode_price_points` 已在 0060 删除（没有后台入口的收费旋钮）。
+// 这条用例防的是"又有人往判价里加一层看不见的覆盖"：价格只认 setting.episode_points，
+// 按钮上显示的价与实际扣的价必须是同一个数。
+func TestEpisodePriceComesFromSetting(t *testing.T) {
 	svc := &AccountService{repo: &fakePriceRepo{
-		vodPoints: 120,
-		settings:  map[string]int{"episode_points": 50},
+		settings: map[string]int{"episode_points": 50},
 	}}
 
-	if got := svc.episodePrice(context.Background(), 7); got != 120 {
-		t.Fatalf("影片级 120 应压过全局 50，实际 %d", got)
+	if got := svc.episodePrice(context.Background()); got != 50 {
+		t.Fatalf("单集价 = %d，期望全局配置的 50", got)
 	}
 }
 
-// TestEpisodePriceFallsBackToGlobal 覆盖"没配影片级"的两种情况。
-//
-// 0 与未配置同一个语义：走全局。加这一列之前的所有片子都落在这里，
-// 行为必须与改动前逐字一致。
-func TestEpisodePriceFallsBackToGlobal(t *testing.T) {
-	svc := &AccountService{repo: &fakePriceRepo{
-		vodPoints: 0,
-		settings:  map[string]int{"episode_points": 50},
-	}}
+// TestEpisodePriceUnsetIsZero 没配价就是 0：调用方据此判"暂未开放"，不能自己兜个默认价。
+func TestEpisodePriceUnsetIsZero(t *testing.T) {
+	svc := &AccountService{repo: &fakePriceRepo{settings: map[string]int{}}}
 
-	if got := svc.episodePrice(context.Background(), 7); got != 50 {
-		t.Fatalf("影片级未配应回落全局 50，实际 %d", got)
+	if got := svc.episodePrice(context.Background()); got != 0 {
+		t.Fatalf("没配价应为 0，实际 %d", got)
 	}
 }
 
@@ -80,18 +69,15 @@ func (f *fakeUnlockRepo) UnlockWithPoints(
 // 就会把余额当消耗显示。余额取 920、价取 80，两个数字对不上才算真的分开了。
 func TestUnlockByPointsReturnsBalance(t *testing.T) {
 	repo := &fakeUnlockRepo{
-		fakePriceRepo: fakePriceRepo{
-			vodPoints: 80,
-			settings:  map[string]int{"episode_points": 50},
-		},
-		balance: 920,
+		fakePriceRepo: fakePriceRepo{settings: map[string]int{"episode_points": 80}},
+		balance:       920,
 	}
 	info, err := (&AccountService{repo: repo}).unlockByPoints(context.Background(), 1, 7, 3)
 	if err != nil {
 		t.Fatalf("解锁失败: %v", err)
 	}
 	if repo.charged != 80 {
-		t.Fatalf("应按影片级 80 扣，实际 %d", repo.charged)
+		t.Fatalf("应按全局价 80 扣，实际 %d", repo.charged)
 	}
 	if info.PointsBalance != 920 {
 		t.Fatalf("points_balance 应是扣完后的余额 920（不是消耗 80），实际 %d", info.PointsBalance)

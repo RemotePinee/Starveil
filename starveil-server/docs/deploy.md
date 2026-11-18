@@ -265,9 +265,11 @@ ENABLED = true
    → **主动查单** → 幂等更新 → 发权益；任一步失败回 `fail`；
 3. 每条回调都写 `payment_log`，出问题先查这张表。
 
-> **单集解锁价**：`vod.episode_price_points` 优先（NULL/0 回落 `setting.episode_points`）。
-> 按片定价就改这一列（后台片单编辑目前只改分类与状态，还没有这一列的入口，直接改库即可生效）；
-> 客户端展示的单价来自 `checkVodTrySee` 的 `points_price` 字段。
+> **单集解锁价与试看时长**：两者都只有一个来源——后台「运营设置 → 付费墙与试看」里的
+> `episode_points`（单集所需积分）与 `trysee_minutes`（试看分钟数）。
+> 影片级的 `vod.episode_price_points` / `vod.try_see_seconds` 已在迁移 0060 删除：
+> 它们没有任何后台入口，只能手改库，等于没有校验也没有审计记录的收费旋钮。
+> 要按片定价，先把后台入口与越界校验做出来，再加列。
 
 ## 12. 备份与恢复
 

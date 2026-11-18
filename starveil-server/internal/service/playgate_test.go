@@ -18,12 +18,11 @@ var gateNow = time.Unix(1763318400, 0)
 type gateRepo struct {
 	AccountRepo
 
-	settings      map[string]int
-	strs          map[string]string
-	unlocked      []int
-	trySeeSeconds int
-	vip           bool
-	episodeURL    string
+	settings   map[string]int
+	strs       map[string]string
+	unlocked   []int
+	vip        bool
+	episodeURL string
 
 	unlockedCalls int
 	profileCalls  int
@@ -51,8 +50,6 @@ func (f *gateRepo) UnlockedEpisodes(_ context.Context, _ int64, _ int) ([]int, e
 	f.unlockedCalls++
 	return f.unlocked, nil
 }
-
-func (f *gateRepo) TrySeeSeconds(_ context.Context, _ int) (int, error) { return f.trySeeSeconds, nil }
 
 func (f *gateRepo) Profile(_ context.Context, id int64, _ time.Time) (account.Account, error) {
 	f.profileCalls++
@@ -188,7 +185,7 @@ func TestDecidePlayVIPOpensEverything(t *testing.T) {
 
 func TestDecidePlayTrySeeSignsShortWindow(t *testing.T) {
 	repo := paywallOn()
-	repo.trySeeSeconds = 90 // 影片级 90 秒：签名窗口就是 90 秒，不再向上取整成 2 分钟
+	repo.settings["trysee_minutes"] = 2 // 2 分钟 → 120 秒；签名窗口就是这 120 秒 + 30 秒余量
 	got, err := newGateSvc(repo).DecidePlay(context.Background(), 0, 101, episodes(1))
 	if err != nil {
 		t.Fatalf("DecidePlay 出错: %v", err)
@@ -197,47 +194,45 @@ func TestDecidePlayTrySeeSignsShortWindow(t *testing.T) {
 		t.Fatal("只给试看时这一集仍是锁着的")
 	}
 	expire := signedExpire(t, got[0].URL)
-	// 有效期 = 试看秒数 + 30 秒起播余量。以前按"向上取整的分钟"签，90 秒变成
-	// 120 秒地址，多出来的那 30 秒正是抓包能多看的部分。
-	if want := gateNow.Add(120 * time.Second).Unix(); expire != want {
+	// 有效期 = 试看秒数 + 30 秒起播余量。分钟配置在这里只换算一次：
+	// 若签名按"分钟"另算一遍，抓包就能多看几十秒。
+	if want := gateNow.Add(150 * time.Second).Unix(); expire != want {
 		t.Fatalf("试看地址过期时间 = %d，期望 %d", expire, want)
 	}
 }
 
-// TestSignEpisodeURLUsesSeconds 钉住单集签名入口的单位：参数从"分钟"改成"秒"时
-// 最容易漏掉某个调用方，90 秒被当成 90 分钟就等于整部片白送。
+// TestPlayURLSignsTrialWindowInSeconds 钉住单集接口的签名单位是秒：
+// 参数从"分钟"改成"秒"时最容易漏掉某个调用方，2 分钟被当成 2 秒/2 小时都是事故。
 // 入口已收进 PlayURL 内部（配置只读一次），断言口径不变。
-func TestSignEpisodeURLUsesSeconds(t *testing.T) {
+func TestPlayURLSignsTrialWindowInSeconds(t *testing.T) {
 	repo := paywallOn()
-	repo.trySeeSeconds = 90
+	repo.settings["trysee_minutes"] = 2
 	repo.episodeURL = "https://play.example.com/101/1.m3u8"
 	info, err := newGateSvc(repo).PlayURL(context.Background(), 0, 101, 1, 1)
 	if err != nil {
 		t.Fatalf("PlayURL 出错: %v", err)
 	}
-	if expire, want := signedExpire(t, info.URL), gateNow.Add(120*time.Second).Unix(); expire != want {
-		t.Fatalf("90 秒试看的签名过期时间 = %d，期望 %d（90 秒 + 30 秒余量）", expire, want)
+	if expire, want := signedExpire(t, info.URL), gateNow.Add(150*time.Second).Unix(); expire != want {
+		t.Fatalf("120 秒试看的签名过期时间 = %d，期望 %d（120 秒 + 30 秒余量）", expire, want)
 	}
 }
 
-// TestResolveTrySeePriority 钉住试看窗口的唯一口径：返回值是**秒**，三种来源
-// 各自换算正确，且优先级是"影片级 > 全局 trysee > cdn"。
+// TestResolveTrySeePriority 钉住试看窗口的唯一口径：返回值是**秒**，两个全局来源
+// 各自换算正确，且 `trysee_minutes` 优先于 `cdn_trysee_minutes`。
 func TestResolveTrySeePriority(t *testing.T) {
 	cases := []struct {
 		name     string
-		vodSecs  int
 		settings map[string]int
 		want     int
 	}{
-		{"影片级秒数原样返回", 90, map[string]int{"trysee_minutes": 6, "cdn_trysee_minutes": 3}, 90},
-		{"全局 trysee 优先于 cdn 并换算成秒", 0, map[string]int{"trysee_minutes": 6, "cdn_trysee_minutes": 3}, 360},
-		{"只有 cdn 值", 0, map[string]int{"cdn_trysee_minutes": 3}, 180},
-		{"都没配", 0, map[string]int{"paywall_enabled": 1}, 0},
+		{"trysee 优先于 cdn 并换算成秒", map[string]int{"trysee_minutes": 6, "cdn_trysee_minutes": 3}, 360},
+		{"只有 cdn 值", map[string]int{"cdn_trysee_minutes": 3}, 180},
+		{"都没配", map[string]int{"paywall_enabled": 1}, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			repo := &gateRepo{settings: c.settings, trySeeSeconds: c.vodSecs}
-			if got := newGateSvc(repo).resolveTrySee(context.Background(), 101); got != c.want {
+			repo := &gateRepo{settings: c.settings}
+			if got := newGateSvc(repo).resolveTrySee(context.Background()); got != c.want {
 				t.Fatalf("试看窗口 = %d 秒，期望 %d", got, c.want)
 			}
 		})
@@ -294,17 +289,17 @@ func TestDecidePlaySettingReadsAreConstant(t *testing.T) {
 	}
 }
 
-// TestPlayURLUsesFilmLevelTrySee 保证单集接口与详情页共用同一个试看口径（秒）。
-func TestPlayURLUsesFilmLevelTrySee(t *testing.T) {
+// TestPlayURLUsesTrialWindow 保证单集接口与详情页共用同一个试看口径（秒）。
+func TestPlayURLUsesTrialWindow(t *testing.T) {
 	repo := paywallOn()
-	repo.trySeeSeconds = 120
+	repo.settings["trysee_minutes"] = 2
 	repo.episodeURL = "https://play.example.com/e1.m3u8"
 	info, err := newGateSvc(repo).PlayURL(context.Background(), 0, 101, 1, 1)
 	if err != nil {
 		t.Fatalf("PlayURL 出错: %v", err)
 	}
 	if info.TrySeeSecs != 120 {
-		t.Fatalf("试看秒数 = %d，期望影片级的 120", info.TrySeeSecs)
+		t.Fatalf("试看秒数 = %d，期望全局 2 分钟换算出的 120", info.TrySeeSecs)
 	}
 	if !info.Locked {
 		t.Fatal("未解锁的集必须标 locked")
@@ -365,7 +360,7 @@ func TestTrySeeGateUnlockedEpisodeIsNotBlocked(t *testing.T) {
 // TestTrySeeGateGuestGetsWindow 游客不写 401：试看本来就是给未登录用户看的。
 func TestTrySeeGateGuestGetsWindow(t *testing.T) {
 	repo := paywallOn()
-	repo.trySeeSeconds = 600
+	repo.settings["trysee_minutes"] = 10 // 10 分钟 → 600 秒
 	got, err := newGateSvc(repo).TrySeeGate(context.Background(), 0, 101, 1)
 	if err != nil {
 		t.Fatalf("TrySeeGate 出错: %v", err)
@@ -374,7 +369,7 @@ func TestTrySeeGateGuestGetsWindow(t *testing.T) {
 		t.Fatal("游客看付费集必须判需解锁")
 	}
 	if got.TrySeeSeconds != 600 {
-		t.Fatalf("试看窗口 = %d 秒，期望影片级的 600", got.TrySeeSeconds)
+		t.Fatalf("试看窗口 = %d 秒，期望全局 10 分钟换算出的 600", got.TrySeeSeconds)
 	}
 	if !got.MemberEnabled || !got.AdEnabled {
 		t.Fatalf("能力位应跟随配置（会员、广告默认开），实际 %+v", got)
@@ -405,7 +400,7 @@ func TestTrySeeGatePaywallOff(t *testing.T) {
 // 不是付费墙。能力位必须如实为 0，标志位让 handler 留一条 Warn。
 func TestTrySeeGateNoOutletFreesEpisode(t *testing.T) {
 	repo := paywallOn()
-	repo.trySeeSeconds = 600
+	repo.settings["trysee_minutes"] = 10
 	repo.settings["member_enabled"] = 0
 	repo.settings["ad_enabled"] = 0
 	got, err := newGateSvc(repo).TrySeeGate(context.Background(), 0, 101, 1)

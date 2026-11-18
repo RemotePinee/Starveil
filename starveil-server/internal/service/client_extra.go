@@ -70,9 +70,7 @@ func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, si
 	}
 	// 未解锁：先定试看窗口，再按窗口长度签地址——
 	// CDN 到点直接 403，等于服务端替客户端兜底，抓包也拿不到更长的片子。
-	// 两处都是秒：以前这里 /60 向下取整，90 秒的试看只签 1 分钟，客户端还没看到
-	// 标称时长就被 403。
-	info = s.withTrySee(ctx, vodID, info)
+	info = s.withTrySee(ctx, info)
 	if info.TrySeeSecs > 0 {
 		info.URL = cdn.sign(url, info.TrySeeSecs)
 	}
@@ -141,9 +139,9 @@ func (s *AccountService) loadCDNConfig(ctx context.Context) cdnConfig {
 // CDN 到点直接 403 —— 这才是抓包也绕不过的试看；
 // trialSeconds == 0 时按常规 6 小时签发（已解锁/免费）。
 //
-// 单位是秒，不是分钟：试看窗口的配置粒度是秒（vod.try_see_seconds），下发给客户端
-// 的也是秒。签名窗口若按分钟算，非 60 整数倍的配置（90/150/210）就比客户端多放出
-// 几十秒，抓包即可多看。
+// 单位是秒，不是分钟：两个试看配置都是分钟，但换算成秒之后再进签名与下发，
+// 客户端与 CDN 的过期时间才有同一把尺子。签名窗口若按分钟算，
+// 客户端下发的秒数就比 403 多出几十秒，抓包即可多看。
 func (c cdnConfig) sign(raw string, trialSeconds int) string {
 	if raw == "" || !c.usable() {
 		return raw
@@ -219,45 +217,28 @@ func settingOrString(ctx context.Context, s *AccountService, key string) string 
 
 // withTrySee 给未解锁的单集补上试看信息；不给试看时清空地址。
 //
-// 试看窗口只从 resolveTrySee 取：它是影片级与全局配置的唯一口径（秒），
-// 详情页与单集接口共用同一份，否则两边会算出不同的窗口——
-// 详情按影片级给 90 秒、这里按全局给 300 秒，用户看到的就是"试看时长忽长忽短"，
-// 而签名窗口跟着更短的那一份走时，抓包还能多看。
-func (s *AccountService) withTrySee(ctx context.Context, vodID int, info PlayInfo) PlayInfo {
+// 试看窗口只从 resolveTrySee 取（全局两个配置的唯一口径，单位秒）：
+// 详情页、单集接口、checkVodTrySee 共用同一份，否则两边会算出不同的窗口——
+// 服务端签 120 秒、客户端 90 秒停，抓包正好多看 30 秒。
+func (s *AccountService) withTrySee(ctx context.Context, info PlayInfo) PlayInfo {
 	info.Locked = true
-	info.TrySeeSecs = s.resolveTrySee(ctx, vodID)
+	info.TrySeeSecs = s.resolveTrySee(ctx)
 	// 下发的必须是**实际**单价：客户端拿它显示"解锁需要 N 积分"，
-	// 用全局价会让按片定价的剧在按钮上显示错价，点下去却按另一个数扣。
-	info.PointsPrice = s.episodePrice(ctx, vodID)
+	// 显示与实际扣费共用 episodePrice 这一处。
+	info.PointsPrice = s.episodePrice(ctx)
 	if info.TrySeeSecs == 0 && info.PointsPrice > 0 {
 		info.URL = ""
 	}
 	return info
 }
 
-// episodePrice 单集解锁价：影片级优先，缺省回落全局 setting。
+// episodePrice 单集解锁价，唯一来源是 setting.episode_points。
 //
-// 用类型断言而不是往 AccountRepo 接口上加方法：加接口方法会让所有手写 fake 一起编译失败，
-// 而这条能力只有真实的 MySQL 仓库需要。断言失败（测试里的 fake）直接走全局配置，
-// 与加这一列之前的行为完全一致。
-func (s *AccountService) episodePrice(ctx context.Context, vodID int) int {
-	if pricer, ok := s.repo.(interface {
-		EpisodePricePoints(ctx context.Context, vodID int) (int, error)
-	}); ok {
-		if p, err := pricer.EpisodePricePoints(ctx, vodID); err == nil && p > 0 {
-			return p
-		}
-	}
+// 影片级的 `vod.episode_price_points` 已在 0060 删除：那一列没有任何后台入口，
+// 只能手改库，等于一个没有校验、也没有审计记录的收费旋钮。要做按片定价，
+// 先把后台入口与越界校验做出来，再重新加列。
+func (s *AccountService) episodePrice(ctx context.Context) int {
 	return settingOr(ctx, s, "episode_points")
-}
-
-// EpisodePrice 是 episodePrice 的导出入口：试看接口要下发 points_price，
-// 而 handler 在 package handlers，拿不到未导出的方法。
-//
-// 不把定价逻辑复制到 handler：单价必须只有一份口径（影片级优先、缺省回落全局），
-// 两边各算一遍，迟早在"按钮上显示的价"和"实际扣的价"上分叉。
-func (s *AccountService) EpisodePrice(ctx context.Context, vodID int) int {
-	return s.episodePrice(ctx, vodID)
 }
 
 // MemberEnabled 会员体系是否开启（试看接口的 can_vip 能力位）。
@@ -332,8 +313,8 @@ func (s *AccountService) unlockAsVIP(ctx context.Context, accountID int64, vodID
 // 三态要分开：`UnlockAlreadyOpen` 是"之前买过/并发重复提交"，用户本来就能看，
 // 报积分不足会让人以为余额不够而反复充值。
 func (s *AccountService) unlockByPoints(ctx context.Context, accountID int64, vodID, nid int) (PlayInfo, error) {
-	// 按片定价优先：热门剧可以比全局价贵，冷门剧可以便宜，缺省仍是全局那一档。
-	cost := s.episodePrice(ctx, vodID)
+	// 单价唯一来源是全局 setting.episode_points（影片级那一列已随 0060 删除）
+	cost := s.episodePrice(ctx)
 	if cost <= 0 {
 		return PlayInfo{}, ErrEpisodeSaleOff
 	}

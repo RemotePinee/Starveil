@@ -65,15 +65,12 @@ func (s *AccountService) DecidePlay(
 	return out, nil
 }
 
-// TrialIsClientOnly 报告"试看只剩客户端一层"：付费墙开着、配了全局试看窗口，
+// TrialIsClientOnly 报告"试看只剩客户端一层"：付费墙开着、配了试看窗口，
 // 但 CDN 签名不可用（开关关着或没配密钥）。
 //
 // 两种部署都是合法配置，区别只在强度：有了签名，地址按窗口+30 秒签发、到点 403；
 // 没有签名，地址是完整源地址，客户端到点停播、抓包能绕过。启动期据此留一条 Warn，
 // 免得运营以为配了试看就有服务端兜底。
-//
-// 只覆盖 setting 里的两个分钟数：影片级 vod.try_see_seconds 是逐片配置，
-// 要判断得扫表，启动期不值得为一条提示多查一次。
 func (s *AccountService) TrialIsClientOnly(ctx context.Context) bool {
 	if !s.PaywallOn(ctx) {
 		return false
@@ -128,7 +125,7 @@ func (s *AccountService) TrySeeGate(
 	}
 	out := TrySeeDecision{
 		MemberEnabled: s.MemberEnabled(ctx),
-		PointsPrice:   s.episodePrice(ctx, vodID),
+		PointsPrice:   s.episodePrice(ctx),
 		AdEnabled:     s.AdUnlockEnabled(ctx),
 	}
 	// 三个出口全没配：锁住之后浮层上一个按钮都没有，用户唯一出路是退出。
@@ -157,7 +154,7 @@ type playRule struct {
 // Profile 读失败按非会员处理，与 canPlay 同口径：宁可让会员重试一次，
 // 也不能凭"可能是会员"就把整部剧放开——读不到身份就不该有权限。
 func (s *AccountService) playRule(ctx context.Context, accountID int64, vodID int) (playRule, error) {
-	r := playRule{trySee: s.resolveTrySee(ctx, vodID)}
+	r := playRule{trySee: s.resolveTrySee(ctx)}
 	if accountID <= 0 {
 		// 游客没有解锁记录、也没有会员身份，这两次查询直接省掉。
 		return r, nil
@@ -195,29 +192,17 @@ func decideByRule(r playRule, cdn cdnConfig, t PlayTarget) PlayDecision {
 	return PlayDecision{Locked: true}
 }
 
-// resolveTrySee 是试看窗口的**唯一口径**，单位秒。优先级：
-// vod.try_see_seconds（>0 优先）→ setting.trysee_minutes → setting.cdn_trysee_minutes。
+// resolveTrySee 是试看窗口的**唯一口径**，单位秒。
 //
-// 影片级必须优先：单部剧配的试看时长就是这一部的定价策略，被全局值盖掉等于
-// 运营改了没生效。旧实现只读全局，且按 key_name 字母序取值
-// （cdn_trysee_minutes 排在 trysee_minutes 前面），CDN 值反而盖掉主值——
-// 两处各写一套，才会两处都错。
+// 来源只有两个全局配置（`trysee_minutes` > `cdn_trysee_minutes`）；影片级的
+// `vod.try_see_seconds` 已在 0060 删除——它没有任何后台入口，只能手改库。
 //
-// 单位统一到秒：`vod.try_see_seconds` 本来就是秒，两个 setting 是分钟。以前这里
-// 把秒向上取整成分钟、调用方再乘回 60，90 秒的配置被算成 120 秒的签名窗口，
-// 而 checkVodTrySee 下发的是原始 90 秒——两处对"能看多久"各说一套，抓包正好
-// 多出那 30~60 秒。换算只在 mysql.ResolveTrySeeSeconds 里做一次，
-// checkVodTrySee 走的是同一个函数，口径不会再分叉。
-//
-// 读影片级失败按"没有影片级配置"处理：补一个可选配置不该让详情页整页 500。
+// 单位统一到秒：两个 setting 都是分钟，换算只在 mysql.ResolveTrySeeSeconds 里做一次，
+// 详情签名、单集接口、checkVodTrySee 全走它，口径不会再分叉。
 //
 // 与 CDN 无关：窗口是"能看多久"，由谁执行是另一件事——签名可用时由 CDN 到点 403
 // 兜底，不可用时只有客户端到点停播（可绕过，见 ResolveTrySeeSeconds 的注释）。
-func (s *AccountService) resolveTrySee(ctx context.Context, vodID int) int {
-	filmLevel := 0
-	if secs, err := s.repo.TrySeeSeconds(ctx, vodID); err == nil && secs > 0 {
-		filmLevel = secs
-	}
-	return mysql.ResolveTrySeeSeconds(filmLevel,
+func (s *AccountService) resolveTrySee(ctx context.Context) int {
+	return mysql.ResolveTrySeeSeconds(
 		settingOr(ctx, s, "trysee_minutes"), settingOr(ctx, s, "cdn_trysee_minutes"))
 }

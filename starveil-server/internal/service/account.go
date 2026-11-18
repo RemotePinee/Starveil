@@ -93,8 +93,6 @@ type AccountRepo interface {
 	// UnlockedEpisodes 一次取回该账号在这部片里已解锁的集号：详情页要一次判定
 	// 几百集，逐集 IsUnlocked 等于把详情接口打成慢查询。
 	UnlockedEpisodes(ctx context.Context, accountID int64, vodID int) ([]int, error)
-	// TrySeeSeconds 读影片级试看时长（秒）；0 表示没有影片级配置，由全局设置兜底。
-	TrySeeSeconds(ctx context.Context, vodID int) (int, error)
 	AddUnlock(ctx context.Context, accountID int64, vodID, episodeNo int, source string) error
 	// UnlockWithPoints 扣积分解锁，返回三态而不是 (bool, 余额)：
 	// 旧签名的 false 同时表示"已解锁"和"积分不足"，service 只能一律回
