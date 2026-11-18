@@ -67,6 +67,27 @@ val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalSplashCovering = staticCompositionLocalOf { false }
 
 /**
+ * 广告开屏（直投素材/SDK 位）是不是还盖在界面上。
+ *
+ * 与 [LocalSplashCovering]（品牌开屏层）分开：两层可能先后退场，
+ * 谁还在盖着弹窗都不该出队。声明放在 designsystem 而不是 :app，
+ * 是因为 :feature:home 也要读它来决定"首屏是否真的可见"，而 feature 不能依赖 :app。
+ */
+val LocalSplashActive = staticCompositionLocalOf { false }
+
+/**
+ * 首屏（首页正文）真正可见时调用一次：全局弹窗从这一刻起才可以出队。
+ *
+ * 由宿主提供（`MainActivity` 接 `DialogScheduler.arm`），首页在
+ * "内容已就位 + 品牌开屏已退场 + 广告开屏已退场 + 画完一帧"之后调它一次。
+ *
+ * 为什么不用 `LocalSplashCovering` 一退了之：那只是品牌层，广告开屏还在上面
+ * （Dialog 是独立 window，会压在广告上）；而且首页首帧还没数据时弹，
+ * 用户看到的是"空页面 + 协议框"。
+ */
+val LocalFirstScreenReady = staticCompositionLocalOf { {} }
+
+/**
  * 默认皮肤的语义色映射。其它皮肤见 [SkinPalettes]，这里保留旧名字作为过渡入口。
  */
 internal val StarveilLightColors: ColorScheme

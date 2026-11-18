@@ -8,7 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.starveil.app.ads.LocalSplashActive
+import com.starveil.core.designsystem.LocalSplashActive
 import com.starveil.app.dialog.AppDialogKind
 import com.starveil.app.dialog.DialogRequest
 import com.starveil.app.dialog.DialogScheduler

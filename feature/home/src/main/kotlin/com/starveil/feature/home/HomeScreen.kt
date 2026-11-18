@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -113,6 +112,8 @@ fun HomeScreen(
     // 状态栏图标与顶栏同进同退：压在剧照上是浅色，落到页面底色上换深色。
     // 开屏还盖着的时候不插嘴——那一屏的底色归开屏，图标由它自己设。
     if (!LocalSplashCovering.current) SyncStatusBarIcons(topBarCover)
+    // 首屏可见后放行全局弹窗（条件与顺序见 HomeFirstScreenGate）
+    HomeFirstScreenGate(contentReady = state is HomeUiState.Content)
     Box(
         modifier = modifier
             .fillMaxSize()

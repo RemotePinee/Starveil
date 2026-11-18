@@ -16,6 +16,7 @@ import com.starveil.app.AppContainer
 import com.starveil.app.R
 import com.starveil.app.dialog.AppDialogKind
 import com.starveil.app.dialog.DialogRequest
+import com.starveil.core.designsystem.LocalSplashActive
 import com.starveil.core.model.StartupConfig
 
 /**
@@ -24,8 +25,9 @@ import com.starveil.core.model.StartupConfig
  * 单独成文件而不是写进 `StarveilNavHost`：那个 composable 的圈复杂度已经贴着
  * detekt 的阈值（10），再加一个分支就会让 `./gradlew check` 直接红。
  *
- * 语义：只在没问过时弹一次；同意 → 记录并立即重建网关（SDK 生效），
- * 暂不 → 只记录，网关保持直投（不采集设备信息）。
+ * 语义：**强制同意**。没同意过就一直弹，且弹窗没有任何关闭途径
+ * （没有 X、返回键与点外部都不消散，见 AdConsentDialog 的 onDismissRequest=null）；
+ * 同意后记录并立即重建网关（聚合 SDK 生效）。
  *
  * 文案与政策地址都来自启动配置，不写死：`text` 为空时用本地默认串，
  * `privacyUrl` 为空时不显示"查看隐私政策"入口。
@@ -98,6 +100,6 @@ private fun Context.openPolicy(url: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-        // 设备没有浏览器：隐私页打不开不影响"同意/暂不"这一步
+        // 设备没有浏览器：隐私页打不开不影响"同意"这一步
     }
 }

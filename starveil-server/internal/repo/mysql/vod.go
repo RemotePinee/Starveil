@@ -93,6 +93,12 @@ func (r *VodRepo) Detail(ctx context.Context, id int, relLimit int) (vod.Detail,
 		return vod.Detail{}, err
 	}
 
+	// 简介缺省：macCMS 那边 vod_blurb 常年为空，正文在 vod_content（HTML）里。
+	// 客户端「简介」块只读 blurb，兜底不在这里补就等于详情页永远没有简介。
+	if strings.TrimSpace(item.Blurb) == "" {
+		item.Blurb = r.contentBlurb(ctx, id)
+	}
+
 	sources, err := r.sources(ctx, id)
 	if err != nil {
 		return vod.Detail{}, err
@@ -103,6 +109,56 @@ func (r *VodRepo) Detail(ctx context.Context, id int, relLimit int) (vod.Detail,
 		return vod.Detail{}, err
 	}
 	return vod.Detail{Item: item, Sources: sources, Related: related}, nil
+}
+
+// contentBlurb 把正文（HTML）压成一段纯文本，作为简介的兜底。
+//
+// 只取一条、只在 blurb 为空时调用：列表页不碰 content（那是长文本，
+// 给几百行都捎上会把列表接口的响应体撑大一个数量级）。
+// 失败返回空串——补一个可选字段不该让详情整页 500。
+func (r *VodRepo) contentBlurb(ctx context.Context, id int) string {
+	var raw string
+	err := r.db.db.QueryRowContext(ctx, "SELECT COALESCE(content,'') FROM vod WHERE id = ?", id).Scan(&raw)
+	if err != nil {
+		return ""
+	}
+	return stripHTML(raw)
+}
+
+// stripHTML 去掉标签与常见实体，保留可读文本。
+//
+// 不引第三方 HTML 解析器：这里只处理采集来的正文（<p>/<br>/<strong>/&nbsp;），
+// 目标是把一段 HTML 压成一句话，不是还原 DOM 结构。
+func stripHTML(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	replacer := strings.NewReplacer(
+		"<br>", "\n", "<br/>", "\n", "<br />", "\n",
+		"</p>", "\n", "</div>", "\n",
+		"&nbsp;", " ", "&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", "\"", "&#39;", "'",
+	)
+	text := replacer.Replace(raw)
+	// 去标签：`<...>` 整段删掉
+	for {
+		start := strings.IndexByte(text, '<')
+		if start < 0 {
+			break
+		}
+		end := strings.IndexByte(text[start:], '>')
+		if end < 0 {
+			break
+		}
+		text = text[:start] + text[start+end+1:]
+	}
+	// 压空白：连续空白/空行只留一个换行或空格
+	lines := make([]string, 0, 8)
+	for _, line := range strings.Split(text, "\n") {
+		if trimmed := strings.TrimSpace(strings.Join(strings.Fields(line), " ")); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // Categories 返回分类树（扁平列表，父 id 由调用方组装）。

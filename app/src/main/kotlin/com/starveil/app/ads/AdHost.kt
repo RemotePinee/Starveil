@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.starveil.core.common.ad.AdPlacement
 import com.starveil.core.common.ad.AdPlacements
 import com.starveil.core.common.ad.AdSlot
+import com.starveil.core.designsystem.LocalSplashActive
 import com.starveil.core.designsystem.component.AdBadge
 import com.starveil.core.designsystem.component.LocalAdClick
 import com.starveil.core.designsystem.component.LocalAdPlacements
@@ -98,9 +99,6 @@ internal fun AdHost(
         }
     }
 }
-
-/** 开屏还盖在界面上时为 true；隐私弹窗读它来推迟展示。 */
-internal val LocalSplashActive = compositionLocalOf { false }
 
 /**
  * 开屏：只在首次组合时出现一次。

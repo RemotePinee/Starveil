@@ -198,7 +198,12 @@ private fun BlurbTitle() {
     )
 }
 
-/** 正文：按展开状态限行。 */
+/**
+ * 正文：按展开状态限行。
+ *
+ * 颜色用 `onSurface` 而不是 `onSurfaceVariant`：后者在浅色主题下是灰的，
+ * 一整段简介铺成灰色读起来像"禁用/未加载"，正文该是正常前景色。
+ */
 @Composable
 private fun BlurbBody(
     blurb: String,
@@ -208,7 +213,7 @@ private fun BlurbBody(
     Text(
         text = blurb,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurface,
         maxLines = if (expanded) Int.MAX_VALUE else BLURB_COLLAPSED_LINES,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { result -> onOverflow(result.hasVisualOverflow) },
