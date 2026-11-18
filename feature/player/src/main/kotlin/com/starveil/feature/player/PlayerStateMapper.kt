@@ -42,6 +42,7 @@ internal fun sessionStateOf(
     episodeTitle = episodeOf(vod, session)?.title.orEmpty(),
     episodes = episodesOf(vod, session),
     qualities = qualitiesOf(vod),
+    sourceCount = vod.playSources.size,
     trySeeNotice = trySeeNoticeOf(session.phase),
     errorMessage = errorMessageOf(session.phase),
     durationMs = base.durationMs,

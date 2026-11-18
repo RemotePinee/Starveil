@@ -27,6 +27,8 @@ data class PlayerUiState(
     val episodeTitle: String = "",
     val episodes: List<String> = emptyList(),
     val qualities: List<QualityOption> = emptyList(),
+    /** 当前影片的线路数：只有一条时"换线路"没有意义，提示卡不显示该入口。 */
+    val sourceCount: Int = 0,
     val trySeeNotice: String? = null,
     val errorMessage: String? = null,
     val durationMs: Long = 0L,
@@ -44,6 +46,9 @@ data class PlayerUiState(
      */
     val pendingSeekMs: Long = 0L,
 ) {
+
+    /** 有没有别的线路可换。 */
+    val canSwitchLine: Boolean get() = sourceCount > 1
 
     /** 当前播放地址；只有 [PlaybackPhase.Playing] 才有值。 */
     val url: String? get() = (phase as? PlaybackPhase.Playing)?.url

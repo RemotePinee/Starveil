@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,8 +80,6 @@ private const val MSG_STALLED_HINT = "网络波动，或这条线路暂时不可
 private const val MSG_RETRYING = "重新连接中…"
 private const val MSG_SWITCH_LINE = "换线路"
 private const val STALLED_RETRY_FEEDBACK_MS = 2_000L
-
-private const val STALLED_SCRIM_ALPHA = 0.72f
 
 /** 主按钮最小宽度：短文案也能撑成一块完整的 CTA。 */
 private val MinActionWidth: Dp = Spacing.xxl * 4
@@ -168,16 +167,17 @@ private fun OverlayScaffold(modifier: Modifier, content: @Composable ColumnScope
 /**
  * 卡死兜底：缓冲既没时长也没进度，说明这条线路没在出流。
  *
- * 这里只解决"用户看得懂、点得动、点完有回声"三件事：
- *  - 一张完整的卡片，不是浮在画面上的两行小字：标题 + 原因 + 两个出口；
- *  - 「重新连接」是主按钮、「换线路」是次按钮——源站挂掉时换线往往比等它重连更有效；
- *  - 点下去立刻禁用并换成"重新连接中…"，直到卡片消失或 2 秒后复位：
- *    以前点完没有任何变化，用户分不清是没点上还是没救回来。
+ * 版式与播放器其它弹层一致（`surfaceContainerHigh` + `AppShape.large`）：
+ * 标题 + 一行说明 + 等宽两颗按钮，不放大图标、不用金色装饰。
+ *  - 「重新连接」是主按钮；点下去立刻进入进行态（禁用 + 重新连接中…），2 秒后复位；
+ *  - 「换线路」只在有多条线路时出现，样式与主按钮同形（只是底色不同）——
+ *    源站挂掉时换线往往比等它重连有效，但只有一条线路时这个入口没有意义。
  */
 @Composable
 internal fun StalledHint(
     onRetry: () -> Unit,
     onSwitchLine: () -> Unit,
+    canSwitchLine: Boolean,
     modifier: Modifier = Modifier,
 ) {
     var retrying by remember { mutableStateOf(false) }
@@ -189,38 +189,28 @@ internal fun StalledHint(
     }
     Surface(
         shape = AppShape.large,
-        color = starveilExtraColors.scrimStrong.copy(alpha = STALLED_SCRIM_ALPHA),
-        modifier = modifier.widthIn(max = Spacing.xxl * 9),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.widthIn(max = Spacing.xxl * 7),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                imageVector = PhosphorIcons.Regular.WarningCircle,
-                contentDescription = null,
-                tint = starveilExtraColors.brandGold,
-                modifier = Modifier.size(IconSize.md),
-            )
-            Spacer(Modifier.height(Spacing.sm))
             Text(
                 text = MSG_STALLED,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = starveilExtraColors.onImage,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(Spacing.xxs))
             Text(
                 text = MSG_STALLED_HINT,
                 style = MaterialTheme.typography.bodySmall,
-                color = starveilExtraColors.onImageSubtle,
+                color = starveilExtraColors.textMuted,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(Spacing.md))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Button(
                     onClick = {
                         retrying = true
@@ -228,21 +218,32 @@ internal fun StalledHint(
                     },
                     enabled = !retrying,
                     shape = AppShape.medium,
-                    contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.xs),
                 ) {
                     if (retrying) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(IconSize.sm),
                             strokeWidth = Spacing.xxs,
-                            color = starveilExtraColors.onImage,
+                            color = MaterialTheme.colorScheme.onPrimary,
                         )
                         Spacer(Modifier.width(Spacing.xs))
                     }
                     Text(text = if (retrying) MSG_RETRYING else MSG_RETRY)
                 }
-                // 源站不可用时换线通常比原地重连更有效，所以给一个平级出口
-                TextButton(onClick = onSwitchLine, enabled = !retrying) {
-                    Text(text = MSG_SWITCH_LINE, color = starveilExtraColors.onImage)
+                if (canSwitchLine) {
+                    // 与主按钮同形同高，只换底色：不是"链接"，是平级出口
+                    Button(
+                        onClick = onSwitchLine,
+                        enabled = !retrying,
+                        shape = AppShape.medium,
+                        contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.xs),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = starveilExtraColors.chipBackground,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    ) {
+                        Text(text = MSG_SWITCH_LINE)
+                    }
                 }
             }
         }

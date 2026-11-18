@@ -102,6 +102,7 @@ internal fun BoxScope.PlayerStage(
         StalledHint(
             onRetry = handlers.actions.onRetry,
             onSwitchLine = handlers.actions.onSwitchLine,
+            canSwitchLine = state.canSwitchLine,
             modifier = Modifier.align(Alignment.Center),
         )
     }
