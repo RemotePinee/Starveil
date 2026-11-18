@@ -10,7 +10,8 @@ import (
 
 // ClientContentRepo 是客户端内容查询契约。
 type ClientContentRepo interface {
-	TopByHits(ctx context.Context, categoryID, limit, days int) ([]mysql.RankRow, error)
+	TopByHeat(ctx context.Context, categoryID, limit, offset, days int) ([]mysql.RankRow, error)
+	RecordPlay(ctx context.Context, vodID int) error
 	ClientTopics(ctx context.Context, limit int) ([]mysql.TopicBrief, error)
 	TopicVods(ctx context.Context, topicID, limit int) ([]mysql.RankRow, error)
 	ClientLives(ctx context.Context, groupID, limit int) ([]mysql.LiveItem, error)
@@ -46,17 +47,37 @@ func NewClientContentService(repo ClientContentRepo, guard *ContentGuard) *Clien
 
 // rankCatalogCategories 是分类榜最多出几组分类。
 //
-// 客户端榜单页是横向标签条，六组是放得下的上限；组数固定由服务端给，
-// 不接受客户端传（传大了就是一次拉全站影片）。
-const rankCatalogCategories = 6
+// 榜单标签条是横向可滚动的，20 组足够覆盖一个站点的末级分类；
+// 组数固定由服务端给，不接受客户端传（传大了就是一次拉全站影片）。
+const rankCatalogCategories = 12
 
-// Rank 返回榜单；categoryID=0 为全站榜。
-func (s *ClientContentService) Rank(ctx context.Context, categoryID, limit, days int) ([]mysql.RankRow, error) {
-	list, err := s.repo.TopByHits(ctx, categoryID, limit, days)
+// Rank 返回榜单；categoryID=0 为全站榜，days 是播放次数的时间窗（0=总榜）。
+func (s *ClientContentService) Rank(ctx context.Context, categoryID, limit, page, days int) ([]mysql.RankRow, error) {
+	if page <= 0 {
+		page = 1
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	list, err := s.repo.TopByHeat(ctx, categoryID, limit, (page-1)*limit, days)
 	if err != nil {
 		return nil, fmt.Errorf("service: 榜单查询失败: %w", err)
 	}
 	return list, nil
+}
+
+// RecordPlay 记一次播放（榜单热度来源）。
+//
+// 只做参数校验：热度是"看得多"，没必要在服务端再按账号去重——排行榜要的是播放量，
+// 刷量由接口频控兜住；写失败也不该影响播放本身，调用方只记日志。
+func (s *ClientContentService) RecordPlay(ctx context.Context, vodID int) error {
+	if vodID <= 0 {
+		return fmt.Errorf("service: vod_id 非法")
+	}
+	if err := s.repo.RecordPlay(ctx, vodID); err != nil {
+		return fmt.Errorf("service: 记录播放失败: %w", err)
+	}
+	return nil
 }
 
 // RankCatalog 返回按分类分组的榜单（vodPhbAll 的 list 部分）。

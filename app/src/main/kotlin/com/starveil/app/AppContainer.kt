@@ -72,6 +72,7 @@ import com.starveil.core.model.TrySeeGate
 import com.starveil.core.network.ApiClient
 import com.starveil.core.network.ApiSignature
 import com.starveil.feature.player.DanmuSource
+import com.starveil.feature.player.PlayCountSink
 import com.starveil.feature.player.PlayerDeps
 import com.starveil.feature.player.ProgressSink
 import com.starveil.feature.player.VodDetailLoader
@@ -415,27 +416,9 @@ class AppContainer(
     fun playerDeps(gate: TrySeeGate? = null): PlayerDeps = PlayerDeps(
         // 线路探测：纯 HTTP 优先，必要时用受限 WebView 兜底（放开的证书与文件访问已全部反转）。
         probe = RestrictedWebProbe(appContext, apiClient),
-        progressSink = object : ProgressSink {
-            override suspend fun reportWatchedSeconds(
-                sourceIndex: Int,
-                episodeIndex: Int,
-                seconds: Long,
-            ): AppResult<Unit> = playbackRepository.reportWatchedSeconds(seconds)
-
-            override suspend fun savePosition(
-                vodId: Int,
-                sourceIndex: Int,
-                episodeIndex: Int,
-                positionSec: Int,
-                vodName: String, vodPic: String,
-            ): AppResult<Unit> = playbackRepository.saveProgress(
-                vodId = vodId,
-                sourceIndex = sourceIndex,
-                episodeIndex = episodeIndex,
-                positionSec = positionSec,
-                vodName = vodName, vodPic = vodPic,
-            )
-        },
+        // 起播计数：服务端累计到 vod_play_daily，榜单按时间窗求和
+        playCount = PlayCountSink { vodId -> vodRepository.reportPlay(vodId) },
+        progressSink = RepositoryProgressSink(playbackRepository),
         danmuSource = danmuSource,
         trySeeAccess = gate?.access ?: com.starveil.core.model.TrySeeAccess.FREE,
         trySeeSeconds = gate?.trySeeSeconds ?: 0,

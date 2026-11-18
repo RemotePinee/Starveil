@@ -15,6 +15,11 @@ data class Vod(
     val area: String?,
     val score: String?,
     val blurb: String?,
+    /**
+     * 热度：该时间窗内的播放次数（榜单接口下发；列表/详情里是累计值或 0）。
+     * 榜单行用它显示真实热度，而不是拿备注/评分凑一句"暂无热度数据"。
+     */
+    val hits: Int = 0,
     val playSources: List<PlaySource>,
     /**
      * 后端 `type_id`。详情页拿它拉同类型推荐。

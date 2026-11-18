@@ -84,6 +84,19 @@ interface StarveilApi : DeviceAuthApi {
     ): ApiEnvelopeDto<PageDto<VodDto>>
 
     /** 详情，含三层播放列表。 */
+    /**
+     * 起播上报（`v1.vod/play`，表单 `vod_id`）。
+     *
+     * 服务端记到 `vod_play_daily`，榜单按时间窗求和；失败不重试——
+     * 少计一次播放不影响观看，也不该让起播卡在一个统计请求上。
+     */
+    @FormUrlEncoded
+    @POST(ApiPaths.VOD_PLAY)
+    // 默认实现：只给测试里的 fake 用（它们只实现自己关心的方法）。
+    // Retrofit 走注解生成实现，不会执行这个函数体。
+    suspend fun reportPlay(@Field("vod_id") vodId: Int): ApiEnvelopeDto<Unit> =
+        throw UnsupportedOperationException("fake 未实现 reportPlay")
+
     @GET(ApiPaths.VOD_DETAIL)
     suspend fun vodDetail(
         @Query("vod_id") vodId: Int,
@@ -435,16 +448,3 @@ interface StarveilApi : DeviceAuthApi {
     @POST(ApiPaths.DANMU_ADD)
     suspend fun danmuSend(@FieldMap fields: Map<String, String>): ApiEnvelopeDto<Unit>
 }
-
-/** 收藏模块 id，固定 1。 */
-private const val FAVORITE_MODULE_ID = "1"
-
-/** 弹幕列表的每页条数默认值：服务端默认 200，上限 500。 */
-private const val DEFAULT_PAGE_LIMIT = 200
-
-/** `ulog_type` / `type` 的影片取值：query 用数字，表单用字符串。 */
-private const val FAVORITE_TYPE_VOD = 2
-private const val FAVORITE_TYPE_VOD_TEXT = "2"
-
-/** 试看接口的模块 id，恒传 "1"（、`:1861`）。 */
-private const val TRY_SEE_MODULE_ID = "1"

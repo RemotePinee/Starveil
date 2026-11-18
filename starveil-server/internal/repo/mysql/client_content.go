@@ -3,59 +3,9 @@ package mysql
 import (
 	"context"
 	"fmt"
-	"time"
 )
 
 // 客户端侧的内容查询：榜单、专题、直播、消息、版本。
-
-// RankRow 是榜单条目。
-type RankRow struct {
-	VodID   int     `json:"vod_id"`
-	Name    string  `json:"vod_name"`
-	Poster  string  `json:"vod_pic"`
-	Remarks string  `json:"vod_remarks"`
-	Hits    int     `json:"vod_hits"`
-	Score   float64 `json:"vod_score"`
-}
-
-// TopByHits 按播放量取榜；days>0 时只统计该时间窗内上映/更新的片。
-//
-// 旧插件按 mac_vod.vod_hits 排序，这里保持一致：用户看到的"热度"必须与
-// 老数据连续，否则切流当天榜单会整体跳变。
-func (r *VodRepo) TopByHits(ctx context.Context, categoryID, limit, days int) ([]RankRow, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	args := make([]any, 0, 4)
-	where := "v.deleted_at IS NULL AND v.status = 'published'"
-	if categoryID > 0 {
-		where += " AND v.category_id = ?"
-		args = append(args, categoryID)
-	}
-	if days > 0 {
-		where += " AND v.updated_at >= ?"
-		args = append(args, time.Now().AddDate(0, 0, -days))
-	}
-	args = append(args, limit)
-
-	sqlText := "SELECT v.id, v.name, v.poster, v.remarks, v.hits, v.score FROM vod v WHERE " +
-		where + " ORDER BY v.hits DESC, v.id DESC LIMIT ?"
-	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
-	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询榜单失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	out := make([]RankRow, 0, limit)
-	for rows.Next() {
-		var it RankRow
-		if err := rows.Scan(&it.VodID, &it.Name, &it.Poster, &it.Remarks, &it.Hits, &it.Score); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描榜单失败: %w", err)
-		}
-		out = append(out, it)
-	}
-	return out, rows.Err()
-}
 
 // TopicBrief 是专题列表项。
 type TopicBrief struct {
@@ -272,12 +222,17 @@ FROM app_version WHERE platform = ? AND status = 'published' ORDER BY build DESC
 
 // TopByHits 让后台仓库也满足客户端内容接口：榜单查询复用影片仓库的同一段 SQL，
 // 避免两处排序规则漂移。
-func (r *AdminOpsRepo) TopByHits(ctx context.Context, categoryID, limit, days int) ([]RankRow, error) {
-	return NewVodRepo(r.db).TopByHits(ctx, categoryID, limit, days)
+func (r *AdminOpsRepo) TopByHeat(ctx context.Context, categoryID, limit, offset, days int) ([]RankRow, error) {
+	return NewVodRepo(r.db).TopByHeat(ctx, categoryID, limit, offset, days)
 }
 
-// RankCatalog 让后台仓库也满足客户端榜单接口：与 TopByHits 同理，
+// RankCatalog 让后台仓库也满足客户端榜单接口：与 TopByHeat 同理，
 // 复用影片仓库的同一段 SQL，避免两处排序规则漂移。
+// RecordPlay 与 TopByHeat 同理：后台仓库复用影片仓库的实现。
+func (r *AdminOpsRepo) RecordPlay(ctx context.Context, vodID int) error {
+	return NewVodRepo(r.db).RecordPlay(ctx, vodID)
+}
+
 func (r *AdminOpsRepo) RankCatalog(
 	ctx context.Context, categoryLimit, perCategory, days int,
 ) ([]RankGroupRow, error) {

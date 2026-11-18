@@ -99,7 +99,7 @@ type Progress struct {
 // 「继续观看」按 updated_at 排序就停在第一次播放的时刻，用户最近看的片永远沉在列表底部。
 // 显式赋值绕过这个判定，只要写了这行就刷新时间。
 func (r *AccountRepo) SaveProgress(ctx context.Context, accountID int64, p Progress) error {
-	res, err := r.db.db.ExecContext(ctx, `INSERT INTO play_log
+	_, err := r.db.db.ExecContext(ctx, `INSERT INTO play_log
  (account_id, vod_id, source_index, episode_no, position_seconds)
  VALUES (?,?,?,?,?)
  ON DUPLICATE KEY UPDATE source_index=VALUES(source_index), episode_no=VALUES(episode_no),
@@ -107,18 +107,6 @@ func (r *AccountRepo) SaveProgress(ctx context.Context, accountID int64, p Progr
 		accountID, p.VodID, p.SourceIndex, p.EpisodeNo, p.Position)
 	if err != nil {
 		return fmt.Errorf("mysql: 保存进度失败: %w", err)
-	}
-	/*
-	 * 首次观看（这一行是新插的）给影片热度 +1。
-	 *
-	 * 播放进度每秒都在上报，但 play_log 的唯一键是 (account_id, vod_id)：
-	 * 插入成功只发生在这个账号第一次打开这部片，所以热度 = 独立观看人数，
-	 * 反复点同一部片刷不上去。榜单（vodPhbAll）与列表「按热度排序」读的就是它。
-	 *
-	 * 失败只忽略：热度少一次不影响观看，绝不能因为统计写失败让进度上报报错。
-	 */
-	if inserted, rowsErr := res.RowsAffected(); rowsErr == nil && inserted == 1 {
-		_, _ = r.db.db.ExecContext(ctx, "UPDATE vod SET hits = hits + 1 WHERE id = ?", p.VodID)
 	}
 	return nil
 }

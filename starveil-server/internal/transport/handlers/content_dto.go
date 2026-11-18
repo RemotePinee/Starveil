@@ -21,7 +21,7 @@ func toRankVods(rows []mysql.RankRow) []dto.VodItem {
 	for _, r := range rows {
 		out = append(out, dto.VodItem{
 			ID: r.VodID, Name: r.Name, Poster: r.Poster, Remarks: r.Remarks,
-			Score: scoreString(r.Score), PlayList: []dto.PlaySource{},
+			Score: scoreString(r.Score), Hits: r.Hits, PlayList: []dto.PlaySource{},
 		})
 	}
 	return out

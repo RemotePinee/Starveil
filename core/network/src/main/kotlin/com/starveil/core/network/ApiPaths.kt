@@ -44,6 +44,8 @@ object ApiPaths {
     const val VOD_RANK_ALL = "v1.vod/vodPhbAll"
     const val VOD_RANK = "v1.vod/vodphb"
     const val VOD_PROGRESS = "v1.vod/videoProgress"
+    /** 起播上报：榜单热度的唯一来源（一次起播计一次播放）。 */
+    const val VOD_PLAY = "v1.vod/play"
 
     // ---- 专题 / 直播 --------------------------------------------------------
     const val TOPIC_LIST = "v1.topic/topicList"

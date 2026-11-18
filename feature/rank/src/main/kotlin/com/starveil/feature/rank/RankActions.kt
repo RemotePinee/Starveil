@@ -8,7 +8,6 @@ package com.starveil.feature.rank
  */
 @androidx.compose.runtime.Immutable
 class RankActions(
-    val onCategorySelect: (Int) -> Unit = {},
     val onOrderSelect: (RankOrder) -> Unit = {},
     val onLoadMore: () -> Unit = {},
     val onRetry: () -> Unit = {},

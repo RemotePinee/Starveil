@@ -42,6 +42,11 @@ class DefaultVodRepository(
 
     override fun cachedDetail(vodId: Int): Vod? = detailSnapshot?.load(vodId)
 
+    override suspend fun reportPlay(vodId: Int) {
+        // 只打一枪，不看结果：榜单统计不该拖慢或阻断播放
+        runCatching { api.reportPlay(vodId) }
+    }
+
     override fun cachedFilter(): FilterSnapshot? = filterSnapshot?.snapshot()
 
     /**

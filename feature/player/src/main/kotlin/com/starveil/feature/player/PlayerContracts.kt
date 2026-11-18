@@ -156,6 +156,8 @@ object SystemPlayerClock : PlayerClock {
 data class PlayerDeps(
     val probe: LineProbe,
     val progressSink: ProgressSink,
+    /** 起播计数（榜单热度）：一次进播放页记一次，失败静默。 */
+    val playCount: PlayCountSink? = null,
     val clock: PlayerClock = SystemPlayerClock,
     val scope: CoroutineScope? = null,
     val trySeeAccess: TrySeeAccess = TrySeeAccess.FREE,
@@ -171,6 +173,16 @@ data class PlayerDeps(
  * 取到的那份详情里地址是空的，解锁后拿它重试只会"全线解析失败"。:app 在
  * `AppContainer.playerDeps` 里注入 `VodRepository.detail`——与首帧取详情是同一个入口。
  */
+/**
+ * 起播计数出口。
+ *
+ * 服务端把它累计成 `vod_play_daily`，榜单（日/周/月/总）就是这张表的时间窗求和。
+ * 只在**真正开始播放**时调用一次；失败不重试，也不影响播放。
+ */
+fun interface PlayCountSink {
+    suspend fun record(vodId: Int)
+}
+
 fun interface VodDetailLoader {
     suspend fun load(vodId: Int): AppResult<Vod>
 }

@@ -31,6 +31,8 @@ func NewClientContent(accounts *Account, svc *service.ClientContentService) *Cli
 func (h *ClientContent) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.vod", "vodphb", h.rank)
 	d.Handle(http.MethodGet, "v1.vod", "vodPhbAll", h.rankAll)
+	// 起播时上报一次，榜单热度（vod_play_daily）靠它累计
+	d.Handle(http.MethodPost, "v1.vod", "play", h.recordPlay)
 
 	// 客户端契约：v1.topic/topicList、v1.topic/topicDetail；旧名保留为别名
 	d.Handle(http.MethodGet, "v1.topic", "topicList", h.topics)
@@ -51,14 +53,63 @@ func (h *ClientContent) Register(d *transport.Dispatcher) {
 	h.RegisterClientExtra(d)
 }
 
+// rank 是单分类榜（`vodphb`）。
+//
+// 参数与客户端的 ApiPaths 对齐：`type` 分类、`order_by` 维度、`page` 翻页、`limit` 条数。
+// 维度 → 时间窗由 [rankWindowDays] 决定；`days` 仅作为旧调用的兼容参数。
 func (h *ClientContent) rank(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	list, err := h.svc.Rank(r.Context(), atoi(q.Get("type_id")), atoi(q.Get("limit")), atoi(q.Get("days")))
+	categoryID := atoi(q.Get("type"))
+	if categoryID == 0 {
+		categoryID = atoi(q.Get("type_id"))
+	}
+	days := rankWindowDays(q.Get("order_by"))
+	if legacy := atoi(q.Get("days")); days == 0 && legacy > 0 {
+		days = legacy
+	}
+	list, err := h.svc.Rank(r.Context(), categoryID, atoi(q.Get("limit")), atoi(q.Get("page")), days)
 	if err != nil {
 		failInternal(w, r, "榜单查询失败", err)
 		return
 	}
 	transport.OK(w, dto.RankBoardResp{List: toRankVods(list)})
+}
+
+// recordPlay 记一次播放：`vod_id` 走表单，成功回 ok。
+//
+// 只累计、不返回榜单：客户端起播时打一枪就走，不阻塞播放。
+func (h *ClientContent) recordPlay(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "请求体不合法")
+		return
+	}
+	vodID := atoi(r.PostForm.Get("vod_id"))
+	if vodID <= 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少 vod_id")
+		return
+	}
+	if err := h.svc.RecordPlay(r.Context(), vodID); err != nil {
+		failInternal(w, r, "记录播放失败", err)
+		return
+	}
+	transport.OK(w, map[string]bool{"ok": true})
+}
+
+// rankWindowDays 把客户端的维度串翻成时间窗天数；总榜为 0（不限）。
+//
+// 与客户端 `RankOrder` 的取值一一对应（`vod_hits_day/week/month desc`），
+// 其它值一律按总榜处理——不认识的维度不能悄悄变成"日榜"。
+func rankWindowDays(orderBy string) int {
+	switch orderBy {
+	case "vod_hits_day desc", "vod_hits_day", "day":
+		return 1
+	case "vod_hits_week desc", "vod_hits_week", "week":
+		return 7
+	case "vod_hits_month desc", "vod_hits_month", "month":
+		return 30
+	default:
+		return 0
+	}
 }
 
 // rankAll 出 {zhui, list:[{vod_type_id, vod_type_name, vod_list}]}。
@@ -69,7 +120,11 @@ func (h *ClientContent) rank(w http.ResponseWriter, r *http.Request) {
 // `zhui` 保持空数组：客户端取出来后只做空转、不铺 UI，给它假数据等于多养一份假契约。
 func (h *ClientContent) rankAll(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	groups, err := h.svc.RankCatalog(r.Context(), atoi(q.Get("limit")), atoi(q.Get("days")))
+	days := rankWindowDays(q.Get("order_by"))
+	if legacy := atoi(q.Get("days")); days == 0 && legacy > 0 {
+		days = legacy
+	}
+	groups, err := h.svc.RankCatalog(r.Context(), atoi(q.Get("limit")), days)
 	if err != nil {
 		failInternal(w, r, "分类榜查询失败", err)
 		return

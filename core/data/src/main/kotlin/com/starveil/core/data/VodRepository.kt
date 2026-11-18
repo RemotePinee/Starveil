@@ -139,6 +139,14 @@ interface VodRepository {
      */
     fun cachedDetail(vodId: Int): Vod? = null
 
+    /**
+     * 起播上报（榜单热度）。
+     *
+     * 失败可忽略：热度少计一次不影响观看，也不能让播放卡在统计上。
+     * 给默认空实现，各模块的 fake 不必为此加方法。
+     */
+    suspend fun reportPlay(vodId: Int) {}
+
     /** 筛选页首帧（默认条件的第一页）。默认没有；[DefaultVodRepository] 返回注入的快照。 */
     fun cachedFilter(): FilterSnapshot? = null
 

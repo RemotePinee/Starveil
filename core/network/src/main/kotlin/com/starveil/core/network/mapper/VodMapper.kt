@@ -24,6 +24,7 @@ fun VodDto.toDomain(): Vod = Vod(
     area = area,
     score = score,
     blurb = blurb,
+    hits = hits,
     playSources = playSources.mapIndexed { index, dto -> dto.toDomain(index) },
     typeId = typeId,
     typeName = typeName,

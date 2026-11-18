@@ -20,6 +20,8 @@ data class VodDto(
     @SerialName("vod_area") val area: String? = null,
     @SerialName("vod_score") val score: String? = null,
     @SerialName("vod_blurb") val blurb: String? = null,
+    /** 播放次数：榜单接口里是该时间窗内的热度，其它接口是累计值。 */
+    @SerialName("vod_hits") val hits: Int = 0,
     /**
      * 后端 `type_id`，`VodBean.type_id` 的同名 int 字段。
      * 详情页用它拉「相关推荐」（旧 传 `mVodBean.type_id`）。

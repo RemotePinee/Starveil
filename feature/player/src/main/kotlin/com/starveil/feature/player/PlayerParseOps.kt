@@ -113,6 +113,12 @@ internal fun PlayerViewModel.blockOnPaywall(): Boolean {
 
 internal fun PlayerViewModel.onPlaybackStarted() {
     reporter.onPlaybackStarted()
+    // 榜单热度：一次进播放页只记一次。切线路/重试都会再走到这里，
+    // 但那还是"同一次观看"，重复计数只会让热度失真
+    if (!playReported) {
+        playReported = true
+        deps.playCount?.let { sink -> scope.launch { runCatching { sink.record(vod.id) } } }
+    }
     // 回页续接优先用 VM 里留的上次位置：否则 UI 先显示 0（进度条停在开头），
     // 等 seek 落地才跳到断点，看起来像"闪一下"。
     val resume = maxOf(resumePositionMs.coerceAtLeast(0L), lastKnownPositionMs)

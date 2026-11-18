@@ -19,14 +19,13 @@ internal fun periodHint(order: RankOrder): String = when (order) {
  * 因此这里按"备注 · 评分"组合，缺哪个就少哪个，不用假数字凑。
  */
 internal fun vodHeatText(vod: Vod): String {
-    val remarks = vod.remarks.orEmpty().trim()
-    val score = vod.score.orEmpty().trim()
-    return when {
-        remarks.isNotEmpty() && score.isNotEmpty() -> "$remarks · 评分 $score"
-        remarks.isNotEmpty() -> remarks
-        score.isNotEmpty() -> "评分 $score"
-        else -> "暂无热度数据"
+    val parts = buildList {
+        // 榜单的语义是"这段时间被看了多少次"：优先显示真实播放热度
+        if (vod.hits > 0) add("播放 ${vod.hits} 次")
+        vod.remarks.orEmpty().trim().takeIf { it.isNotEmpty() }?.let(::add)
+        vod.score.orEmpty().trim().takeIf { it.isNotEmpty() }?.let { add("评分 $it") }
     }
+    return parts.joinToString(" · ")
 }
 
 /** 地区与年份，缺项自动省略，避免出现"· 2026"这种断头文案。 */

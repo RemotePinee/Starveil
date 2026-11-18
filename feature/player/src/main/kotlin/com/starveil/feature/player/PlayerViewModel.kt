@@ -64,6 +64,9 @@ class PlayerViewModel(
     internal var lastKnownPositionMs = 0L
     internal var timeoutJob: Job? = null
     internal var probeJobs: Map<Int, Job> = emptyMap()
+
+    /** 本次进播放页是否已经报过播放计数（见 `onPlaybackStarted`）。 */
+    internal var playReported: Boolean = false
     internal var parseGeneration = 0
     /** 上次落库的位置（秒）；换集/重来时重置。 */
     private var lastSavedSec = 0
