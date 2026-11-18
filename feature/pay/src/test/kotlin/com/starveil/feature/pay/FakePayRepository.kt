@@ -26,7 +26,6 @@ class FakePayRepository(
     var payResult: AppResult<PayOrder> = AppResult.Success(
         PayOrder(orderCode = "PAY1", priceYuan = "30", payUrl = "https://pay.test/h5"),
     ),
-    var buyCardResult: AppResult<Unit> = AppResult.Success(Unit),
     var redeemResult: AppResult<CardRedeem> = AppResult.Success(
         CardRedeem(cardType = CardType.VIP, cardValue = 30, groupId = 3, membershipEnd = 1_799_999_999),
     ),
@@ -56,11 +55,6 @@ class FakePayRepository(
         lastPrice = priceText
         lastPaymentCode = paymentCode
         return payResult
-    }
-
-    override suspend fun buyCard(code: String): AppResult<Unit> {
-        lastCardCode = code
-        return buyCardResult
     }
 
     override suspend fun redeemCard(code: String): AppResult<CardRedeem> {

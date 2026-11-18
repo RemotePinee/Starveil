@@ -58,14 +58,14 @@ interface PayRepository {
      * 卡密兑换（`POST v1.user/buy`）。
      *
      * 返回核销结果 [CardRedeem]：老后端不返回 `data` 里的类型字段时各字段取默认值，
-     * 页面仍按"兑换成功"提示；老入口 [buyCard] 保留给只关心成功与否的调用方。
+     * 页面仍按"兑换成功"提示；调用方只关心成功/失败时，不看 `value` 即可。
+     *
+     * 只留这一个入口：从前还并存一个返回 `AppResult<Unit>` 的旧签名，两个方法打同一个
+     * 接口、调用方各取一套——契约一变要改两处，每个 fake 还得同时满足两条。
      *
      * 接口给默认实现，是为了让不关心核销结果的假仓库（各 feature 的测试）不必实现它。
      */
     suspend fun redeemCard(code: String): AppResult<CardRedeem> = AppResult.Success(CardRedeem())
-
-    /** 卡密兑换（旧签名，只看成功/失败）。需要卡类型与面值时用 [redeemCard]。 */
-    suspend fun buyCard(code: String): AppResult<Unit>
 
     /**
      * 单集购买（`POST v1.user/buypopedom`）。
@@ -106,7 +106,7 @@ interface PayRepository {
     suspend fun orderStatus(orderCode: String): AppResult<PayOrderStatus>
 
     /**
-     * 用积分兑换套餐（`POST v1.user/group`）：扣积分、按套餐天数加会员。
+     * 用积分兑换套餐（`POST v1.user/redeemPlan`）：扣积分、按套餐天数加会员。
      *
      * 服务端只回 `{msg}`，**不回剩余积分**，所以这里只表达成功/失败；
      * 兑换后余额由调用方重拉 `status()`，不在客户端做减法（两处账本必然对不上）。
@@ -172,9 +172,6 @@ class DefaultPayRepository(
         if (planId <= 0) return businessFailure(0, PLAN_INCOMPLETE_MESSAGE)
         return createOrder(planId, priceText, paymentCode)
     }
-
-    override suspend fun buyCard(code: String): AppResult<Unit> =
-        apiCall { api.buyCard(code) }.requireSuccess()
 
     override suspend fun redeemCard(code: String): AppResult<CardRedeem> =
         apiCall { api.buyCard(code) }

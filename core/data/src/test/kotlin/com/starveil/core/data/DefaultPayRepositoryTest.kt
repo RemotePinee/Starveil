@@ -4,7 +4,9 @@ import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.model.PayOrderState
 import com.starveil.core.model.PayPlan
+import com.starveil.core.model.CardType
 import com.starveil.core.network.dto.ApiEnvelopeDto
+import com.starveil.core.network.dto.BuyCardResultDto
 import com.starveil.core.network.dto.GroupUpgradeDto
 import com.starveil.core.network.dto.MemberGroupCatalogDto
 import com.starveil.core.network.dto.MemberPlanDto
@@ -226,6 +228,47 @@ class DefaultPayRepositoryTest {
         // 服务端那句话原样透出：本地改写会把"积分不足"说成"操作失败"，用户不知道该去攒积分
         assertEquals("积分不足，无法兑换该套餐", error.message)
     }
+
+    @Test
+    fun `redeem card returns the card type and value of a redeemed card`() = runTest {
+        val api = FakePayApi(
+            buy = {
+                ApiEnvelopeDto(
+                    code = 200,
+                    msg = "兑换成功",
+                    data = BuyCardResultDto(
+                        msg = "兑换成功",
+                        cardType = "vip",
+                        cardValue = 30,
+                        groupId = 3,
+                        membershipEnd = 1_799_999_999,
+                    ),
+                )
+            },
+        )
+
+        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-123456")
+
+        val redeem = (result as AppResult.Success).value
+        // 卡号原样上报：trim + 大写是页面层的事，仓库不做第二遍规范化
+        assertEquals("CARD-123456", api.lastCardCode)
+        // 会员卡面值是"天数"，页面据此提示"会员延长 30 天"，不再写死"会员已到账"
+        assertEquals(CardType.VIP, redeem.cardType)
+        assertEquals(30, redeem.cardValue)
+        assertEquals(1_799_999_999L, redeem.membershipEnd)
+    }
+
+    @Test
+    fun `redeem card keeps the backend message when the card is rejected`() = runTest {
+        val api = FakePayApi(buy = { ApiEnvelopeDto(code = 409, msg = "卡密已被使用") })
+
+        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-1")
+
+        val error = (result as AppResult.Failure).error
+        assertTrue(error is AppError.Business)
+        // 409 的文案原样透出：具体是哪一种失败只有服务端知道，本地改写会把用户带偏
+        assertEquals("卡密已被使用", (error as AppError.Business).message)
+    }
 }
 
 /** 只实现本类用到的两个接口，其余方法由 [StubStarveilApi] 兜底抛异常。 */
@@ -234,6 +277,7 @@ private class FakePayApi(
     private val order: () -> ApiEnvelopeDto<OrderDto> = { unusedPayApi() },
     private val status: () -> ApiEnvelopeDto<OrderStatusDto> = { unusedPayApi() },
     private val redeem: () -> ApiEnvelopeDto<GroupUpgradeDto> = { unusedPayApi() },
+    private val buy: () -> ApiEnvelopeDto<BuyCardResultDto> = { unusedPayApi() },
 ) : StubStarveilApi() {
 
     var lastPlanId: Int? = null
@@ -241,6 +285,8 @@ private class FakePayApi(
     var lastPayment: String? = null
     var lastOrderCode: String? = null
     var lastRedeemPlanId: Int? = null
+    /** 最近一次卡密兑换上报的卡号：仓库不规范化，页面传来的原样透传。 */
+    var lastCardCode: String? = null
     var groupCalls: Int = 0
         private set
 
@@ -268,6 +314,11 @@ private class FakePayApi(
     override suspend fun redeemPlan(planId: Int): ApiEnvelopeDto<GroupUpgradeDto> {
         lastRedeemPlanId = planId
         return redeem()
+    }
+
+    override suspend fun buyCard(cardPwd: String): ApiEnvelopeDto<BuyCardResultDto> {
+        lastCardCode = cardPwd
+        return buy()
     }
 }
 

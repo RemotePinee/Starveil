@@ -13,8 +13,8 @@ import com.starveil.core.model.PayPlan
  * 以及这段流程是纯"接口 → 结果"的转换，不碰 UI 状态，单独测更容易。
  *
  * **权益由服务端在支付回调里发放**（`SettleOrder`：标记 paid + 按订单快照的天数加会员，
- * 同一个事务）。回跳这里只查单确认状态，绝不能再调 `v1.user/group`——
- * 那个接口走的是积分兑换（扣 `account_group.Price` 的积分、加 `Months` 个月），
+ * 同一个事务）。回跳这里只查单确认状态，绝不能再调 `v1.user/redeemPlan`——
+ * 那个接口走的是积分兑换（扣 `member_plan.points_price` 的积分、按 `plan.days` 加会员），
  * 既不看订单号也不看是否已支付。历史上回跳调它，会让一次付款发两次权益：
  * 回调加一次，回跳再扣一次积分加一次时长。
  */

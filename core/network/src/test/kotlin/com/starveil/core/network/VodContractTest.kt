@@ -130,6 +130,27 @@ class VodContractTest {
     }
 
     @Test
+    fun `detail marked gate degraded is carried to the domain model`() = runTest {
+        // 付费墙判定失败时服务端把整片按"未解锁"下发：数据上和"真没买"完全一样，
+        // 客户端只能靠这个标记提示重试，所以它在映射之后必须还看得见
+        server.enqueue(
+            jsonResponse(
+                """{"code":200,"msg":"ok","data":{"vod_id":101,"vod_name":"测试影片",""" +
+                    """"gate_degraded":true,"vod_play_list":[{"sid":1,"from":"hema",""" +
+                    """"urls":[{"nid":1,"name":"第1集","url":"","locked":true}]}]}}""",
+            ),
+        )
+
+        val vod = requireNotNull(api.vodDetail(vodId = 101).data).toDomain()
+
+        assertTrue(vod.gateDegraded)
+        // 降级时每一集都是"锁住 + 空地址"：这正是已付费用户看到"会员失效"的原因
+        val episode = vod.playSources.single().episodes.single()
+        assertTrue(episode.locked)
+        assertEquals("", episode.url)
+    }
+
+    @Test
     fun `http 400 keeps business envelope readable`() = runTest {
         server.enqueue(
             MockResponse()

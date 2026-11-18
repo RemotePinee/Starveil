@@ -76,7 +76,11 @@ object ApiPaths {
 
     // ---- 会员 / 金币 --------------------------------------------------------
     const val BUY_CARD = "v1.user/buy"
-    const val UPGRADE_GROUP = "v1.user/group"
+    /**
+     * 积分兑换会员。路径就叫 `redeemPlan`，别再写回 `group`：那个名字属于
+     * "升级会员组"时代，说的是改组，不是"按套餐扣积分换天数"——客户端按名字找接口会找错。
+     */
+    const val REDEEM_PLAN = "v1.user/redeemPlan"
     const val GROUP_SCORES = "v1.user/groups"
     const val ORDER = "v1.user/order" // POST 下单、GET 查单
     const val PAY = "v1.user/pay" // H5 支付页，交给系统浏览器

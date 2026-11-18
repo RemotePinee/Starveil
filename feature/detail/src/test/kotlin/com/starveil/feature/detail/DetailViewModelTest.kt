@@ -186,6 +186,42 @@ class DetailViewModelTest {
         assertTrue(contentOf(viewModel).isEpisodeGridExpanded)
     }
 
+    @Test
+    fun `gate degraded retries the detail once and stays on the content`() = runTest {
+        val vods = FakeVodRepository(detailResult = AppResult.Success(vod(gateDegraded = true)))
+        // 先降级、重拉时恢复正常：付费墙判定抖了一下的典型形状
+        vods.enqueueDetails(
+            AppResult.Success(vod(gateDegraded = true)),
+            AppResult.Success(vod()),
+        )
+
+        val viewModel = createViewModel(vods = vods)
+
+        // 首次 + 自动重拉，正好两次：这是"只自动重试一次"的断言
+        assertEquals(2, vods.detailCalls)
+        val content = contentOf(viewModel)
+        // 判定降级不是详情接口失败：页面必须停在 Content，不许换成错误页
+        assertEquals(VOD_ID, content.vod.id)
+        assertEquals(DetailGateState.Ok, content.gate)
+    }
+
+    @Test
+    fun `gate degraded that persists keeps the hint and offers a manual retry`() = runTest {
+        val vods = FakeVodRepository(detailResult = AppResult.Success(vod(gateDegraded = true)))
+
+        val viewModel = createViewModel(vods = vods)
+
+        // 自动重拉只拉这一次：判定真的挂了，再自动重试只是把接口打满
+        assertEquals(2, vods.detailCalls)
+        assertEquals(DetailGateState.Failed, contentOf(viewModel).gate)
+
+        viewModel.retryPlayGate()
+
+        // 手动重试只打一次接口（不会连带再触发一次自动重拉），提示条继续保留
+        assertEquals(3, vods.detailCalls)
+        assertEquals(DetailGateState.Failed, contentOf(viewModel).gate)
+    }
+
     private fun createViewModel(
         vods: FakeVodRepository = FakeVodRepository(AppResult.Success(vod())),
         favorites: FakeFavoriteRepository = FakeFavoriteRepository(),
@@ -211,6 +247,7 @@ private fun vod(
     id: Int = VOD_ID,
     typeId: Int = 3,
     playSources: List<PlaySource> = listOf(source(0, episodes = episodes()), source(1, episodes = episodes())),
+    gateDegraded: Boolean = false,
 ): Vod = Vod(
     id = id,
     name = "测试影片",
@@ -222,6 +259,7 @@ private fun vod(
     blurb = "一段简介",
     playSources = playSources,
     typeId = typeId,
+    gateDegraded = gateDegraded,
 )
 
 private fun episodes(): List<PlayUrl> = listOf(
@@ -272,6 +310,16 @@ private class FakeVodRepository(
     var recommendResult: AppResult<List<Vod>> = AppResult.Success(emptyList()),
 ) : VodRepository {
 
+    /** 详情被拉了几次：付费墙降级的自动重拉就靠它断言"重拉了一次，而且只拉了一次"。 */
+    var detailCalls: Int = 0
+        private set
+
+    /** 依次返回的详情结果；用完之后一直返回 [detailResult]。 */
+    private val queuedDetails = ArrayDeque<AppResult<Vod>>()
+
+    /** 排队下一次（几次）详情结果，用来模拟"降级后重拉成功/仍然降级"。 */
+    fun enqueueDetails(vararg results: AppResult<Vod>) = queuedDetails.addAll(results)
+
     var recommendCalls: Int = 0
         private set
 
@@ -281,7 +329,10 @@ private class FakeVodRepository(
     override suspend fun list(type: Int, page: Int, limit: Int): AppResult<List<Vod>> =
         AppResult.Failure(AppError.Unknown(cause = null))
 
-    override suspend fun detail(vodId: Int): AppResult<Vod> = detailResult
+    override suspend fun detail(vodId: Int): AppResult<Vod> {
+        detailCalls++
+        return queuedDetails.removeFirstOrNull() ?: detailResult
+    }
 
     override suspend fun recommend(typeId: Int, limit: Int): AppResult<List<Vod>> {
         recommendCalls++

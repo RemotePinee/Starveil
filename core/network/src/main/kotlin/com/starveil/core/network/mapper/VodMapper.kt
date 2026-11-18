@@ -28,6 +28,7 @@ fun VodDto.toDomain(): Vod = Vod(
     typeId = typeId,
     typeName = typeName,
     typeParentName = typeParentName,
+    gateDegraded = gateDegraded,
 )
 
 fun PlaySourceDto.toDomain(index: Int): PlaySource = PlaySource(

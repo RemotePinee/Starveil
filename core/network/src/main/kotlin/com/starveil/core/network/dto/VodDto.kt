@@ -37,6 +37,16 @@ data class VodDto(
      */
     @SerialName("type_parent_name") val typeParentName: String? = null,
     @SerialName("vod_play_list") val playSources: List<PlaySourceDto> = emptyList(),
+
+    /**
+     * 付费墙判定降级（后端 `gate_degraded`），只可能在详情接口出现。
+     *
+     * 服务端判定失败（解锁记录查不到、判定条数与集数对不上）时置真，并把所有集按
+     * "锁住 + url 清空"下发——这种响应和"真的没买"长得一模一样，已付费用户只会看到
+     * 会员失效。客户端据此提示「播放信息获取失败，正在重试」并自动重拉一次详情。
+     * 后端用 omitempty，判定正常时整个键不出现，所以缺省即 false。
+     */
+    @SerialName("gate_degraded") val gateDegraded: Boolean = false,
 )
 
 @Serializable

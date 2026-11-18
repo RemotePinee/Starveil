@@ -156,7 +156,10 @@ class PayContractTest {
         // 单集解锁的唯一入口是 v1.shortPlay/unlock：旧的 v1.user/buypopedom 已下线，
         // 那个 handler 只读 group_id，客户端传的 vod_id / 集号全被丢掉，一直是 400。
         server.enqueue(
-            jsonResponse("""{"code":200,"msg":"ok","data":{"unlocked":true,"episode_index":3}}"""),
+            jsonResponse(
+                """{"code":200,"msg":"ok","data":{"unlocked":true,"episode_index":3,""" +
+                    """"points_balance":920,"points_price":80}}""",
+            ),
         )
 
         val unlocked = api.unlockEpisode(vodId = 101, episodeIndex = 3).data
@@ -168,7 +171,25 @@ class PayContractTest {
         assertTrue(body.contains("vod_id=101"))
         assertTrue(body.contains("episode_index=3"))
         // 集号 1 起：0 会被服务端当参数错误拒掉，客户端也不能自己补位
-        assertTrue(requireNotNull(unlocked).unlocked)
+        val result = requireNotNull(unlocked)
+        assertTrue(result.unlocked)
+        // N8：余额（920）与单价（80）是两个键。旧字段 `unlock_points` 名字说"消耗"、
+        // 装的却是余额，按名字读会显示"扣了 920"，这里把两个键都钉住。
+        assertEquals(920, result.pointsBalance)
+        assertEquals(80, result.pointsPrice)
+    }
+
+    @Test
+    fun `unlock response without the price keys still decodes`() = runTest {
+        // 老后端只发 unlocked：缺键不能整包失败，否则一次成功的解锁在界面上变成"失败"，
+        // 用户再点一次就重复扣积分。
+        server.enqueue(jsonResponse("""{"code":200,"msg":"ok","data":{"unlocked":true}}"""))
+
+        val unlocked = requireNotNull(api.unlockEpisode(vodId = 101, episodeIndex = 1).data)
+
+        assertTrue(unlocked.unlocked)
+        assertEquals(0, unlocked.pointsBalance)
+        assertEquals(0, unlocked.pointsPrice)
     }
 
     @Test
@@ -212,13 +233,14 @@ class PayContractTest {
 
     @Test
     fun `redeem plan posts plan id`() = runTest {
-        server.enqueue(jsonResponse(fixture("v1_user_group.json")))
+        server.enqueue(jsonResponse(fixture("v1_user_redeemPlan.json")))
 
         val envelope = api.redeemPlan(3)
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("/icciu_api.php/v1.user/group", pathOf(request))
+        // R5：正式名，旧的 v1.user/group 别名已从服务端注册表删掉
+        assertEquals("/icciu_api.php/v1.user/redeemPlan", pathOf(request))
         // 只有一个表单字段：plan_id 是 member_plan 主键，天数与积分价由服务端按套餐查
         assertEquals("plan_id=3", request.body.readUtf8())
         assertEquals("会员开通成功", envelope.data?.msg)

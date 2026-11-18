@@ -41,6 +41,11 @@ sealed interface DetailUiState {
          * 留一个可空入口：拿到就显示提示条，拿不到（null）整条不渲染。
          */
         val trySee: TrySeeGate? = null,
+        /**
+         * 付费墙判定状态。服务端判定失败时整片按"未解锁"下发，数据上和"真没买"没有区别，
+         * 只能靠这个标记告诉用户"是我们的问题"，并据此自动重拉一次详情。
+         */
+        val gate: DetailGateState = DetailGateState.Ok,
     ) : DetailUiState {
 
         val source: PlaySource?
@@ -81,6 +86,24 @@ sealed interface DetailUiState {
     data class Empty(val message: String) : DetailUiState
 
     data class Error(val message: String) : DetailUiState
+}
+
+/**
+ * 付费墙判定（`gate_degraded`）在详情页上的表现。
+ *
+ * 三种状态都不许把页面换成错误态：降级不等于详情接口失败，影片、简介、选集
+ * 都是好的，只是所有集被锁住——画成"加载失败"会让用户以为整个页面坏了。
+ */
+sealed interface DetailGateState {
+
+    /** 判定正常：不显示任何提示条。 */
+    data object Ok : DetailGateState
+
+    /** 判定降级，已自动重拉一次详情；提示条显示「播放信息获取失败，正在重试」。 */
+    data object Retrying : DetailGateState
+
+    /** 自动重拉后仍然降级：提示条留着，并多给一个手动重试按钮。 */
+    data object Failed : DetailGateState
 }
 
 /**

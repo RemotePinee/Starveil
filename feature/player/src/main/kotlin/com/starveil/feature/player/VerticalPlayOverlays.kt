@@ -176,7 +176,7 @@ internal fun TrySeeOverlay(
                 UnlockAction(label = "开通会员") { actions.onUpgrade(TrySeeAccess.NEED_VIP, episodeNumber) }
             }
             if (unlock.canRedeemPoints) {
-                UnlockAction(label = redeemLabelOf(unlock.pointsPrice)) {
+                UnlockAction(label = pointsUnlockLabel(unlock.pointsPrice)) {
                     actions.onUpgrade(TrySeeAccess.NEED_PAY, episodeNumber)
                 }
             }
@@ -192,9 +192,6 @@ internal fun TrySeeOverlay(
 private fun UnlockAction(label: String, onClick: () -> Unit) {
     Button(onClick = onClick, modifier = Modifier.padding(top = Spacing.sm)) { Text(text = label) }
 }
-
-private fun redeemLabelOf(points: Int): String =
-    if (points > 0) "$points 积分兑换本集" else "积分兑换本集"
 
 /** 剧内顶栏；预览模式完全不绘制。 */
 @Composable

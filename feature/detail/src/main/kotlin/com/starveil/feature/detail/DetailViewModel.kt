@@ -49,6 +49,8 @@ class DetailViewModel(
     private val _state = MutableStateFlow<DetailUiState>(
         // 上次看过同一部片：直接铺内容，网络回来原地刷新，不再进来先转圈
         deps.vodRepository.cachedDetail(vodId)
+            // 快照里的 `gate_degraded` 一律忽略（[DetailUiState.Content.gate] 默认 Ok）：
+            // 那是上一次响应的临时状态，冷启动时拿它报警只会让用户对着早已恢复的故障重试
             ?.let { vod -> DetailUiState.Content(vod = vod) }
             ?: DetailUiState.Loading,
     )
@@ -56,6 +58,14 @@ class DetailViewModel(
 
     private val _events = Channel<DetailEvent>(Channel.BUFFERED)
     val events: Flow<DetailEvent> = _events.receiveAsFlow()
+
+    /**
+     * 本次进页面是否已经为付费墙降级自动重拉过。
+     *
+     * 只自动重试一次：判定本身挂了的时候，无限重试只会把接口打满，第二次仍降级就把
+     * 出口交给页面的手动重试按钮。判定恢复正常时由 [gateStateOf] 把它清掉。
+     */
+    private var gateAutoRetryUsed = false
 
     private val commentController = DetailCommentController(
         context = CommentContext(
@@ -84,6 +94,18 @@ class DetailViewModel(
 
     /** 重新进页面 / 手动刷新：有内容就保留，避免整页闪白。 */
     fun refresh() = load(keepContent = true)
+
+    /**
+     * 付费墙提示条上的「重试」。
+     *
+     * 先占住自动重试额度再走 [load]：否则这次重拉若仍然降级会立刻再触发一次自动重拉，
+     * 用户点一下要打两次接口。`keepContent = true` 保证重拉期间页面不闪白。
+     */
+    fun retryPlayGate() {
+        gateAutoRetryUsed = true
+        updateContent { it.copy(gate = DetailGateState.Retrying) }
+        load(keepContent = true)
+    }
 
     /** 评论区「重试」或重新进页面：拉第一页。 */
     fun loadComments() = commentController.loadFirstPage()
@@ -166,6 +188,8 @@ class DetailViewModel(
             isEpisodeGridExpanded = previous?.isEpisodeGridExpanded ?: false,
             // 试看闸门只在起播时判定一次，详情刷新不会重新请求它；丢掉等于丢提示条
             trySee = previous?.trySee,
+            // 判定降级时先成"正在重试"，重拉结果回来再改；降级本身不换页面状态
+            gate = gateStateOf(vod),
         )
         commentController.loadFirstPage()
         // 收藏与推荐都是次要内容：并行补，谁先回来谁先上屏
@@ -174,6 +198,34 @@ class DetailViewModel(
             updateContent { it.copy(favorite = favorite) }
         }
         viewModelScope.launch { loadRecommendations(vod.typeId) }
+        // 付费墙判定降级：整片被当成"未解锁"，复用同一条详情加载链自动重拉一次
+        if (vod.gateDegraded) requestGateRetry()
+    }
+
+    /**
+     * 把 `gate_degraded` 折成提示条状态。
+     *
+     * 判定恢复正常时顺手清掉「已自动重拉过」的标记：同一次停留里下次再降级仍值得自动
+     * 重拉一次，否则只有第一次能自动恢复。
+     */
+    private fun gateStateOf(vod: Vod): DetailGateState {
+        if (!vod.gateDegraded) {
+            gateAutoRetryUsed = false
+            return DetailGateState.Ok
+        }
+        return if (gateAutoRetryUsed) DetailGateState.Failed else DetailGateState.Retrying
+    }
+
+    /**
+     * 判定降级时自动重拉一次详情，走的是 [load] 这条既有入口（不新造请求链）。
+     *
+     * 只重试一次是有意的：判定是一次数据库查询，抖动多半已经过去；判定真的挂了时
+     * 无限重试只会把接口打满，第二次仍降级就把出口交给页面的手动重试按钮。
+     */
+    private fun requestGateRetry() {
+        if (gateAutoRetryUsed) return
+        gateAutoRetryUsed = true
+        load(keepContent = true)
     }
 
     /**
@@ -208,7 +260,14 @@ class DetailViewModel(
             _state.value = DetailUiState.Error(message)
             return
         }
-        updateContent { it.copy(isRefreshing = false) }
+        // 自动重拉失败时状态会一直停在 Retrying，用户没有第二次机会：
+        // 降成 Failed 让提示条把手动重试按钮亮出来
+        val gate = if (previous.gate == DetailGateState.Retrying) {
+            DetailGateState.Failed
+        } else {
+            previous.gate
+        }
+        updateContent { it.copy(isRefreshing = false, gate = gate) }
         notify(message)
     }
 

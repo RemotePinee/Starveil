@@ -72,6 +72,7 @@ fun DetailRoute(
             onBack = onBack,
             onRetry = viewModel::retry,
             onRefresh = viewModel::refresh,
+            onRetryPlayGate = viewModel::retryPlayGate,
             onSourceSelect = viewModel::selectSource,
             onEpisodeSelect = viewModel::selectEpisode,
             onToggleBlurb = viewModel::toggleBlurb,
@@ -94,6 +95,8 @@ data class DetailActions(
     val onBack: () -> Unit,
     val onRetry: () -> Unit,
     val onRefresh: () -> Unit,
+    /** 付费墙判定降级提示条上的「重试」：走同一个详情加载入口再拉一次，不换路由。 */
+    val onRetryPlayGate: () -> Unit,
     val onSourceSelect: (Int) -> Unit,
     val onEpisodeSelect: (Int) -> Unit,
     val onToggleBlurb: () -> Unit,
@@ -306,6 +309,8 @@ private fun LazyListScope.videoItems(
         )
     }
     tabItem("episodes") {
+        // 提示条压在选集上方：锁住的正是这里这几集，提示要和它们挨着才说明得通
+        DetailGateBar(gate = state.gate, onRetry = actions.onRetryPlayGate)
         DetailEpisodeParts(
             episodes = state.vod.playSources.getOrNull(state.sourceIndex)?.episodes
                 ?: state.visibleEpisodes,

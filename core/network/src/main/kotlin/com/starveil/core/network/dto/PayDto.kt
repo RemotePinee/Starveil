@@ -131,7 +131,7 @@ data class BuyCardResultDto(
 )
 
 /**
- * `v1.user/group`（积分兑换会员，旧 `upgradeGroup`）。
+ * `v1.user/redeemPlan`（积分兑换会员）。
  *
  * 请求从「时长档位 + 组 id + 订单号」收成了单个 `plan_id`：扣积分与加会员是同一个动作，
  * 响应体没变，所以 DTO 不用改，只把语义从"升级"改成"兑换"。
@@ -154,11 +154,19 @@ data class GroupUpgradeDto(
  *
  * 服务端字段名沿用 `PlayInfo` 的 json tag：`unlocked` 是"已解锁/本次解锁成功"，
  * `locked` 是"付费墙下仍锁着"。
+ *
+ * 余额与单价拆成两个键，是这个 DTO 最容易被读错的地方：旧字段 `unlock_points` 名字说
+ * "本次消耗"，装的却是**解锁后余额**，于是"本次扣除 X 积分"的提示会把 980 当成扣掉的数。
+ * 现在 `points_balance` 只管余额，单价走 `points_price`（与 `v1.shortPlay/playUrl`、
+ * 试看接口同源），消耗由客户端两者相减自己算。
  */
 @Serializable
 data class UnlockEpisodeDto(
     @SerialName("unlocked") val unlocked: Boolean = false,
     @SerialName("episode_index") val episodeIndex: Int = 0,
     @SerialName("locked") val locked: Boolean = false,
-    @SerialName("unlock_points") val unlockPoints: Int = 0,
+    /** 解锁后的积分余额；0 也可能是"新用户余额本来就 0"，不要拿来判失败。 */
+    @SerialName("points_balance") val pointsBalance: Int = 0,
+    /** 这一集的单价（积分）；0 表示后台没配价，此时服务端不会走到扣积分成功。 */
+    @SerialName("points_price") val pointsPrice: Int = 0,
 )

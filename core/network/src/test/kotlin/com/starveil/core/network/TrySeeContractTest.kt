@@ -91,6 +91,45 @@ class TrySeeContractTest {
     }
 
     @Test
+    fun `explicit zero capability bit beats the access fallback`() = runTest {
+        // 后端对没配单集价的片子明确下发 can_points=0：这是"服务端说没有"，
+        // 不是"没说"。按 access 回退会给一个点了只拿到"该集已下架"的积分按钮。
+        server.enqueue(
+            jsonResponse(
+                """{"code":200,"msg":"success","data":{"code":1,"msg":"开启试看模式",""" +
+                    """"trysee_seconds":90,"status":1,"user_video":0,"can_vip":0,""" +
+                    """"can_points":0,"can_ad":0,"points_price":0}}""",
+            ),
+        )
+
+        val gate = requireNotNull(api.checkVodTrySee("101", "3").data).toDomain()
+
+        assertEquals(TrySeeAccess.NEED_VIP, gate.access)
+        assertFalse(gate.canUpgrade)
+        assertFalse(gate.canRedeemPoints)
+        assertFalse(gate.canWatchAd)
+        assertEquals(0, gate.pointsPrice)
+    }
+
+    @Test
+    fun `free episode sends no capability bits and gets no exits`() = runTest {
+        // 免费集（status=0）服务端整个不发能力位：null 不能变成"多一个点了没用的入口"
+        server.enqueue(
+            jsonResponse(
+                """{"code":200,"msg":"success","data":{"code":1,"msg":"免费",""" +
+                    """"trysee_seconds":0,"status":0,"user_video":0}}""",
+            ),
+        )
+
+        val gate = requireNotNull(api.checkVodTrySee("101", "3").data).toDomain()
+
+        assertEquals(TrySeeAccess.FREE, gate.access)
+        assertFalse(gate.canUpgrade)
+        assertFalse(gate.canRedeemPoints)
+        assertFalse(gate.canWatchAd)
+    }
+
+    @Test
     fun `old backend without capability bits keeps one exit`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_user_checkVodTrySee_blocked.json")))
 

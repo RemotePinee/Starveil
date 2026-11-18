@@ -254,7 +254,9 @@ class DefaultVodRepository(
             .flatMap { envelope ->
                 envelope.data
                     ?.let { dto ->
-                        detailSnapshot?.save(vodId, dto)
+                        // 付费墙判定降级时不落盘：那份响应整片都是"锁住 + 空地址"，
+                        // 存进去会把上一次的好数据盖掉，冷启动首帧变成"全部未解锁"
+                        if (!dto.gateDegraded) detailSnapshot?.save(vodId, dto)
                         AppResult.Success(dto.toDomain())
                     }
                     ?: businessFailure(envelope.code, envelope.msg)

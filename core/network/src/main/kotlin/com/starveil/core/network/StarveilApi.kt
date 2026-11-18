@@ -298,7 +298,7 @@ interface StarveilApi : DeviceAuthApi {
     suspend fun orderStatus(@Query("order_code") orderCode: String): ApiEnvelopeDto<OrderStatusDto>
 
     /**
-     * 积分兑换会员（`v1.user/group`，常量 `UPGRADE_GROUP`）。
+     * 积分兑换会员（`v1.user/redeemPlan`，常量 `REDEEM_PLAN`）。
      *
      * 表单只有 `plan_id`（`member_plan.id`）：时长、天数、积分价全部由服务端按套餐定，
      * 客户端不再传 `long`/`group_id`/`order_code`——旧接口那套是"买完现金再用积分延长"，
@@ -308,7 +308,7 @@ interface StarveilApi : DeviceAuthApi {
      * 仓库层原样透出，不要在这里改写文案。
      */
     @FormUrlEncoded
-    @POST(ApiPaths.UPGRADE_GROUP)
+    @POST(ApiPaths.REDEEM_PLAN)
     suspend fun redeemPlan(@Field("plan_id") planId: Int): ApiEnvelopeDto<GroupUpgradeDto>
 
     /**

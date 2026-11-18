@@ -228,7 +228,7 @@ private fun BlockedOverlay(ui: BlockedUi, modifier: Modifier = Modifier) {
             }
             if (ui.unlock.canRedeemPoints) {
                 UnlockButton(
-                    label = redeemLabel(ui.unlock.pointsPrice),
+                    label = pointsUnlockLabel(ui.unlock.pointsPrice),
                     onClick = ui.onBuy,
                     modifier = Modifier.weight(1f),
                 )
@@ -268,13 +268,6 @@ private fun UnlockButton(label: String, onClick: () -> Unit, modifier: Modifier 
  * `ui.notice` 优先（状态层已经算好），空串时回落到统一文案。
  */
 private fun noticeOf(ui: BlockedUi): String = ui.notice.ifBlank { TrySeeCopy.HINT }
-
-/** 有价显示数字，没配价退回通用文案。 */
-private fun redeemLabel(points: Int): String =
-    if (points > 0) "$points 积分兑换本集" else ACTION_REDEEM
-
-/** 买断本集在客户端统一叫「积分兑换」：服务端 `Payment::buyEpisode` 扣的就是积分。 */
-private const val ACTION_REDEEM = "积分兑换"
 
 private const val ACTION_UPGRADE = "开通会员"
 

@@ -230,7 +230,7 @@ class PayViewModelTest {
         val state = viewModel.state.value
         assertEquals("PAY1", repository.lastOrderCode)
         // 权益在服务端支付回调里已经发完（SettleOrder 同一事务里标记 paid + 加天数）。
-        // 回跳再调 v1.user/group 会走一遍积分兑换：扣积分再加时长——一次付款发两次权益。
+        // 回跳再调 v1.user/redeemPlan 会走一遍积分兑换：扣积分再加时长——一次付款发两次权益。
         // 所以这里必须断言"没有调过兑换"。
         assertNull(repository.lastRedeemPlanId)
         assertTrue(state.membershipActivated)
