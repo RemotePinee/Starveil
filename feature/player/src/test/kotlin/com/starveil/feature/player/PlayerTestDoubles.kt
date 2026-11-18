@@ -27,7 +27,7 @@ class ScriptedProbe(
 
     val targets = mutableListOf<String>()
 
-    override suspend fun probe(targetIndex: Int, target: String, vodUrl: String): PlayStream? {
+    override suspend fun probe(targetIndex: Int, target: String, vodUrl: String, json: Boolean): PlayStream? {
         calls += targetIndex
         targets += target
         val index = taken.getOrDefault(targetIndex, 0)
@@ -48,7 +48,7 @@ class HangingProbe : LineProbe {
 
     val calls = mutableListOf<Int>()
 
-    override suspend fun probe(targetIndex: Int, target: String, vodUrl: String): PlayStream? {
+    override suspend fun probe(targetIndex: Int, target: String, vodUrl: String, json: Boolean): PlayStream? {
         calls += targetIndex
         awaitCancellation()
     }

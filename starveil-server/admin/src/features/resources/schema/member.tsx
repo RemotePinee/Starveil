@@ -95,12 +95,15 @@ export const playersResource: ResourceConfig = {
   // 后端已支持 page/limit/wd；播放器只有几十条，分页是为了与其它资源页交互一致
   paged: true,
   search: true,
+  /*
+   * 列表只给"这条线路怎么播"，不摆两列长 URL：
+   * URL 在表单里编辑，列表里看两串被截断的地址既占宽又看不出重点。
+   */
   columns: [
-    { key: 'code', label: '编码' },
+    { key: 'code', label: '编码', width: 'w-32' },
     { key: 'show_name', label: '名称' },
-    { key: 'need_parse', label: '解析' },
-    { key: 'parse_url', label: '接口地址' },
-    { key: 'status', label: '状态' },
+    { key: 'parse_kind', label: '解析方式', width: 'w-32', render: (row) => parseKindBadge(row) },
+    { key: 'status', label: '状态', width: 'w-24' },
   ],
   /*
    * 字段顺序与苹果CMS 后台逐项对应，方便习惯 CMS 的运营直接上手：
@@ -126,12 +129,18 @@ export const playersResource: ResourceConfig = {
       hint: '打开后播放地址前拼「接口地址」；关掉表示直链直接播' },
     {
       key: 'parse_url',
-      label: '接口地址',
+      label: '网页型解析接口',
       section: '基本设置',
-      hint: '解析状态打开时必填。填"接口前缀"，播放地址会被拼在后面，'
-        + '例如 https://jx.example.com/?url= 。'
-        + '返回 JSON 的接口（地址里带 json 标记）App 用 HTTP 直取、Web 端不支持；'
-        + '返回播放页的接口（?url= 这类）两端都能用：App 走嗅探、Web 直接 iframe',
+      hint: '填"接口前缀"，播放地址会拼在后面，例如 https://jx.example.com/?url= 。'
+        + 'Web 端直接 iframe 这个页面；App 端用受限 WebView 嗅探它实际请求的媒体地址',
+    },
+    {
+      key: 'parse_json_url',
+      label: 'JSON 解析接口',
+      section: '基本设置',
+      hint: '返回 {"url": "..."} 的接口前缀，同样只填到 ?url= 。'
+        + 'App 优先用它（快、能拿音轨与官方弹幕）；Web 端不支持，会提示用 App。'
+        + '两个都填时：App 走 JSON、Web 走网页型',
     },
     { key: 'sort', label: '排序', type: 'number', section: '基本设置', hint: '数值大的排前面' },
     {
@@ -208,3 +217,27 @@ export const plansResource: ResourceConfig = {
     { key: 'sort', label: '排序', type: 'number' },
   ],
 };
+
+/** 播放器行里列表需要的字段（其余字段只在表单里用）。 */
+type PlayerRow = {
+  need_parse?: number | boolean;
+  parse_url?: string;
+  parse_json_url?: string;
+};
+
+/**
+ * 解析方式徽章：直链 / 网页 / JSON / 网页 + JSON。
+ *
+ * 把"开了解析但没填地址"单独标成缺配置——这种行在客户端会静默落到按 URL 猜，
+ * 运营看不出问题，列表里必须显眼。
+ */
+function parseKindBadge(row: unknown) {
+  const p = row as PlayerRow;
+  const parse = Number(p.need_parse) === 1;
+  const web = (p.parse_url ?? '').trim() !== '';
+  const json = (p.parse_json_url ?? '').trim() !== '';
+  if (!parse) return <span className="badge">直链</span>;
+  if (!web && !json) return <span className="badge badge-warn">缺解析地址</span>;
+  const label = web && json ? '网页 + JSON' : web ? '网页' : 'JSON';
+  return <span className="badge badge-ok">{label}</span>;
+}

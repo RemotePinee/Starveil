@@ -45,6 +45,7 @@ fun PlaySourceDto.toDomain(index: Int): PlaySource = PlaySource(
     hasPlayer = hasPlayer,
     needParse = needParse == 1,
     parseUrl = parseUrl,
+    parseJsonUrl = parseJsonUrl,
     tip = tip,
 )
 

@@ -17,7 +17,9 @@ type PlayerAdminRow struct {
 	Code      string `json:"code"`
 	ShowName  string `json:"show_name"`
 	NeedParse int    `json:"need_parse"`
-	ParseURL  string `json:"parse_url"`
+	// ParseURL 网页型解析站（Web iframe）；ParseJSONURL 返回 JSON 的接口（App 直取）。
+	ParseURL     string `json:"parse_url"`
+	ParseJSONURL string `json:"parse_json_url"`
 	// CodeFile / CodeJS 是 Web 端渲染用的两块：播放器脚本路径与注入代码。
 	// App 不读它们（有自己的 Media3 渲染层），但同一个配置要同时喂两端。
 	CodeFile string `json:"code_file"`
@@ -55,7 +57,7 @@ func (r *AdminOpsRepo) AdminListPlayers(ctx context.Context, wd string, page, li
 	}
 	listArgs := append(append([]any{}, args...), per, (page-1)*per)
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, code, show_name, need_parse,
- parse_url, code_file, COALESCE(code_js,''), target, tip, des, sort, status
+ parse_url, COALESCE(parse_json_url,''), code_file, COALESCE(code_js,''), target, tip, des, sort, status
 FROM vodplayer`+where+` ORDER BY sort DESC, id LIMIT ? OFFSET ?`, listArgs...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询播放器失败: %w", err)
@@ -66,7 +68,7 @@ FROM vodplayer`+where+` ORDER BY sort DESC, id LIMIT ? OFFSET ?`, listArgs...)
 	for rows.Next() {
 		var p PlayerAdminRow
 		if err := rows.Scan(&p.ID, &p.Code, &p.ShowName, &p.NeedParse,
-			&p.ParseURL, &p.CodeFile, &p.CodeJS, &p.Target, &p.Tip, &p.Des,
+			&p.ParseURL, &p.ParseJSONURL, &p.CodeFile, &p.CodeJS, &p.Target, &p.Tip, &p.Des,
 			&p.Sort, &p.Status); err != nil {
 			return nil, 0, fmt.Errorf("mysql: 扫描播放器失败: %w", err)
 		}
@@ -80,13 +82,13 @@ func (r *AdminOpsRepo) AdminSavePlayer(ctx context.Context, p PlayerAdminRow) (i
 	return upsertRow(ctx, r.db.db, p.ID, upsertSpec{
 		noun: "播放器",
 		insertSQL: `INSERT INTO vodplayer
- (code, show_name, need_parse, parse_url, code_file, code_js, target, tip, des, sort, status)
- VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		insertArgs: []any{p.Code, p.ShowName, p.NeedParse, p.ParseURL,
+ (code, show_name, need_parse, parse_url, parse_json_url, code_file, code_js, target, tip, des, sort, status)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		insertArgs: []any{p.Code, p.ShowName, p.NeedParse, p.ParseURL, p.ParseJSONURL,
 			p.CodeFile, p.CodeJS, p.Target, p.Tip, p.Des, p.Sort, p.Status},
 		updateSQL: `UPDATE vodplayer SET code=?, show_name=?, need_parse=?, parse_url=?,
- code_file=?, code_js=?, target=?, tip=?, des=?, sort=?, status=? WHERE id=?`,
-		updateArgs: []any{p.Code, p.ShowName, p.NeedParse, p.ParseURL,
+ parse_json_url=?, code_file=?, code_js=?, target=?, tip=?, des=?, sort=?, status=? WHERE id=?`,
+		updateArgs: []any{p.Code, p.ShowName, p.NeedParse, p.ParseURL, p.ParseJSONURL,
 			p.CodeFile, p.CodeJS, p.Target, p.Tip, p.Des, p.Sort, p.Status, p.ID},
 	})
 }

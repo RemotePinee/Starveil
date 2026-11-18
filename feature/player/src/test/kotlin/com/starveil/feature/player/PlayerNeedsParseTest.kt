@@ -47,6 +47,25 @@ class PlayerNeedsParseTest {
     }
 
     @Test
+    fun `开了解析但没配解析地址时按直链播`() {
+        val base = sampleVod(firstEpisodeUrl = "https://cdn.example.com/play/9.html")
+        val source = base.playSources.first().copy(
+            hasPlayer = true,
+            needParse = true,
+            parseUrl = "",
+            parseJsonUrl = "",
+        )
+        // 全站兜底列表也要清空：有它的时候"没配线路地址"仍然可以走全站解析
+        val noFallback = source.copy(
+            playerInfo = source.playerInfo.copy(parseTargets = emptyList()),
+        )
+        val broken = base.copy(playSources = listOf(noFallback))
+
+        // 没有任何可尝试的解析入口：再走解析只会"全部 0 条线路解析失败"
+        assertFalse(needsParse(broken))
+    }
+
+    @Test
     fun `没配线路时仍按正则兜底`() {
         // 老后端没有 vodplayer 配置：直链照样直接播
         assertFalse(needsParse(vod(needParse = false, hasPlayer = false)))

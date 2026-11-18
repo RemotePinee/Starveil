@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
+import { buildColumns } from './resource-columns';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -20,7 +21,6 @@ import {
   fetchRows,
   isNumericColumn,
   isStrongColumn,
-  renderBadge,
   renderTreeName,
   renderValue,
   searchEnabled,
@@ -284,28 +284,12 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
             selectable={cfg.review ? { selected: picked, onChange: setPicked } : undefined}
             rows={ordered.map((n) => ({ ...n.row, __depth: n.depth })) as Record<string, unknown>[]}
             loading={query.isPending}
-            columns={cfg.columns.map((c) => {
-              const base = {
-                key: c.key,
-                label: c.label,
-                numeric: isNumericColumn(c.key),
-                strong: isStrongColumn(c.key),
-              };
-              // 只有真正需要自定义渲染的列才挂 render：
-              // 挂了 render 却返回 undefined 会把默认格式化短路掉，单元格变空白。
-              if (cfg.treeKey && c.key === 'name') {
-                return { ...base, render: (row: Record<string, unknown>) => renderTreeName(row) };
-              }
-              if (cfg.treeKey && c.key === cfg.treeKey) {
-                return {
-                  ...base,
-                  render: (row: Record<string, unknown>) => nameByID.get(String(row[c.key])) ?? '—',
-                };
-              }
-              // 状态列按映射出中文徽章：published / 0 这类原值不直接摊给运营看
-              const badge = c.badge;
-              if (badge) return { ...base, render: (row: Record<string, unknown>) => renderBadge(row[c.key], badge) };
-              return base;
+            columns={buildColumns(cfg.columns, {
+              treeKey: cfg.treeKey,
+              nameByID,
+              renderTreeName,
+              isNumeric: isNumericColumn,
+              isStrong: isStrongColumn,
             })}
             actions={(row) => {
               const acts = cfg.rowActions?.filter((a) => !a.when || a.when(row)) ?? [];

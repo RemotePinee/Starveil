@@ -72,7 +72,10 @@ data class PlaySourceDto(
      * 老后端不返回该字段时默认 false（继续走正则兜底）。
      */
     @SerialName("has_player") val hasPlayer: Boolean = false,
+    /** 网页型解析地址；Web 端 iframe、App 端 WebView 嗅探。 */
     @SerialName("parse_url") val parseUrl: String = "",
+    /** JSON 解析接口；App 优先用它（能拿音轨/官方弹幕），Web 端不支持。 */
+    @SerialName("parse_json_url") val parseJsonUrl: String = "",
     @SerialName("tip") val tip: String = "",
     @SerialName("url_count") val urlCount: Int = 0,
     @SerialName("urls") val urls: List<PlayUrlDto> = emptyList(),

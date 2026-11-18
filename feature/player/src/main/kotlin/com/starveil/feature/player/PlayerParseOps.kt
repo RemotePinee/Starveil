@@ -2,6 +2,7 @@ package com.starveil.feature.player
 
 import com.starveil.core.common.getOrNull
 import com.starveil.core.model.PlaybackMachine
+import com.starveil.core.model.parseTargets
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.PlayStream
 import com.starveil.core.model.Vod
@@ -20,11 +21,13 @@ import kotlinx.coroutines.launch
 internal fun PlayerViewModel.launchProbe(targetIndex: Int) {
     val session = readSession()
     val target = session.parseTargets.getOrNull(targetIndex).orEmpty()
+    // 类型取自线路配置而不是 URL 字符串：显式配了 JSON 接口就必须直取
+    val json = sourceOf(vod, session)?.parseTargets()?.getOrNull(targetIndex)?.json == true
     // 解析站要的是"这一集的原始地址"，不同集数必须分开探测
     val vodUrl = episodeOf(vod, session)?.url.orEmpty()
     val generation = parseGeneration
     val job = scope.launch {
-        val stream = runCatching { deps.probe.probe(targetIndex, target, vodUrl) }.getOrNull()
+        val stream = runCatching { deps.probe.probe(targetIndex, target, vodUrl, json) }.getOrNull()
         // 被取消或被新一轮解析取代的结果一律丢弃
         if (generation == parseGeneration) onProbeResult(targetIndex, stream)
     }
@@ -160,7 +163,8 @@ internal fun PlayerViewModel.refreshExpiredUrl(): Boolean {
     // 重拉期间先撤掉错误覆盖层：否则地址换成功了，用户还盯着"播放失败"看
     edit { it.copy(errorMessage = null, isBuffering = true) }
     scope.launch {
-        val stream = runCatching { deps.probe.probe(playing.targetIndex, target, vodUrl) }.getOrNull()
+        val json = sourceOf(vod, session)?.parseTargets()?.getOrNull(playing.targetIndex)?.json == true
+        val stream = runCatching { deps.probe.probe(playing.targetIndex, target, vodUrl, json) }.getOrNull()
         // 期间换了集 / 换了线 / 被试看闸门拦下：迟到的地址一律丢弃，不能拿它把状态盖回去
         if (generation != parseGeneration || readSession().phase != playing) return@launch
         if (stream == null || !applyRefreshedStream(playing, stream, resumeMs)) {
@@ -240,7 +244,7 @@ private fun PlayerViewModel.adoptDetail(fresh: Vod) {
     val source = fresh.playSources.getOrNull(readSession().sourceIndex) ?: return
     writeSession(
         readSession().copy(
-            parseTargets = source.playerInfo.parseTargets,
+            parseTargets = source.parseTargets().map { it.url },
             playerInfo = source.playerInfo,
         ),
     )

@@ -83,7 +83,11 @@ type Source struct {
 	// 客户端分不清就会沿用老的"按 URL 正则猜要不要解析"，于是运营在后台关掉解析也不生效。
 	HasPlayer bool
 	NeedParse int
-	ParseURL  string
+	// ParseURL 是**网页型**解析站（构造成 iframe / WebView 的地址）；
+	// ParseJSONURL 是**返回 JSON** 的解析接口（App 用 HTTP 直取）。
+	// 两者可同时配置：Web 端优先用 ParseURL，App 优先用 ParseJSONURL。
+	ParseURL     string
+	ParseJSONURL string
 	// Target 是播放器的打开方式（苹果CMS 的 `_self` / `_blank`）。
 	// Web 端在被解析站拒绝嵌入（X-Frame-Options）时按它改在新窗口打开；
 	// App 不读这个字段，它有自己的播放层。

@@ -1,6 +1,7 @@
 package com.starveil.feature.player
 
 import com.starveil.core.model.PlaybackMachine
+import com.starveil.core.model.parseTargets
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.PlaybackSession
 import com.starveil.core.model.TrySeeAccess
@@ -98,7 +99,7 @@ internal fun PlayerUiHost.selectSource(sourceIndex: Int) {
     val source = vod.playSources.getOrNull(sourceIndex) ?: return
     val session = readSession()
     val switched = session.copy(
-        parseTargets = source.playerInfo.parseTargets,
+        parseTargets = source.parseTargets().map { it.url },
         playerInfo = source.playerInfo,
     )
     writeSession(

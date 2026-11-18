@@ -58,16 +58,44 @@ func (s Source) PlayKind(ep Episode) PlayKind {
 	if raw == "" {
 		return PlayKindExternal
 	}
-	if s.NeedParse == 1 && strings.TrimSpace(s.ParseURL) != "" {
-		if usesJSONParse(s.ParseURL) {
+	if s.NeedParse == 1 {
+		// Web 端优先"网页型"：iframe 一个 JSON 接口只会看到一段文本
+		if s.WebParseURL() != "" {
+			return PlayKindParse
+		}
+		if s.JSONParseURL() != "" {
 			return PlayKindJSON
 		}
-		return PlayKindParse
 	}
 	if isMediaURL(raw) {
 		return PlayKindDirect
 	}
 	return PlayKindPage
+}
+
+// WebParseURL 是网页型解析地址：显式配置的 ParseURL，且它不是 JSON 接口。
+//
+// 老的 `parse_url` 里可能存着 JSON 接口（macCMS 习惯），用 URL 标记兜住这种情况，
+// 免得 Web 端把 JSON 文本 iframe 出来。
+func (s Source) WebParseURL() string {
+	u := strings.TrimSpace(s.ParseURL)
+	if u == "" || usesJSONParse(u) {
+		return ""
+	}
+	return u
+}
+
+// JSONParseURL 是返回 JSON 的解析地址。
+//
+// 优先级：显式 `parse_json_url` > `parse_url` 里带 json/.. 标记（兼容老数据）。
+func (s Source) JSONParseURL() string {
+	if u := strings.TrimSpace(s.ParseJSONURL); u != "" {
+		return u
+	}
+	if u := strings.TrimSpace(s.ParseURL); u != "" && usesJSONParse(u) {
+		return u
+	}
+	return ""
 }
 
 // usesJSONParse 判断解析接口是不是"返回 JSON"的那种。
@@ -98,7 +126,7 @@ func isMediaURL(raw string) bool {
 // 与苹果CMS `MacPlayer.Parse + PlayUrl` 同形。原始地址含 `&`/`#` 时先编码，
 // 否则被当成解析站自己的参数截断（解析站会收到一个不完整的地址）。
 func (s Source) ParsePlayURL(ep Episode) string {
-	base := strings.TrimSpace(s.ParseURL)
+	base := s.WebParseURL()
 	if base == "" {
 		return ""
 	}

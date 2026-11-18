@@ -78,8 +78,15 @@ data class PlaySource(
     val hasPlayer: Boolean = false,
     /** true 表示要把播放地址交给 [parseUrl] 解析后再播；false 直接播。 */
     val needParse: Boolean = false,
-    /** 解析地址前缀，needParse 为 true 时有效。 */
+    /** 网页型解析地址（Web 端 iframe、App 端 WebView 嗅探），needParse 为 true 时有效。 */
     val parseUrl: String = "",
+    /**
+     * JSON 解析接口（App 用 HTTP 直取，能拿音轨与官方弹幕）。
+     *
+     * 与 [parseUrl] 可同时配置：App 优先用它，Web 端用 [parseUrl]。
+     * 两者都为空时退回全站 `playerInfo.parseTargets`。
+     */
+    val parseJsonUrl: String = "",
     /** 线路下方的提示文案，可为空。 */
     val tip: String = "",
 )
@@ -98,3 +105,31 @@ data class PlayUrl(
     /** 付费墙锁着的集：有试看窗口时 [url] 有值但仍为 true（只能播前 N 分钟）。 */
     val locked: Boolean = false,
 )
+
+/**
+ * 一条待尝试的解析入口。
+ *
+ * @param url 解析地址模板（播放地址会拼在后面）
+ * @param json true = 接口返回 JSON（App 用 HTTP 直取）；false = 网页型（WebView / iframe）
+ */
+data class ParseTarget(val url: String, val json: Boolean)
+
+/**
+ * 这条线路要尝试的解析入口，**顺序即优先级**：
+ *
+ * 1. [PlaySource.parseJsonUrl]：显式 JSON 接口。App 优先，能拿音轨与官方弹幕；
+ * 2. [PlaySource.parseUrl]：网页型解析站（Web 端 iframe；App 用 WebView 嗅探）；
+ * 3. `playerInfo.parseTargets`：全站兜底列表（老的 `parse2`，类型按 URL 标记判断）。
+ *
+ * App 优先 JSON、Web 优先网页——两端各取所长，不需要在后台二选一。
+ * 空串与重复项在这里就去掉，状态机的失败计数才不会被"空地址"占掉一次尝试。
+ */
+fun PlaySource.parseTargets(): List<ParseTarget> = buildList {
+    parseJsonUrl.trim().takeIf { it.isNotEmpty() }?.let { add(ParseTarget(it, json = true)) }
+    parseUrl.trim().takeIf { it.isNotEmpty() }?.let {
+        add(ParseTarget(it, json = ParseRules.usesJsonEndpoint(it)))
+    }
+    playerInfo.parseTargets.forEach { url ->
+        url.trim().takeIf { it.isNotEmpty() }?.let { add(ParseTarget(it, ParseRules.usesJsonEndpoint(it))) }
+    }
+}.distinctBy { it.url }

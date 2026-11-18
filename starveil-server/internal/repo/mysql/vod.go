@@ -237,6 +237,7 @@ func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) 
 				sources[i].Show = cfg.ShowName
 				sources[i].NeedParse = cfg.NeedParse
 				sources[i].ParseURL = cfg.ParseURL
+				sources[i].ParseJSONURL = cfg.ParseJSONURL
 				sources[i].Target = cfg.Target
 				sources[i].Tip = cfg.Tip
 			}
@@ -247,17 +248,19 @@ func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) 
 
 // playerConfig 是 vodplayer 表里一行对客户端有用的部分。
 type playerConfig struct {
-	ShowName  string
-	NeedParse int
-	ParseURL  string
-	Target    string
-	Tip       string
+	ShowName     string
+	NeedParse    int
+	ParseURL     string
+	ParseJSONURL string
+	Target       string
+	Tip          string
 }
 
 // playerConfigs 返回「线路标识 → 播放器配置」，只取上架的。
 func (r *VodRepo) playerConfigs(ctx context.Context) (map[string]playerConfig, error) {
 	rows, err := r.db.db.QueryContext(ctx,
-		"SELECT code, show_name, need_parse, parse_url, COALESCE(target,''), tip FROM vodplayer WHERE status = 'published'")
+		"SELECT code, show_name, need_parse, parse_url, COALESCE(parse_json_url,''), "+
+			"COALESCE(target,''), tip FROM vodplayer WHERE status = 'published'")
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询播放器配置失败: %w", err)
 	}
@@ -267,7 +270,8 @@ func (r *VodRepo) playerConfigs(ctx context.Context) (map[string]playerConfig, e
 	for rows.Next() {
 		var code string
 		var cfg playerConfig
-		if err := rows.Scan(&code, &cfg.ShowName, &cfg.NeedParse, &cfg.ParseURL, &cfg.Target, &cfg.Tip); err != nil {
+		if err := rows.Scan(&code, &cfg.ShowName, &cfg.NeedParse, &cfg.ParseURL,
+			&cfg.ParseJSONURL, &cfg.Target, &cfg.Tip); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描播放器配置失败: %w", err)
 		}
 		out[code] = cfg

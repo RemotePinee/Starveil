@@ -61,14 +61,15 @@ func toDetailDTO(d vod.Detail) dto.VodItem {
 			SID:  s.Index,
 			From: s.From,
 			// 显示名与解析方式来自 vodplayer 表，缺配置时 Show 为空、客户端回落显示 From
-			Show:       s.Show,
-			HasPlayer:  s.HasPlayer,
-			NeedParse:  s.NeedParse,
-			ParseURL:   s.ParseURL,
-			Tip:        s.Tip,
-			URLCount:   len(urls),
-			URLs:       urls,
-			PlayerInfo: dto.PlayerInfo{Hongguo: "0", PlayLocked: playLocked},
+			Show:         s.Show,
+			HasPlayer:    s.HasPlayer,
+			NeedParse:    s.NeedParse,
+			ParseURL:     s.ParseURL,
+			ParseJSONURL: s.ParseJSONURL,
+			Tip:          s.Tip,
+			URLCount:     len(urls),
+			URLs:         urls,
+			PlayerInfo:   dto.PlayerInfo{Hongguo: "0", PlayLocked: playLocked},
 		})
 	}
 	out.PlayList = sources

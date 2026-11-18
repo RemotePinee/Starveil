@@ -16,6 +16,22 @@ func TestSourcePlayKind(t *testing.T) {
 			want: PlayKindParse,
 		},
 		{
+			name: "两种接口都配时 Web 优先网页型",
+			src: Source{
+				HasPlayer: true, NeedParse: 1,
+				ParseURL:     "https://web.example.com/?url=",
+				ParseJSONURL: "https://api.example.com/jx.php?url=",
+			},
+			ep:   Episode{URL: "https://cdn.example.com/a.m3u8"},
+			want: PlayKindParse,
+		},
+		{
+			name: "只配了 JSON 接口",
+			src:  Source{HasPlayer: true, NeedParse: 1, ParseJSONURL: "https://api.example.com/jx.php?url="},
+			ep:   Episode{URL: "https://cdn.example.com/a.m3u8"},
+			want: PlayKindJSON,
+		},
+		{
 			name: "JSON 型解析接口不进 iframe，Web 端明确不支持",
 			src:  Source{HasPlayer: true, NeedParse: 1, ParseURL: "https://api.example.com/json.php?url="},
 			ep:   Episode{URL: "https://cdn.example.com/a.m3u8"},

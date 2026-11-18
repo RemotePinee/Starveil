@@ -59,7 +59,12 @@ interface LineProbe {
      * 返回一条流；B 站双流会带 [PlayStream.audioUrl]，单流平台为 null。
      * 返回 null 表示这条线路失败，交给状态机换线。
      */
-    suspend fun probe(targetIndex: Int, target: String, vodUrl: String): PlayStream?
+    /**
+     * @param json 该入口是否返回 JSON（来自后台显式配置的 `parse_json_url`）。
+     *   为 true 时实现必须走 HTTP 直取，**不要**再按 URL 标记猜——
+     *   `https://api.x/jx.php?url=` 这种地址看不出类型，靠猜必然错。
+     */
+    suspend fun probe(targetIndex: Int, target: String, vodUrl: String, json: Boolean): PlayStream?
 }
 
 /**

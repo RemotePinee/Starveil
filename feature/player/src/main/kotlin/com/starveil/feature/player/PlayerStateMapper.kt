@@ -3,6 +3,7 @@ package com.starveil.feature.player
 import com.starveil.core.model.ParseRules
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.PlaybackSession
+import com.starveil.core.model.parseTargets
 import com.starveil.core.model.PlaySource
 import com.starveil.core.model.PlayUrl
 import com.starveil.core.model.TrySeeAccess
@@ -24,7 +25,7 @@ internal fun initialSessionOf(vod: Vod, sourceIndex: Int, episodeIndex: Int): Pl
     return PlaybackSession(
         sourceIndex = index,
         episodeIndex = episodeIndex.coerceIn(0, lastEpisode),
-        parseTargets = source?.playerInfo?.parseTargets.orEmpty(),
+        parseTargets = source?.parseTargets()?.map { it.url }.orEmpty(),
         playerInfo = source?.playerInfo,
     )
 }
@@ -101,7 +102,10 @@ internal fun needsParse(vod: Vod, session: PlaybackSession): Boolean {
     val directByPattern = ParseRules.isDirectLink(playableUrl(vod, session), patterns)
     return when {
         source == null -> false
-        source.hasPlayer -> source.needParse
+        // 开了解析但一个解析地址都没配：走解析等于"零目标"，播放页只会报
+        // 「全部 0 条线路解析失败」。按直链播，让这条线路至少能用；
+        // 后台列表会把这种行标成「缺解析地址」，该补配置的是运营，不是用户。
+        source.hasPlayer -> source.needParse && source.parseTargets().isNotEmpty()
         else -> !directByPattern
     }
 }

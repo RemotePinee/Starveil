@@ -77,6 +77,20 @@ export type ColumnSpec = {
   label: string;
   /** 配置后这一列渲染徽章而不是英文原值（状态列专用） */
   badge?: StatusBadgeMap;
+  /**
+   * 列宽（Tailwind 宽类，白名单见 DataTable 的 WIDTH_PX）。
+   *
+   * 不填的列平分剩余宽度。播放器页曾经把两个长 URL 摊成两列，
+   * 结果表头挤成一团、状态离操作十万八千里——列少而窄比列多而等分更好读。
+   */
+  width?: string;
+  /**
+   * 自定义单元格渲染（返回 null 时回落到默认格式化）。
+   *
+   * 与 [ColumnSpec.badge] 二选一：badge 是"原值 → 中文"的简单映射，
+   * 需要多个字段合成一个徽章（播放器页的解析方式）时才用 render。
+   */
+  render?: (row: Record<string, unknown>) => React.ReactNode;
 };
 
 /**

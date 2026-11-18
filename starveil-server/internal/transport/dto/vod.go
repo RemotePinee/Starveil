@@ -45,12 +45,15 @@ type PlaySource struct {
 	Show      string `json:"show"`
 	NeedParse int    `json:"need_parse"`
 	// HasPlayer 线路在 vodplayer 表里有配置。客户端据此决定"按配置播"还是"按 URL 猜"。
-	HasPlayer  bool       `json:"has_player"`
-	ParseURL   string     `json:"parse_url"`
-	Tip        string     `json:"tip"`
-	URLCount   int        `json:"url_count"`
-	URLs       []PlayURL  `json:"urls"`
-	PlayerInfo PlayerInfo `json:"player_info"`
+	HasPlayer bool `json:"has_player"`
+	// ParseURL 是网页型解析站（Web 端 iframe）；ParseJSONURL 是返回 JSON 的接口（App 直取）。
+	// 两个都配时 App 优先 JSON、Web 优先网页，由各端自己选。
+	ParseURL     string     `json:"parse_url"`
+	ParseJSONURL string     `json:"parse_json_url,omitempty"`
+	Tip          string     `json:"tip"`
+	URLCount     int        `json:"url_count"`
+	URLs         []PlayURL  `json:"urls"`
+	PlayerInfo   PlayerInfo `json:"player_info"`
 }
 
 // PlayURL 是单集；`nid` 是后端主键，播放页与购买接口都按它定位。
