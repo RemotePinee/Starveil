@@ -100,7 +100,7 @@ type Palette = { base: Rgb01; marker: Rgb01; accent: Rgb01; glow: Rgb01 };
  * parseRgb01 把令牌值换算成 cobe 要的 0..1 三元组（十六进制与 rgb 三元组都认）。
  * 统一"把非数字字符当分隔符"取分量，源码里因此不出现色值字面量。
  */
-function parseRgb01(raw: string): Rgb01 | null {
+export function parseRgb01(raw: string): Rgb01 | null {
   const parts = raw
     .trim()
     .toLowerCase()
@@ -109,16 +109,25 @@ function parseRgb01(raw: string): Rgb01 | null {
     .split(' ')
     .filter(Boolean);
 
-  const hex = parts.length === 1 ? (parts[0] ?? '') : '';
-  if (hex.length === 3 || hex.length === 6) {
-    const step = hex.length / 3;
+  let hex = parts.length === 1 ? (parts[0] ?? '') : '';
+  /*
+   * 三位简写必须先展开成六位：每个字符是**半字节**（f = 15），
+   * 直接 `parseInt(c,16)/255` 会得到 15/255≈0.06——白色变成近黑。
+   * 生产构建会把六位白色压成三位简写，dev 下却是六位，于是只有打包后才变黑。
+   */
+  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  if (hex.length === 6) {
+    const step = 2;
     const channel = (i: number) => parseInt(hex.slice(i * step, i * step + step), 16) / 255;
     const rgb: Rgb01 = [channel(0), channel(1), channel(2)];
     return rgb.every(Number.isFinite) ? rgb : null;
   }
 
-  if (parts.length >= 3) {
-    const rgb = parts.slice(0, 3).map((part) => Number(part) / 255) as Rgb01;
+  // rgb 三元组：上面的分隔会把函数名里的 b 也当成十六进制字符，
+  // 所以这里只认纯数字分量，别让字母混进分量列表
+  const numeric = parts.filter((part) => /^\d+(?:\.\d+)?$/.test(part));
+  if (numeric.length >= 3) {
+    const rgb = numeric.slice(0, 3).map((part) => Number(part) / 255) as Rgb01;
     return rgb.every(Number.isFinite) ? rgb : null;
   }
 

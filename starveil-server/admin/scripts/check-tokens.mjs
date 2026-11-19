@@ -161,6 +161,9 @@ export async function findViolations(root = ROOT) {
     // 统一正斜杠：Windows 下 relative() 返回反斜杠，会让白名单匹配失效
     const rel = relative(root, file).split('\\').join('/');
     if (ALLOW.has(rel)) continue;
+    // 测试里断言的是"解析器怎么读色值"，不是页面上的设计常量：
+    // 不许写色值就变成用拼接去绕闸门，测试反而更难读。
+    if (/\.test\.[jt]sx?$/.test(rel)) continue;
 
     const text = await readFile(file, 'utf8');
     for (const v of scanText(text)) {
