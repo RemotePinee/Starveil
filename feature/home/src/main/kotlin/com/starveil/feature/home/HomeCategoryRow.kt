@@ -3,16 +3,12 @@ package com.starveil.feature.home
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.horizontalScroll
@@ -29,7 +25,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,16 +39,12 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
+import com.starveil.core.designsystem.component.horizontalEdgeFade
+import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.VodType
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 
@@ -79,8 +70,10 @@ fun CategoryChips(
     val scrollState = rememberScrollState()
     // 边缘淡出用 BlendMode.DstOut 把内容本身擦成透明，而不是盖一层背景色：
     // 这一行叠在轮播图上，背景是随图变化的颜色，任何纯色蒙版都会露出一块斑。
-    // 左侧只在能往回滚时才出现，静止时第一个分类是完整的。
+    // 强度从滚动位置直接派生、不包动画：布局一量完就是正确值，切分类后不会再多花
+    // MediumMs 才淡进来；左侧静止时为 0，第一个分类始终完整。
     val edgePx = with(LocalDensity.current) { EDGE_FADE.toPx() }
+    val fade = rememberEdgeFade(scrollState, EDGE_FADE)
     // 页面滑到屏幕外的分类时，把选中项**最小幅度**滚进视口：
     // 左侧被挡就从左边缘滑进来，右侧超出就只推到刚好露完；已在视口内则不动。
     // 不做"总是居中"——那会让一次切页直接横跳。
@@ -98,24 +91,11 @@ fun CategoryChips(
             ),
         )?.let { scrollState.animateScrollTo(it.coerceIn(0, scrollState.maxValue)) }
     }
-    val fadeStart by animateFloatAsState(
-        targetValue = if (scrollState.canScrollBackward) 1f else 0f,
-        animationSpec = tween(Motion.MediumMs),
-        label = "chip-fade-start",
-    )
-    val fadeEnd by animateFloatAsState(
-        targetValue = if (scrollState.canScrollForward) 1f else 0f,
-        animationSpec = tween(Motion.MediumMs),
-        label = "chip-fade-end",
-    )
-    // DstOut 只吃 alpha 通道，颜色本身不参与画面；取令牌里的遮罩色，别再写字面量
-    val fadeMask = starveilExtraColors.fadeMask
     Box(
         modifier = modifier
             .onSizeChanged { viewportWidth = it.width }
             .height(CHIP_HEIGHT)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .edgeFades(fadeStart = fadeStart, fadeEnd = fadeEnd, edgePx = edgePx, mask = fadeMask)
+            .horizontalEdgeFade(fade, EDGE_FADE, starveilExtraColors.fadeMask),
     ) {
         // 用普通 Row + horizontalScroll 而不是 LazyRow：LazyRow 的视口必定填满约束，
         // 宽度无法「内容多宽就多宽」，调用方就没法把剩下的宽度让给搜索框。
@@ -141,29 +121,6 @@ fun CategoryChips(
             }
         }
     }
-}
-
-@Composable
-internal fun BoxScope.CategoryEdgeFade(visible: Boolean, fromStart: Boolean) {
-    val alpha by animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(Motion.MediumMs),
-        label = "category-edge-fade",
-    )
-    val background = MaterialTheme.colorScheme.background
-    val brush = if (fromStart) {
-        Brush.horizontalGradient(listOf(background, background.copy(alpha = 0f)))
-    } else {
-        Brush.horizontalGradient(listOf(background.copy(alpha = 0f), background))
-    }
-    Box(
-        modifier = Modifier
-            .align(if (fromStart) Alignment.CenterStart else Alignment.CenterEnd)
-            .fillMaxHeight()
-            .width(FADE_WIDTH)
-            .graphicsLayer { this.alpha = alpha }
-            .background(brush),
-    )
 }
 
 /**
@@ -233,35 +190,6 @@ private fun anchorTarget(input: AnchorInput): Int? = when {
     else -> null
 }
 
-
-/** 两端渐隐：用 BlendMode.DstOut 把已画内容擦成透明，透出底下轮播图本身的颜色。 */
-private fun Modifier.edgeFades(fadeStart: Float, fadeEnd: Float, edgePx: Float, mask: Color): Modifier =
-    drawWithContent {
-        drawContent()
-        if (fadeStart > 0f) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(mask.copy(alpha = fadeStart), Color.Transparent),
-                    startX = 0f,
-                    endX = edgePx,
-                ),
-                size = Size(edgePx, size.height),
-                blendMode = BlendMode.DstOut,
-            )
-        }
-        if (fadeEnd > 0f) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    listOf(Color.Transparent, mask.copy(alpha = fadeEnd)),
-                    startX = size.width - edgePx,
-                    endX = size.width,
-                ),
-                topLeft = Offset(size.width - edgePx, 0f),
-                size = Size(edgePx, size.height),
-                blendMode = BlendMode.DstOut,
-            )
-        }
-    }
 /** 锚点计算入参：字段多，用持有者避免函数签名超 detekt 的 5 个参数。 */
 private data class AnchorInput(
     val start: Int,
@@ -277,13 +205,11 @@ internal val CHIP_HEIGHT = Spacing.xxl + Spacing.lg
 /** 选中放大倍数：优酷的量级，再大就挤到相邻项。 */
 private const val SELECTED_SCALE = 1.16f
 
-/** 渐隐宽度：约一个胶囊的高，够提示又不遮文字。 */
-private val FADE_WIDTH = Spacing.xxl
-
 /**
- * 分类行两端内容淡出的宽度。
+ * 分类行与筛选行两端内容淡出的宽度。
  *
  * 这里只决定"擦掉多宽"，不涉及任何颜色：淡出由 BlendMode.DstOut 把已画的内容
- * 按 alpha 擦成透明，透出来的是底下轮播图本身的颜色，浅色深色都不会冒出白块黑块。
+ * 按 alpha 擦成透明，透出来的是底下真实的画面，浅色深色都不会冒出白块黑块。
+ * 对模块内可见：FilterChipRow 共用同一条宽度，两行的渐隐手感才一致。
  */
-private val EDGE_FADE = Spacing.xl
+internal val EDGE_FADE = Spacing.xl

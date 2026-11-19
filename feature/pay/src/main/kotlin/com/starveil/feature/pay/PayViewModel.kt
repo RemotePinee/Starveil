@@ -249,6 +249,9 @@ class PayViewModel(
             payRepository.tips().getOrNull()?.let { t -> _state.update { it.copy(tips = t) } }
             loadCatalog()
             refreshProfile()
+            // 支付方式与充值提示都跑过一轮了才置位，失败也算跑过：两者都是"失败静默"的写法，
+            // 挂了要继续显示真实结果（空行 / 没提示），不能永远停在占位上。
+            _state.update { it.copy(auxLoaded = true) }
         }
     }
 

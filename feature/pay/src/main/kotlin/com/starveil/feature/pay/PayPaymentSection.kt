@@ -4,12 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -29,6 +32,8 @@ import coil3.compose.SubcomposeAsyncImageContent
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.fill.Wallet
+import com.starveil.core.designsystem.component.horizontalEdgeFade
+import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
@@ -53,16 +58,20 @@ internal fun PayPaymentSection(
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         PaySectionTitle(text = SECTION_TITLE)
         when {
-            state.payments.isEmpty() -> Text(
-                text = if (state.isEpisodeMode) EMPTY_EPISODE_HINT else EMPTY_ONLINE_HINT,
-                style = MaterialTheme.typography.bodySmall,
-                color = starveilExtraColors.textMuted,
-            )
-
-            else -> MethodRow(
+            state.payments.isNotEmpty() -> MethodRow(
                 methods = state.payments,
                 selectedCode = state.selectedPaymentCode,
                 onSelect = onSelect,
+            )
+
+            // 渠道还没回来：先占住渠道行的高度，不能先说"暂无"——
+            // 那句话只在接口确实没配渠道时才成立，先说出来再换掉比留白更晃。
+            !state.auxLoaded -> MethodPlaceholder()
+
+            else -> Text(
+                text = if (state.isEpisodeMode) EMPTY_EPISODE_HINT else EMPTY_ONLINE_HINT,
+                style = MaterialTheme.typography.bodySmall,
+                color = starveilExtraColors.textMuted,
             )
         }
     }
@@ -74,7 +83,17 @@ private fun MethodRow(
     selectedCode: String?,
     onSelect: (String) -> Unit,
 ) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    val listState = rememberLazyListState()
+    val fade = rememberEdgeFade(listState)
+    // 渐隐直接挂在 LazyRow 上：渠道项没有 contentPadding，也没有外面那层卡片，
+    // 再包一层 Box 只是多一个布局节点，擦掉的仍是同一圈像素。
+    // 滚到端头时这一端的 chip 淡出，正好是「后面还有渠道」的暗示；
+    // 渠道少到不用滚时 fade 两端都是 0，一行里不会留下任何痕迹。
+    LazyRow(
+        state = listState,
+        modifier = Modifier.horizontalEdgeFade(fade, Spacing.lg, starveilExtraColors.fadeMask),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
         items(items = methods, key = { method -> method.code }) { method ->
             MethodItem(
                 method = method,
@@ -128,8 +147,10 @@ private fun MethodItem(
 /**
  * 渠道图标：后台配了图就用图，没配退回内置钱包图标。
  *
- * 图片走 Coil（与首页同一套全局 ImageLoader）；加载失败/为空时画内置图标，
- * 避免出现一块空白。
+ * 两种"没有图"要分开看：
+ * - [icon] 为空：后台真的没配图，内置钱包就是**最终形态**，直接画、不做淡入；
+ * - 图还在路上或加载失败：那只是**占位**，先铺一块中性底色，图到了淡入。
+ *   这里不能画钱包——用户会以为这个渠道就是钱包，点下去却跳到支付宝。
  */
 @Composable
 private fun MethodIcon(icon: String, tint: Color) {
@@ -146,11 +167,43 @@ private fun MethodIcon(icon: String, tint: Color) {
             .clip(AppShape.small),
     ) {
         val imageState by painter.state.collectAsState()
+        // 图到了直接换：全局 ImageLoader 已经开了 crossfade（见 StarveilApplication），
+        // 图片本身是渐出来的，这里再套一层 Crossfade 只会把淡入拖成两段。
+        // 占位与图片同尺寸、同圆角，换的只是内容，渠道行的高度和宽度都不动。
         if (imageState is AsyncImagePainter.State.Success) {
             SubcomposeAsyncImageContent()
         } else {
-            BuiltinGlyph(tint = tint)
+            IconPlaceholder()
         }
+    }
+}
+
+/** 图标占位：中性底色方块，尺寸与圆角都跟真实图标一致，所以图到了不用改布局。 */
+@Composable
+private fun IconPlaceholder() {
+    Box(
+        modifier = Modifier
+            .size(IconSize.md)
+            .clip(AppShape.small)
+            .background(starveilExtraColors.chipBackground),
+    )
+}
+
+/**
+ * 渠道行占位：一块与 chip 同底色的圆角方块，撑住与真实渠道项一样高的那一行。
+ *
+ * 行高照 [MethodItem] 量：图标 [IconSize.md] 加上下各 [Spacing.sm] 的 chip 内边距。
+ * 数据回来时渠道行落进同一高度，下面的卡密与提示不会被顶一下。
+ */
+@Composable
+private fun MethodPlaceholder() {
+    Row(modifier = Modifier.height(IconSize.md + Spacing.sm * 2)) {
+        Box(
+            modifier = Modifier
+                .size(Spacing.xxl)
+                .clip(AppShape.small)
+                .background(starveilExtraColors.chipBackground),
+        )
     }
 }
 

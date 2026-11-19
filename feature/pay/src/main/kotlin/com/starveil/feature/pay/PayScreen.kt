@@ -211,7 +211,7 @@ private fun MembershipBody(state: PayUiState, actions: PayActions) {
         onRedeem = actions.onRedeemCard,
         primary = !hasPlans,
     )
-    TipsBlock(tips = state.tips, onOpenExternal = actions.onOpenExternal)
+    TipsBlock(tips = state.tips, auxLoaded = state.auxLoaded, onOpenExternal = actions.onOpenExternal)
 }
 
 /** 续费提示：一行小字说明"这次续费后到期日是哪天"，顺延而不是覆盖剩余天数。 */
@@ -282,10 +282,16 @@ private fun EpisodeBody(state: PayUiState) {
  * 一行：左边提示文案（单行省略），右边「在线充值」。整条给 chip 底和圆角，
  * 不再上下堆两行——原来文案一行、按钮一行，在支付页底部像两块散落的说明。
  * 两个都为空时整块不渲染。
+ *
+ * @param auxLoaded 提示是否已经跑过一轮（见 [PayUiState.auxLoaded]）。没有内容又还没跑完时
+ *   渲染等高占位：提示卡得像第一帧就在那里，不能等接口回来再整块插进来把上面内容顶上去。
  */
 @Composable
-private fun TipsBlock(tips: PayTips?, onOpenExternal: (String) -> Unit) {
-    if (tips == null) return
+private fun TipsBlock(tips: PayTips?, auxLoaded: Boolean, onOpenExternal: (String) -> Unit) {
+    if (tips == null) {
+        if (!auxLoaded) TipsPlaceholder()
+        return
+    }
     val hasHint = tips.payHint.isNotBlank()
     if (!hasHint && !tips.hasExternalRecharge) return
     Row(
@@ -319,6 +325,23 @@ private fun TipsBlock(tips: PayTips?, onOpenExternal: (String) -> Unit) {
             }
         }
     }
+}
+
+/**
+ * 提示卡占位：高度对齐成品里最厚的那种——一行文案 + 一个 [Spacing.xxl] 高的「在线充值」按钮。
+ *
+ * 只有一句文案时成品会矮一档，但占位帧还不知道是哪种，按高的那种占：内容回来最多缩一点，
+ * 比整块从无到有插进来稳。不放任何文字——占位不该被读成一条提示。
+ */
+@Composable
+private fun TipsPlaceholder() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(Spacing.xxl + Spacing.xs * 2)
+            .clip(AppShape.medium)
+            .background(starveilExtraColors.chipBackground),
+    )
 }
 
 @Composable

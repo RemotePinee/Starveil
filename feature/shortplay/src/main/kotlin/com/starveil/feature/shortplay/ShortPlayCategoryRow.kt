@@ -3,7 +3,6 @@ package com.starveil.feature.shortplay
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -31,14 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -48,6 +40,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.lerp
+import com.starveil.core.designsystem.component.horizontalEdgeFade
+import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Motion
@@ -108,51 +102,17 @@ internal fun ShortPlayCategoryRow(
     val selectedSpan = spans[selectedTypeId]
     // 边缘淡出用 BlendMode.DstOut 把内容本身擦成透明，而不是盖一层背景色：
     // 这一行在剧场页压在短剧封面上，底色随时在变，任何纯色蒙版都会露出一块斑。
-    // 左侧只在能往回滚时才出现：剧场页居中起步两头各露半截，分类页从选中项起步。
-    val edgePx = with(LocalDensity.current) { EDGE_FADE.toPx() }
-    val fadeStart by animateFloatAsState(
-        targetValue = if (scrollState.canScrollBackward) 1f else 0f,
-        animationSpec = tween(Motion.MediumMs),
-        label = "shortplay-chip-fade-start",
-    )
-    val fadeEnd by animateFloatAsState(
-        targetValue = if (scrollState.canScrollForward) 1f else 0f,
-        animationSpec = tween(Motion.MediumMs),
-        label = "shortplay-chip-fade-end",
-    )
+    // 强度直接由滚动位置派生，不走补间：渐隐表达的是"这一头还剩多少内容"，是滚动状态的
+    // 函数，不是一次状态切换。包一层动画会让布局量完之后还要再淡 MediumMs，切分类时
+    // 渐隐慢半拍出现，与手指下的即时滚动对不上。
+    val fade = rememberEdgeFade(scrollState, EDGE_FADE)
     // DstOut 只吃 alpha 通道，颜色本身不参与画面；取令牌里的遮罩色，别再写字面量
     val fadeMask = starveilExtraColors.fadeMask
     val underlineColor = selectedMarkColor(tone)
     BoxWithConstraints(
         modifier = modifier
             .height(layout.height)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                if (fadeStart > 0f) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            listOf(fadeMask.copy(alpha = fadeStart), Color.Transparent),
-                            startX = 0f,
-                            endX = edgePx,
-                        ),
-                        size = Size(edgePx, size.height),
-                        blendMode = BlendMode.DstOut,
-                    )
-                }
-                if (fadeEnd > 0f) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            listOf(Color.Transparent, fadeMask.copy(alpha = fadeEnd)),
-                            startX = size.width - edgePx,
-                            endX = size.width,
-                        ),
-                        topLeft = Offset(size.width - edgePx, 0f),
-                        size = Size(edgePx, size.height),
-                        blendMode = BlendMode.DstOut,
-                    )
-                }
-            },
+            .horizontalEdgeFade(fade, EDGE_FADE, fadeMask),
     ) {
         // 内容不足一屏时由 `minWidth` 把 Row 撑到整行宽度，Arrangement.Center 才有空隙可分；
         // 超出一屏时它就是一整条可滚内容，居中的效果落在初始滚动位置上（见 ShortPlayCategoryRowScroll）。
@@ -429,7 +389,10 @@ private val UNDERLINE_INSET = Spacing.xs
 /**
  * 分类行两端内容淡出的宽度。
  *
- * 这里只决定「擦掉多宽」，不涉及任何颜色：淡出由 BlendMode.DstOut 把已画的内容
+ * 这个宽度只决定「擦掉多宽」，不涉及任何颜色：淡出由 BlendMode.DstOut 把已画的内容
  * 按 alpha 擦成透明，透出来的是底下的底色（封面或页面底色），浅色深色都不会冒出白块黑块。
+ *
+ * 同一个值也当 [rememberEdgeFade] 的收敛距离：还剩这一截时开始变淡，到端头正好为 0，
+ * 所以滚到头的瞬间不会「啪」一下消失。
  */
 private val EDGE_FADE = Spacing.xl

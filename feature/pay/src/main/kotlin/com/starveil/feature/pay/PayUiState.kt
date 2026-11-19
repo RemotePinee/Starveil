@@ -59,6 +59,15 @@ data class PayUiState(
     val tips: PayTips? = null,
     val cardCode: String = "",
     val isLoading: Boolean = true,
+    /**
+     * 支付方式与充值提示是否已经跑过一轮（成功或失败都算）。
+     *
+     * 这两个数据没有首帧快照，而价目表有：只凭 [isLoading] 决定首帧，会在
+     * 「套餐已从快照铺好、渠道和提示还在路上」的那一帧渲染出半成品——
+     * 支付方式先是一行「暂无」，随后整块换成渠道行；底部提示卡整块插进来。
+     * 页面用它在首帧渲染等高的占位，数据回来原地替换，不跳。
+     */
+    val auxLoaded: Boolean = false,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
     /** 待支付/最近一单的订单号；查过状态后清掉，也是查完即置空。 */

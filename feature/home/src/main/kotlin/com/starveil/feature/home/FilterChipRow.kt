@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import com.starveil.core.designsystem.component.horizontalEdgeFade
+import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
@@ -35,11 +37,15 @@ import com.starveil.core.designsystem.token.Spacing
 internal fun FilterChipRow(row: FilterRow, onSelect: (FilterKind, String) -> Unit) {
     // 不摆左侧维度名：选项自己就说明了是什么，省下的宽度全给选项
     val scrollState = rememberScrollState()
+    // 强度从滚动位置直接派生：布局一量完就是正确值，切分类后不会有 200ms 的淡入延迟
+    val fade = rememberEdgeFade(scrollState, EDGE_FADE)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             // 固定行高：既给两侧渐隐一个确定画布，也避免 SubcomposeLayout 的固有尺寸问题
-            .height(FilterRowHeight),
+            .height(FilterRowHeight)
+            // 擦在整行外层：挂到单个 chip 上会把每颗胶囊的左右边缘都啃掉
+            .horizontalEdgeFade(fade, EDGE_FADE, starveilExtraColors.fadeMask),
     ) {
         // 每项按文字自己的宽度排，间距固定 → 中间不出现被列宽撑出来的空档
         Row(
@@ -69,9 +75,6 @@ internal fun FilterChipRow(row: FilterRow, onSelect: (FilterKind, String) -> Uni
                 )
             }
         }
-        // 选项超出可视宽度时两侧出渐隐，滑到端头自动淡出（与首页分类行同一套）
-        CategoryEdgeFade(visible = scrollState.canScrollBackward, fromStart = true)
-        CategoryEdgeFade(visible = scrollState.canScrollForward, fromStart = false)
     }
 }
 

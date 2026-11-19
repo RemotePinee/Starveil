@@ -27,17 +27,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import com.starveil.core.designsystem.component.PosterImage
+import com.starveil.core.designsystem.component.horizontalEdgeFade
+import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CaretRight
@@ -78,11 +71,9 @@ internal fun UserCenterWatchHistory(input: WatchHistoryInput, modifier: Modifier
         }
         // 哪一端还有内容才擦哪一端：滚到最左时左端完整，滚到最右时右端完整。
         // 无条件擦两端会让「只有三张卡、根本不需要滚」的时候左边也灰掉一条。
+        val fade = rememberEdgeFade(listState)
         Box(
-            modifier = Modifier.horizontalEdgeFade(
-                fadeStart = listState.canScrollBackward,
-                fadeEnd = listState.canScrollForward,
-            ),
+            modifier = Modifier.horizontalEdgeFade(fade, Spacing.lg, starveilExtraColors.fadeMask),
         ) {
             LazyRow(
                 state = listState,
@@ -95,61 +86,6 @@ internal fun UserCenterWatchHistory(input: WatchHistoryInput, modifier: Modifier
             }
         }
     }
-}
-
-/**
- * 横滑区两端渐隐（左、右各 [fadeWidth]）。
- *
- * 用 [BlendMode.DstOut] 把已画的内容按 alpha 擦成透明，而不是盖一层背景色：
- * 盖色在浅色模式下会融成一坨，深浅两套主题还得各配一份渐变色；擦掉之后透出的是
- * 页面本身的底色，跟首页分类行同一套做法。
- *
- * 只能挂在这一排卡片的**容器**上——挂到单张卡片上，每张卡的左右边缘都会被啃掉。
- */
-@Composable
-private fun Modifier.horizontalEdgeFade(
-    fadeStart: Boolean = true,
-    fadeEnd: Boolean = true,
-    fadeWidth: Dp = Spacing.lg,
-): Modifier {
-    val density = LocalDensity.current
-    // DstOut 只吃 alpha 通道，颜色的 RGB 不参与合成；取令牌里的擦除色，别再写字面量
-    val mask = starveilExtraColors.fadeMask
-    return this
-        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
-            // 宽度为 0 的帧没有可擦的东西；两端都不擦时整段跳过。
-            // 拆成两步算：三元条件放一行会被 detekt 的 ComplexCondition 拦（阈值 3）。
-            val anyFade = fadeStart || fadeEnd
-            val fading = anyFade && size.width > 0f
-            if (!fading) return@drawWithContent
-            // 渐变的 stop 是比例，所以按当前容器宽度把 dp 折成分数
-            val fade = (with(density) { fadeWidth.toPx() } / size.width)
-                .coerceIn(0f, MAX_FADE_FRACTION)
-            // 按「这一端还有没有内容」决定擦哪一头：滚到最左时左端不擦，
-            // 滚到最右时右端不擦。DstOut 只吃 alpha，中间段用透明表示不擦。
-            // stop 直接写成可变参数，不先拼数组再展开（展开会多一次整表拷贝）。
-            val brush = when {
-                fadeStart && fadeEnd -> Brush.horizontalGradient(
-                    0f to mask,
-                    fade to Color.Transparent,
-                    1f - fade to Color.Transparent,
-                    1f to mask,
-                )
-                fadeStart -> Brush.horizontalGradient(
-                    0f to mask,
-                    fade to Color.Transparent,
-                    1f to Color.Transparent,
-                )
-                else -> Brush.horizontalGradient(
-                    0f to Color.Transparent,
-                    1f - fade to Color.Transparent,
-                    1f to mask,
-                )
-            }
-            drawRect(brush = brush, blendMode = BlendMode.DstOut)
-        }
 }
 
 /** 区标题 + 右侧「全部」：入口固定指回观看记录页（有完整列表与删除）。 */
@@ -279,7 +215,5 @@ private val PROGRESS_TRACK = Spacing.xxs
 private const val PERCENT_FULL = 100f
 private const val WEIGHT_FULL = 1f
 
-/** 渐隐最多吃掉半边：容器窄到不足两端各一份时，别让两侧的 stop 交叉。 */
-private const val MAX_FADE_FRACTION = 0.5f
 private const val TITLE = "观看记录"
 private const val ACTION_ALL = "全部"
