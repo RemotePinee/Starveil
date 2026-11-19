@@ -172,7 +172,9 @@ func (r *VodRepo) Categories(ctx context.Context) ([]vod.Category, error) {
 	var out []vod.Category
 	for rows.Next() {
 		var c vod.Category
-		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Sort); err != nil {
+		// extend_filter 原样搬给 service 解析：这一列是历史手填数据的混合体，
+		// 让 repo 去理解它只会把容错逻辑散到两层。
+		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Sort, &c.ExtendFilter); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描分类失败: %w", err)
 		}
 		out = append(out, c)
@@ -355,18 +357,29 @@ func vodWhere(f vod.Filter) (string, []any) {
 		sb.WriteString(" AND v.name LIKE ?")
 		args = append(args, "%"+escapeLike(f.Keyword)+"%")
 	}
-	appendEquals(&sb, &args, "v.area", f.Area)
-	appendEquals(&sb, &args, "v.year", f.Year)
-	appendEquals(&sb, &args, "v.lang", f.Lang)
-	appendEquals(&sb, &args, "v.class", f.Class)
+	appendValueFilter(&sb, &args, "v.area_list", f.Area)
+	appendValueFilter(&sb, &args, "v.year_list", f.Year)
+	appendValueFilter(&sb, &args, "v.lang_list", f.Lang)
+	appendValueFilter(&sb, &args, "v.class_list", f.Class)
 	return sb.String(), args
 }
 
-func appendEquals(sb *strings.Builder, args *[]any, column, value string) {
+// appendValueFilter 在运行时追加一个多值字段的成员判断。
+//
+// vod.area 这类列存的是源站原文（`中国大陆,美国`），选「美国」时用 = 永远匹配不到
+// 合拍片；匹配的是写入时生成的规范化副本 area_list（JSON 数组），
+// 成员判断走 JSON_CONTAINS。
+//
+// 两个兜底层都不能省：
+//   - COALESCE/IF 处理「还没回填的历史行」（NULL）与「写坏成空串的行」——
+//     JSON_CONTAINS 遇到 NULL 返回 NULL（WHERE 里等于不匹配），遇到非法 JSON 文本
+//     却会直接抛 3141，让整个列表接口 500。用 JSON_VALID 先判一次，脏行当没配。
+//   - 这两列本来就用不上索引（JSON_CONTAINS 不走 B-tree），多一次校验不改变代价。
+func appendValueFilter(sb *strings.Builder, args *[]any, column, value string) {
 	if value == "" {
 		return
 	}
-	sb.WriteString(" AND " + column + " = ?")
+	sb.WriteString(" AND JSON_CONTAINS(IF(JSON_VALID(" + column + "), " + column + ", JSON_ARRAY()), JSON_QUOTE(?))")
 	*args = append(*args, value)
 }
 

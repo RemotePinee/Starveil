@@ -344,7 +344,7 @@ func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err e
 // importList 逐条转换并写库；单条脏数据与未绑定分类只跳过这一条，不整批失败。
 func (w *Worker) importList(ctx context.Context, sourceID int, list []SourceItem) (added, skipped int, err error) {
 	for _, item := range list {
-		converted, _, cerr := Convert(item)
+		converted, cerr := Convert(item)
 		if cerr != nil {
 			continue // 单条脏数据跳过，不整批失败
 		}
@@ -405,6 +405,9 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) error {
 	vodID, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
 		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Remarks: v.Remarks,
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
+		SubName: v.SubName, Class: v.Class, Lang: v.Lang, Actor: v.Actor,
+		Director: v.Director, Blurb: v.Blurb, IsFinished: v.IsFinished,
+		PublishedAt: v.PublishedAt, SourceUpdatedAt: v.SourceUpdatedAt,
 		SourceSiteID: sourceID, SourceVodID: v.SourceVodID,
 	})
 	if err != nil {

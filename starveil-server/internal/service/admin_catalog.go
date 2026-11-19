@@ -65,9 +65,15 @@ func (s *AdminCatalogService) Categories(ctx context.Context) ([]mysql.CategoryR
 }
 
 // SaveCategory 保存分类。
+//
+// 四维筛选词在这里先校验：handler 把文案原样回给后台表单，运营能看到「地区最多 20 个」；
+// 留到仓库层只会变成「保存失败，请重试」（规则见 admin_catalog_extend.go）。
 func (s *AdminCatalogService) SaveCategory(ctx context.Context, c mysql.CategoryRow) (int, error) {
 	if strings.TrimSpace(c.Name) == "" {
 		return 0, fmt.Errorf("service: 分类名不能为空")
+	}
+	if err := validateCategoryExtend(c); err != nil {
+		return 0, err
 	}
 	id, err := s.repo.AdminSaveCategory(ctx, c)
 	if err != nil {

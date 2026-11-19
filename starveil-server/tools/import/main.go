@@ -201,15 +201,23 @@ func writeVods(ctx context.Context, dst *sql.DB, batch []vodRow) (int, error) {
 	return withSource, tx.Commit()
 }
 
+// upsertVod 写入一部片，*_list 是 class / area / year / lang 的规范化副本。
+//
+// 四列都要写：重导入时必须连 *_list 一起刷新，否则旧清单会让筛选结果和刚覆盖的
+// 源字段对不上。采集链路也能拿到 class / lang（见 collect.Convert），两条写入路径
+// 口径一致，都走 vod.ValueList。
 func upsertVod(ctx context.Context, tx *sql.Tx, v vodRow) error {
 	const q = `INSERT INTO vod
  (id, name, sub_name, category_id, class, area, year, lang, remarks, serial,
   poster, blurb, content, score, hits, is_finished, try_see_seconds,
+  class_list, area_list, year_list, lang_list,
   published_at, status, source_site_id, source_vod_id)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)
 ON DUPLICATE KEY UPDATE
   name=VALUES(name), sub_name=VALUES(sub_name), category_id=VALUES(category_id),
   class=VALUES(class), area=VALUES(area), year=VALUES(year), lang=VALUES(lang),
+  class_list=VALUES(class_list), area_list=VALUES(area_list),
+  year_list=VALUES(year_list), lang_list=VALUES(lang_list),
   remarks=VALUES(remarks), serial=VALUES(serial), poster=VALUES(poster),
   blurb=VALUES(blurb), content=VALUES(content), score=VALUES(score),
   hits=VALUES(hits), is_finished=VALUES(is_finished),
@@ -223,7 +231,10 @@ ON DUPLICATE KEY UPDATE
 	_, err := tx.ExecContext(ctx, q,
 		v.id, v.name, v.subName, v.categoryID, v.class, v.area, v.year, v.lang,
 		v.remark, v.serial, v.poster, v.blurb, v.content, v.score, v.hits,
-		v.isFinished, v.trySee, published, importSourceSiteID, v.id)
+		v.isFinished, v.trySee,
+		vod.ValueList(v.class), vod.ValueList(v.area),
+		vod.ValueList(v.year), vod.ValueList(v.lang),
+		published, importSourceSiteID, v.id)
 	if err != nil {
 		return fmt.Errorf("vod %d: %w", v.id, err)
 	}

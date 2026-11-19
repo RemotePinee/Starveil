@@ -109,6 +109,11 @@ type Category struct {
 	ParentID int
 	Name     string
 	Sort     int
+	// ExtendFilter 是 category.extend_filter 的原文（旧 macCMS 的 type_extend JSON），
+	// 解析在 service 层：repo 只负责原样搬运，不为历史脏数据背锅。
+	ExtendFilter string
+	// Extend 是合并后的四维候选值：配置优先，没配的维度回退到库内真实分布。
+	Extend CategoryExtend
 }
 
 // ExpandCategories 把一个分类 id 展开成「它自己 + 所有后代」的 id 集合。

@@ -58,13 +58,16 @@ func TestBlockedAddr(t *testing.T) {
 }
 
 // TestConvert 校验转换的边界：空名要报错、名字要 trim、分数解析失败不阻断。
+// 另外锁住「时间解析失败留零值」：脏 vod_time 只该丢一个排序字段，不该让整条入库失败。
 func TestConvert(t *testing.T) {
-	if _, _, err := Convert(SourceItem{VodName: "   "}); err == nil {
+	if _, err := Convert(SourceItem{VodName: "   "}); err == nil {
 		t.Fatal("空影片名应报错")
 	}
-	got, _, err := Convert(SourceItem{
+	got, err := Convert(SourceItem{
 		VodName: "  流浪地球  ", TypeID: 7, VodScore: "8.5",
 		VodPlayFrom: "m3u8", VodPlayURL: "第1集$https://cdn.example.com/1.m3u8",
+		VodClass: "科幻", VodLang: "国语", VodIsEnd: 1,
+		VodPublishTime: "2026-02-01 08:00:00", VodTime: "not-a-time",
 	})
 	if err != nil {
 		t.Fatalf("转换失败: %v", err)
@@ -74,6 +77,39 @@ func TestConvert(t *testing.T) {
 	}
 	if got.Score != 8.5 || got.SourceTypeID != 7 {
 		t.Fatalf("分数/分类转换错误: %+v", got)
+	}
+	if len(got.PlaySources) != 1 || len(got.PlaySources[0].Episodes) != 1 {
+		t.Fatalf("播放源解析错误: %+v", got.PlaySources)
+	}
+	if got.Class != "科幻" || got.Lang != "国语" || !got.IsFinished {
+		t.Fatalf("class / lang / isend 未带出: %+v", got)
+	}
+	if got.PublishedAt.IsZero() {
+		t.Fatal("vod_publish_time 应解析出来")
+	}
+	if !got.SourceUpdatedAt.IsZero() {
+		t.Fatalf("vod_time 非法时应留零值，实际 %v", got.SourceUpdatedAt)
+	}
+}
+
+// TestVodIsEndTolerance 锁住「一个字段的形态不该炸掉整条响应」：
+// 有的源站 vod_isend 回字符串 "1"，声明成 int 会让整份 JSON 解析失败。
+func TestVodIsEndTolerance(t *testing.T) {
+	cases := map[string]bool{
+		`{"code":1,"list":[{"vod_name":"a","vod_isend":1}]}`:    true,
+		`{"code":1,"list":[{"vod_name":"a","vod_isend":"1"}]}`:  true,
+		`{"code":1,"list":[{"vod_name":"a","vod_isend":0}]}`:    false,
+		`{"code":1,"list":[{"vod_name":"a","vod_isend":"完结"}]}`: false,
+		`{"code":1,"list":[{"vod_name":"a"}]}`:                  false,
+	}
+	for raw, want := range cases {
+		items, _, _, err := parseJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("%s 解析失败: %v", raw, err)
+		}
+		if len(items) != 1 || (items[0].VodIsEnd != 0) != want {
+			t.Fatalf("%s 的 vod_isend 解析错误: %+v", raw, items)
+		}
 	}
 }
 

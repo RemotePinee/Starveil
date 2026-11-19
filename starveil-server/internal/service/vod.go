@@ -21,6 +21,8 @@ type VodReader interface {
 	List(ctx context.Context, f vod.Filter) ([]vod.Item, int, error)
 	Detail(ctx context.Context, id int, relLimit int) (vod.Detail, error)
 	Categories(ctx context.Context) ([]vod.Category, error)
+	// CategoryFacets 返回各分类在库内的四维取值分布，给筛选页做兜底候选值。
+	CategoryFacets(ctx context.Context) (map[int]vod.CategoryExtend, error)
 }
 
 // Page 是列表结果。
@@ -71,11 +73,25 @@ func (s *VodService) Detail(ctx context.Context, id, relLimit int) (vod.Detail, 
 	return detail, nil
 }
 
-// Categories 返回分类树。
+// Categories 返回分类树，并为每个节点补上筛选页的四维候选值。
+//
+// 候选值由两处合并：facets 是库内真实分布（兜底），extend_filter 是运营配置，
+// 后者非空的维度覆盖前者（Merge 的 other 覆盖 receiver）。
+// 没有兜底那一半，运营没配过的分类整行筛选都不会下发，客户端按"候选为空"不渲染。
+//
+// facets 查询失败不阻断接口：分类是首页与筛选页的第一屏，少几行筛选项
+// 远好过整页 500；退化成"只有配置"与"这个分类本来就没配"在客户端表现一致。
 func (s *VodService) Categories(ctx context.Context) ([]vod.Category, error) {
 	out, err := s.repo.Categories(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("service: 分类失败: %w", err)
+	}
+	facets, err := s.repo.CategoryFacets(ctx)
+	if err != nil {
+		facets = map[int]vod.CategoryExtend{}
+	}
+	for i := range out {
+		out[i].Extend = facets[out[i].ID].Merge(vod.ParseCategoryExtend(out[i].ExtendFilter))
 	}
 	return out, nil
 }

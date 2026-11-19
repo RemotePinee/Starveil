@@ -135,6 +135,10 @@ func xmlVideoToItem(v xmlVideo) SourceItem {
 		froms = append(froms, flag)
 		urls = append(urls, strings.TrimSpace(dd.URL))
 	}
+	/*
+	 * XML 只给 lang / actor / director / state：没有 class、sub、blurb、publish_time，
+	 * 这几项留空，不编。state 多为 0/1，也有站写「完结」，交给 endFlagFromState 兜。
+	 */
 	return SourceItem{
 		VodID:       atoiOr0(v.ID),
 		VodName:     strings.TrimSpace(v.Name),
@@ -144,11 +148,33 @@ func xmlVideoToItem(v xmlVideo) SourceItem {
 		VodRemarks:  strings.TrimSpace(v.Note),
 		VodYear:     strings.TrimSpace(v.Year),
 		VodArea:     strings.TrimSpace(v.Area),
+		VodLang:     strings.TrimSpace(v.Lang),
+		VodActor:    strings.TrimSpace(v.Actor),
+		VodDirector: strings.TrimSpace(v.Director),
+		VodIsEnd:    endFlagFromState(v.State),
 		VodContent:  strings.TrimSpace(v.Des),
 		VodTime:     strings.TrimSpace(v.Last),
 		VodPlayFrom: strings.Join(froms, "$$$"),
 		VodPlayURL:  strings.Join(urls, "$$$"),
 	}
+}
+
+// endFlagFromState 把 XML 的 <state> 收敛成 0/1。
+//
+// 苹果CMS 的 XML 出口这里通常是 "0"/"1"，也有站写「完结」「已完结」这类词。
+// 认不出来一律当未完结：这一列只影响详情页的一个标签，不值得让整份 XML 解析失败。
+func endFlagFromState(raw string) flexInt {
+	s := strings.TrimSpace(raw)
+	if n, err := strconv.Atoi(s); err == nil {
+		if n == 0 {
+			return 0
+		}
+		return 1
+	}
+	if strings.Contains(s, "完结") || strings.Contains(s, "完結") || strings.Contains(s, "全集") {
+		return 1
+	}
+	return 0
 }
 
 // picRe 匹配未包 CDATA 的 <pic> 文本节点。

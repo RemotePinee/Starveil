@@ -211,8 +211,14 @@ func (h *Vod) types(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]dto.VodType, 0, len(cats))
 	for _, c := range cats {
-		// type_pid 客户端用来拼父分类名；extend 没有配置表，出 null（客户端降级成空列表）
-		out = append(out, dto.VodType{TypeID: c.ID, TypeName: c.Name, TypePID: c.ParentID})
+		// type_pid 客户端用来拼父分类名。extend 四维全空必须出 null：
+		// 客户端对 null / {} 都降级成空列表，但 null 让"这个分类没配筛选"一眼可见，
+		// 契约快照里就有这种用例。
+		var extend *dto.VodTypeExtend
+		if ext := c.Extend; !ext.Empty() {
+			extend = &dto.VodTypeExtend{Area: ext.Area, Year: ext.Year, Class: ext.Class, Lang: ext.Lang}
+		}
+		out = append(out, dto.VodType{TypeID: c.ID, TypeName: c.Name, TypePID: c.ParentID, Extend: extend})
 	}
 	transport.OK(w, dto.VodTypeListResp{List: out})
 }

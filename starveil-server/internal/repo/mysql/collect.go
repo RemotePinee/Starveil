@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 )
@@ -55,10 +56,21 @@ func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, error) 
 			return id, nil
 		}
 	}
+	// area_list / year_list / class_list / lang_list 是多值字段的规范化副本（JSON 数组
+	// 文本），筛选走 JSON_CONTAINS，读写口径统一在 vod.ValueList。采集现在能从
+	// vod_class / vod_lang 拿到题材与语言，四列都写；源站没给的那个字段落 NULL。
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO vod
- (name, category_id, poster, remarks, year, area, score, content, hits, status, source_site_id, source_vod_id)
- VALUES (?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
-		in.Name, in.CategoryID, in.Poster, in.Remarks, in.Year, in.Area, in.Score, in.Content, in.Hits,
+ (name, sub_name, category_id, class, lang, year, area, actor, director, blurb,
+  remarks, poster, score, content, hits, is_finished, published_at, source_updated_at,
+  area_list, year_list, class_list, lang_list,
+  status, source_site_id, source_vod_id)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
+		in.Name, in.SubName, in.CategoryID, in.Class, in.Lang,
+		in.Year, in.Area, in.Actor, in.Director, in.Blurb,
+		in.Remarks, in.Poster, in.Score, in.Content, in.Hits, in.IsFinished,
+		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
+		vod.ValueList(in.Area), vod.ValueList(in.Year),
+		vod.ValueList(in.Class), vod.ValueList(in.Lang),
 		in.SourceSiteID, nullableID(in.SourceVodID))
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 新增影片失败: %w", err)
@@ -83,10 +95,17 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 	if err != nil {
 		return 0, false, fmt.Errorf("mysql: 查询影片失败: %w", err)
 	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod SET name=?, category_id=?, poster=?,
- remarks=?, year=?, area=?, score=?, content=?, hits=?, status='published', updated_at=NOW(3)
- WHERE id=?`, in.Name, in.CategoryID, in.Poster, in.Remarks, in.Year, in.Area, in.Score,
-		in.Content, in.Hits, id); err != nil {
+	// *_list 必须跟着源字段一起刷新：留着旧的规范化副本，筛选结果就会和页面上
+	// 显示的地区 / 题材对不上（同一行的两份数据各说各话）。
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod SET name=?, sub_name=?, category_id=?,
+ class=?, lang=?, poster=?, remarks=?, year=?, area=?, actor=?, director=?, blurb=?,
+ is_finished=?, published_at=?, source_updated_at=?, area_list=?, year_list=?, class_list=?,
+ lang_list=?, score=?, content=?, hits=?, status='published', updated_at=NOW(3)
+ WHERE id=?`, in.Name, in.SubName, in.CategoryID, in.Class, in.Lang, in.Poster,
+		in.Remarks, in.Year, in.Area, in.Actor, in.Director, in.Blurb, in.IsFinished,
+		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
+		vod.ValueList(in.Area), vod.ValueList(in.Year), vod.ValueList(in.Class),
+		vod.ValueList(in.Lang), in.Score, in.Content, in.Hits, id); err != nil {
 		return 0, false, fmt.Errorf("mysql: 更新影片失败: %w", err)
 	}
 	return id, true, nil
@@ -94,15 +113,24 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 
 // VodUpsert 是采集写入参数。
 type VodUpsert struct {
-	Name       string
-	CategoryID int
-	Poster     string
-	Remarks    string
-	Year       string
-	Area       string
-	Score      float64
-	Content    string
-	Hits       int
+	Name            string
+	SubName         string
+	CategoryID      int
+	Class           string
+	Lang            string
+	Poster          string
+	Remarks         string
+	Year            string
+	Area            string
+	Actor           string
+	Director        string
+	Blurb           string
+	IsFinished      bool
+	Score           float64
+	Content         string
+	Hits            int
+	PublishedAt     time.Time
+	SourceUpdatedAt time.Time
 	// SourceSiteID 是采集源 id（collect_source.id），与 SourceVodID 一起构成幂等键。
 	SourceSiteID int
 	SourceVodID  int
@@ -301,6 +329,15 @@ func nullableID(id int) any {
 		return id
 	}
 	return nil
+}
+
+// nullableTime 把零值时间写成 NULL：published_at / source_updated_at 都是 NULL DEFAULT NULL，
+// 源站没给时间就是「不知道」，写 1970 或 0000-00-00 会骗过按时间排序与「最近更新」的筛选。
+func nullableTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }
 
 // CreateJob / FinishJob / ListJobs 让采集 worker 复用后台的历史记录方法。

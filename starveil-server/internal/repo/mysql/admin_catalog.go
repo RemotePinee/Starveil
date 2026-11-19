@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 )
 
 // 后台目录类数据：分类、会员组、弹幕、评论/留言审核。
@@ -16,6 +18,14 @@ type CategoryRow struct {
 	Sort     int    `json:"sort"`
 	SourceID string `json:"source_type_id"`
 	Count    int    `json:"vod_count"`
+
+	// 四维筛选词：给人看的逗号串（如 "内地,韩国"），
+	// 库里存的是 extend_filter 的 JSON，转换只在本文件发生——
+	// 前端不解析 JSON，后台表单也不会因为格式写错而存进脏数据。
+	ExtendArea  string `json:"extend_area"`
+	ExtendYear  string `json:"extend_year"`
+	ExtendClass string `json:"extend_class"`
+	ExtendLang  string `json:"extend_lang"`
 }
 
 // AdminListCategories 返回分类（带影片数）。
@@ -32,7 +42,8 @@ func (r *AdminOpsRepo) AdminListCategories(ctx context.Context) ([]CategoryRow, 
 //nolint:dupl // 与其它列表 scan 同形，抽泛型会让列映射更难核对
 func (r *AdminOpsRepo) AdminListCategoriesLimit(ctx context.Context, limit int) ([]CategoryRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT c.id, c.parent_id, c.name, c.sort,
- COALESCE(c.source_type_id,''), (SELECT COUNT(*) FROM vod v WHERE v.category_id = c.id AND v.deleted_at IS NULL)
+ COALESCE(c.source_type_id,''), COALESCE(c.extend_filter,''),
+ (SELECT COUNT(*) FROM vod v WHERE v.category_id = c.id AND v.deleted_at IS NULL)
 FROM category c ORDER BY c.sort, c.id LIMIT ?`, adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询分类失败: %w", err)
@@ -42,9 +53,11 @@ FROM category c ORDER BY c.sort, c.id LIMIT ?`, adminListLimit(limit))
 	out := make([]CategoryRow, 0, 32)
 	for rows.Next() {
 		var c CategoryRow
-		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Sort, &c.SourceID, &c.Count); err != nil {
+		var extendRaw string
+		if err := rows.Scan(&c.ID, &c.ParentID, &c.Name, &c.Sort, &c.SourceID, &extendRaw, &c.Count); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描分类失败: %w", err)
 		}
+		c.fillExtend(extendRaw)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -53,10 +66,13 @@ FROM category c ORDER BY c.sort, c.id LIMIT ?`, adminListLimit(limit))
 // AdminSaveCategory 新增或更新分类。
 func (r *AdminOpsRepo) AdminSaveCategory(ctx context.Context, c CategoryRow) (int, error) {
 	sourceID := strings.TrimSpace(c.SourceID)
+	// 四维全空时 Encode 返回空串，写成 NULL 才等于「没配」：
+	// 客户端据此回退到库内真实分布，而不是下发一个空的四行筛选。
+	extend := nullableString(vod.EncodeCategoryExtend(c.categoryExtend()))
 	if c.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx,
-			"INSERT INTO category (parent_id, name, sort, source_type_id) VALUES (?,?,?,?)",
-			c.ParentID, c.Name, c.Sort, nullableString(sourceID))
+			"INSERT INTO category (parent_id, name, sort, source_type_id, extend_filter) VALUES (?,?,?,?,?)",
+			c.ParentID, c.Name, c.Sort, nullableString(sourceID), extend)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增分类失败: %w", err)
 		}
@@ -64,11 +80,50 @@ func (r *AdminOpsRepo) AdminSaveCategory(ctx context.Context, c CategoryRow) (in
 		return int(id), nil
 	}
 	if _, err := r.db.db.ExecContext(ctx,
-		"UPDATE category SET parent_id=?, name=?, sort=?, source_type_id=? WHERE id=?",
-		c.ParentID, c.Name, c.Sort, nullableString(sourceID), c.ID); err != nil {
+		"UPDATE category SET parent_id=?, name=?, sort=?, source_type_id=?, extend_filter=? WHERE id=?",
+		c.ParentID, c.Name, c.Sort, nullableString(sourceID), extend, c.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新分类失败: %w", err)
 	}
 	return c.ID, nil
+}
+
+// fillExtend 把库里的 extend_filter 摊成四个逗号串，填进后台表单。
+//
+// 空维度经 strings.Join 得空串，前端拿到的是空输入框 = 这一维没配；
+// 「配了但值全是空」在 Encode 那一步同样会被丢掉，两者在表单上本来就是一回事。
+func (c *CategoryRow) fillExtend(raw string) {
+	e := vod.ParseCategoryExtend(raw)
+	c.ExtendArea = strings.Join(e.Area, ",")
+	c.ExtendYear = strings.Join(e.Year, ",")
+	c.ExtendClass = strings.Join(e.Class, ",")
+	c.ExtendLang = strings.Join(e.Lang, ",")
+}
+
+// categoryExtend 把后台表单的四维逗号串拼回 domain 结构。
+func (c CategoryRow) categoryExtend() vod.CategoryExtend {
+	return vod.CategoryExtend{
+		Area:  splitExtend(c.ExtendArea),
+		Year:  splitExtend(c.ExtendYear),
+		Class: splitExtend(c.ExtendClass),
+		Lang:  splitExtend(c.ExtendLang),
+	}
+}
+
+// extendCutset 是候选值之间的分隔符集合，与 domain 包读那一侧保持一致。
+//
+// 读用一套、写用另一套，会出现「打开表单原样保存、值就变了」这种最难复现的故障；
+// domain 包那份是未导出的，这里只能抄一份（旧 macCMS 数据里这几种都出现过）。
+const extendCutset = ",，;；|"
+
+// splitExtend 拆后台表单填的候选值串。
+//
+// 运营常从 Excel 或旧 macCMS 后台整段粘贴：只认英文逗号会把「内地，韩国」存成
+// 一个值，筛选页上就多出一个怪选项。去空白、去重、截断交给 vod.EncodeCategoryExtend，
+// 不在这里做第二遍——两处各洗一遍，第一遍的结果就没人敢信了。
+func splitExtend(raw string) []string {
+	return strings.FieldsFunc(raw, func(r rune) bool {
+		return strings.ContainsRune(extendCutset, r)
+	})
 }
 
 // AdminDeleteCategory 删除分类；分类下还有影片时拒绝。

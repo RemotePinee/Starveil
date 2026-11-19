@@ -44,6 +44,12 @@ func (f *fakeReader) Categories(context.Context) ([]vod.Category, error) {
 	return []vod.Category{{ID: 3, Name: "短剧"}, {ID: 4, Name: "电影", ParentID: 3}}, nil
 }
 
+// CategoryFacets 给空实现：handler 只关心 extend 的序列化形状（四维全空出 null），
+// 合并逻辑在 service 层，这里返回空分布即可。
+func (f *fakeReader) CategoryFacets(context.Context) (map[int]vod.CategoryExtend, error) {
+	return nil, nil
+}
+
 func newTestServer(t *testing.T, reader *fakeReader) http.Handler {
 	t.Helper()
 	d := transport.NewDispatcher()

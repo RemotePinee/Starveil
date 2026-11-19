@@ -266,12 +266,25 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'parent_id', label: '父级' },
       { key: 'vod_count', label: '影片数' },
       { key: 'sort', label: '排序' },
+      { key: 'extend_area', label: '筛选词' },
     ],
     fields: [
       { key: 'name', label: '名称' },
       { key: 'parent_id', label: '父级 id（0=顶级）', type: 'number' },
       { key: 'sort', label: '排序', type: 'number' },
       { key: 'source_type_id', label: '采集分类 id' },
+      /*
+       * 筛选词：客户端片库筛选页的四行候选（地区 / 年份 / 题材 / 语言）。
+       *
+       * 这 4 个值是给人看的逗号串，库里存的是 category.extend_filter 的 JSON，
+       * 转换由后端完成——前端不碰 JSON，运营也不会因为格式写错存进脏数据。
+       * 留空不等于关闭这一行：后端会按库内真实数据（该分类下影片的 region/year 等）
+       * 自动生成候选，所以新分类不配也能用。
+       */
+      { key: 'extend_area', label: '筛选·地区', hint: '逗号分隔，如：内地,韩国', section: '筛选词' },
+      { key: 'extend_year', label: '筛选·年份', hint: '逗号分隔，如：2025,2026；列表按年份倒序展示', section: '筛选词' },
+      { key: 'extend_class', label: '筛选·题材', hint: '逗号分隔，如：甜宠,虐恋；只在选中一级分类时展示', section: '筛选词' },
+      { key: 'extend_lang', label: '筛选·语言', hint: '逗号分隔，如：国语,粤语', section: '筛选词' },
     ],
   },
   /*

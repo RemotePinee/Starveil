@@ -64,6 +64,14 @@ type SourcePage struct {
 }
 
 // SourceItem 是 macCMS 接口返回的单条影片。
+//
+// 后 8 个键一直由 videolist 接口下发，早先没收：缺了它们，客户端「题材 / 语言」
+// 两行筛选没有候选值，影片的发布时间也永远是 NULL。键名保持苹果CMS 的大写形式。
+//
+// VodIsEnd 用 flexInt 收而不是 int：苹果CMS 的 vod_isend 一般回数字 0/1，但确实有站
+// 回字符串 "1"，而 int 字段碰上 "1" 会让 json.Unmarshal 整个响应解析失败——一个字段的
+// 形态问题升级成整条采集任务失败，比丢一个字段糟得多。flexInt 是包内已有的容错数字类型
+// （见 source_json.go 的分页字段），数字与数字字符串都收，认不出来当 0。
 type SourceItem struct {
 	VodID       int    `json:"vod_id"`
 	VodName     string `json:"vod_name"`
@@ -79,6 +87,15 @@ type SourceItem struct {
 	VodTime     string `json:"vod_time"`
 	VodPlayURL  string `json:"vod_play_url"`
 	VodPlayFrom string `json:"vod_play_from"`
+
+	VodSub         string  `json:"vod_sub"`
+	VodClass       string  `json:"vod_class"`
+	VodLang        string  `json:"vod_lang"`
+	VodActor       string  `json:"vod_actor"`
+	VodDirector    string  `json:"vod_director"`
+	VodBlurb       string  `json:"vod_blurb"`
+	VodPublishTime string  `json:"vod_publish_time"`
+	VodIsEnd       flexInt `json:"vod_isend"`
 }
 
 // Fetcher 拉取采集源数据。
@@ -331,27 +348,39 @@ func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac st
 	}
 }
 
-// ConvertedVod 是转换成新库模型的影片。
+// ConvertedVod 是转换成新库模型的影片；时间零值表示「源站没给」，写库时落 NULL。
 type ConvertedVod struct {
-	Name         string
-	SourceTypeID int
-	CategoryName string
-	Poster       string
-	Remarks      string
-	Year         string
-	Area         string
-	Score        float64
-	Content      string
-	Hits         int
-	SourceVodID  int
-	PlaySources  []vod.Source
+	Name            string
+	SubName         string
+	SourceTypeID    int
+	CategoryName    string
+	Class           string
+	Lang            string
+	Poster          string
+	Remarks         string
+	Year            string
+	Area            string
+	Actor           string
+	Director        string
+	Blurb           string
+	IsFinished      bool
+	Score           float64
+	Content         string
+	Hits            int
+	SourceUpdatedAt time.Time
+	PublishedAt     time.Time
+	SourceVodID     int
+	PlaySources     []vod.Source
 }
 
-// Convert 把采集项转成领域模型；时间字段仅用于日志。
-func Convert(item SourceItem) (ConvertedVod, time.Time, error) {
+// Convert 把采集项转成领域模型。
+//
+// 时间解析失败留零值，不拿 time.Now() 兜底：源站没给时间就是「不知道」，
+// 用采集时间冒充会让每次重采都把老片顶到「最近更新」最前面。
+func Convert(item SourceItem) (ConvertedVod, error) {
 	name := strings.TrimSpace(item.VodName)
 	if name == "" {
-		return ConvertedVod{}, time.Time{}, fmt.Errorf("collect: 影片名为空")
+		return ConvertedVod{}, fmt.Errorf("collect: 影片名为空")
 	}
 	score := 0.0
 	if item.VodScore != "" {
@@ -359,24 +388,38 @@ func Convert(item SourceItem) (ConvertedVod, time.Time, error) {
 	}
 	// 解析失败不丢数据：影片照样入库，剧集为空，等人工处理
 	sources := vod.ParsePlaySources(item.VodPlayFrom, item.VodPlayURL)
-	updated := time.Now()
-	if t, err := time.Parse("2006-01-02 15:04:05", item.VodTime); err == nil {
-		updated = t
-	}
 	return ConvertedVod{
-		Name:         name,
-		SourceTypeID: item.TypeID,
-		CategoryName: strings.TrimSpace(item.TypeName),
-		Poster:       item.VodPic,
-		Remarks:      item.VodRemarks,
-		Year:         item.VodYear,
-		Area:         item.VodArea,
-		Score:        score,
-		Content:      item.VodContent,
-		Hits:         item.VodHits,
-		SourceVodID:  item.VodID,
-		PlaySources:  sources,
-	}, updated, nil
+		Name:            name,
+		SubName:         strings.TrimSpace(item.VodSub),
+		SourceTypeID:    item.TypeID,
+		CategoryName:    strings.TrimSpace(item.TypeName),
+		Class:           strings.TrimSpace(item.VodClass),
+		Lang:            strings.TrimSpace(item.VodLang),
+		Poster:          item.VodPic,
+		Remarks:         item.VodRemarks,
+		Year:            item.VodYear,
+		Area:            item.VodArea,
+		Actor:           strings.TrimSpace(item.VodActor),
+		Director:        strings.TrimSpace(item.VodDirector),
+		Blurb:           item.VodBlurb,
+		IsFinished:      item.VodIsEnd != 0,
+		Score:           score,
+		Content:         item.VodContent,
+		Hits:            item.VodHits,
+		SourceUpdatedAt: macTime(item.VodTime),
+		PublishedAt:     macTime(item.VodPublishTime),
+		SourceVodID:     item.VodID,
+		PlaySources:     sources,
+	}, nil
+}
+
+// macTime 解析苹果CMS 的时间串；解析不出来返回零值。
+//
+// vod_time 与 vod_publish_time 同格式，且脏时间只该少一个排序字段，
+// 不该让整条采集失败，所以统一在这一处容错。
+func macTime(raw string) time.Time {
+	t, _ := time.Parse("2006-01-02 15:04:05", strings.TrimSpace(raw))
+	return t
 }
 
 // BindFlag 返回苹果CMS 同款的绑定键前缀：md5(采集地址)。
