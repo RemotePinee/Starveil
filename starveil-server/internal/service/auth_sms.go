@@ -203,6 +203,14 @@ type DeviceRegistrar interface {
 	) (int64, error)
 }
 
+// DeviceBinder 是可选的「token 是否已绑定」能力，用于把老设备的续期从建号限速里摘出去。
+//
+// 与 [DeviceRegistrar] 同样的理由做成可选接口而不是往 AccountRepo 里加方法：
+// 单测里的 fake 大量用「嵌入接口 + 只实现用到的方法」，主接口每长一个方法都要补一份。
+type DeviceBinder interface {
+	DeviceTokenBound(ctx context.Context, token string) (bool, error)
+}
+
 // DeviceLogin 设备登录（拿不到来源 IP 的入口）。
 //
 // 只留给还取不到 r.RemoteAddr 的调用方。没有 IP 就没有 IP 维度：
@@ -223,7 +231,7 @@ func (s *AccountService) DeviceLoginFrom(ctx context.Context, token, ip string) 
 		// 否则一个坏请求就能把同一出口 IP 后面的正常用户挡 10 秒。
 		return Session{}, ErrWeakInput
 	}
-	if err := s.guardDeviceLogin(ctx, ip); err != nil {
+	if err := s.guardDeviceLogin(ctx, token, ip); err != nil {
 		return Session{}, err
 	}
 	id, err := s.deviceAccount(ctx, token, ip)
@@ -254,9 +262,19 @@ func (s *AccountService) DeviceLoginFrom(ctx context.Context, token, ip string) 
 // ip 为空时必须整条跳过，不能把空串交给 ratelimit.IP：subjectOr 会把它折叠成
 // "ip:unknown"，全站设备登录共用一把钥匙，10 秒里只放行一个人——
 // 那比不设限更糟（一次批量刷就能把正常用户全挡在门外）。
-func (s *AccountService) guardDeviceLogin(ctx context.Context, ip string) error {
+//
+// 已经绑定账号的老设备不占这份额度。客户端冷启动会先调一次 deviceLogin 续期，
+// 用「10 秒一次」去挡它，表现就是「杀掉应用再打开」隔一次掉登录：429 之后
+// 客户端拿不到新会话，紧接着的 v1.user/detail 回 401，用户中心两处都弹「请先登录」。
+// 这条规则要挡的是「换随机 token 批量建号」，而建号上限另有 deviceSignupLimit 兜底。
+func (s *AccountService) guardDeviceLogin(ctx context.Context, token, ip string) error {
 	if ip == "" {
 		return nil
+	}
+	if binder, ok := s.repo.(DeviceBinder); ok {
+		if bound, err := binder.DeviceTokenBound(ctx, token); err == nil && bound {
+			return nil
+		}
 	}
 	rules := []ratelimit.Rule{{
 		Key:    ratelimit.IP(scopeDeviceLogin, ip),

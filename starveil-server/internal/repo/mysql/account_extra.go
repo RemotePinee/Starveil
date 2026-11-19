@@ -267,6 +267,17 @@ func (r *AccountRepo) FindOrCreateByDeviceIP(
 	return id, nil
 }
 
+// DeviceTokenBound 报告 token 是否已经绑定过账号。
+//
+// 给 service 的设备登录频控用：那条「单 IP 10 秒一次」的规则是给「换随机 token
+// 批量建号」设的；拿它去挡老设备的正常续期，会让「杀掉应用再打开」这种最普通的
+// 操作隔一次就变成「请先登录」——客户端冷启动时会先走一次设备登录续期。
+// 这里只读 device 表，不建号、不写 registered_ip。
+func (r *AccountRepo) DeviceTokenBound(ctx context.Context, token string) (bool, error) {
+	_, bound, err := r.deviceAccountID(ctx, token)
+	return bound, err
+}
+
 // deviceAccountID 查 token 已绑定的账号；未绑定返回 bound=false。
 //
 // 单独拆出来是为了让"老设备复登录"与"建号"在调用处一眼分得开：
