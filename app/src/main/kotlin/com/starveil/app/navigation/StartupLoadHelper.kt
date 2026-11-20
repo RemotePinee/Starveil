@@ -10,6 +10,7 @@ import com.starveil.core.common.DetailSections
 import com.starveil.core.model.LoginMethod
 import com.starveil.core.model.StartupConfig
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 
 /**
  * 等启动配置的上限。
@@ -19,6 +20,15 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 有缓存/已建连的情况下通常 1 秒内就回来了。
  */
 private const val STARTUP_TIMEOUT_MS = 8_000L
+
+/**
+ * 预热播放器前的等待。
+ *
+ * 建第一台 ExoPlayer 是冷的（600–900ms 主线程），必须等首页真正画出来再付这笔钱：
+ * 太早会拖慢首屏，太晚用户可能已经点进详情页了。0.8 秒是「首页首帧已上屏、
+ * 用户还在看列表」的典型窗口。
+ */
+private const val WARM_PLAYER_DELAY_MS = 800L
 
 /**
  * 启动配置加载过程。抽离以满足单个文件 400 行硬约束。
@@ -55,6 +65,10 @@ private suspend fun fetchStartup(container: AppContainer): StartupConfig? {
 private suspend fun afterStartupLoaded(container: AppContainer, config: StartupConfig?) {
     if (shouldSilentSignIn(config)) container.silentDeviceSignIn()
     container.userRepository.loadProfile()
+    // 预热详情页内嵌播放器：冷构建落在「点进详情页」那一刻就是能看见的一顿，
+    // 挪到首页还在加载的这段时间里，用户感知不到。
+    delay(WARM_PLAYER_DELAY_MS)
+    container.warmSharedPlayer()
 }
 
 /**

@@ -57,7 +57,9 @@ data class PayUiState(
     val payments: List<PaymentMethod> = emptyList(),
     val selectedPaymentCode: String? = null,
     val tips: PayTips? = null,
-    val cardCode: String = "",
+    /** 卡号（后台生成 12 位）与卡密（8 位）分开输入：服务端按卡号定位、密码校验。 */
+    val cardNo: String = "",
+    val cardPwd: String = "",
     val isLoading: Boolean = true,
     /**
      * 支付方式与充值提示是否已经跑过一轮（成功或失败都算）。
@@ -124,9 +126,9 @@ data class PayUiState(
             }
         }
 
-    /** 卡密兑换按钮：空输入与提交中都不该发请求，按钮直接置灰。 */
+    /** 卡密兑换按钮：卡号或密码为空、以及提交中都置灰，避免白白打一次接口。 */
     val canRedeem: Boolean
-        get() = !isSubmitting && cardCode.isNotBlank()
+        get() = !isSubmitting && cardNo.isNotBlank() && cardPwd.isNotBlank()
 
     /**
      * 会员状态。判定与文案都来自 [MembershipStatus]（`core/model/MembershipStatus.kt`），

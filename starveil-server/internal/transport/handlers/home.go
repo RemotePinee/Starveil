@@ -24,6 +24,8 @@ func NewHome(svc *service.HomeService) *Home { return &Home{svc: svc} }
 // 路径与客户端 ApiPaths 一一对应：`v1.main/<action>`。
 func (h *Home) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.main", "startup", h.startup)
+	// 站点公开信息：Web/分享页读标题、Logo、备案与 SEO；App 不调用。
+	d.Handle(http.MethodGet, "v1.main", "site", h.site)
 	d.Handle(http.MethodGet, "v1.main", "banner", h.banner)
 	d.Handle(http.MethodGet, "v1.main", "category", h.category)
 	d.Handle(http.MethodGet, "v1.main", "links", h.links)
@@ -54,6 +56,32 @@ func (h *Home) startup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	transport.OK(w, out)
+}
+
+// site 下发站点公开信息。
+//
+// 字段来自后台「站点信息（Web）」分组；没有单独建表，直接读 setting。
+// 读失败不降级成空对象：Web 的标题/SEO 全靠它，静默空串会让搜索引擎抓到空标题。
+func (h *Home) site(w http.ResponseWriter, r *http.Request) {
+	cfg, err := h.svc.Startup(r.Context())
+	if err != nil {
+		applog.From(r.Context()).Error("站点信息读取失败", "err", err.Error())
+		transport.Fail(w, apierr.Internal)
+		return
+	}
+	transport.OK(w, toSiteDTO(cfg.Settings))
+}
+
+// toSiteDTO 是纯映射，单测直接喂 map，不用起 HTTP。
+func toSiteDTO(settings map[string]string) dto.SiteResp {
+	return dto.SiteResp{
+		Name:        settings["site_name"],
+		URL:         settings["site_url"],
+		Logo:        settings["site_logo"],
+		ICP:         settings["site_icp"],
+		Keywords:    settings["site_keywords"],
+		Description: settings["site_description"],
+	}
 }
 
 func (h *Home) banner(w http.ResponseWriter, r *http.Request) {

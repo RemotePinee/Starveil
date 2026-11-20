@@ -247,11 +247,12 @@ class DefaultPayRepositoryTest {
             },
         )
 
-        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-123456")
+        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-123456", "PWD-1")
 
         val redeem = (result as AppResult.Success).value
         // 卡号原样上报：trim + 大写是页面层的事，仓库不做第二遍规范化
-        assertEquals("CARD-123456", api.lastCardCode)
+        assertEquals("CARD-123456", api.lastCardNo)
+        assertEquals("PWD-1", api.lastCardPwd)
         // 会员卡面值是"天数"，页面据此提示"会员延长 30 天"，不再写死"会员已到账"
         assertEquals(CardType.VIP, redeem.cardType)
         assertEquals(30, redeem.cardValue)
@@ -262,7 +263,7 @@ class DefaultPayRepositoryTest {
     fun `redeem card keeps the backend message when the card is rejected`() = runTest {
         val api = FakePayApi(buy = { ApiEnvelopeDto(code = 409, msg = "卡密已被使用") })
 
-        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-1")
+        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-1", "PWD-1")
 
         val error = (result as AppResult.Failure).error
         assertTrue(error is AppError.Business)
@@ -285,8 +286,9 @@ internal class FakePayApi(
     var lastPayment: String? = null
     var lastOrderCode: String? = null
     var lastRedeemPlanId: Int? = null
-    /** 最近一次卡密兑换上报的卡号：仓库不规范化，页面传来的原样透传。 */
-    var lastCardCode: String? = null
+    /** 最近一次卡密兑换上报的卡号与密码：仓库不规范化，页面传来的原样透传。 */
+    var lastCardNo: String? = null
+    var lastCardPwd: String? = null
     var groupCalls: Int = 0
         private set
 
@@ -316,8 +318,9 @@ internal class FakePayApi(
         return redeem()
     }
 
-    override suspend fun buyCard(cardPwd: String): ApiEnvelopeDto<BuyCardResultDto> {
-        lastCardCode = cardPwd
+    override suspend fun buyCard(cardNo: String, cardPwd: String): ApiEnvelopeDto<BuyCardResultDto> {
+        lastCardNo = cardNo
+        lastCardPwd = cardPwd
         return buy()
     }
 }

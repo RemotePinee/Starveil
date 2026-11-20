@@ -176,13 +176,10 @@ export const SETTING_GROUPS: SettingGroup[] = [
           { value: 'account', label: '账号密码' },
         ],
       },
-      { key: 'register_require_sms', label: '注册需短信验证', type: SWITCH },
       { key: 'device_recovery', label: '设备恢复', type: SWITCH },
-      { key: 'device_recovery_salt', label: '设备恢复盐', type: 'secret' },
       { key: 'sms_http_url', label: '短信接口地址' },
       { key: 'sms_ttl_seconds', label: '验证码有效期（秒）', type: 'number' },
       { key: 'sms_daily_limit', label: '每日短信上限', type: 'number' },
-      { key: 'session_secret', label: '会话密钥', type: 'secret' },
     ],
   },
   {
@@ -220,7 +217,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
       },
       { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置', hint: '首启隐私弹窗正文；留空用客户端内置默认文案' },
       { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret', section: '投放设置' },
-      { key: 'ad_sdk_appid', label: '广告 SDK AppID', section: '投放设置' },
 
       { key: 'ad_slot_splash', label: '广告位 id', section: '开屏' },
       { key: 'ad_splash_image', label: '开屏图', type: 'image', section: '开屏' },
@@ -244,13 +240,11 @@ export const SETTING_GROUPS: SettingGroup[] = [
 
       { key: 'ad_slot_reward', label: '广告位 id', section: '激励视频' },
       { key: 'ad_reward_video', label: '视频地址', section: '激励视频' },
-      { key: 'ad_reward_image', label: '封面图', section: '激励视频' },
       { key: 'ad_reward_image', label: '封面图', type: 'image', section: '激励视频' },
       { key: 'ad_reward_url', label: '跳转地址', section: '激励视频' },
       { key: 'ad_reward_seconds', label: '观看秒数', type: 'number', section: '激励视频' },
 
       { key: 'ad_slot_banner', label: '广告位 id', section: '横幅' },
-      { key: 'ad_banner_image', label: '横幅图', section: '横幅' },
       { key: 'ad_banner_image', label: '横幅图', type: 'image', section: '横幅' },
       { key: 'ad_banner_url', label: '跳转地址', section: '横幅' },
     ],

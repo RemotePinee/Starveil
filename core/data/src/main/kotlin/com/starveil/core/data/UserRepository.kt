@@ -7,9 +7,19 @@ import com.starveil.core.model.UserProfile
 import com.starveil.core.network.ProfileApi
 import com.starveil.core.network.StarveilApi
 import com.starveil.core.network.mapper.toDomain
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * 默认资料流：永远是 null。
+ *
+ * 必须是同一个实例：CollectAsState 把 flow 当 key，每次返回新 flow 会让订阅反复重启。
+ * 生产实现用 [DefaultUserRepository] 自己的 StateFlow，不读这个。
+ */
+private val EmptyProfileFlow: StateFlow<UserProfile?> = MutableStateFlow(null)
 
 /**
  * 用户资料。
@@ -27,6 +37,14 @@ interface UserRepository {
 
     /** 上一次成功拉到的资料，进程内缓存；没拉到过返回 null。 */
     fun cachedProfile(): UserProfile? = null
+
+    /**
+     * 资料变更流：首帧/登录/购买成功后 UI 需要实时知道 `isVip`，不能只靠一次性缓存。
+     *
+     * 默认实现给一个永远为 null 的流，避免各 feature 的测试 fake 被迫实现它；
+     * 生产实现见 [DefaultUserRepository]。
+     */
+    fun profileFlow(): StateFlow<UserProfile?> = EmptyProfileFlow
 
     /**
      * 丢掉进程内的资料缓存。
@@ -59,19 +77,20 @@ class DefaultUserRepository(
     private val profileApi: ProfileApi? = null,
 ) : UserRepository {
 
-    @Volatile
-    private var lastProfile: UserProfile? = null
+    private val profileState = MutableStateFlow<UserProfile?>(null)
 
     override suspend fun loadProfile(): AppResult<UserProfile> {
         val result = apiCall { api.userInfo() }.requireData().map { it.toDomain() }
-        if (result is AppResult.Success) lastProfile = result.value
+        if (result is AppResult.Success) profileState.value = result.value
         return result
     }
 
-    override fun cachedProfile(): UserProfile? = lastProfile
+    override fun cachedProfile(): UserProfile? = profileState.value
+
+    override fun profileFlow(): StateFlow<UserProfile?> = profileState
 
     override fun clearCachedProfile() {
-        lastProfile = null
+        profileState.value = null
     }
 
     override suspend fun updateNickName(nickName: String): AppResult<UserProfile> {

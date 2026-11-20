@@ -66,10 +66,11 @@ interface PayRepository {
      *
      * 接口给默认实现，是为了让不关心核销结果的假仓库（各 feature 的测试）不必实现它。
      */
-    suspend fun redeemCard(code: String): AppResult<CardRedeem> = AppResult.Success(CardRedeem())
+    suspend fun redeemCard(cardNo: String, cardPwd: String): AppResult<CardRedeem> =
+        AppResult.Success(CardRedeem())
 
     /**
-     * 单集购买（`POST v1.user/buypopedom`）。
+     * 单集购买（`POST v1.shortPlay/unlock`；旧的 `v1.user/buypopedom` 已下线）。
      *
      * @param vodId 影片 id
      * @param episodeNumber 单集 nid，1 起
@@ -174,8 +175,8 @@ class DefaultPayRepository(
         return createOrder(planId, priceText, paymentCode)
     }
 
-    override suspend fun redeemCard(code: String): AppResult<CardRedeem> =
-        apiCall { api.buyCard(code) }
+    override suspend fun redeemCard(cardNo: String, cardPwd: String): AppResult<CardRedeem> =
+        apiCall { api.buyCard(cardNo = cardNo, cardPwd = cardPwd) }
             .requireData()
             .map { dto -> dto.toDomain() }
 

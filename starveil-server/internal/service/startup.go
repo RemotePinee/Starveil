@@ -156,13 +156,6 @@ func (s *HomeService) payments(ctx context.Context) []map[string]any {
 	return out
 }
 
-func boolString(v bool) string {
-	if v {
-		return "1"
-	}
-	return "0"
-}
-
 func jsonList(raw string) []string {
 	var out []string
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
@@ -212,27 +205,21 @@ func startupScalars(get func(string, string) string, num func(string, int) int) 
 // startupFlags 组装标量开关与文案；键名与客户端 StartupDto 一一对应，改名等于改协议。
 func startupFlags(get func(string, string) string, num func(string, int) int) map[string]any {
 	return map[string]any{
-		"code": "0", "name": get("site_name", ""), "status": "1",
+		// 站点名：App 不读，Web/分享页用（与 v1.main/site 同源）。
+		"name":                    get("site_name", ""),
 		"app_theme_ui":            get("app_theme_ui", "1"),
-		"app_cc_fd_jc":            get("app_cc_fd_jc", "1"),
 		"ui_home_data":            get("ui_home_data", "3"),
 		"ui_home_topbg":           get("ui_home_topbg", "0"),
 		"app_ui_home_small_icons": get("app_ui_home_small_icons", "1"),
-		"app_home_ads":            get("app_home_ads", "0"),
-		"vip_close_ad":            get("vip_close_ad", "0"),
 		"app_play_recommend":      get("app_play_recommend", "1"),
 		"app_detail_autoplay":     get("app_detail_autoplay", "1"),
-		"app_user_adurl":          get("app_user_adurl", ""),
 		"member_enabled":          get("member_enabled", "1"),
-		"vip_purchase":            boolString(num("member_enabled", 1) == 1),
 		"force_login":             get("app_force_login", "0"),
 		"push_enabled":            get("push_enabled", "0"),
-		"online_recharge":         get("online_recharge", "1"),
 		"login_default":           get("login_default", "device"),
 		"device_recovery":         get("device_recovery", "1"),
 		"agreement_url":           get("agreement_url", ""),
 		"privacy_url":             get("privacy_url", ""),
-		"ad_consent_text":         get("ad_consent_text", ""),
 		"bottom_tab_icons":        num("bottom_tab_icons", 1),
 		"shortplay_types":         []any{},
 		"shortplay_tabs":          []any{},
@@ -260,18 +247,36 @@ func startupFlags(get func(string, string) string, num func(string, int) int) ma
 func startupAds(get func(string, string) string, num func(string, int) int) map[string]any {
 	// 广告总开关：关掉后所有广告位 status=0，客户端一律不展示
 	on := num("ad_enabled", 1) == 1
+	/*
+	 * 激励视频地址不在这里组装：它有两个来源（上传 / 外链），判定必须与
+	 * `v1.ad/session` 共用 handlers 里的 `adRewardVideoFrom`。startup handler
+	 * 在 DTO 组装完后再覆盖这一个字段，这里只负责其余广告位。
+	 */
 	return map[string]any{
 		"sdk_startup": adSlot(on, get("ad_slot_splash", ""), get("ad_splash_image", ""),
-			get("ad_splash_title", ""), num("ad_splash_seconds", 0), 0),
+			get("ad_splash_title", ""), "", get("ad_splash_url", ""),
+			num("ad_splash_seconds", 0), 0),
 		"sdk_informationflow": adSlot(on, get("ad_slot_feed", ""), get("ad_feed_image", ""),
-			get("ad_feed_title", ""), num("ad_feed_seconds", 0), num("ad_feed_interval", 0)),
+			get("ad_feed_title", ""), get("ad_feed_subtitle", ""), get("ad_feed_url", ""),
+			num("ad_feed_seconds", 0), num("ad_feed_interval", 0)),
 		"player_pause": adSlot(on, get("ad_slot_pause", ""), get("ad_pause_image", ""),
-			get("ad_pause_title", ""), num("ad_pause_seconds", 0), 0),
+			get("ad_pause_title", ""), "", get("ad_pause_url", ""),
+			num("ad_pause_seconds", 0), 0),
 		"sdk_banner": adSlot(on, get("ad_slot_banner", ""), get("ad_banner_image", ""),
-			get("ad_banner_title", ""), 0, 0),
+			get("ad_banner_title", ""), "", get("ad_banner_url", ""), 0, 0),
 		"sdk_excitation": adSlot(on, get("ad_slot_reward", ""), get("ad_reward_image", ""),
-			get("ad_reward_title", ""), num("ad_reward_seconds", 0), 0),
-		"ad_platform": get("ad_platform", "noop"),
+			get("ad_reward_title", ""), "", get("ad_reward_url", ""),
+			num("ad_reward_seconds", 0), 0),
+		"ad_platform":     get("ad_platform", "noop"),
+		"ad_consent_text": get("ad_consent_text", ""),
+		"tradplus": map[string]any{
+			"app_id": get("tradplus_app_id", ""),
+			"splash": get("tradplus_splash", ""),
+			"reward": get("tradplus_reward", ""),
+			"feed":   get("tradplus_feed", ""),
+			"pause":  get("tradplus_pause", ""),
+			"banner": get("tradplus_banner", ""),
+		},
 	}
 }
 
@@ -279,7 +284,10 @@ func startupAds(get func(string, string) string, num func(string, int) int) map[
 //
 // status 跟广告总开关走；description/image 任一非空客户端才真的展示，
 // 所以这里不做"填了才下发"的裁剪——留空交给客户端判定更直观。
-func adSlot(enabled bool, id, image, title string, seconds, interval int) map[string]any {
+// url 是点击落地页，客户端只做外跳；subtitle 目前只有信息流位使用。
+func adSlot(
+	enabled bool, id, image, title, subtitle, url string, seconds, interval int,
+) map[string]any {
 	status := 0
 	if enabled {
 		status = 1
@@ -288,7 +296,9 @@ func adSlot(enabled bool, id, image, title string, seconds, interval int) map[st
 		"status":      status,
 		"description": id,
 		"image":       image,
+		"url":         url,
 		"title":       title,
+		"subtitle":    subtitle,
 		"seconds":     seconds,
 		"interval":    interval,
 	}

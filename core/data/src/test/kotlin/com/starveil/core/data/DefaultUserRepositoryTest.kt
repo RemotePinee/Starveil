@@ -7,6 +7,7 @@ import com.starveil.core.network.dto.UserInfoDto
 import com.starveil.core.network.dto.UserGroupDto
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,6 +84,35 @@ class DefaultUserRepositoryTest {
             val error = (DefaultUserRepository(api).loadProfile() as AppResult.Failure).error
 
             assertTrue(error is AppError.Network)
+        }
+    }
+
+    // VIP 免广告依赖资料流：登录/购买成功后 NavHost 要立刻拿到 isVip，
+    // 只更新一次性缓存的话，用户开完会员还得杀进程才不看广告。
+    @Test
+    fun `profile flow emits the loaded profile and clears on logout`() {
+        runTest {
+            val api = FakeUserApi(
+                response = ApiEnvelopeDto(
+                    code = 200,
+                    msg = "success",
+                    data = UserInfoDto(
+                        userId = 72,
+                        isVip = JsonPrimitive(true),
+                        group = UserGroupDto(groupId = 3, groupName = "VIP"),
+                    ),
+                ),
+            )
+            val repository = DefaultUserRepository(api)
+
+            assertEquals(null, repository.profileFlow().value)
+            repository.loadProfile()
+
+            assertEquals(72, repository.profileFlow().value?.userId)
+            assertEquals(true, repository.profileFlow().value?.isVip)
+
+            repository.clearCachedProfile()
+            assertEquals(null, repository.profileFlow().value)
         }
     }
 }

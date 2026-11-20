@@ -39,7 +39,13 @@ interface AdUnlockRepository {
 class DefaultAdUnlockRepository(private val api: StarveilApi) : AdUnlockRepository {
 
     override suspend fun startSession(vodId: Int, episodeNumber: Int): AppResult<AdSession> =
-        apiCall { api.adSession(vodId = vodId.toString(), episodeNumber = episodeNumber.toString()) }
+        apiCall {
+            api.adSession(
+                vodId = vodId.toString(),
+                episodeNumber = episodeNumber.toString(),
+                slot = REWARD_SLOT,
+            )
+        }
             .requireData()
             .map { dto -> dto.toDomain() }
 
@@ -55,6 +61,14 @@ class DefaultAdUnlockRepository(private val api: StarveilApi) : AdUnlockReposito
 
 /** 服务端"已写解锁记录"的取值；其它值（含缺字段）都按未解锁处理。 */
 private const val UNLOCKED = 1
+
+/**
+ * 激励视频的广告位标识，与 `startup.ads.sdk_excitation` 同一个命名空间。
+ *
+ * 服务端把 `slot` 写进 `ad_session` 供审计；空值虽然会落到同一个默认位，
+ * 但显式传值才能在后台排查"这条解锁是哪个广告位给的"。
+ */
+private const val REWARD_SLOT = "sdk_excitation"
 
 /**
  * 默认实现必须明确失败。

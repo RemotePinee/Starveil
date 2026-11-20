@@ -20,6 +20,7 @@
 | 路径 | 方法 | 接口类 | 说明 |
 |---|---|---|---|
 | `v1.main/startup` | GET | `StarveilApi` | 启动配置：皮肤、底栏、模块顺序、广告位、支付方式 |
+| `v1.main/site` | GET | — | Web 站点信息（名称/URL/Logo/备案/关键词/描述）；App 不调用 |
 | `v1.main/banner` | GET | `HomeContentApi` | 首页轮播（插件表） |
 | `v1.main/category` | GET | `HomeContentApi` | 首页专区，`need_vod=1` 带影片 |
 | `v1.main/links` | GET | `HomeContentApi` | 快捷入口 |
@@ -49,7 +50,7 @@
 
 | 路径 | 方法 | 接口类 | 说明 |
 |---|---|---|---|
-| `v1.auth/login` | POST | `StarveilApi` | 下发 7 个 cookie |
+| `v1.auth/login` | POST | `StarveilApi` | 下发 3 个 cookie（`user_check` / `user_name` / `user_id`） |
 | `v1.auth/register` | POST | `StarveilApi` | |
 | `v1.auth/registerSms` | GET | `StarveilApi` | 注册验证码 |
 | `v1.auth/findpass` | GET | `StarveilApi` | 找回密码 |
@@ -72,7 +73,7 @@
 | `v1.user/goldTip` | GET | `StarveilApi` | 金币提现说明 |
 | `v1.user/goldWithdrawApply` | POST | `StarveilApi` | 提现申请 |
 | `v1.upload/withdraw` | POST | `StarveilApi` | 提现收款码，只收 `/upload/withdraw/` 前缀 |
-| `v1.user/buy` | POST | `StarveilApi` | 卡密兑换 |
+| `v1.user/buy` | POST | `StarveilApi` | 卡密兑换，表单 `card_no` + `card_pwd` |
 | `v1.shortPlay/unlock` | POST | `StarveilApi` | 单集解锁（`vod_id` + `episode_index`，1 起）。旧的 `v1.user/buypopedom` 已下线——那个 handler 只读 `group_id`、忽略影片与集号，一直是 400 |
 
 ### 1.5 收藏、试看、播放
@@ -83,7 +84,7 @@
 | `v1.user/ulog` | POST/DELETE | `StarveilApi` | 收藏增删 |
 | `v1.user/viewSeconds` | POST | `StarveilApi` | 观看时长上报 |
 | `v1.user/checkVodTrySee` | GET | `StarveilApi` | 试看闸门，**唯一的放行判定** |
-| `v1.ad/session` | POST | `StarveilApi` | 直投激励视频领会话 |
+| `v1.ad/session` | POST | `AdApi` | 直投激励视频领会话；表单 `vod_id` / `episode_number` / `slot` |
 | `v1.ad/progress` | POST | `StarveilApi` | 播放中上报位置，只记进度不解锁 |
 | `v1.ad/complete` | POST | `StarveilApi` | 播完才调，服务端校验后写解锁 |
 

@@ -99,16 +99,16 @@ class PayContractTest {
     }
 
     @Test
-    fun `buy card posts only card pwd and maps the redeem result`() = runTest {
+    fun `buy card posts card no and card pwd and maps the redeem result`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_user_buy.json")))
 
-        val envelope = api.buyCard("CARD-123456")
+        val envelope = api.buyCard("CARD-123456", "PWD-1")
         val redeem = requireNotNull(envelope.data).toDomain()
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/v1.user/buy", pathOf(request))
-        assertEquals("card_pwd=CARD-123456", request.body.readUtf8())
+        assertEquals("card_no=CARD-123456&card_pwd=PWD-1", request.body.readUtf8())
         // 老字段 data.msg 仍要能解析，部分调用方只看响应壳 code
         assertEquals("兑换成功", envelope.data?.msg)
         // 新字段：客户端据此按卡类型给提示（vip -> 天数，gold -> 金币）
@@ -127,7 +127,7 @@ class PayContractTest {
                 .setBody("""{"code":400,"msg":"卡密无效或已使用","data":null}"""),
         )
 
-        val failure = runCatching { api.buyCard("BAD") }.exceptionOrNull()
+        val failure = runCatching { api.buyCard("BAD", "BAD") }.exceptionOrNull()
         val body = requireNotNull((failure as HttpException).response()?.errorBody()).string()
 
         // 仓库层靠这段 body 把 HTTP 400 还原成业务错误（ApiCall.toAppError）
@@ -144,7 +144,7 @@ class PayContractTest {
                 .setBody("""{"code":409,"msg":"卡密已被使用","data":null}"""),
         )
 
-        val failure = runCatching { api.buyCard("CARD-123456") }.exceptionOrNull()
+        val failure = runCatching { api.buyCard("CARD-123456", "PWD-1") }.exceptionOrNull()
         val body = requireNotNull((failure as HttpException).response()?.errorBody()).string()
 
         assertTrue(body.contains("\"code\":409"))

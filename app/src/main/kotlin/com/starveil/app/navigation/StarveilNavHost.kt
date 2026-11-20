@@ -49,6 +49,7 @@ import com.starveil.app.message.MessagePromptHost
 import com.starveil.app.update.UpdatePromptHost
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.ad.AdPlacements
+import com.starveil.core.common.ad.AdPolicy
 import com.starveil.core.common.ad.AdPlacement
 import com.starveil.core.common.DetailSections
 import com.starveil.core.designsystem.LocalDockInset
@@ -179,18 +180,15 @@ fun StarveilNavHost(container: AppContainer) {
     val tabRoutes = remember(tabs) { tabs.map { it.selectedRoute }.toSet() }
     // 会员关闭只隐藏售卖入口；历史会员权益由服务端按到期时间放行，客户端不参与判断
     val memberEnabled = startup?.memberEnabled ?: true
-    // 广告位来自启动配置：五个位一起下发，任一为空就是"不展示"，页面不需要再判开关。
-    // 配置没回来时用上次存下的直投开屏素材兜底：首帧就把遮罩画上，否则首页先露一帧、
-    // 广告再盖上来，看起来就是"闪一下首页"。首次安装没有历史素材，仍然只能等配置。
-    val ads = startup?.ads ?: remember {
-        AdPlacements.NONE.copy(splash = AdSplashGate.splash(context) ?: AdPlacement())
-    }
+    // 广告位与 VIP 过滤放在独立 composable 里：主函数已经贴着圈复杂度上限，
+    // 这里多一个三元/elvis 就会被 detekt 拦下。
+    val visibleAds = rememberVisibleAds(container, startup, context)
     // 广告位来自启动配置；换配置要重建网关，但**初始化 SDK 是副作用**，只能在效果里做。
     // 网关是容器上的普通引用（AdRuntime 持有的是实例本身），所以效果跑完要把新实例放回
     // state，否则这一层永远拿着旧网关。
-    var adGateway by remember(ads) { mutableStateOf(container.adGateway) }
-    LaunchedEffect(ads) {
-        container.updateAdPlacements(ads)
+    var adGateway by remember(visibleAds) { mutableStateOf(container.adGateway) }
+    LaunchedEffect(visibleAds) {
+        container.updateAdPlacements(visibleAds)
         adGateway = container.adGateway
     }
     // "下次冷启动要不要为 SDK 开屏停一下"只按真实配置记：兜底 ads 里的平台配置是空的，
@@ -233,7 +231,7 @@ fun StarveilNavHost(container: AppContainer) {
         // 开屏与激励是全屏层，和导航无关：放在 NavHost 外层一次接好，
         // 五个广告位的配置、落地页打开方式、广告网关与激励解锁仓库也由它统一提供。
         AdHost(
-            ads = ads,
+            ads = visibleAds,
             context = context,
             runtime = AdRuntime(gateway = adGateway, unlock = container.adUnlockRepository),
         ) {
@@ -295,10 +293,10 @@ fun StarveilNavHost(container: AppContainer) {
                                     DockLayer(
                                         navController = navController,
                                         state = shellState,
-                                        // 转场途中一直画着，让新页面自己盖住它；
-                                        // 转场结束、确认这页没有 dock 了才停手——这样
-                                        // 永远看不到"dock 自己先消失"。
-                                        visible = shouldDrawDock(shellState),
+                                        // 实时判定：目标页没有 dock 的第一帧就开始退场，
+                                        // 与页面横滑同时发生。用「转场结束才更新」的 settledRoute
+                                        // 会把退场推迟到动画结束之后——那正是"卡一下"的来源。
+                                        visible = shellState.hasDock(),
                                     )
                                 },
                             )
@@ -343,7 +341,7 @@ fun StarveilNavHost(container: AppContainer) {
                 AdConsentGateWhenReady(
                     container = container,
                     context = context,
-                    text = ads.consentText,
+                    text = startup?.ads?.consentText.orEmpty(),
                     startup = startup,
                 )
         }
@@ -405,46 +403,32 @@ internal fun Context.showPlayerEvent(event: PlayerEvent) {
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }
 
+/**
+ * 广告位 + VIP 免广告过滤。
+ *
+ * - 配置没回来时用上次存下的直投开屏素材兜底：首帧就把遮罩画上，否则首页先露一帧、
+ *   广告再盖上来，看起来就是"闪一下首页"。首次安装没有历史素材，只能等配置。
+ * - `isVip` 以服务端 `v1.user/detail` 的结论为准，客户端不自己算到期时间；资料流在
+ *   登录、购买成功、进"我的"刷新时更新，广告位随之整块换成 [AdPlacements.NONE]。
+ */
+@Composable
+private fun rememberVisibleAds(
+    container: AppContainer,
+    startup: StartupConfig?,
+    context: Context,
+): AdPlacements {
+    val ads = startup?.ads ?: remember {
+        AdPlacements.NONE.copy(splash = AdSplashGate.splash(context) ?: AdPlacement())
+    }
+    val profile by container.userRepository.profileFlow().collectAsStateWithLifecycle()
+    return if (AdPolicy.shouldShowAds(profile?.isVip == true, adEnabled = true)) {
+        ads
+    } else {
+        AdPlacements.NONE
+    }
+}
+
 /** dock 与内容区底边等多久再跟着新路由走：一档转场动画的长度。 */
 private const val DOCK_SETTLE_MS = 300L
-
-/**
- * 页面层与 dock 的叠放顺序。
- *
- * 普通页面：dock 在下面一层，铺满整屏的二级页会把它盖住——dock 不需要自己做显隐。
- * 短剧页：视频要铺到 dock 后面，dock 压在上面。
- */
-@Composable
-private fun ShellLayers(
-    dockOnTop: Boolean,
-    pages: @Composable () -> Unit,
-    dock: @Composable () -> Unit,
-) {
-    Box(Modifier.fillMaxSize()) {
-        if (dockOnTop) {
-            pages()
-            dock()
-        } else {
-            dock()
-            pages()
-        }
-    }
-}
-
-/** dock 层：贴屏幕底，按需绘制；不需要它的页面根本不进这一层的绘制。 */
-@Composable
-private fun DockLayer(navController: NavHostController, state: AppShellState, visible: Boolean) {
-    if (!visible) return
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        AppBottomBar(navController, state)
-    }
-}
-
-/**
- * 这一帧要不要画 dock：转场途中一直画着，让新页面自己盖住它；
- * 转场结束、确认目标页没有 dock 了才停止绘制。
- */
-private fun shouldDrawDock(state: AppShellState): Boolean =
-    state.hasDock() || state.currentRoute != state.settledRoute
 
 

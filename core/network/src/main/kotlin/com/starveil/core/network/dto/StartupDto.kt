@@ -20,17 +20,11 @@ data class StartupDto(
     @SerialName("app_theme_ui") val themeUi: String? = null,
     @SerialName("app_banner_style") val bannerStyle: String? = null,
     @SerialName("app_ui_tab_fun") val tabFunc: String? = null,
-    @SerialName("app_cc_fd_jc") val copyrightFlag: String? = null,
     @SerialName("ui_home_data") val homeData: String? = null,
     @SerialName("ui_home_topbg") val homeTopBg: String? = null,
     @SerialName("app_ui_home_small_icons") val homeSmallIcons: String? = null,
-    @SerialName("app_home_ads") val homeAds: String? = null,
-    @SerialName("vip_close_ad") val vipCloseAd: String? = null,
     @SerialName("app_play_recommend") val playRecommend: String? = null,
     @SerialName("app_detail_autoplay") val detailAutoplay: String? = null,
-    @SerialName("app_user_adurl") val userAdUrl: String? = null,
-    @SerialName("vip_purchase") val vipPurchase: String? = null,
-    @SerialName("online_recharge") val onlineRecharge: String? = null,
     /** 会员体系总开关；'0' 关闭。缺字段按开启处理。 */
     @SerialName("member_enabled") val memberEnabled: String? = null,
     /**

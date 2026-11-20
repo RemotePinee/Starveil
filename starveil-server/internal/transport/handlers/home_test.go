@@ -157,8 +157,14 @@ func TestStartupMapsToClientContract(t *testing.T) {
 	if data["force_login"] != "1" {
 		t.Fatalf("app_force_login 应映射成 force_login: %#v", data["force_login"])
 	}
-	if data["vip_purchase"] != "0" {
-		t.Fatalf("member_enabled=0 时 vip_purchase 应为 0: %#v", data["vip_purchase"])
+	// 旧客户端的会员售卖开关已下线：新客户端只看 member_enabled，避免两个开关打架
+	for _, retired := range []string{
+		"app_cc_fd_jc", "app_home_ads", "vip_close_ad",
+		"app_user_adurl", "vip_purchase", "online_recharge",
+	} {
+		if _, ok := data[retired]; ok {
+			t.Fatalf("%s 已下线，不应再下发: %#v", retired, data[retired])
+		}
 	}
 	// JSON 解码后数字是 float64；轮播条数等死键已随客户端契约清理
 	if _, ok := data["banner_limit"]; ok {

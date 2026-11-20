@@ -167,11 +167,24 @@ func (s *ClientContentService) Version(ctx context.Context, platform string) (ma
 // 广告会话有效期：5 分钟足够客户端看完一次激励视频。
 const adSessionTTL = 5 * time.Minute
 
+// defaultAdSlot 是激励视频的默认广告位标识，与启动配置里的 `sdk_excitation` 对齐。
+//
+// 旧版 Android 客户端只发 vod_id / episode_number，服务端要求 slot 非空导致
+// 激励视频解锁恒 400。这里保留"缺省就落默认位"的兼容路径，同时把 slot 写进契约：
+// 新客户端显式传，旧客户端也能用，审计里不会出现空 slot。
+const defaultAdSlot = "sdk_excitation"
+
 // AdSession 建广告会话并返回 token 与过期时间。
 func (s *ClientContentService) AdSession(
 	ctx context.Context, accountID int64, vodID, episodeNo int, slot string,
 ) (string, time.Time, error) {
-	if vodID <= 0 || slot == "" {
+	if vodID <= 0 {
+		return "", time.Time{}, ErrWeakInput
+	}
+	if slot == "" {
+		slot = defaultAdSlot
+	}
+	if len(slot) > 64 {
 		return "", time.Time{}, ErrWeakInput
 	}
 	return s.repo.CreateAdSession(ctx, accountID, vodID, episodeNo, slot, adSessionTTL)

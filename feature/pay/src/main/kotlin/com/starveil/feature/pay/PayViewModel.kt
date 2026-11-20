@@ -68,7 +68,9 @@ class PayViewModel(
 
     fun onPaymentSelected(code: String) = _state.update { it.copy(selectedPaymentCode = code) }
 
-    fun onCardCodeChange(value: String) = _state.update { it.copy(cardCode = value) }
+    fun onCardNoChange(value: String) = _state.update { it.copy(cardNo = value) }
+
+    fun onCardPwdChange(value: String) = _state.update { it.copy(cardPwd = value) }
 
     /** 底部按钮：单集模式直接买单集，会员模式走"下单 + 上抛 H5 地址"。 */
     fun submit() {
@@ -100,18 +102,17 @@ class PayViewModel(
     /**
      * 卡密兑换。
      *
-     * 输入先 trim + 转大写：后台 `card_no` 是大写十六进制，用户手输小写/带空格
-     * 不该白白消耗一次核销机会。空值与超长在本地拦掉，不打接口。
+     * 卡号与卡密分开提交：后台按 `card_no` 定位卡、再用 `card_pwd` 做恒定时间比较。
+     * 只 trim、不转大小写——卡密里可能有历史遗留的字母，改写输入等于替服务端改契约。
+     * 空值与超长在本地拦掉，不打接口。
      */
     fun redeemCard() {
         val current = _state.value
-        val code = current.cardCode.trim().uppercase()
-        when {
-            current.isSubmitting -> Unit
-            code.isEmpty() -> notify("请输入卡密")
-            code.length > MAX_CARD_LENGTH -> notify("卡密格式不正确，请核对后重试")
-            else -> submitCard(code)
-        }
+        if (current.isSubmitting) return
+        val cardNo = current.cardNo.trim()
+        val cardPwd = current.cardPwd.trim()
+        val error = cardInputError(cardNo, cardPwd) ?: return submitCard(cardNo, cardPwd)
+        notify(error)
     }
 
     /**
@@ -206,8 +207,10 @@ class PayViewModel(
         viewModelScope.launch {
             when (val result = block()) {
                 is AppResult.Success -> {
-                    // 单集买断成功要自动回播放页：置一次性信号；会员买完留在本页看订单结果，不置
-                    _state.update { it.copy(isSubmitting = false, cardCode = "", episodeUnlocked = it.isEpisodeMode) }
+                    // 单集买断成功自动回播放页：置一次性信号；会员买完留在本页看订单结果
+                    _state.update {
+                        it.copy(isSubmitting = false, cardNo = "", cardPwd = "", episodeUnlocked = it.isEpisodeMode)
+                    }
                     notify(onSuccess)
                 }
 
@@ -217,14 +220,16 @@ class PayViewModel(
     }
 
     /** 卡密提交流程：成功按卡类型提示，并刷新一次用户资料（失败不打扰用户）。 */
-    private fun submitCard(code: String) {
+    private fun submitCard(cardNo: String, cardPwd: String) {
         _state.update { it.copy(isSubmitting = true) }
         viewModelScope.launch {
-            when (val result = purchaseFlow.redeemCard(code)) {
+            when (val result = purchaseFlow.redeemCard(cardNo, cardPwd)) {
                 is AppResult.Success -> {
-                    _state.update { it.copy(isSubmitting = false, cardCode = "") }
-                    notify(result.value.redeemMessage())
+                    _state.update { it.copy(isSubmitting = false, cardNo = "", cardPwd = "") }
+                    // 先刷资料再发提示：提示一出现，Hero 的会员状态就已经是新的，
+                    // 也避免测试/UI 收到提示后读到旧 profile。
                     refreshProfile()
+                    notify(result.value.redeemMessage())
                 }
 
                 is AppResult.Failure -> failSubmission(result.error)
@@ -232,11 +237,9 @@ class PayViewModel(
         }
     }
 
-    /** 只刷资料：卡密兑换成功后调用，让会员到期/金币是最新值。 */
+    /** 只刷资料：兑换/结算成功后让会员到期与金币是最新值；读失败保留旧值。 */
     private suspend fun refreshProfile() {
-        val repository = userRepository ?: return
-        val profile = repository.loadProfile().getOrNull() ?: return
-        _state.update { it.copy(profile = profile) }
+        userRepository?.loadProfile()?.getOrNull()?.let { p -> _state.update { it.copy(profile = p) } }
     }
 
     private fun reload() {
@@ -333,6 +336,16 @@ private fun payInitialState(args: PayArgs, repository: PayRepository): PayUiStat
 /** 新列表里没有原选中项时回落到第一个；返回 null 表示后台确实没配任何套餐。 */
 private fun keepSelectedPlan(selected: Int?, plans: List<PayPlan>): Int? =
     selected?.takeIf { id -> plans.any { it.id == id } } ?: plans.firstOrNull()?.id
+
+/** 卡号/卡密的本地校验；返回 null 表示可以提交。放在类外只为压 [PayViewModel] 的类体积。 */
+private fun cardInputError(cardNo: String, cardPwd: String): String? = when {
+    cardNo.isEmpty() -> "请输入卡号"
+    cardPwd.isEmpty() -> "请输入卡密"
+    cardNo.length > MAX_CARD_NO_LENGTH || cardPwd.length > MAX_CARD_PWD_LENGTH ->
+        "卡号或卡密格式不正确，请核对后重试"
+
+    else -> null
+}
 
 /** ViewModel 工厂：挂在类外，避免 [PayViewModel] 顶到 detekt 的类体积阈值。 */
 fun payViewModelFactory(

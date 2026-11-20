@@ -3,26 +3,35 @@ package dto
 // 首页域：启动配置、轮播、专区、快捷入口、三个固定卡片位、每日推荐、消息中心、在线更新。
 // 全部对齐客户端 StartupDto / HomeContentDto / MessageDto。
 
+// SiteResp —— GET /api/v1.main/site
+//
+// 站点公开信息，给 Web 端与分享页用：后台「站点信息（Web）」六个字段一一对应。
+// App 不读这些字段（App 的标题/Logo 在包内），所以不塞进 startup 以免旧客户端多收无关键。
+type SiteResp struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Logo        string `json:"logo"`
+	ICP         string `json:"icp"`
+	Keywords    string `json:"keywords"`
+	Description string `json:"description"`
+}
+
 // StartupResp —— GET /api/v1.main/startup
 //
 // 客户端 StartupDto 是**扁平对象**（配置项直接在 data 顶层），不是 `{list:[...]}`。
 // 开关类字段在客户端声明成 JsonPrimitive，数字与字符串都收；这里统一出 "1"/"0"，
 // 与旧后台 settings 的存法一致，也免得 UI 侧为两种类型各写一次判断。
 type StartupResp struct {
+	// Name 是后台「站点信息（Web）」里的站点名。App 不读，Web 与分享页用它做标题。
+	Name                  string                  `json:"name"`
 	AppThemeUI            string                  `json:"app_theme_ui"`
 	AppBannerStyle        string                  `json:"app_banner_style"`
 	AppUITabFun           string                  `json:"app_ui_tab_fun"`
-	AppCCFdJc             string                  `json:"app_cc_fd_jc"`
 	UIHomeData            string                  `json:"ui_home_data"`
 	UIHomeTopBg           string                  `json:"ui_home_topbg"`
 	AppUIHomeSmallIcon    string                  `json:"app_ui_home_small_icons"`
-	AppHomeAds            string                  `json:"app_home_ads"`
-	VipCloseAd            string                  `json:"vip_close_ad"`
 	AppPlayRecommend      string                  `json:"app_play_recommend"`
 	AppDetailAutoplay     string                  `json:"app_detail_autoplay"`
-	AppUserAdURL          string                  `json:"app_user_adurl"`
-	VipPurchase           string                  `json:"vip_purchase"`
-	OnlineRecharge        string                  `json:"online_recharge"`
 	MemberEnabled         string                  `json:"member_enabled"`
 	PushEnabled           string                  `json:"push_enabled"`
 	ForceLogin            string                  `json:"force_login"`

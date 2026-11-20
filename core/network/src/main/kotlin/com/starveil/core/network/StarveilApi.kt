@@ -1,8 +1,5 @@
 package com.starveil.core.network
 
-import com.starveil.core.network.dto.AdCompleteDto
-import com.starveil.core.network.dto.AdProgressDto
-import com.starveil.core.network.dto.AdSessionDto
 import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.AvatarDto
 import com.starveil.core.network.dto.BuyCardResultDto
@@ -52,7 +49,7 @@ import com.starveil.core.network.dto.PointsTaskListDto
  * - 后端按 URL action 反射分发 get / post / delete 前缀方法，方法名大小写不敏感。
  * - apikey / keytime 由 [ApiSignatureInterceptor] 统一注入，接口方法不再声明。
  */
-interface StarveilApi : DeviceAuthApi {
+interface StarveilApi : DeviceAuthApi, AdApi {
 
     /** 启动接口：皮肤、Tab 布局、广告位、支付方式。字段缺失只标记契约不完整，不杀进程。 */
     @GET(ApiPaths.STARTUP)
@@ -369,11 +366,16 @@ interface StarveilApi : DeviceAuthApi {
     /**
      * 卡密兑换（路径 `v1.user/buy`，常量 `CARD_BUY`）。
      *
-     * 表单只有 `card_pwd`；`data.msg` 是后端提示，但业务成功只看响应壳的 `code`
+     * 表单是 `card_no` + `card_pwd` 两段：后台生成的是「12 位卡号 + 8 位密码」，
+     * 服务端按 `card_no` 定位、再用 `card_pwd` 做恒定时间比较。
+     * 只发 `card_pwd` 会因缺 `card_no` 被服务端判成参数错误。
      */
     @FormUrlEncoded
     @POST(ApiPaths.BUY_CARD)
-    suspend fun buyCard(@Field("card_pwd") cardPwd: String): ApiEnvelopeDto<BuyCardResultDto>
+    suspend fun buyCard(
+        @Field("card_no") cardNo: String,
+        @Field("card_pwd") cardPwd: String,
+    ): ApiEnvelopeDto<BuyCardResultDto>
 
     /**
      * 单集解锁（`v1.shortPlay/unlock`）：表单 `vod_id` + `episode_index`（1 起）。
@@ -386,37 +388,6 @@ interface StarveilApi : DeviceAuthApi {
         @Field("vod_id") vodId: Int,
         @Field("episode_index") episodeIndex: Int,
     ): ApiEnvelopeDto<UnlockEpisodeDto>
-
-    /**
-     * 直投激励视频：领观看会话。表单 `vod_id` / `episode_number`，回 `{token, seconds, video_url}`。
-     * token 只在服务端有意义，客户端原样回传给 [adProgress] 与 [adComplete]；服务端会顺带记下
-     * "开始时间"，所以拿到 token 之后才真正开始计时。
-     */
-    @FormUrlEncoded
-    @POST(ApiPaths.AD_SESSION)
-    suspend fun adSession(
-        @Field("vod_id") vodId: String,
-        @Field("episode_number") episodeNumber: String,
-    ): ApiEnvelopeDto<AdSessionDto>
-
-    /**
-     * 直投激励视频：上报播放位置（秒）。播放期间约每 5 秒一次，`position` 是**当前播放位置**
-     * 而不是增量；这一笔不解锁，只让服务端对着自己的时钟复核进度。
-     */
-    @FormUrlEncoded
-    @POST(ApiPaths.AD_PROGRESS)
-    suspend fun adProgress(
-        @Field("token") token: String,
-        @Field("position") positionSec: Int,
-    ): ApiEnvelopeDto<AdProgressDto>
-
-    /**
-     * 直投激励视频：完成并请求解锁。`data.unlocked == 1` 才算服务端写了本集解锁记录，
-     * 客户端据此决定是否把控制权交回调用方（调用方会重查 `checkVodTrySee`）。
-     */
-    @FormUrlEncoded
-    @POST(ApiPaths.AD_COMPLETE)
-    suspend fun adComplete(@Field("token") token: String): ApiEnvelopeDto<AdCompleteDto>
 
     /**
      * 弹幕列表（`GET v1.danmu`）。keyset 分页：首屏 `after_time=0 & after_id=0`，

@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.starveil.feature.player.PlayerViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import com.starveil.core.common.AppResult
 
 /** 半屏播放器比例，与详情页头图一致（`DetailHero` 的 HERO_ASPECT）。 */
@@ -186,11 +187,15 @@ private fun InlinePlayback(
     unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val context = LocalContext.current
-    // 探测地址要几百毫秒，而建播放器又要几百毫秒——原先两件事串着做，用户干等。
-    // 提到 when 外面，探测一开始播放器就先搭起来，等 Ready 时直接 prepare。
-    val engine = remember(context) { Media3Player(context) }
-    // 提前建就要提前管释放：用户可能探测没完就返回，那时 PlayerRoute 还没组合过。
-    DisposableEffect(engine) { onDispose { engine.release() } }
+    // 用 AppContainer 里那一台共享播放器（启动阶段已预热）。
+    //
+    // 不再「每进一次详情页新建一台」：第一次建 ExoPlayer 是冷的——枚举 MediaCodec、
+    // 加载 Media3 的类、跑 JIT，实测 600–900ms 主线程；第二次以后系统缓存热了才快
+    // （用户实测「冷启动第一次卡，二次进入丝滑」就是这个差别）。
+    // 复用靠 Media3Player.prepare 的换源能力，它本来就支持不 new 播放器。
+    val engine = remember { container.acquireSharedPlayer() }
+    // 只停不销毁：留给下一次进详情页；共享实例的释放归 AppContainer
+    DisposableEffect(engine) { onDispose { engine.stop() } }
     when (val load = rememberGate(container, request)) {
         GateLoad.Loading -> InlineLoading(modifier)
         is GateLoad.Ready -> InlinePlayerRoute(

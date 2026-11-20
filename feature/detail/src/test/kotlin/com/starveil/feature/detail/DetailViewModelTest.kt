@@ -13,6 +13,8 @@ import com.starveil.core.model.PlaySource
 import com.starveil.core.model.PlayUrl
 import com.starveil.core.model.Session
 import com.starveil.core.model.Vod
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -152,8 +154,11 @@ class DetailViewModelTest {
         val vods = FakeVodRepository(detailResult = AppResult.Success(vod(typeId = 0)))
         val viewModel = createViewModel(vods = vods)
 
+        // 等详情真正落到 Content：seedFromSnapshot 会走一次 Dispatchers.IO 再回主线程，
+        // 测试直接读 state.value 会在它回主线程前结束，导致 Main 被 reset 后才恢复。
+        val content = viewModel.state.first { it is DetailUiState.Content } as DetailUiState.Content
         assertEquals(0, vods.recommendCalls)
-        assertTrue(contentOf(viewModel).recommendations.isEmpty())
+        assertTrue(content.recommendations.isEmpty())
     }
 
     @Test
@@ -233,6 +238,8 @@ class DetailViewModelTest {
             favoriteRepository = favorites,
             authRepository = FakeAuthRepository(session),
             commentRepository = comments,
+            // 快照读盘留在测试调度器里：否则协程可能在测试结束后才回 Main
+            ioDispatcher = UnconfinedTestDispatcher(),
         ),
         vodId = VOD_ID,
     )

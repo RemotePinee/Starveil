@@ -12,9 +12,9 @@ import org.junit.Test
 /**
  * 直投激励视频三个接口的契约：`v1.ad/session` / `v1.ad/progress` / `v1.ad/complete`。
  *
- * 字段名与单位都固定：`vod_id` / `episode_number` 是表单字符串，`position` 是**秒**（当前播放位置，
- * 不是增量），`complete` 只带 `token`。`apikey` / `keytime` 由拦截器加在 query 上，
- * 不能混进表单，所以这里逐个断言表单内容而不只是断言请求发得出去。
+ * 字段名与单位都固定：`vod_id` / `episode_number` / `slot` 是表单字符串，`position` 是**秒**
+ * （当前播放位置，不是增量），`complete` 只带 `token`。`apikey` / `keytime` 由拦截器加在
+ * query 上，不能混进表单，所以这里逐个断言表单内容而不只是断言请求发得出去。
  */
 class AdUnlockContractTest {
 
@@ -40,7 +40,9 @@ class AdUnlockContractTest {
     fun `session posts vod and episode and reads token seconds video`() = runTest {
         server.enqueue(jsonResponse(fixture("v1_ad_session.json")))
 
-        val data = requireNotNull(api.adSession(vodId = "101", episodeNumber = "3").data)
+        val data = requireNotNull(
+            api.adSession(vodId = "101", episodeNumber = "3", slot = "sdk_excitation").data,
+        )
 
         val request = server.takeRequest()
         assertEquals("POST", request.method)
@@ -48,6 +50,8 @@ class AdUnlockContractTest {
         val form = formOf(request)
         assertEquals("101", form["vod_id"])
         assertEquals("3", form["episode_number"])
+        // 服务端要求 slot 非空；漏了它整条激励解锁链路会 400
+        assertEquals("sdk_excitation", form["slot"])
         assertEquals("tok-123", data.token)
         assertEquals(15, data.seconds)
         assertEquals("https://cdn.example.com/reward.mp4", data.videoUrl)

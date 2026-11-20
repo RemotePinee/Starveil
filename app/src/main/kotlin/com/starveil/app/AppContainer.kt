@@ -66,18 +66,17 @@ import com.starveil.core.data.TopicRepository
 import com.starveil.core.data.UserRepository
 import com.starveil.core.data.VodRepository
 import com.starveil.core.data.WithdrawRepository
-import com.starveil.core.model.Danmu
 import com.starveil.core.model.Session
 import com.starveil.core.model.TrySeeGate
 import com.starveil.core.network.ApiClient
 import com.starveil.core.network.ApiSignature
 import com.starveil.feature.player.DanmuSource
+import com.starveil.feature.player.Media3Player
 import com.starveil.feature.player.PlayCountSink
 import com.starveil.feature.player.PlayerDeps
 import com.starveil.feature.player.ProgressSink
 import com.starveil.feature.player.VodDetailLoader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,7 +86,6 @@ import com.starveil.core.data.PointsRepository
 import com.starveil.core.data.DefaultPointsRepository
 import com.starveil.core.data.DefaultFeedbackRepository
 import com.starveil.core.data.FeedbackRepository
-import com.starveil.core.model.DanmuTarget
 
 /** 会话落盘位置。DataStore 单例挂在 Application context 上，与 Activity 生命周期无关。 */
 private val Context.sessionDataStore by preferencesDataStore(name = "starveil_session")
@@ -161,6 +159,32 @@ class AppContainer(
     )
 
     private val appContext = context.applicationContext
+
+    /**
+     * 详情页内嵌播放器共用的那一台。
+     *
+     * 第一次建 ExoPlayer 是冷的：枚举 MediaCodec、加载 Media3 的类、跑 JIT，
+     * 实测 600–900ms 主线程；第二次以后系统缓存热了明显变快
+     * ——真机上看到的就是「冷启动第一次卡，二次进入丝滑」。
+     * 所以在启动阶段先把这台建出来，之后进详情页只换媒体源。
+     */
+    private var sharedPlayer: Media3Player? = null
+
+    /**
+     * 取详情页内嵌播放器。
+     *
+     * 复用而不是每次新建：`Media3Player.prepare` 支持换源不换播放器
+     * （短剧页同理，那边注释写着「换源只换媒体项，不 new 播放器」）。
+     * 共享实例不在详情页退出时释放——留在内存里的是一个没在播的 ExoPlayer，
+     * 代价远小于用户每次进详情页等一次冷构建。
+     */
+    fun acquireSharedPlayer(): Media3Player =
+        sharedPlayer ?: Media3Player(appContext).also { sharedPlayer = it }
+
+    /** 启动后预热：把这第一次的冷成本从「用户点进详情页」挪到「首页还在加载」。 */
+    fun warmSharedPlayer() {
+        if (sharedPlayer == null) sharedPlayer = Media3Player(appContext)
+    }
 
     private val sessionStore: SessionStore =
         PreferenceSessionStore(appContext.sessionDataStore)
@@ -394,20 +418,7 @@ class AppContainer(
     }
 
     /** 弹幕数据源：把仓库包一层，feature 模块看不到 HTTP。 */
-    private val danmuSource: DanmuSource = object : DanmuSource {
-        override suspend fun load(target: DanmuTarget, atTimeMs: Long): AppResult<List<Danmu>> =
-            withContext(Dispatchers.IO) { danmuRepository.list(target) }
-
-        override suspend fun send(
-            target: DanmuTarget, content: String, atTimeMs: Long, colorHex: String, type: Int,
-        ): AppResult<Unit> = withContext(Dispatchers.IO) {
-            danmuRepository.send(target, content, atTimeMs, colorHex, type)
-        }
-
-        // 失败与"这一集没有官方弹幕"要能区分，所以不再把异常折成空列表
-        override suspend fun fetchOfficial(url: String): AppResult<List<Danmu>> =
-            withContext(Dispatchers.IO) { apiClient.fetchOfficialDanmu(url) }
-    }
+    private val danmuSource: DanmuSource = createDanmuSource(danmuRepository, apiClient)
 
     /**
      * 组装一个播放页依赖。线路探测走 [ApiClient.probePlayUrl]（旧 JSON 模式），另有 WebView

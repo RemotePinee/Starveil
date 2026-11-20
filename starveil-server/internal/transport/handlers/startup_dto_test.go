@@ -82,3 +82,60 @@ func TestAbsolutizePaymentIcons(t *testing.T) {
 		t.Fatalf("空图标应保持为空，实际 %q", got)
 	}
 }
+
+// TestStartupCarriesAdsAndSiteName 钉住两处曾经"后台配了但 DTO 丢掉"的字段：
+// 站点名、广告位的点击地址/副标题、隐私文案、激励视频、TradPlus 凭证。
+// 这些字段都有对应的后台输入框，之前不填进响应等于配置项永远不生效。
+func TestStartupCarriesAdsAndSiteName(t *testing.T) {
+	out := toStartupDTO(map[string]any{
+		"name": "星幕",
+		"ads": map[string]any{
+			"ad_platform":     "tradplus",
+			"ad_consent_text": "我们需要读取设备标识。",
+			"ad_reward_video": "https://cdn.example.com/reward.mp4",
+			"sdk_startup": map[string]any{
+				"status": 1, "image": "https://cdn.example.com/splash.png",
+				"url": "https://example.com/landing",
+			},
+			"sdk_informationflow": map[string]any{
+				"status": 1, "image": "https://cdn.example.com/feed.png",
+				"title": "赞助", "subtitle": "广告", "url": "https://example.com/feed",
+			},
+			"tradplus": map[string]any{
+				"app_id": "tp-9f3c", "reward": "slot_reward_01",
+			},
+		},
+	})
+
+	if out.Name != "星幕" {
+		t.Fatalf("name = %q，期望 星幕", out.Name)
+	}
+	ads := out.Ads
+	if ads == nil {
+		t.Fatal("ads 不应为 nil")
+	}
+	if ads.AdConsentText != "我们需要读取设备标识。" {
+		t.Fatalf("ad_consent_text 丢失: %q", ads.AdConsentText)
+	}
+	if ads.RewardVideoURL != "https://cdn.example.com/reward.mp4" {
+		t.Fatalf("ad_reward_video 丢失: %q", ads.RewardVideoURL)
+	}
+	if ads.Splash == nil || ads.Splash.URL != "https://example.com/landing" {
+		t.Fatalf("开屏点击地址丢失: %+v", ads.Splash)
+	}
+	if ads.Feed == nil || ads.Feed.Subtitle != "广告" || ads.Feed.URL != "https://example.com/feed" {
+		t.Fatalf("信息流副标题/点击地址丢失: %+v", ads.Feed)
+	}
+	if ads.TradPlus == nil || ads.TradPlus.AppID != "tp-9f3c" || ads.TradPlus.Reward != "slot_reward_01" {
+		t.Fatalf("TradPlus 配置丢失: %+v", ads.TradPlus)
+	}
+}
+
+// TestStartupWithoutAdsStaysNil 没配广告时 ads 为 nil，客户端走"全关"，
+// 不要塞一个空对象让客户端误以为有配置。
+func TestStartupWithoutAdsStaysNil(t *testing.T) {
+	out := toStartupDTO(map[string]any{})
+	if out.Ads != nil {
+		t.Fatalf("没配广告时 ads 应为 nil，实际 %+v", out.Ads)
+	}
+}

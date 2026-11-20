@@ -3,6 +3,7 @@ package com.starveil.feature.detail
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.viewmodel.initializer
@@ -41,6 +42,11 @@ data class DetailDeps(
     val favoriteRepository: FavoriteRepository,
     val authRepository: AuthRepository,
     val commentRepository: CommentRepository,
+    /**
+     * 快照读盘用的调度器。生产用 [Dispatchers.IO]；测试传测试调度器，
+     * 否则协程会在测试结束后才回到 Main，触发 "Main was reset" 的假失败。
+     */
+    val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 )
 
 class DetailViewModel(
@@ -101,7 +107,7 @@ class DetailViewModel(
      */
     private fun seedFromSnapshot() {
         viewModelScope.launch {
-            val cached = withContext(Dispatchers.IO) { deps.vodRepository.cachedDetail(vodId) }
+            val cached = withContext(deps.ioDispatcher) { deps.vodRepository.cachedDetail(vodId) }
                 ?: return@launch
             // 快照里的 `gate_degraded` 一律忽略（[DetailUiState.Content.gate] 默认 Ok）：
             // 那是上一次响应的临时状态，冷启动时拿它报警只会让用户对着早已恢复的故障重试

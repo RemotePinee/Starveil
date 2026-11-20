@@ -30,7 +30,8 @@ internal class PayPurchaseFlow(private val payRepository: PayRepository) {
             sid = args.sid,
         )
 
-    suspend fun redeemCard(code: String): AppResult<CardRedeem> = payRepository.redeemCard(code)
+    suspend fun redeemCard(cardNo: String, cardPwd: String): AppResult<CardRedeem> =
+        payRepository.redeemCard(cardNo = cardNo, cardPwd = cardPwd)
 }
 
 /**
@@ -46,5 +47,11 @@ internal fun CardRedeem.redeemMessage(): String = when (cardType) {
     null -> "兑换成功"
 }
 
-/** 卡密输入长度上限：后台生成的是 16 位十六进制串，32 只作为手输容错上限。 */
-internal const val MAX_CARD_LENGTH = 32
+/**
+ * 卡号 / 卡密输入长度上限。
+ *
+ * 后台当前生成 12 位卡号 + 8 位密码；上限放宽到 32/64 是为了兼容历史卡与手输容错，
+ * 不是新的格式约定。服务端按数据库里的实际值做恒定时间比较。
+ */
+internal const val MAX_CARD_NO_LENGTH = 32
+internal const val MAX_CARD_PWD_LENGTH = 64

@@ -20,19 +20,21 @@
 
 ---
 
-## 1. 启动与首页（7）
+## 1. 启动与首页（9）
 
 | 方法 | 路径 | 参数 | 响应 | 后端来源 |
 |---|---|---|---|---|
 | GET | `v1.main/startup` | – | `StartupDto` | 插件（含 mac_type 分类树） |
+| GET | `v1.main/site` | – | `SiteDto` | Web/分享页：站点名、URL、Logo、备案、SEO |
 | GET | `v1.main/banner` | `type_id` | `HomeBannerListDto` | `cuican_banner` |
 | GET | `v1.main/category` | `need_vod` | `HomeBlockListDto` | `cuican_block` + `mac_vod` |
 | GET | `v1.main/links` | – | `HomeLinkListDto` | `cuican_link` + `mac_vod` |
 | GET | `v1.main/featured` | `type_id` | `HomeSpotlightDto`（单对象） | `cuican_card` + `mac_vod` |
 | GET | `v1.main/hot` | `type_id` | `HomeSpotlightDto` | 同上 |
 | GET | `v1.main/guess` | `type_id` | `HomeSpotlightDto` | 同上 |
+| GET | `v1.main/push` | – | `HomePushDto` | 需登录；`{count}` 未读数 |
 
-## 2. 影片 / 分类 / 搜索 / 榜单 / 进度（11）
+## 2. 影片 / 分类 / 搜索 / 榜单 / 进度（13）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
@@ -42,22 +44,25 @@
 | GET | `v1.vod/types` | – | `VodTypeListDto` | mac_type |
 | GET | `v1.vod/vodphb` | `order_by`,`type`,`page`,`limit` | `RankBoardDto` | `order_by` 带方向空格；无 total |
 | GET | `v1.vod/vodPhbAll` | – | `RankCatalogDto` | `{zhui, list}` 两组 |
+| POST | `v1.vod/play` | `vod_id` | `{ok:true}` | 起播上报；榜单热度唯一来源 |
+| GET | `v1.vod/playUrl` | `vod_id`,`sid`,`nid` | `PlayInfo` | 按集签名地址 + 试看窗口；`locked`/`try_see_seconds`/`points_price` |
 | GET | `v1.vod/videoProgress` | `vod_id` | `VideoProgressDto` | 需登录；未看过回 0 |
 | POST | `v1.vod/videoProgress` | `vod_id`,`source_index`,`episode_index`,`progress`,`vod_name`,`vod_pic` | `String` | 落 `cuican_vlog` |
 | GET | `v1.user/checkVodTrySee` | `id`,`nid`,`mid` | `TrySeeDto` | 试看判定 |
 | GET | `v1.user/videoProgressList` | – | `VideoProgressListDto` | 最近 10 条 |
 | POST | `v1.user/viewSeconds` | `view_seconds` | `ScoreDto` | **增量**秒数，不是累计 |
 
-## 3. 鉴权 / 用户 / 收藏（13）
+## 3. 鉴权 / 用户 / 收藏（14）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
-| POST | `v1.auth/login` | `user_name`,`user_pwd` | `JsonElement` | 成功下发 7 个 cookie |
+| POST | `v1.auth/login` | `user_name`,`user_pwd` | `JsonElement` | 成功下发 3 个 cookie（`user_check` / `user_name` / `user_id`，非 HttpOnly） |
 | POST | `v1.auth/register` | `user_name`,`user_pwd`,`user_pwd2`,`uid`,`code` | `JsonElement` | 注册≠登录 |
 | GET | `v1.auth/registerSms` | `to`,`ac=phone` | `String` | |
 | GET | `v1.auth/findpass` | `to`,`user_pwd`,`user_pwd2`,`code`,`ac`,`type=2` | `String` | **GET 带密码**（历史契约） |
 | GET | `v1.auth/findpasssms` | `to`,`ac=phone` | `String` | 与注册短信不同路径 |
 | POST | `v1.auth/deviceLogin` | `device_token`,`device_name`,`recovery` | `DeviceLoginDto` | 首调建号；恢复会换 token |
+| POST | `v1.auth/logout` | – | `Unit` | 清 cookie 并轮换会话盐 |
 | GET | `v1.user/detail` | – | `UserInfoDto` | 未登录 403 |
 | POST | `v1.user/index` | `user_nick_name` | `JsonElement` | 白名单字段 |
 | GET | `v1.user/favs` | `page`,`limit`,`ulog_type=2` | `PageDto<FavoriteDto>` | |
@@ -66,7 +71,7 @@
 | POST | `v1.upload/user` | multipart `file` | `AvatarDto` | 头像，落 `user_portrait` |
 | POST | `v1.user/sign` | – | `ScoreDto` | 签到（GET 查状态） |
 
-## 4. 积分 / 任务 / 分享（6）
+## 4. 积分 / 任务 / 分享（7）
 
 | 方法 | 路径 | 参数 | 响应 |
 |---|---|---|---|
@@ -76,45 +81,50 @@
 | GET | `v1.user/shareInfo` | – | `ShareInfoDto` |
 | POST | `v1.user/shareScore` | – | `ScoreDto` |
 | POST | `v1.user/shareScore`(同) | – | 每日首次有效 |
+| POST | `v1.user/watchClaim` | – | `{view_seconds,applied,balance}` | 观看奖励（服务端按增量秒数结算） |
 
-## 5. 会员 / 订单 / 支付 / 提现 / 卡密（10）
+## 5. 会员 / 订单 / 支付 / 提现 / 卡密（14）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
 | GET | `v1.user/groups` | – | `MemberGroupCatalogDto` | `list` 是「组 id → 组」对象；VIP 组键 `"3"`；`plans[].points_price` 为 0 表示该档不支持积分兑换 |
 | POST | `v1.user/order` | `plan_id`,`payment`(可空),`price`(可选) | `OrderDto` | 定价取 `member_plan`；`price` 与实价不符回 409，频控 429 |
 | GET | `v1.user/order` | `order_code` | `OrderStatusDto` | 同路径不同动词；`order_status`：0 待支付 / 1 已支付 / 2 已退款 / 3 已关闭或失败 |
+| GET | `v1.user/orderList` | `page`,`limit` | `{list,total}` | 订单列表 |
+| GET | `v1.user/orderDetail` | `order_code`（兼容 `order_no`） | `OrderStatusDto` | 单笔订单 |
+| GET | `v1.user/payChannels` | – | `{list}` | 可用支付渠道 |
 | POST | `v1.user/redeemPlan` | `plan_id` | `GroupUpgradeDto` | 积分兑换会员：扣积分、按套餐天数加会员；失败 400，`msg` 就是给用户看的那句。旧名 `v1.user/group` 已下线（别名已删，旧客户端会拿到 9001） |
 | GET | `v1.user/payTip` | – | `PayTipDto` | 提示文案在 `msg` |
 | GET | `v1.user/goldTip` | – | `GoldTipDto` | 最低提现额在 `msg` |
 | POST | `v1.user/goldWithdrawApply` | `num`,`type`,`account`,`realname`,`qrcode?` | `WithdrawApplyResultDto` | 只表示已提交 |
 | POST | `v1.upload/withdraw` | multipart `file` | `AvatarDto` | 收款码 |
-| POST | `v1.user/buy` | `card_pwd` | `BuyCardResultDto` | 卡密 |
-| POST | `v1.user/buypopedom` | `type=4`,`id`,`sid`,`nid`,`mid=1`,`pay_type=1` | `String` | 单集购买 |
+| POST | `v1.user/buy` | `card_no`,`card_pwd` | `BuyCardResultDto` | 卡号定位 + 密码恒定时间比较；只发密码会 400 |
+| POST | `v1.shortPlay/unlock` | `vod_id`,`episode_index` | `PlayInfo` | 单集解锁：会员直通 / 扣积分；旧的 `v1.user/buypopedom` 已下线 |
 | GET | `v1.user/pay` | （H5 支付页，系统浏览器打开） | HTML | 不在 Retrofit 里 |
 
 ## 6. 广告（3 + 1 服务端回调）
 
 | 方法 | 路径 | 参数 | 响应 |
 |---|---|---|---|
-| POST | `v1.ad/session` | `vod_id`,`episode_number` | `AdSessionDto`（`token/seconds/video_url`） |
+| POST | `v1.ad/session` | `vod_id`,`episode_number`,`slot` | `AdSessionDto`（`token/seconds/video_url`）；`slot` 缺省落 `sdk_excitation` |
 | POST | `v1.ad/progress` | `token`,`position` | `AdProgressDto` |
 | POST | `v1.ad/complete` | `token` | `AdCompleteDto`（`unlocked=1` 才算解锁） |
 | GET/POST | `v1.ad/ssv` | 广告平台服务端回调 | 纯文本 `ok` |
 
-## 7. 运营内容（9）
+## 7. 运营内容（10）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
 | GET | `v1.topic/topicList` | – | `PageDto<TopicDto>` | |
 | GET | `v1.topic/topicDetail` | `topic_id` | `TopicDetailDto` | |
 | GET | `v1.zhibo` | `page`,`limit`,`group` | `LivePageDto` | `limit` 上限 60 |
+| GET | `v1.zhibo/group` | – | `LiveGroupListDto` | 直播分组 |
 | GET | `v1.comment` | `vod_id`,`page`,`limit` | `CommentListDto` | `limit` 夹 1..60 |
 | POST | `v1.comment` | `vod_id`,`content` | `Unit` | 未登录 401 |
 | POST | `v1.gbook` | `content` | `String` | ≤300 字，60 秒冷却 |
-| GET | `v1.main/messages` | `page`,`size` | `MessageListDto` | 公告/推送靠 `kind` |
-| POST | `v1.main/messageRead` | body `MessageReadDto` | `Unit` | 批量已读 |
-| GET | `v1.main/version` | – | `VersionDto` | `code=0` 表示未配置 |
+| GET | `v1.main/messages` | `limit` | `{list,total,unread}` | 公告/推送靠 `kind`；`unread` 直接给铃铛 |
+| POST | `v1.main/messageRead` | JSON `{ids}` 或表单 `ids` / `message_id` | `Unit` | 批量已读，三种输入都认 |
+| GET | `v1.main/version` | `platform` | `VersionDto` | `platform=ios`，其它按 android；`code=0` 表示未配置 |
 
 ## 8. 弹幕（2，v1 家族）
 

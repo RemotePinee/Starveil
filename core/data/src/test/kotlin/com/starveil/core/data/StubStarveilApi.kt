@@ -131,7 +131,10 @@ open class StubStarveilApi : StarveilApi {
 
     override suspend fun goldTip(): ApiEnvelopeDto<GoldTipDto> = unused()
 
-    override suspend fun buyCard(cardPwd: String): ApiEnvelopeDto<BuyCardResultDto> = unused()
+    override suspend fun buyCard(
+        cardNo: String,
+        cardPwd: String,
+    ): ApiEnvelopeDto<BuyCardResultDto> = unused()
 
     override suspend fun unlockEpisode(
         vodId: Int,
@@ -156,6 +159,7 @@ open class StubStarveilApi : StarveilApi {
     override suspend fun adSession(
         vodId: String,
         episodeNumber: String,
+        slot: String,
     ): ApiEnvelopeDto<AdSessionDto> = unused()
 
     override suspend fun adProgress(token: String, positionSec: Int): ApiEnvelopeDto<AdProgressDto> =

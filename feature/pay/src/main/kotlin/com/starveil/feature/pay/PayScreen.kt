@@ -86,7 +86,8 @@ fun PayScreen(
             onBack = onBack,
             onSelectPlan = viewModel::onPlanSelected,
             onSelectPayment = viewModel::onPaymentSelected,
-            onCardCodeChange = viewModel::onCardCodeChange,
+            onCardNoChange = viewModel::onCardNoChange,
+            onCardPwdChange = viewModel::onCardPwdChange,
             onRedeemCard = viewModel::redeemCard,
             onPay = viewModel::submit,
             onRetry = viewModel::retry,
@@ -101,7 +102,8 @@ private data class PayActions(
     val onBack: () -> Unit,
     val onSelectPlan: (Int) -> Unit,
     val onSelectPayment: (String) -> Unit,
-    val onCardCodeChange: (String) -> Unit,
+    val onCardNoChange: (String) -> Unit,
+    val onCardPwdChange: (String) -> Unit,
     val onRedeemCard: () -> Unit,
     val onPay: () -> Unit,
     val onRetry: () -> Unit,
@@ -207,7 +209,8 @@ private fun MembershipBody(state: PayUiState, actions: PayActions) {
     }
     PayCardRedeem(
         state = state,
-        onCodeChange = actions.onCardCodeChange,
+        onCardNoChange = actions.onCardNoChange,
+        onCardPwdChange = actions.onCardPwdChange,
         onRedeem = actions.onRedeemCard,
         primary = !hasPlans,
     )

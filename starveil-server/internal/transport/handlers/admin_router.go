@@ -94,6 +94,11 @@ func (a *AdminRouter) collectEnqueue(w http.ResponseWriter, r *http.Request) {
 func (a *AdminRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, transport.AdminPrefix)
 
+	// 来源校验先于登录：登录接口本身也是写操作，跨站登录同样不该发生。
+	if unsafeMethod(r.Method) && !sameOrigin(r) {
+		transport.FailMsg(w, apierr.Forbidden, "跨站请求已被拒绝")
+		return
+	}
 	if a.publicRoute(w, r, path) {
 		return
 	}

@@ -113,20 +113,15 @@ func toDetailSections(v any) *dto.DetailSectionsResp {
 // startupDisplay 填展示与皮肤类字段（后台键名与客户端字段名不同的都在这里）。
 func startupDisplay(m map[string]any) dto.StartupResp {
 	return dto.StartupResp{
+		Name:               anyString(m["name"]),
 		AppThemeUI:         anyString(m["app_theme_ui"]),
 		AppBannerStyle:     anyString(m["app_banner_style"]),
 		AppUITabFun:        anyString(m["app_ui_tab_fun"]),
-		AppCCFdJc:          anyString(m["app_cc_fd_jc"]),
 		UIHomeData:         anyString(m["ui_home_data"]),
 		UIHomeTopBg:        anyString(m["ui_home_topbg"]),
 		AppUIHomeSmallIcon: anyString(m["app_ui_home_small_icons"]),
-		AppHomeAds:         anyString(m["app_home_ads"]),
-		VipCloseAd:         anyString(m["vip_close_ad"]),
 		AppPlayRecommend:   anyString(m["app_play_recommend"]),
 		AppDetailAutoplay:  anyString(m["app_detail_autoplay"]),
-		AppUserAdURL:       anyString(m["app_user_adurl"]),
-		VipPurchase:        anyString(m["vip_purchase"]),
-		OnlineRecharge:     anyString(m["online_recharge"]),
 		AgreementURL:       anyString(m["agreement_url"]),
 		PrivacyURL:         anyString(m["privacy_url"]),
 		LoginDefault:       anyString(m["login_default"]),
@@ -206,13 +201,37 @@ func toAdsDTO(v any) *dto.AdsResp {
 		return nil
 	}
 	return &dto.AdsResp{
-		Splash:      toAdSlotDTO(m["sdk_startup"]),
-		Feed:        toAdSlotDTO(m["sdk_informationflow"]),
-		PlayerPause: toAdSlotDTO(m["player_pause"]),
-		Banner:      toAdSlotDTO(m["sdk_banner"]),
-		Excitation:  toAdSlotDTO(m["sdk_excitation"]),
-		AdPlatform:  anyString(m["ad_platform"]),
+		Splash:         toAdSlotDTO(m["sdk_startup"]),
+		Feed:           toAdSlotDTO(m["sdk_informationflow"]),
+		PlayerPause:    toAdSlotDTO(m["player_pause"]),
+		Banner:         toAdSlotDTO(m["sdk_banner"]),
+		Excitation:     toAdSlotDTO(m["sdk_excitation"]),
+		AdPlatform:     anyString(m["ad_platform"]),
+		TradPlus:       toTradPlusDTO(m["tradplus"]),
+		AdConsentText:  anyString(m["ad_consent_text"]),
+		RewardVideoURL: anyString(m["ad_reward_video"]),
 	}
+}
+
+// toTradPlusDTO 转聚合平台凭证；后台没填时回 nil，客户端退化成直投。
+func toTradPlusDTO(v any) *dto.TradPlusResp {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	out := &dto.TradPlusResp{
+		AppID:  anyString(m["app_id"]),
+		Splash: anyString(m["splash"]),
+		Reward: anyString(m["reward"]),
+		Feed:   anyString(m["feed"]),
+		Pause:  anyString(m["pause"]),
+		Banner: anyString(m["banner"]),
+	}
+	if out.AppID == "" && out.Splash == "" && out.Reward == "" &&
+		out.Feed == "" && out.Pause == "" && out.Banner == "" {
+		return nil
+	}
+	return out
 }
 
 // toAdSlotDTO 转单个广告位。
@@ -225,7 +244,9 @@ func toAdSlotDTO(v any) *dto.AdSlotResp {
 		Status:      anyInt(m["status"]),
 		Description: anyString(m["description"]),
 		Image:       anyString(m["image"]),
+		URL:         anyString(m["url"]),
 		Title:       anyString(m["title"]),
+		Subtitle:    anyString(m["subtitle"]),
 		Seconds:     anyInt(m["seconds"]),
 		Interval:    anyInt(m["interval"]),
 	}
