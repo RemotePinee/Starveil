@@ -50,6 +50,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	gate := playGate(accountSvc)
 	vodSvc := service.NewVodService(mysql.NewVodRepo(db))
 	vodHandler := handlers.NewVod(accountHandler, vodSvc, gate)
+	// 播放器全局配置（解析接口 / 直链正则 / 红果解密开关）与首页共用 setting 表。
+	// 漏挂的表现是详情页 player_info 全空，App 的红果模块永远不触发。
+	vodHandler.SetPlayerInfo(homeSvc)
 	vodHandler.Register(d)
 	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
 	assertPlayGate(ctx, logger, gate, accountSvc)

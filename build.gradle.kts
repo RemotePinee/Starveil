@@ -20,20 +20,46 @@ plugins {
 // （tools/detekt-rules，见 config/detekt/detekt.yml 的 starveil 段）。
 // ---------------------------------------------------------------------------
 
-// 目标 400 行，允许到 450：超几行就强行拆开，往往是为了省十行把内聚的逻辑切成
-// 几个单行函数、或者把参数搬运到别处，读起来比原来更绕。超过 450 才算真失控。
+// 目标 400 行。>450 只触发判断：拆按职责，不拆必须登记豁免；
+// 为了省十行把内聚逻辑切成单行函数或把参数搬走，比超限更难读。
 val maxSourceFileLines = 450
+
+data class FileSizeExemption(
+    val maxLines: Int,
+    val reason: String,
+    val owner: String,
+    val reviewBy: String,
+)
 
 val verifyFileLength by tasks.registering {
     group = "verification"
-    description = "Fails when a main-source Kotlin file exceeds $maxSourceFileLines lines."
+    description = "Fails when a main-source Kotlin file exceeds $maxSourceFileLines lines without an exemption."
 
     val rootDirFile = layout.projectDirectory
     val limit = maxSourceFileLines
+    val exemptionsFile = rootProject.file("config/file-size-exemptions.json")
     // 测试源码不参与：夹具、假远端、大段内联 JSON 天然长，行数上限对它们没有约束意义，
     // 把它们算进来只会逼人把断言搬去别的文件。只约束 src/main。
     val excludedSourceSets = listOf("/src/test/", "/src/androidTest/")
+    inputs.file(exemptionsFile).withPropertyName("fileSizeExemptions").optional()
+
     doLast {
+        val today = java.time.LocalDate.now()
+        val exemptions = mutableMapOf<String, FileSizeExemption>()
+        if (exemptionsFile.exists()) {
+            val root = groovy.json.JsonSlurper().parse(exemptionsFile) as? Map<*, *>
+            val entries = root?.get("exemptions") as? List<*>
+            entries.orEmpty().forEach { raw ->
+                val entry = raw as? Map<*, *> ?: return@forEach
+                val path = (entry["path"] as? String)?.replace('\\', '/') ?: return@forEach
+                val maxLines = (entry["maxLines"] as? Number)?.toInt() ?: limit
+                val reason = (entry["reason"] as? String).orEmpty()
+                val owner = (entry["owner"] as? String).orEmpty()
+                val reviewBy = (entry["reviewBy"] as? String).orEmpty()
+                exemptions[path] = FileSizeExemption(maxLines, reason, owner, reviewBy)
+            }
+        }
+
         val offenders = mutableListOf<String>()
         rootDirFile.asFile.walkTopDown()
             .onEnter { dir ->
@@ -46,13 +72,40 @@ val verifyFileLength by tasks.registering {
             }
             .forEach { file ->
                 val lines = file.readLines().size
-                if (lines > limit) {
-                    offenders += "${file.relativeTo(rootDirFile.asFile)}: $lines 行（上限 $limit）"
+                if (lines <= limit) return@forEach
+                val rel = file.relativeTo(rootDirFile.asFile).invariantSeparatorsPath
+                val exemption = exemptions[rel]
+                if (exemption == null) {
+                    offenders += "$rel: $lines 行（超过 $limit，且无豁免；请拆分或登记 config/file-size-exemptions.json）"
+                    return@forEach
+                }
+                if (lines > exemption.maxLines) {
+                    offenders += "$rel: $lines 行（豁免上限 ${exemption.maxLines}，涨了要重新评估）"
+                }
+                if (exemption.reason.isBlank()) {
+                    offenders += "$rel: 豁免缺少 reason"
+                }
+                if (exemption.owner.isBlank()) {
+                    offenders += "$rel: 豁免缺少 owner"
+                }
+                val reviewBy = runCatching { java.time.LocalDate.parse(exemption.reviewBy) }.getOrNull()
+                if (reviewBy == null || reviewBy.isBefore(today)) {
+                    offenders += "$rel: 豁免 reviewBy 缺失或已过期（${exemption.reviewBy}）"
                 }
             }
+
+        exemptions.keys.filter { it.endsWith(".kt") }.forEach { path ->
+            val file = rootDirFile.file(path).asFile
+            val lines = if (file.exists()) file.readLines().size else 0
+            if (!file.exists() || lines <= limit) {
+                offenders += "$path: 豁免已失效（文件 ${if (file.exists()) "$lines 行" else "不存在"}），请删除"
+            }
+        }
+
         if (offenders.isNotEmpty()) {
             throw GradleException(
-                "以下 Kotlin 文件超出 $limit 行上限，请拆分：\n" +
+                "文件规模闸门失败：450 行是触发判断，不是必须拆。\n" +
+                    "拆分按职责切；不拆请在 config/file-size-exemptions.json 登记 reason/owner/reviewBy。\n" +
                     offenders.joinToString("\n") { "  - $it" },
             )
         }
@@ -197,6 +250,8 @@ val verifySecurityBaseline by tasks.registering {
         "android.permission.WAKE_LOCK",
         // 在线更新：下载完成后拉起系统安装器（用户还要在系统设置里再授权一次）
         "android.permission.REQUEST_INSTALL_PACKAGES",
+        // 扫码登录：只读取网页二维码，不录像、不存图
+        "android.permission.CAMERA",
     )
 
     // 扫描范围：kt/java/xml/kts/properties/toml 之外还要算上 php —— 插件服务端在

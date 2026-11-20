@@ -25,6 +25,10 @@
     <!-- 在线更新：下载完成后拉起系统安装器。Android 8+ 用户还要在系统设置里允许
          本应用安装未知来源，那可是系统层面的二次确认，App 只能引导不能代劳。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 扫码登录：只用于「我的 → 扫码」读取网页二维码，不录像、不存图。
+         运行时由 CaptureActivity 申请；用户拒绝只影响扫码，不影响其它功能。 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:name=".StarveilApplication"
@@ -36,6 +40,14 @@
         android:theme="@style/Theme.Starveil"
         android:networkSecurityConfig="@xml/network_security_config"
         tools:replace="android:networkSecurityConfig">
+
+        <!-- 扫码页强制竖屏 + 非全屏：库默认 sensorLandscape + Holo.Fullscreen，
+             从「我的」点进去会横过来、返回时系统栏重新出现导致页面跳动。 -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Starveil.Scan"
+            tools:replace="android:screenOrientation,android:theme" />
 
         <!-- 冷启动入口。开屏由聚合 SDK 往这个 Activity 的容器里塞自己的 View，
              展示结束会 removeAllViews()；单独一个空壳 Activity 才能承受这次清场

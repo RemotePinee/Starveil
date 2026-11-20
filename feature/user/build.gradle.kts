@@ -43,6 +43,10 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.zxing.core)
+    // 扫码登录：CaptureActivity 自带相机权限申请；核心编码库用上面那份 3.5.3，避免两个版本并存。
+    implementation(libs.zxing.embedded) {
+        exclude(group = "com.google.zxing", module = "core")
+    }
 
     debugImplementation(libs.compose.ui.tooling)
 

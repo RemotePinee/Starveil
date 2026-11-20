@@ -1,0 +1,137 @@
+/*
+ * C 端设计令牌。
+ *
+ * 唯一允许出现颜色字面量的文件（scripts/check-tokens.mjs 校验）。
+ * 数值来自 Android 的 core/designsystem/token/Palette.kt；深色是主形态，浅色与
+ * App 共用同一组 Paper / TextOnLight 阶梯。
+ *
+ * 皮肤（app_theme_ui 1-5）只换强调色，不换中性阶梯；明暗是另一维，由
+ * `data-theme` 控制。ThemeProvider 把这两个值写到 <html> 上，Tailwind 的
+ * 颜色工具类全部读 CSS 变量，所以运行时切换不需要重新构建。
+ */
+@theme {
+  /* 中性阶梯：页面底 Void → 卡片 Ink700 → 浮层 Ink850 */
+  --color-void: var(--sf-void);
+  --color-page: var(--sf-page);
+  --color-ink-950: var(--sf-ink-950);
+  --color-ink-900: var(--sf-ink-900);
+  --color-ink-850: var(--sf-ink-850);
+  --color-ink-800: var(--sf-ink-800);
+  --color-ink-700: var(--sf-ink-700);
+  --color-ink-600: var(--sf-ink-600);
+  --color-ink-500: var(--sf-ink-500);
+  --color-ink-300: var(--sf-ink-300);
+  --color-ink-100: var(--sf-ink-100);
+  --color-ink-50: var(--sf-ink-50);
+
+  /* 品牌与强调：aqua 跟随后台皮肤 */
+  --color-aqua: var(--sf-accent);
+  --color-aqua-soft: var(--sf-accent-soft);
+  --color-gold: var(--sf-gold);
+  --color-gold-warm: var(--sf-gold-warm);
+  --color-coral: var(--sf-coral);
+
+  /* 选中态：深色下是浅胶囊，浅色下是深胶囊（文字颜色跟着变） */
+  --color-selected: var(--sf-selected);
+  --color-on-selected: var(--sf-on-selected);
+
+  /* 压在图片/视频上的固定色，不随主题 */
+  --color-onimage: #ffffff;
+  --color-onimage-soft: #e9e9ee;
+  --color-onimage-faint: #b9bac2;
+  --color-glass: rgb(255 255 255 / 24%);
+  --color-scrim: rgb(7 8 9 / 92%);
+  --color-divider: var(--sf-divider);
+
+  /* 字体 */
+  --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+
+  /* 圆角 */
+  --radius-poster: 10px;
+  --radius-card: 18px;
+  --radius-pill: 999px;
+  --radius-control: 10px;
+
+  /* 间距：页面边距 / 栅格间距 / 大区块间距 */
+  --spacing-page: 24px;
+  --spacing-gutter: 16px;
+  --spacing-rail: 40px;
+  --spacing-poster-sm: 144px;
+  --spacing-poster-lg: 176px;
+
+  /* 字号 */
+  --text-micro: 11px;
+  --text-kicker: 12px;
+  --text-body: 14px;
+  --text-title: 18px;
+}
+
+/* 深色（默认）：Android Palette 的 Ink 阶梯 + Void 页面底 */
+:root {
+  --sf-void: #070809;
+  --sf-page: #070809;
+  --sf-ink-950: #252525;
+  --sf-ink-900: #292929;
+  --sf-ink-850: #2a2a2a;
+  --sf-ink-800: #2c2c2c;
+  --sf-ink-700: #2e2e2e;
+  --sf-ink-600: #3e3e3e;
+  --sf-ink-500: #7a7a7a;
+  --sf-ink-300: #b4b4b4;
+  --sf-ink-100: #e6e6e6;
+  --sf-ink-50: #f5f5f5;
+  --sf-selected: #f5f5f5;
+  --sf-on-selected: #070809;
+  --sf-gold: #e0b354;
+  --sf-gold-warm: #f0a94f;
+  --sf-coral: #ff4159;
+  --sf-divider: #3e3e3e;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 68%, white);
+}
+
+/* 浅色：Paper 阶梯 + TextOnLight；Image 上的颜色不跟着变 */
+:root[data-theme='light'] {
+  --sf-page: #ffffff;
+  --sf-ink-950: #f7f8fa;
+  --sf-ink-900: #f7f8fa;
+  --sf-ink-850: #eff1f5;
+  --sf-ink-800: #eff1f5;
+  --sf-ink-700: #e4e7ee;
+  --sf-ink-600: #d7dbe5;
+  --sf-ink-500: #9a9ca6;
+  --sf-ink-300: #5a5c66;
+  --sf-ink-100: #111216;
+  --sf-ink-50: #111216;
+  --sf-selected: #111216;
+  --sf-on-selected: #ffffff;
+  --sf-gold: #b98a2e;
+  --sf-gold-warm: #f0a94f;
+  --sf-coral: #e5484d;
+  --sf-divider: #e4e7ee;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 42%, white);
+}
+
+/*
+ * 皮肤：只换强调色与角标，中性阶梯固定。
+ * 取值与 Android SkinPalettes 一一对应：
+ *   默认 青 #25CEE8 / 1 石墨灰 #B4B4B4 / 2 暖金 #FFB020
+ *   3 B 站粉 #FF679A / 4 霓虹紫 #7C5CFF / 5 AQC 天蓝 #03A9F4
+ */
+:root {
+  --sf-accent: #25cee8;
+}
+:root[data-skin='1'] {
+  --sf-accent: #b4b4b4;
+}
+:root[data-skin='2'] {
+  --sf-accent: #ffb020;
+}
+:root[data-skin='3'] {
+  --sf-accent: #ff679a;
+}
+:root[data-skin='4'] {
+  --sf-accent: #7c5cff;
+}
+:root[data-skin='5'] {
+  --sf-accent: #03a9f4;
+}

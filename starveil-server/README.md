@@ -23,7 +23,7 @@ internal/
   service/              编排与事务边界
   transport/            响应壳、中间件、v1.<domain>/<action> 分发、后台路由
 migrations/             前向迁移，文件名即版本号（0001_*.sql 起，只增不改）
-admin/                  运营后台（React + Vite + Tailwind）：src/ 源码，dist/ 构建产物
+frontend/               前端唯一 package：C 端在 src/，后台在 admin/src/；一次 build 出 dist/ 与 dist/admin/
 deploy/                 systemd unit 与 nginx 站点配置示例
 scripts/deploy.sh       一键部署：构建 → 同步 → 迁移 → 重启 → 自检
 tools/gate/             闸门实现（本地与 CI 同一命令）
@@ -40,11 +40,12 @@ golangci-lint run ./... # 静态检查（CI 也跑，版本锁在 workflow 的 v
 go test -race ./...     # 竞态（Linux/CI，Windows 本地缺 cgo）
 ```
 
-约束与客户端 `AGENTS.md` 同构：单文件 450 行硬上限、函数 40 行、参数 5、圈复杂度 10、嵌套 3；
+约束与客户端 `AGENTS.md` 同构：单文件目标 400 行，>450 触发判断（拆分或登记
+`config/file-size-exemptions.json`）；函数 40 行、参数 5、圈复杂度 10、嵌套 3；
 禁片段（硬编码密钥、明文 http、`InsecureSkipVerify`、裸 `fmt.Print*`、请求路径 `panic(`）。
 
 CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflows/ci.yml`（Gitea），
-路径过滤 `starveil-server/**`，job 为 `gate` / `race` / `lint` / `admin`。
+路径过滤 `starveil-server/**`，job 为 `gate` / `race` / `lint` / `web`。
 
 ## 当前状态
 
@@ -53,7 +54,7 @@ CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflow
 | 客户端接口 | 85 个 action（`v1.<domain>/<action>`，前缀 `/api/`），未注册 action 回 `9001` + HTTP 404 |
 | 弹幕接口 | `v1.danmu`（列表，keyset 分页）与 `v1.danmu/add`（待审 + `client_msg_id` 幂等），统一走 `/api/` 前缀，成功码 `code==200` |
 | 后台接口 | 70 个 action（`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置 |
-| 后台前端 | `admin/`：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
+| 后台前端 | `frontend/admin/`（同一 package 的第二入口）：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
 | 数据库 | MySQL，`migrations/` 里 20+ 个前向迁移（编号连续，校验和防改历史） |
 | 采集 | Redis 队列 + 消费 worker + 定时任务调度器（调度器单实例，见下） |
 | 鉴权 | 后台会话 cookie（HttpOnly + CSRF 双提交）；客户端账号会话与设备登录 |
@@ -77,8 +78,8 @@ DB_DSN="user:pass@tcp(127.0.0.1:3306)/starveil?parseTime=true&charset=utf8mb4" g
 DB_DSN="..." ADMIN_PASSWORD='<至少 8 位>' go run ./cmd/api
 ```
 
-后台开发：`cd admin && npm ci && npm run dev`（开发地址是 `http://localhost:5173/admin/`，
-`/api`、`/admin/api` 由 vite 代理到 `127.0.0.1:8080`）。
+后台开发：`cd frontend && npm ci && npm run dev:admin`（开发地址 `http://localhost:5174/admin/`，
+`/api`、`/admin/api` 由 vite 代理到 `127.0.0.1:8080`）。C 端开发是 `npm run dev`（5173）。
 
 ## 部署
 

@@ -1,0 +1,51 @@
+import { api } from './client';
+import type { PlayInfo, TrySee, VodDetail, WatchProgress } from './types';
+
+/** 播放链路的所有接口；页面只从这里取，禁止自己拼路径。 */
+
+export const watchKeys = {
+  all: ['watch'] as const,
+  detail: (vodId: number) => [...watchKeys.all, 'detail', vodId] as const,
+  play: (vodId: number, sid: number, nid: number) => [...watchKeys.all, 'play', vodId, sid, nid] as const,
+  trySee: (vodId: number, nid: number) => [...watchKeys.all, 'trysee', vodId, nid] as const,
+  progress: (vodId: number) => [...watchKeys.all, 'progress', vodId] as const,
+};
+
+export const fetchVodDetail = (vodId: number) => api.get<VodDetail>('v1.vod/detail', { vod_id: vodId });
+
+export const fetchPlayInfo = (vodId: number, sid: number, nid: number) =>
+  api.get<PlayInfo>('v1.vod/playUrl', { vod_id: vodId, sid, nid });
+
+export const fetchTrySee = (vodId: number, nid: number) =>
+  api.get<TrySee>('v1.user/checkVodTrySee', { id: vodId, nid });
+
+/** 单集解锁：`episode_index` 是集号（与 nid 同值），不是列表下标。 */
+export const unlockEpisode = (vodId: number, nid: number) =>
+  api.post<PlayInfo>('v1.shortPlay/unlock', { vod_id: vodId, episode_index: nid });
+
+/** 精确断点；未登录返回 401，调用方只在有会话时查询。 */
+export const fetchWatchProgress = (vodId: number) =>
+  api.get<WatchProgress>('v1.vod/videoProgress', { vod_id: vodId });
+
+export type SaveProgressInput = {
+  vodId: number;
+  sid: number;
+  nid: number;
+  positionSec: number;
+  vodName: string;
+  vodPic: string;
+};
+
+export const saveWatchProgress = (input: SaveProgressInput) =>
+  api.post<string>('v1.vod/videoProgress', {
+    vod_id: input.vodId,
+    source_index: input.sid,
+    episode_index: input.nid,
+    progress: Math.max(0, Math.floor(input.positionSec)),
+    vod_name: input.vodName,
+    vod_pic: input.vodPic,
+  });
+
+/** 观看秒数是增量口径，重复提交累计值会被当成新增时长。 */
+export const addViewSeconds = (seconds: number) =>
+  api.post<{ score: string }>('v1.user/viewSeconds', { view_seconds: Math.max(0, Math.floor(seconds)) });

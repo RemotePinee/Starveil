@@ -1,0 +1,11 @@
+{
+  "exemptions": [
+    {
+      "path": "starveil-server/frontend/admin/src/components/charts/GlobeRegions.tsx",
+      "maxLines": 500,
+      "reason": "cobe 地球：几何投影 + 拖拽 + 锚点标签 + 主题监听同属一个渲染单元，拆开要在两个文件间来回跳",
+      "owner": "admin",
+      "reviewBy": "2027-03-31"
+    }
+  ]
+}

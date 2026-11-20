@@ -256,6 +256,27 @@ func (s *AccountService) session(ctx context.Context, cred account.Credentials, 
 	}, nil
 }
 
+// SessionByID 按账号 id 直接签发会话（扫码登录确认后由 Web 轮询取用）。
+//
+// 不校验口令是刻意的：调用方必须先证明"我是这个账号"（App 已登录并确认票据），
+// 这里只负责把账号转成与密码登录完全一致的 cookie 值。
+func (s *AccountService) SessionByID(ctx context.Context, id int64) (Session, error) {
+	if id <= 0 {
+		return Session{}, ErrBadCredentials
+	}
+	cred, err := s.repo.CredentialsByID(ctx, id)
+	if errors.Is(err, mysql.ErrAccountNotFound) {
+		return Session{}, ErrBadCredentials
+	}
+	if err != nil {
+		return Session{}, fmt.Errorf("service: 读取账号失败: %w", err)
+	}
+	if cred.Status == account.StatusBanned {
+		return Session{}, ErrBanned
+	}
+	return s.session(ctx, cred, s.now())
+}
+
 // Register 注册并直接下发登录态（与旧客户端行为一致：注册后即是登录）。
 func (s *AccountService) Register(ctx context.Context, username, password, ip string) (Session, error) {
 	name := strings.TrimSpace(username)

@@ -54,6 +54,8 @@ object ApiPaths {
 
     // ---- 账号 / 登录 --------------------------------------------------------
     const val LOGIN = "v1.auth/login"
+    /** 扫码登录：App 扫描网页二维码后确认 ticket。 */
+    const val QR_CONFIRM = "v1.auth/qrConfirm"
     const val REGISTER = "v1.auth/register"
     const val REGISTER_SMS = "v1.auth/registerSms"
     /**

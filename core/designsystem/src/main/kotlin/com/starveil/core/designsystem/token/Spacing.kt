@@ -115,6 +115,11 @@ object Spacing {
     val dialogArtworkHeight: Dp = 120.dp
     /** 关闭按钮圆直径；外层触控区仍是 [control]（56dp），视觉小而点得到。 */
     val dialogCloseBadge: Dp = 32.dp
+
+    /** 扫码登录确认弹窗的二维码底座直径：与主按钮同档，不额外造尺寸。 */
+    val qrIconBox: Dp = control
+    /** 扫码登录确认弹窗的最大宽度：窄屏按 88% 铺，宽屏封顶这一档。 */
+    val qrDialogMaxWidth: Dp = 360.dp
 }
 
 /**

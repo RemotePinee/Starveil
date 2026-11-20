@@ -1,7 +1,7 @@
 # 部署手册
 
 > 目标：一台装了 Nginx + MySQL 5.7/8.0 的机器，按本文件从零把一个可运营的后端跑起来。
-> 所有路径、命令都对应本仓库的真实结构（Go 代码在 `starveil-server/`，后台在 `starveil-server/admin/`）。
+> 所有路径、命令都对应本仓库的真实结构（Go 代码在 `starveil-server/`，前端——含后台——在 `starveil-server/frontend/`）。
 
 ## 1. 依赖
 
@@ -11,7 +11,7 @@
 | MySQL | 5.7+ / 8.0+ | 库 `starveil`，utf8mb4；排序规则由 `0034` 统一钉成 `utf8mb4_unicode_ci`（两个大版本都支持这个规则，所以迁移链能在 5.7 与 8.0 上跑同一套 SQL） |
 | Redis | 7+ | 采集队列（可选；不配则采集页显示"未配置"，不影响客户端接口） |
 | Nginx | 1.20+ | 反代 `/api/`、`/admin/api/`，托管 `/admin/` 与上传目录 |
-| Node | 22 | 只在构建机上用（打后台前端产物），服务器不需要 |
+| Node | 22 | 只在构建机上用（打前端产物：C 端 + 后台），服务器不需要 |
 
 ## 2. 目录约定（一套，不要再分叉）
 
@@ -22,8 +22,8 @@
 ├── bin/
 │   ├── api              # 后端二进制（deploy.sh 上传）
 │   └── migrate          # 迁移器（deploy.sh 上传，每次部署先跑）
-├── admin/
-│   └── dist/            # 后台前端产物（vite base=/admin/），nginx 直接 alias
+├── frontend/
+│   └── dist/            # 一个 package 的产物：C 端在根（vite base=/），后台在 dist/admin/（base=/admin/）
 ├── data/
 │   └── uploads/         # 用户上传（头像、提现二维码），www-data 可写
 └── .env                 # 运行配置，chmod 600
@@ -34,7 +34,7 @@
 | 位置 | 引用方式 |
 |---|---|
 | `deploy/starveil.service` | `WorkingDirectory=` / `ExecStart=` |
-| `deploy/nginx.conf` | `alias /srv/starveil-server/admin/dist/` 与上传目录 |
+| `deploy/nginx.conf` | `alias /srv/starveil-server/frontend/dist/admin/`、`root /srv/starveil-server/frontend/dist` 与上传目录 |
 | `scripts/deploy.sh` | `DEPLOY_DIR` 默认值 |
 
 > 历史坑：曾经同时存在 `/srv/starveil`（脚本）、`/srv/starveil-server`（unit）、`/srv/starveil-admin`（nginx）三套路径，
@@ -132,10 +132,12 @@ sudo nginx -t && sudo systemctl reload nginx
 |---|---|---|
 | `/api/` | 客户端主接口（App 里写死的前缀，同时承载 Web 端的 JSON 接口） | App 所有接口 404 |
 | `/admin/api/` | 后台接口 | 后台登录 404 |
-| `/admin/` | 后台前端，alias 到 `admin/dist`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
-| `/assets/` | 后台资源兜底（正常构建走 `/admin/assets/`） | 换构建方式时白屏 |
+| `/admin/` | 后台前端，alias 到 `frontend/dist/admin`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
+| `/` | C 端 Web，root 到 `frontend/dist`，SPA 回退 `index.html` | 首页与搜索白屏或刷新 404 |
+| `/assets/` | C 端 hash 资源；后台资源走 `/admin/assets/` | C 端白屏 |
 | `/uploads/`、`/upload/` | 用户上传（两个前缀是历史契约） | 头像、提现二维码 404 |
-| `/play/` | Web 播放页（服务端渲染，按线路判定直链/解析） | 网页播放全站 404 |
+| `/play/` | Web 分享页（服务端渲染，按线路判定直链/解析） | 网页播放全站 404 |
+| `/watch/` | 站内播放页（SPA 路由，落在 `location /` 的回退里） | 解锁/弹幕/评论页 404 |
 | `/play-static/` | 播放页静态资源（hls.js / play.js / play.css） | 播放页白屏、直链无法播放 |
 
 另外四个必须显式设置的项：
@@ -147,17 +149,35 @@ sudo nginx -t && sudo systemctl reload nginx
 - `.env` 里的 `TRUSTED_PROXIES`：填 nginx 所在地址（本机就是 `127.0.0.1/32`）。
   不填的话所有请求的客户端 IP 都是代理 IP，登录频控与审计全失真（进程启动时会 warn）。
 
+### 线上不部署后台（`WITH_ADMIN=0`）
+
+后台与 C 端是同一个 package、同一个 dist：构建一定包含 `dist/admin/`，是否对外由部署与 nginx 决定。
+线上只要 API + C 端页面时：
+
+```bash
+DEPLOY_HOST=root@1.2.3.4 WITH_ADMIN=0 ./scripts/deploy.sh
+```
+
+`WITH_ADMIN=0` 会在上传后删除服务器上的 `frontend/dist/admin/`（构建照常，不产生第二套流程）。
+nginx 侧把 `deploy/nginx.conf` 里 `ADMIN 段开始/结束` 之间的两段（`/admin/api/` 与 `/admin/`）
+整段删掉再 reload；否则后台接口仍然对公网可达。删除不影响冒烟：冒烟直连 `127.0.0.1:8080`。
+
 ### 后台前端为什么要 `base: '/admin/'`
 
 后台挂在 `/admin/` 下。`admin/vite.config.ts` 里的 `base: '/admin/'` 决定产物引用
-`/admin/assets/*`；不设 base 时 vite 生成 `/assets/*`，而 nginx 根下没有这个目录，
-浏览器只拿得到 `index.html`，页面白屏（控制台一堆 404）。
-
-改完配置重新构建并上传：
+`/admin/assets/*`；C 端在根路径，Vite 产物引用 `/assets/*`，两条 location 分开服务，
+不会互相覆盖。两个入口同一个 `package.json` / `node_modules`，由 `npm run build` 依次构建：
 
 ```bash
-cd starveil-server/admin && npm ci && npm run gate && npm run build
-sudo rsync -a --delete dist/ /srv/starveil-server/admin/dist/
+cd starveil-server/frontend
+npm ci && npm run gate && npm run build   # 先 dist/，再 dist/admin/
+sudo rsync -a --delete dist/ /srv/starveil-server/frontend/dist/
+```
+
+C 端构建可注入观测端点（可选；不注入则所有上报静默）：
+
+```bash
+VITE_TELEMETRY_URL=https://telemetry.example.com/web npm run build
 ```
 
 ## 7. 上线自检
@@ -195,15 +215,15 @@ DEPLOY_HOST=root@your.host ./scripts/deploy.sh
 ```
 
 可选变量：`DEPLOY_DIR`（默认 `/srv/starveil-server`）、`DEPLOY_SERVICE`（默认 `starveil`）、
-`DEPLOY_SSH_PORT`（默认 22）、`ADMIN_USERNAME`、`ADMIN_PASSWORD`（自检用）。
+`DEPLOY_SSH_PORT`（默认 22）、`WITH_ADMIN=0`（上传后移除后台产物）、`ADMIN_USERNAME`、`ADMIN_PASSWORD`（自检用）。
 
 脚本顺序（任何一步失败立即非 0 退出）：
 
 1. 本地交叉编译 `GOOS=linux` 的 `bin/api`、`bin/migrate`、`bin/smoke`；
-2. 本地 `npm ci && npm run gate && npm run build` 打后台产物；
+2. 本地 `npm ci && npm run gate && npm run build` 打前端产物（C 端 + 后台，同一个 dist）；
 3. 检查服务器上的 `.env` 存在且权限是 600；
 4. 上传二进制 → **先跑 `bin/migrate`**（失败就停，线上仍是老二进制 + 老 schema）；
-5. 推送 `admin/dist` → 切换二进制 → `systemctl restart`；
+5. 推送 `frontend/dist` → 切换二进制 → `systemctl restart`；
 6. `curl /livez` 与 `curl /readyz`；
 7. 冒烟：默认 `SMOKE_SKIP_WRITE=1`（只读，不建账号）。要跑账号链路：
 

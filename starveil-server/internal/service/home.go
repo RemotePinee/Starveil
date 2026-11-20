@@ -70,6 +70,18 @@ func (s *HomeService) Spotlight(ctx context.Context, slot home.Slot) (home.Spotl
 	return home.Spotlight{Title: title, Subtitle: first.Subtitle, Vods: first.Vods}, nil
 }
 
+// PlayerInfo 返回播放器全局配置（setting.player_info）。
+//
+// 读不到就按"没配置"下发，不让详情页因为一个展示型配置报错；
+// 但要把错误带出去给 handler 记日志——红果这类开关失效时，日志是唯一线索。
+func (s *HomeService) PlayerInfo(ctx context.Context) (home.PlayerInfo, error) {
+	settings, err := s.repo.Settings(ctx)
+	if err != nil {
+		return home.PlayerInfo{Hongguo: "0"}, fmt.Errorf("service: 播放器配置失败: %w", err)
+	}
+	return home.ParsePlayerInfo(settings["player_info"]), nil
+}
+
 // Links 返回快捷入口。
 func (s *HomeService) Links(ctx context.Context) ([]home.Link, error) {
 	out, err := s.repo.Links(ctx)

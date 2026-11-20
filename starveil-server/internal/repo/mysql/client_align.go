@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
@@ -78,10 +79,17 @@ func (r *AccountRepo) FindOrCreateByDevice(ctx context.Context, token string) (i
 	if err != nil {
 		return 0, err
 	}
-	username := "dev_" + token[:8]
+	// 游客组由后台指定（account_group.guest_default=1）；没配就落 0，
+	// 客户端会显示「未分组」——不拿某个组 id 写死兜底。
+	var groupID int
+	var groupName string
+	_ = r.db.db.QueryRowContext(ctx, `SELECT id, name FROM account_group
+ WHERE guest_default = 1 AND status = 'published' ORDER BY sort, id LIMIT 1`).
+		Scan(&groupID, &groupName)
+	username, nickname := deviceIdentity(token, groupName)
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO account
- (username, password_hash, session_salt, nickname, status) VALUES (?, '', ?, ?, 'active')`,
-		username, salt, username)
+ (username, password_hash, session_salt, nickname, status, group_id) VALUES (?, '', ?, ?, 'active', ?)`,
+		username, salt, nickname, groupID)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 设备建号失败: %w", err)
 	}
@@ -91,6 +99,24 @@ func (r *AccountRepo) FindOrCreateByDevice(ctx context.Context, token string) (i
 		return 0, fmt.Errorf("mysql: 绑定设备失败: %w", err)
 	}
 	return id, nil
+}
+
+// deviceIdentity 生成设备账号的内部用户名与展示昵称。
+//
+// 用户名取 sha256(token) 的前 12 位十六进制，不再截明文 token：
+// 用户名会出现在后台列表、评论、客服截图里，不能是凭据的一部分。
+// 昵称由「游客组名 + 4 位短码」组成——组名改了，新账号的展示名跟着变，
+// 不用改代码；老账号保留旧昵称。
+func deviceIdentity(token, groupName string) (username, nickname string) {
+	sum := sha256.Sum256([]byte(token))
+	code := hex.EncodeToString(sum[:6])
+	username = "svd_" + code
+	display := strings.TrimSpace(groupName)
+	if display == "" {
+		display = "游客"
+	}
+	nickname = display + " " + strings.ToUpper(code[:4])
+	return username, nickname
 }
 
 // SessionSaltAndName 返回 cookie 签名所需的盐与用户名。

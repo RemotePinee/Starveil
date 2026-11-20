@@ -105,6 +105,7 @@ POST_NOTIFICATIONS        (Android 13+，播放通知需要)
 FOREGROUND_SERVICE        (后台播放)
 FOREGROUND_SERVICE_MEDIA_PLAYBACK
 WAKE_LOCK                 (后台播放保持屏幕唤醒)
+CAMERA                    (扫码登录；只读二维码，不录像/不存图)
 ```
 
 **这只是上限，不等于当前已声明**。`AndroidManifest.xml` 现在实际只写了四项：
@@ -126,7 +127,7 @@ WAKE_LOCK                 (后台播放保持屏幕唤醒)
 
 明确**不申请**：`READ_PHONE_STATE`、`READ/WRITE_EXTERNAL_STORAGE`、
 `ACCESS_FINE/COARSE_LOCATION`、`SYSTEM_ALERT_WINDOW`、`REQUEST_INSTALL_PACKAGES`、
-`RECORD_AUDIO`、`CAMERA`。
+`RECORD_AUDIO`。
 
 广告带来的取舍：TradPlus 接的几个三方广告源要 `READ_PHONE_STATE`（设备标识）
 与 `REQUEST_INSTALL_PACKAGES`（直接拉起安装）才给更高的出价。本仓库一律不申请，
@@ -139,7 +140,7 @@ manifest 声明、`allowedPermissions` 加条目、本节同步；缺一处 `che
 |---|---|---|
 | 悬浮窗画中画 | `SYSTEM_ALERT_WINDOW` | 改用系统 PiP（`enterPictureInPictureMode`），无需该权限 |
 | 语音搜索/语音弹幕 | `RECORD_AUDIO` | 首期不做；确需时运行时申请 + 说明用途 |
-| 扫码登录 | `CAMERA` | 首期不做 |
+| 扫码登录 | `CAMERA` | 本期做：仅扫码确认网页登录；运行时申请，不录像、不存图 |
 | 应用内更新 | `REQUEST_INSTALL_PACKAGES` | 跳浏览器下载，不申请 |
 | 本地下载缓存 | 存储权限 | 应用私有目录 + MediaStore |
 

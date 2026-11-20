@@ -80,6 +80,25 @@ func (h *AdminCatalog) SaveGroup(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, map[string]int{"id": id})
 }
 
+// SaveGroupDefaults 设置两个全局归入组：注册归入 / 设备登录归入。
+//
+// 后台用两个下拉框提交，因此单独一条接口；复用 SaveGroup 会让"编辑 A 组"
+// 顺手带上两个全局角色，语义更绕。
+func (h *AdminCatalog) SaveGroupDefaults(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RegisterID int `json:"register_id"`
+		GuestID    int `json:"guest_id"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.SetGroupDefaults(r.Context(), in.RegisterID, in.GuestID); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已保存", nil)
+}
+
 // DeleteGroup 删除会员组。
 func (h *AdminCatalog) DeleteGroup(w http.ResponseWriter, r *http.Request, id int) {
 	if err := h.svc.DeleteGroup(r.Context(), id); err != nil {

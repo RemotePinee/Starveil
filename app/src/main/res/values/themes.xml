@@ -41,4 +41,19 @@
         <!-- 浅色底上状态栏图标要用深色 -->
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <!--
+      扫码页专用主题：不要全屏。
+      库自带的 zxing_CaptureTheme 是 Holo.Fullscreen，扫码时系统栏被隐藏，
+      返回「我的」时状态栏重新出现，页面就会"先往上跳一下再落回来"。
+      这里沿用平台 Material（CaptureActivity 不是 AppCompat），只把全屏关掉。
+    -->
+    <style name="Theme.Starveil.Scan" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+    </style>
 </resources>

@@ -73,6 +73,8 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+# 扫码 UI（CaptureActivity + ScanContract）：只用于「我的 → 扫码登录」，比自绘 CameraX 少踩相机生命周期。
+zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 lottie-compose = { module = "com.airbnb.android:lottie-compose", version.ref = "lottie" }
 
 # 聚合广告（只在 :app 引用）。

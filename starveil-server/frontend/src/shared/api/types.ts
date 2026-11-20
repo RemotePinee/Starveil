@@ -1,0 +1,395 @@
+/** 后端统一响应壳；code !== 200 由 client 抛 ApiError。 */
+export type Envelope<T> = {
+  code: number;
+  msg: string;
+  data: T;
+};
+
+export type Site = {
+  name: string;
+  url: string;
+  logo: string;
+  icp: string;
+  keywords: string;
+  description: string;
+};
+
+export type ShortPlayType = { type_id: number; type_name: string };
+
+export type Startup = {
+  name: string;
+  home_modules: string[];
+  search_hot: string[];
+  member_enabled: string;
+  force_login: string;
+  /** 后台「皮肤（1-5）」；空/未知走默认青。 */
+  app_theme_ui?: string;
+  shortplay_type_id: number;
+  shortplay_types: ShortPlayType[];
+  shortplay_tabs: ShortPlayType[];
+  /** 两级分类树；旧后端没有这个字段，缺省按空处理。 */
+  shortplay_categories?: ShortPlayCategory[];
+};
+
+export type ShortPlayCategory = {
+  id: number;
+  name: string;
+  children?: ShortPlayCategory[];
+};
+
+export type Banner = {
+  id: number;
+  title: string;
+  subtitle: string;
+  pic: string;
+  vod_id: number;
+  url: string;
+  style: string;
+};
+
+export type HomeLink = {
+  title: string;
+  subtitle: string;
+  bg: string;
+  target_type: string;
+  target_id: number;
+  url: string;
+};
+
+export type VodItem = {
+  vod_id: number;
+  vod_name: string;
+  vod_pic: string;
+  vod_remarks: string;
+  vod_year: string;
+  vod_area: string;
+  vod_score: string;
+  vod_hits: number;
+  vod_blurb: string;
+  type_id: number;
+  type_name: string;
+  type_parent_name: string;
+};
+
+export type HomeBlock = {
+  id: number;
+  title: string;
+  subtitle: string;
+  layout: string;
+  vods: VodItem[];
+};
+
+export type Spotlight = {
+  title: string;
+  subtitle: string;
+  vods: VodItem[];
+};
+
+export type Page<T> = {
+  total: number;
+  page: number;
+  limit: number;
+  list: T[];
+};
+
+export type RankGroup = {
+  vod_type_id: number;
+  vod_type_name: string;
+  vod_type_img: string;
+  vod_list: VodItem[];
+};
+
+export type RankCatalog = {
+  zhui: RankGroup[];
+  list: RankGroup[];
+};
+
+/**
+ * `v1.vod/playUrl` 与 `v1.shortPlay/unlock` 的返回。
+ *
+ * `try_see_seconds` 是本次签名地址的有效时长：到点 CDN 直接 403，
+ * 所以到点要重新拉一次地址，不要把它判成"播放失败"。
+ */
+export type PlayInfo = {
+  url: string;
+  episode_index: number;
+  locked: boolean;
+  try_see_seconds: number;
+  points_price: number;
+  points_balance: number;
+  unlocked: boolean;
+};
+
+/** `v1.user/checkVodTrySee`；能力位 null 表示服务端没说，不是 0。 */
+export type TrySee = {
+  code: number;
+  msg: string;
+  trysee_seconds: number;
+  status: number;
+  member_enabled: number | null;
+  can_vip: number | null;
+  can_points: number | null;
+  can_ad: number | null;
+  points_price: number;
+};
+
+/** `GET v1.vod/videoProgress`：上次看到哪一集、第几秒。 */
+export type WatchProgress = {
+  vod_id: number;
+  vod_name: string;
+  vod_pic: string;
+  type_name: string;
+  vod_class: string;
+  source_index: number;
+  episode_index: number;
+  progress_sec: number;
+  updated_at: number;
+};
+
+/** 一条弹幕；`danmaku_time` 是秒（可带小数），`pending` 只有作者本人看得到。 */
+export type Danmu = {
+  danmaku_id: number;
+  danmaku_time: number;
+  danmaku_type: number;
+  danmaku_color: string;
+  danmaku_text: string;
+  user_name: string;
+  danmaku_send_time: number;
+  pending: boolean;
+};
+
+export type CommentItem = {
+  comment_id: number;
+  content: string;
+  user_nick_name: string;
+  user_portrait: string;
+  created_at: number;
+};
+
+export type VodType = {
+  type_id: number;
+  type_name: string;
+  type_pid: number;
+  extend: {
+    area: string[];
+    year: string[];
+    class: string[];
+    lang: string[];
+  } | null;
+};
+
+export type UserGroup = {
+  group_id: number;
+  group_name: string;
+  group_status: number;
+  group_type: string;
+  group_points_day: number;
+  group_points_week: number;
+  group_points_month: number;
+  group_points_year: number;
+  group_points_free: number;
+};
+
+export type UserInfo = {
+  user_id: number;
+  user_name: string;
+  user_nick_name: string;
+  user_portrait: string;
+  user_portrait_thumb: string;
+  group_id: number;
+  user_level: string;
+  points: number;
+  user_points: number;
+  user_points_froze: number;
+  user_gold: string;
+  view_seconds: number;
+  is_vip: boolean;
+  user_status: number;
+  user_end_time: number;
+  user_view_count: string;
+  is_agents: string;
+  group: UserGroup | null;
+};
+
+export type Favorite = {
+  vod_id: number;
+  title: string;
+  poster: string;
+  created_at: number;
+};
+
+export type Progress = {
+  vod_id: number;
+  vod_name: string;
+  vod_pic: string;
+  type_name: string;
+  vod_class: string;
+  source_index: number;
+  episode_index: number;
+  progress_sec: number;
+  updated_at: number;
+};
+
+export type MemberPlan = {
+  plan_id: number;
+  title: string;
+  period: string;
+  days: number;
+  price_yuan: number;
+  points_price: number;
+};
+
+export type MemberGroup = {
+  group_id: number;
+  group_name: string;
+  group_status: number;
+  group_points_day: number;
+  group_points_week: number;
+  group_points_month: number;
+  group_points_year: number;
+  plans: MemberPlan[];
+};
+
+export type MemberGroupCatalog = {
+  list: Record<string, MemberGroup>;
+};
+
+export type PayChannel = {
+  code: string;
+  name: string;
+  icon: string;
+};
+
+export type OrderCreate = {
+  user_id: number;
+  order_code: string;
+  order_price: string;
+  order_time: number;
+  order_points: number;
+};
+
+export type OrderStatus = {
+  order_id: number;
+  user_id: number;
+  order_status: number;
+  order_code: string;
+  order_price: string;
+  order_time: number;
+  order_points: number;
+  order_pay_type: string;
+  order_pay_time: number;
+  order_remarks: string;
+};
+
+export type OrderRow = {
+  id: number;
+  order_no: string;
+  account_id: number;
+  amount: number;
+  payment: string;
+  status: string;
+  plan: string;
+  plan_id: number;
+  days: number;
+  group_id: number;
+  created_at: string;
+};
+
+export type BuyCardResult = {
+  msg: string;
+  card_type: string;
+  card_value: number;
+  group_id: number;
+  membership_end: number;
+};
+
+export type Topic = {
+  topic_id: string;
+  topic_name: string;
+  topic_pic: string;
+  topic_blurb: string;
+  topic_content: string;
+};
+
+export type TopicDetail = Topic & {
+  topic_tag: string;
+  vod_list: VodItem[];
+};
+
+export type LiveGroup = {
+  group: string;
+  count: number;
+};
+
+export type LiveChannel = {
+  id: number;
+  name: string;
+  img: string;
+  url: string;
+  group: string;
+};
+
+export type LivePage = {
+  total: number;
+  page: number;
+  limit: number;
+  groups: LiveGroup[];
+  list: LiveChannel[];
+};
+
+export type Message = {
+  id: number;
+  kind: string;
+  template: string;
+  title: string;
+  content: string;
+  cover: string;
+  icon: string;
+  badge: string;
+  cta: string;
+  action_type: string;
+  action_value: string;
+  created_at: number;
+  read: boolean;
+  force: boolean;
+};
+
+export type MessagePage = {
+  list: Message[];
+  total: number;
+  unread: number;
+};
+
+export type GoldTip = {
+  msg: string;
+  info: string;
+};
+
+export type WithdrawApply = {
+  info: string;
+};
+
+export type PlayURL = {
+  nid: number;
+  name: string;
+  url: string;
+  locked?: boolean;
+};
+
+export type PlaySource = {
+  sid: number;
+  from: string;
+  show: string;
+  need_parse: number;
+  has_player: boolean;
+  parse_url: string;
+  parse_json_url?: string;
+  tip: string;
+  url_count: number;
+  urls: PlayURL[];
+  player_info?: { hongguo?: string; hongguo_match?: string; play_locked?: string };
+};
+
+export type VodDetail = VodItem & {
+  vod_play_list: PlaySource[];
+};

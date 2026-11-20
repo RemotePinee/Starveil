@@ -79,23 +79,28 @@ jobs:
       - name: golangci-lint run
         run: golangci-lint run ./...
 
-  # 后台前端闸门：typecheck + oxlint + 设计令牌检查，再真的打一次包
-  # （base=/admin/ 的产物路径问题只有真构建才会暴露）。
-  admin:
+  # 前端（C 端 + 后台同一个 package）：依赖方向 + 文件规模 + 令牌 + typecheck
+  # + 单测（两边都跑），再打两个入口（dist/ 与 dist/admin/）。
+  web:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: starveil-server/admin
+        working-directory: starveil-server/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: starveil-server/admin/package-lock.json
+          cache-dependency-path: starveil-server/frontend/package-lock.json
       - name: npm ci
         run: npm ci
-      - name: gate（typecheck + oxlint + 令牌）
+      - name: gate
         run: npm run gate
       - name: build
         run: npm run build
+      # E2E 跑在构建产物上：浏览器交互（付费墙、弹幕、评论）不是单测能覆盖的。
+      - name: install browser
+        run: npx playwright install --with-deps chromium
+      - name: e2e
+        run: npm run e2e

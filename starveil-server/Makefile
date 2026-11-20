@@ -1,5 +1,5 @@
 # 本地与 CI 共用同一套命令；不在这里塞只有某一方能跑的步骤。
-.PHONY: gate gate-short build test lint fmt tidy run migrate admin-gate smoke deploy verify
+.PHONY: gate gate-short build test lint fmt tidy run migrate web-gate smoke deploy verify
 
 gate:            ## 全量闸门（CI 跑这个）
 	go run ./tools/gate
@@ -29,8 +29,8 @@ run:
 migrate:         ## 应用未执行的迁移（读 DB_DSN，幂等）
 	sh scripts/dev-run.sh go run ./cmd/migrate
 
-admin-gate:      ## 后台闸门（typecheck + oxlint + 令牌）
-	cd admin && npm run gate
+web-gate:        ## 前端闸门（C 端 + 后台同一个 package）
+	cd frontend && npm run gate
 
 smoke:           ## 端到端冒烟（默认只读；需服务已启动）
 	BASE=$${BASE:-http://127.0.0.1:8080} ADMIN_USERNAME=$$ADMIN_USERNAME ADMIN_PASSWORD=$$ADMIN_PASSWORD \
@@ -43,4 +43,4 @@ smoke-write:     ## 带账号链路的冒烟（用已有账号，不会新建）
 deploy:          ## 构建并发布到服务器（需要 DEPLOY_HOST）
 	./scripts/deploy.sh
 
-verify: gate lint admin-gate  ## 提交前应有的全绿状态
+verify: gate lint web-gate  ## 提交前应有的全绿状态

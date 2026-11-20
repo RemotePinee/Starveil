@@ -37,6 +37,13 @@ type GroupAdminRow struct {
 	 */
 	IsDefault bool `json:"is_default"`
 	/*
+	 * GuestDefault 标记「设备/游客登录后归入这个组」。
+	 *
+	 * 与 IsDefault 同一套规则：全局唯一，置真时清掉其它组；不同点是它不接受删除，
+	 * 设备建号没有这个组就只能落 group_id=0，客户端会显示「未分组」。
+	 */
+	GuestDefault bool `json:"guest_default"`
+	/*
 	 * AdFree 是 popedom 里「免广告」那一项的布尔视图。
 	 *
 	 * 后台不该让运营手写 JSON：把权限暴露成开关，保存时再编码回
@@ -51,7 +58,7 @@ type GroupAdminRow struct {
 //nolint:dupl // 与其它列表的 scan 循环同形，抽象成泛型反而让列映射更难核对
 func (r *AdminOpsRepo) AdminListGroups(ctx context.Context) ([]GroupAdminRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT id, name, status, sort, points_daily,
- points_week, points_month, points_year, COALESCE(CAST(popedom AS CHAR),''), is_default
+ points_week, points_month, points_year, COALESCE(CAST(popedom AS CHAR),''), is_default, guest_default
 FROM account_group ORDER BY sort, id`)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询会员组失败: %w", err)
@@ -62,7 +69,7 @@ FROM account_group ORDER BY sort, id`)
 	for rows.Next() {
 		var g GroupAdminRow
 		if err := rows.Scan(&g.ID, &g.Name, &g.Status, &g.Sort, &g.PointsDay,
-			&g.PointsWeek, &g.PointsMonth, &g.PointsYear, &g.Popedom, &g.IsDefault); err != nil {
+			&g.PointsWeek, &g.PointsMonth, &g.PointsYear, &g.Popedom, &g.IsDefault, &g.GuestDefault); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描会员组失败: %w", err)
 		}
 		// 把 JSON 里的权限摊成布尔，前端直接绑开关
@@ -82,6 +89,23 @@ func (r *AdminOpsRepo) AdminSaveGroup(ctx context.Context, g GroupAdminRow) (int
 		return 0, fmt.Errorf("mysql: 开启事务失败: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	/*
+	 * 新模型下"谁承担角色"由两个全局下拉框设置（groups/defaults），
+	 * 组编辑表单不再带 is_default / guest_default。
+	 * 更新时必须沿用库里的角色位：否则改个组名就会把默认组/游客组清掉，
+	 * 或者在保存默认组时被"不能关闭唯一默认组"挡住。
+	 */
+	if g.ID > 0 {
+		var curDefault, curGuest bool
+		if err := tx.QueryRowContext(ctx,
+			"SELECT is_default, guest_default FROM account_group WHERE id = ?", g.ID).
+			Scan(&curDefault, &curGuest); err != nil {
+			return 0, fmt.Errorf("mysql: 查询会员组失败: %w", err)
+		}
+		g.IsDefault = g.IsDefault || curDefault
+		g.GuestDefault = g.GuestDefault || curGuest
+	}
 
 	if g.IsDefault {
 		// 先清别人，再写自己；新建时 g.ID 为 0，这条会清掉所有已有标记
@@ -115,19 +139,44 @@ func (r *AdminOpsRepo) AdminSaveGroup(ctx context.Context, g GroupAdminRow) (int
 		}
 	}
 
+	// 游客组与注册默认组同一套"全局唯一 + 自动转移"规则。
+	if g.GuestDefault {
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE account_group SET guest_default = 0 WHERE id <> ?", g.ID); err != nil {
+			return 0, fmt.Errorf("mysql: 取消原游客组失败: %w", err)
+		}
+	} else if g.ID > 0 {
+		var selfGuest bool
+		if err := tx.QueryRowContext(ctx,
+			"SELECT guest_default FROM account_group WHERE id = ?", g.ID).Scan(&selfGuest); err != nil {
+			return 0, fmt.Errorf("mysql: 查询会员组失败: %w", err)
+		}
+		if selfGuest {
+			var others int
+			if err := tx.QueryRowContext(ctx,
+				"SELECT COUNT(*) FROM account_group WHERE guest_default = 1 AND id <> ?",
+				g.ID).Scan(&others); err != nil {
+				return 0, fmt.Errorf("mysql: 统计游客组失败: %w", err)
+			}
+			if others == 0 {
+				return 0, ErrNeedGuestGroup
+			}
+		}
+	}
+
 	// popedom 也要写：之前这条 SQL 完全没带它，后台勾了「免广告」保存就丢
 	popedom := account.EncodePopedom(map[string]bool{account.PopedomAdFree: g.AdFree})
 	id, err := upsertRow(ctx, tx, g.ID, upsertSpec{
 		noun: "会员组",
 		insertSQL: `INSERT INTO account_group
- (name, status, sort, points_daily, points_week, points_month, points_year, popedom, is_default)
- VALUES (?,?,?,?,?,?,?,?,?)`,
+ (name, status, sort, points_daily, points_week, points_month, points_year, popedom, is_default, guest_default)
+ VALUES (?,?,?,?,?,?,?,?,?,?)`,
 		insertArgs: []any{g.Name, g.Status, g.Sort, g.PointsDay, g.PointsWeek,
-			g.PointsMonth, g.PointsYear, popedom, g.IsDefault},
+			g.PointsMonth, g.PointsYear, popedom, g.IsDefault, g.GuestDefault},
 		updateSQL: `UPDATE account_group SET name=?, status=?, sort=?,
- points_daily=?, points_week=?, points_month=?, points_year=?, popedom=?, is_default=? WHERE id=?`,
+ points_daily=?, points_week=?, points_month=?, points_year=?, popedom=?, is_default=?, guest_default=? WHERE id=?`,
 		updateArgs: []any{g.Name, g.Status, g.Sort, g.PointsDay, g.PointsWeek,
-			g.PointsMonth, g.PointsYear, popedom, g.IsDefault, g.ID},
+			g.PointsMonth, g.PointsYear, popedom, g.IsDefault, g.GuestDefault, g.ID},
 	})
 	if err != nil {
 		return 0, err
@@ -154,6 +203,12 @@ var ErrGroupIsDefault = errors.New("这是注册后默认归入的组，不能�
 // 文案要点：全局只有一个默认组，**打开新的会自动关掉旧的**，
 // 所以不存在"先关掉再打开"的顺序——这里只要告诉运营去哪换。
 var ErrNeedDefaultGroup = errors.New("这是当前唯一的注册默认组，不能关闭。要换默认组，去另一个组打开「注册后默认归入」，它会自动接管")
+
+// ErrNeedGuestGroup 表示这次操作会让系统失去「设备登录归入组」。
+var ErrNeedGuestGroup = errors.New("这是当前唯一的设备登录组，不能关闭。要换，去另一个组打开「设备登录归入」，它会自动接管")
+
+// ErrGroupIsGuestDefault 表示该组是「设备登录归入」的组，不能删。
+var ErrGroupIsGuestDefault = errors.New("这是设备登录后归入的组，不能删除。换一个组当设备登录组之后再删")
 
 // ErrGroupNotEmpty 表示组里还有账号，删了这些账号会指向不存在的组。
 var ErrGroupNotEmpty = errors.New("这个组里还有账号，先把他们移到别的组再删除")
@@ -195,13 +250,17 @@ func planRefsError(plans int) error {
 //     要换默认组，先去那个组把「注册后默认归入」选上——保存时会自动把
 //     旧的清掉，然后再回来删这个。
 func (r *AdminOpsRepo) AdminDeleteGroup(ctx context.Context, id int) error {
-	var isDefault bool
+	var isDefault, guestDefault bool
 	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT is_default FROM account_group WHERE id = ?", id).Scan(&isDefault); err != nil {
+		"SELECT is_default, guest_default FROM account_group WHERE id = ?", id).
+		Scan(&isDefault, &guestDefault); err != nil {
 		return fmt.Errorf("mysql: 查询会员组失败: %w", err)
 	}
 	if isDefault {
 		return ErrGroupIsDefault
+	}
+	if guestDefault {
+		return ErrGroupIsGuestDefault
 	}
 
 	var n int
@@ -225,6 +284,54 @@ func (r *AdminOpsRepo) AdminDeleteGroup(ctx context.Context, id int) error {
 	if _, err := r.db.db.ExecContext(ctx,
 		"DELETE FROM account_group WHERE id = ?", id); err != nil {
 		return fmt.Errorf("mysql: 删除会员组失败: %w", err)
+	}
+	return nil
+}
+
+// AdminSetGroupDefaults 一次性设置两个全局角色：注册归入组与设备登录归入组。
+//
+// 后台用两个下拉框提交，因此必须在同一事务里落库：先清空再置位，
+// 中间失败不能留下「一个角色都没有」的中间态。
+func (r *AdminOpsRepo) AdminSetGroupDefaults(ctx context.Context, registerID, guestID int) error {
+	if registerID <= 0 || guestID <= 0 {
+		return ErrNeedDefaultGroup
+	}
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mysql: 开启事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	for _, item := range []struct {
+		id   int
+		role string
+	}{{registerID, "注册后归入"}, {guestID, "设备登录归入"}} {
+		var status string
+		if err := tx.QueryRowContext(ctx,
+			"SELECT status FROM account_group WHERE id = ?", item.id).Scan(&status); err != nil {
+			return fmt.Errorf("mysql: 查询会员组失败: %w", err)
+		}
+		if status != "published" {
+			return fmt.Errorf("「%s」的组不是启用状态，不能设为%s组", item.role, item.role)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, "UPDATE account_group SET is_default = 0"); err != nil {
+		return fmt.Errorf("mysql: 重置注册默认组失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE account_group SET is_default = 1 WHERE id = ?", registerID); err != nil {
+		return fmt.Errorf("mysql: 设置注册默认组失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE account_group SET guest_default = 0"); err != nil {
+		return fmt.Errorf("mysql: 重置游客组失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE account_group SET guest_default = 1 WHERE id = ?", guestID); err != nil {
+		return fmt.Errorf("mysql: 设置游客组失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mysql: 提交组角色失败: %w", err)
 	}
 	return nil
 }

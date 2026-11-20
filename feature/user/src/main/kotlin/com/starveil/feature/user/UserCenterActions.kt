@@ -12,4 +12,6 @@ data class UserCenterActions(
     val onHistoryClick: (ContinueWatching) -> Unit = {},
     /** 点顶栏铃铛：进消息中心。 */
     val onOpenMessages: () -> Unit = {},
+    /** 点头像右侧「扫码」：扫网页登录二维码。未登录时由 :app 改走登录。 */
+    val onScanClick: () -> Unit = {},
 )

@@ -1,6 +1,6 @@
 # Starveil Web（C 端）实施方案
 
-> 状态：草案，待评审
+> 状态：实施中（M0 + 首页/搜索/榜单已落地）
 > 范围：浏览器端 C 端。**不新增任何接口**，全部复用 `docs/api-endpoints.md` 里已有的 `/api/` 契约。
 > 对照物：Android 客户端 `feature/*` 的 10 个模块 + 后台 `admin/` 的首页编排。
 
@@ -9,14 +9,29 @@
 ## 0. 结论先行
 
 - **功能**：与 Android 端对齐（浏览、搜索、筛选、详情、播放、短剧、榜单、专题、直播、账号、收藏、历史、积分、会员、支付、卡密、提现、评论、弹幕、留言、消息），差异只在表现层与少数平台能力（见 §8）。
-- **结构**：一个 package、一个 Vite 工程、一个 dist；同域根路径 = web，`/admin/*` 是后台路由组（lazy）。后台前缀可配，但不作为安全边界。
+- **结构**：一个 package、一个 `package.json`、一个 dist。C 端在根路径；后台是同包内的第二个 Vite 入口，产物落在 `dist/admin/`，由 nginx 挂在 `/admin/`。一次 `npm ci`、一次 `npm run build` 同时产出两边。
 - **技术栈**：React 19 + Vite + TypeScript + Tailwind 4 + TanStack Router/Query（与 `admin/` 同一套，团队只有一种写法）。
 - **公开页 SSR**：`/vod/{id}`、`/sitemap.xml`、`/robots.txt` 已由 Go 提供；SPA 只做交互页。见 §7。
 - **不做**：离线下载、投屏、推送、设备登录、App 内广告 SSV 的前端部分、同步观影（`feature/watchparty` 只剩构建产物，源码不在仓库）。
 
-### 单 dist 的代价
+### 后台与 C 端的关系
 
-后台路由字符串在 C 端 bundle 里，`/admin` 一定能被读包的人看到。因此路径只作为运维便利，安全靠认证：2FA、登录限流、Origin / Sec-Fetch-Site 校验、CSRF 不再放在可读 cookie 里。真要隔离就上独立子域，而不是换路径。
+后台和 C 端在同一个 package（`starveil-server/frontend/`）：共享 `package.json`、依赖树、
+锁文件与构建命令，但保留独立的 `index.html`、路由与设计令牌。这样做而不是并成一条 SPA 路由，
+是因为后台 16k 行运营代码不该进 C 端的 chunk，两套设计令牌也不该在同一份 CSS 里互相覆盖。
+
+线上是否挂 `/admin/` 由 nginx 决定；`WITH_ADMIN=0` 只删产物目录，不改变构建方式。
+
+### 当前进度（2026-11-20）
+
+- `starveil-server/frontend/`：Vite + React 19 + TanStack Router/Query + Tailwind 4。
+- 路由：`/`（`home_modules` 顺序）、`/search`、`/filter`、`/type/:id`、`/rank`、`/shortplay`、`/shortplay/:id`、`/topic`、`/topic/:id`、`/live`、`/login`、`/register`、`/findpass`、`/me`、`/me/favs`、`/me/history`、`/me/points`、`/me/vip`、`/me/orders`、`/me/card`、`/me/withdraw`、`/me/messages`、`/me/feedback`、`/terms`、`/about`；`/vod/*` 由 Go SSR（SEO）。
+- 播放：`/watch/:vod/:sid/:nid` 在 SPA 内完成（`playUrl` → hls.js / 原生 video），含试看到点、单集积分解锁、断点续播、15 秒进度回写与 `viewSeconds` 增量上报。`/play/:vod/:sid/:nid` 仍是匿名分享页（解析线路在这里播），页面上有跳 `/watch` 的入口。
+- 互动：弹幕（轮询、canvas 上屏、发送待审）、评论（分页、发表待审）都在 `/watch` 页内。
+- 观测：`shared/api/telemetry.ts` 上报错误与 LCP/CLS/INP/TTFB；端点由构建期 `VITE_TELEMETRY_URL` 注入，未配置时完全静默。
+- 闸门：typecheck、oxlint、令牌、文件规模、依赖方向、单测；CI 的 `web` job 追加 Playwright E2E（5 条，跑在 dist 上）。
+- 部署：`deploy.sh` 一次构建产出 `dist/` 与 `dist/admin/`；`WITH_ADMIN=0` 在上传后移除 `dist/admin`，nginx 的 ADMIN 段标注了整段删除。C 端仍走根路径 `try_files` 回退与 `/assets/` 长缓存。
+- 对外功能已覆盖 web-plan 的 P0–P2 路由，播放/弹幕/评论不再依赖 App。
 
 ---
 
@@ -41,26 +56,30 @@
 
 ## 2. 目录结构
 
+完整结构、依赖闸门、性能预算、测试矩阵与发布标准见
+[web-architecture.md](./web-architecture.md)。这里只保留骨架：
+
 ```
-starveil-server/
-  frontend/                    # 唯一前端包
-    package.json
-    vite.config.ts             # base: '/'
-    index.html
-    src/
-      app/                     # 入口、Provider、错误边界、路由
-      web/                     # C 端路由与页面（见 §3）
-      admin/                   # 后台路由与页面（全部 lazy）
-      shared/                  # UI、api client、类型、令牌、query keys
-      styles/                  # tailwind 入口 + tokens.css（生成物）
+starveil-server/frontend/      # 唯一前端包
+  src/
+    app/                       # 入口、Provider、router、错误边界
+    routes/web/                # C 端路由声明（薄）
+    routes/admin/              # 后台路由声明（全部 lazy）
+    features/                  # C 端业务模块，按领域切
+    admin/                     # 后台业务模块
+    shared/                    # api、ui、auth、lib、styles
+  scripts/                     # 文件规模 / 依赖方向闸门
 ```
 
-约束：
+硬约束：
 
+- 依赖单向：`app → routes → features/admin → shared`；`features/x` 只能通过 `index.ts` 被引用。
 - `shared/api` 是唯一允许 `fetch` 的地方；页面与 `admin` 都禁止裸 `fetch`。
-- `admin/*` 与 `web/*` 不互相 import，只允许走 `shared/*`；ESLint 硬边界。
+- `admin/*` 与 `web/*` 不互相 import，只允许走 `shared/*`；`dependency-cruiser` 硬边界。
 - `tokens.css` 由脚本从 Kotlin 令牌生成，**不许手改**；生成脚本进 CI。
-- 不新增第二个 UI 框架、第二个请求库。
+- 不新增第二个 UI 框架、第二个请求库、第二套鉴权 Provider。
+- 文件超过 450 行先判断拆不拆；不拆必须登记 `config/file-size-exemptions.json`，
+  规则见 [web-architecture.md §13](./web-architecture.md#13-文件规模先判断再拆或豁免)。
 
 ---
 
@@ -73,7 +92,8 @@ starveil-server/
 | P0 | `/filter`、`/type/:id` | 筛选 / 分类列表 | `v1.vod`（`type/class/area/year/lang/by/type_ids`）、`v1.vod/types` |
 | P0 | `/vod/:id` | 详情（简介、线路、选集、推荐、评论） | `v1.vod/detail`、`v1.comment`、`v1.user/checkVodTrySee` |
 | P0 | `/rank` | 榜单 | `v1.vod/vodPhbAll`、`v1.vod/vodphb` |
-| P1 | `/play/:vod/:sid/:nid` | 播放（应用内用 `v1.vod/playUrl`；`/play/` 只做分享页） | `v1.vod/playUrl`、`v1.vod/videoProgress`、`v1.user/viewSeconds`、`v1.danmu` |
+| P1 | `/watch/:vod/:sid/:nid` | 站内播放（登录态、试看、解锁、弹幕、评论） | `v1.vod/playUrl`、`v1.shortPlay/unlock`、`v1.user/checkVodTrySee`、`v1.vod/videoProgress`、`v1.user/viewSeconds`、`v1.danmu`、`v1.comment` |
+| P1 | `/play/:vod/:sid/:nid` | 匿名分享页（Go SSR；解析线路的 iframe 在这里） | 同上（只读判定） |
 | P1 | `/shortplay`、`/shortplay/:id` | 短剧海报墙 / 竖屏播放 | `v1.main/startup`（分类树）、`v1.vod` |
 | P1 | `/topic`、`/topic/:id` | 专题 | `v1.topic/topicList`、`topicDetail` |
 | P1 | `/live` | 直播 | `v1.zhibo` |
@@ -86,7 +106,7 @@ starveil-server/
 | P2 | `/me/messages`、`/me/feedback` | 消息 / 留言 | `main/messages`、`messageRead`、`gbook` |
 | P2 | `/about`、`/terms` | 关于 / 协议 / 免责声明 | 静态 |
 
-后台路由组：`/<ADMIN_BASE>/*`，与 C 端同一个 package，全部 lazy；前缀由构建期变量注入，默认 `/admin/`。
+后台与 C 端同一个 package：`starveil-server/frontend/admin/`（第二个 Vite 入口，产物 `dist/admin/`），线上可不挂 `/admin/`（`WITH_ADMIN=0`）。
 
 ---
 
@@ -117,8 +137,8 @@ starveil-server/
 
 ### 5.2 播放
 
-- **M2 首版**：应用内播放器（hls.js + 自定义控制条），起播前调 `GET v1.vod/playUrl?vod_id&sid&nid` 取地址。**优先用 `playUrl`**：详情里的 `url` 在无试看窗口时是空的，有窗口时也只是按窗口签好的短地址，且不带 `try_see_seconds` 元数据。
-- `/play/{vod}/{sid}/{nid}` 只做分享页/SEO 入口：它没有登录态，锁定集明确提示"去 App 解锁"，JSON 解析线路不支持 web。不要在 web 播放页里指望它解锁。
+- **M2 首版**：站内播放器（hls.js 按需加载 + 原生 controls），起播前调 `GET v1.vod/playUrl?vod_id&sid&nid` 取地址。**优先用 `playUrl`**：详情里的 `url` 在无试看窗口时是空的，有窗口时也只是按窗口签好的短地址，且不带 `try_see_seconds` 元数据。
+- `/play/{vod}/{sid}/{nid}` 只做分享页/SEO 入口：它没有登录态，锁定集在页面上给"去网页播放"入口（`/watch/...`），由站内页完成登录与解锁；JSON 解析线路不支持 web。
 - 试看与付费：`checkVodTrySee` 下发 `try_see_seconds` 与 `can_vip/can_points/can_ad/points_price`，按钮按能力位渲染；单集解锁走 `POST v1.shortPlay/unlock`（`buypopedom` 已下线，调了必 400）。
 - 地址过期：CDN 签名地址 403 是正常路径（试看窗口到点），捕获后重新拉一次 `playUrl`，不要弹"播放失败"。
 - 进度上报：每 15 秒或暂停/切集时 `POST v1.vod/videoProgress`；`v1.user/viewSeconds` 传**增量**秒数。
@@ -239,10 +259,10 @@ starveil-server/
 |---|---|---|---|
 | M0 | workspace、Vite、路由、API client、令牌生成、CI | 首页壳 + 登录态判断可跑；CI 绿 | 3–5 人日 |
 | M1 | 首页、搜索、筛选、分类、详情、榜单 | 全部只读页面对齐 Android；契约 fixture 全绿 | 5–8 |
-| M2 | 播放（跳 Go 页）、进度、弹幕 | 真实源播放通过；进度与弹幕回写正确 | 5–8 |
+| M2 | 播放（`/watch`）、进度、弹幕 | 真实源播放通过；进度与弹幕回写正确 | 5–8 |
 | M3 | 账号、收藏、历史、积分、会员、支付、卡密、提现 | 支付闭环（测试商户）；订单轮询幂等 | 8–12 |
 | M4 | 短剧、专题、直播、评论、留言、消息 | 功能对齐清单 100% | 5–8 |
-| M5 | 后台：药丸切换、WebPreview、`<ADMIN_BASE>` 构建 | 预览与线上同源（iframe）；前后台路由硬边界 | 3–5 |
+| M5 | 后台并入同一 package（`admin/` 第二入口） | 一次 `npm ci` + 一次 `build` 产出 `dist/` 与 `dist/admin/`；两套路由/令牌互不污染 | 完成 |
 | M6 | 性能、SEO、CSP、nginx、上线 | Lighthouse ≥ 90；smoke 全绿；回滚演练通过 | 3–5 |
 
 合计约 **32–51 人日**，不含真实源联调被卡的时间。
@@ -266,7 +286,7 @@ starveil-server/
 | 契约文档落后于实现（如 `logout`） | web 少能力或调错 | 以 Go handler 为准，补文档；每次联调后回写 |
 | `v1.vod` 参数语义多 | 静默返回全量，运营看不出来 | 每个参数一个单测 + fixture |
 | 支付回调延迟 | 用户付了没到账 | 轮询 + "已支付待刷新"提示；服务端主动查单已有 |
-| 后台预览与线上漂移 | 运营编排效果与用户所见不符 | M5 改 iframe |
+| 后台预览与线上漂移 | 运营编排效果与用户所见不符 | 不适用：C 端不内置后台预览，以后台实际下发为准 |
 | 单实例后端重启 | 轮询/播放中断 | 前端重试与断流提示；部署避开高峰 |
 | 图片体积 | 移动端 LCP 差 | 多档尺寸 + CDN 缓存 |
 

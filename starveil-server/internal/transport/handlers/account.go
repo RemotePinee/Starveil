@@ -24,10 +24,14 @@ type Account struct {
 	 * 的键只有一个来源。
 	 */
 	payCfg service.PaymentConfig
+	// qr 是扫码登录的票据存储；与账号服务同生命周期（进程内单实例）。
+	qr *service.QRLoginService
 }
 
 // NewAccount 构造处理器。
-func NewAccount(svc *service.AccountService) *Account { return &Account{svc: svc} }
+func NewAccount(svc *service.AccountService) *Account {
+	return &Account{svc: svc, qr: service.NewQRLoginService(svc)}
+}
 
 // SetPayConfig 注入收银台参数；没有支付服务时传零值，收银台会回"支付通道未配置"。
 func (h *Account) SetPayConfig(cfg service.PaymentConfig) { h.payCfg = cfg }
@@ -39,6 +43,7 @@ func (h *Account) SetPayConfig(cfg service.PaymentConfig) { h.payCfg = cfg }
 func (h *Account) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodPost, "v1.auth", "login", h.login)
 	d.Handle(http.MethodPost, "v1.auth", "register", h.register)
+	h.RegisterQR(d)
 	d.Handle(http.MethodGet, "v1.user", "detail", h.detail)
 	d.Handle(http.MethodPost, "v1.user", "index", h.updateIndex)
 	h.RegisterActivity(d)

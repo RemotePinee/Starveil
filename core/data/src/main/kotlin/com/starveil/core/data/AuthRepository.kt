@@ -78,6 +78,14 @@ interface AuthRepository {
     ): AppResult<DeviceSignIn> =
         AppResult.Failure(AppError.Business(code = 0, message = "当前仓库不支持设备登录"))
 
+    /**
+     * 扫码登录确认：把网页二维码里的 ticket 绑到当前账号（Web 随后轮询到会话）。
+     *
+     * 默认实现只给不支持的后端/测试 fake 用：正式实现见 [DefaultAuthRepository]。
+     */
+    suspend fun qrConfirm(ticket: String): AppResult<Unit> =
+        AppResult.Failure(AppError.Business(code = 0, message = "当前仓库不支持扫码确认"))
+
     suspend fun logout()
 }
 
@@ -139,6 +147,9 @@ class DefaultAuthRepository(
 
     override suspend fun sendResetCode(phone: String): AppResult<Unit> =
         apiCall { api.sendResetCode(phone = phone) }.requireSuccess()
+
+    override suspend fun qrConfirm(ticket: String): AppResult<Unit> =
+        apiCall { api.qrConfirm(ticket = ticket) }.requireSuccess()
 
     override suspend fun resetPassword(
         phone: String,

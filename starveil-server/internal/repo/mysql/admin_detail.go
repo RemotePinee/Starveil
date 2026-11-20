@@ -19,10 +19,13 @@ type PointsLedgerRow struct {
 }
 
 // DeviceRow 是设备登录记录。
+//
+// 只出凭据指纹，不出明文 token：token 是设备登录的唯一凭据，
+// 后台详情页不需要它，能读到就等于能冒充这台设备。
 type DeviceRow struct {
-	Token    string `json:"device_token"`
-	Name     string `json:"device_name"`
-	LastSeen string `json:"last_seen_at"`
+	Fingerprint string `json:"fingerprint"`
+	Name        string `json:"device_name"`
+	LastSeen    string `json:"last_seen_at"`
 }
 
 // UserDetail 是用户详情聚合。
@@ -124,7 +127,7 @@ func (r *AdminOpsRepo) userOrders(ctx context.Context, id int64) ([]OrderRow, er
 }
 
 func (r *AdminOpsRepo) userDevices(ctx context.Context, id int64) ([]DeviceRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT device_token, device_name,
+	rows, err := r.db.db.QueryContext(ctx, `SELECT LEFT(SHA2(device_token, 256), 8), device_name,
  COALESCE(DATE_FORMAT(last_seen_at,'%Y-%m-%d %H:%i'),'') FROM device WHERE account_id = ? LIMIT 10`, id)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询设备失败: %w", err)
@@ -134,7 +137,7 @@ func (r *AdminOpsRepo) userDevices(ctx context.Context, id int64) ([]DeviceRow, 
 	out := make([]DeviceRow, 0, 10)
 	for rows.Next() {
 		var d DeviceRow
-		if err := rows.Scan(&d.Token, &d.Name, &d.LastSeen); err != nil {
+		if err := rows.Scan(&d.Fingerprint, &d.Name, &d.LastSeen); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描设备失败: %w", err)
 		}
 		out = append(out, d)

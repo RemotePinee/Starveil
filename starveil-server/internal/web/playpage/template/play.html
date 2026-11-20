@@ -35,6 +35,9 @@
   </section>
 
   <div class="row">
+    {{if .WatchHref}}
+      <a class="btn" href="{{.WatchHref}}">网页播放（可解锁 / 弹幕 / 评论）</a>
+    {{end}}
     {{if .OpenExternal}}
       <a class="btn" href="{{.OpenExternal}}" target="_blank" rel="noopener noreferrer">新窗口打开</a>
     {{end}}

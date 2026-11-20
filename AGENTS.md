@@ -62,7 +62,7 @@
 
 | 项 | 上限 | 校验方式 |
 |---|---|---|
-| 单个 `.kt` 文件 | 400 行（硬上限 450） | `verifyFileLength` |
+| 单个 `.kt` 文件 | 目标 400；**>450 触发判断**（拆或豁免） | `verifyFileLength` + `config/file-size-exemptions.json` |
 | 单个类 | 200 行 | detekt `LargeClass` |
 | 单个函数 | 40 行 | detekt `LongMethod` |
 | 参数个数 | 5 | detekt `LongParameterList` |
@@ -70,8 +70,45 @@
 | 圈复杂度 | 10 | detekt `CyclomaticComplexMethod` |
 | 单个 Compose `@Composable` | 80 行 | 人工评审（detekt 不识别 Composable） |
 
-超限就拆：提取子函数、提取组件、提取状态持有者。**不允许用 `@Suppress` 绕过**。
-确需例外时，在 PR 描述中写明理由，并在 `config/detekt/baseline.xml` 登记。
+400 是目标，450 是**触发判断**，不是"必须拆"。为了行数把内聚单元切成 `Part2` / `Utils2`，会让一个不变量散落在两个文件里，比超限更难维护。
+
+超过 450 时按顺序判断：
+
+1. 是否有多个变更理由？有 → 拆。
+2. 是否混了多层（UI + 网络 + 业务规则）？是 → 拆。
+3. 是否是注册表 / 路由表 / 状态机 / 生成代码？是 → 倾向不拆。
+4. 拆开后是否必须同时改两处才能保持不变量？是 → 不拆。
+5. 只是多了一段注释 / 常量 / import？先压缩。
+
+拆按**职责**切，不按行数切；禁止 `Part2`、`Misc`、`Utils2`。
+
+不拆必须登记 `config/file-size-exemptions.json`：
+
+```json
+{
+  "exemptions": [
+    {
+      "path": "starveil-server/frontend/admin/src/components/charts/GlobeRegions.tsx",
+      "maxLines": 500,
+      "reason": "cobe 地球：几何投影 + 拖拽 + 锚点标签 + 主题监听同属一个渲染单元，拆开要在两个文件间来回跳",
+      "owner": "admin",
+      "reviewBy": "2027-03-31"
+    }
+  ]
+}
+```
+
+字段：`path`（仓库相对路径）、`maxLines`（当前行数 + 不超过 10% 余量）、`reason`、`owner`、`reviewBy`（≤ 6 个月）。
+
+闸门行为：
+
+- >450 且无豁免 → 失败，提示“拆分或登记豁免”。
+- >豁免的 `maxLines` → 失败（豁免不是无限额度）。
+- ≤450 但仍有豁免 → 失败（失效豁免必须删除）。
+- `reviewBy` 过期 → 失败（重新判断）。
+- 测试源码不计入；`@Suppress`、注释忽略、改扩展名都不算豁免。
+
+同一套阈值与豁免文件适用于 `.kt` 主源码、`.go`、`.ts/.tsx`。detekt 的类/函数/复杂度阈值仍是硬门槛，不受本机制影响。
 
 ## 3. 颜色与视觉令牌（机器校验）
 

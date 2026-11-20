@@ -1,17 +1,25 @@
 package com.starveil.app.navigation
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.starveil.app.AppContainer
 import com.starveil.app.R
+import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.designsystem.LocalMemberEnabled
 import com.starveil.core.designsystem.LocalLoginPrompt
@@ -23,6 +31,9 @@ import com.starveil.feature.user.UserCenterActions
 import com.starveil.feature.user.UserCenterScreen
 import com.starveil.feature.user.UserCenterViewModel
 import com.starveil.feature.user.UserNavigation
+import com.starveil.feature.user.ScanLoginDialog
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** 用户中心的皮肤变体：本地选择优先，服务端 `app_theme_ui` 只当默认值。 */
 @Composable
@@ -58,6 +69,24 @@ private fun UserCenterRoute(nav: NavHostController, container: AppContainer) {
     val memberEnabled = LocalMemberEnabled.current
     val loginPrompt = LocalLoginPrompt.current
     val scope = rememberCoroutineScope()
+    // 扫到票后先弹确认框：二维码可能是别人发来的，直接确认会把当前账号登进对方浏览器。
+    var pendingTicket by remember { mutableStateOf<String?>(null) }
+    // 扫码登录：CaptureActivity 自带相机权限申请；确认成功后网页轮询即拿到会话。
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val ticket = result.contents?.let(::parseQrTicket)
+        if (ticket == null) {
+            if (!result.contents.isNullOrBlank()) {
+                Toast.makeText(context, "这不是登录二维码", Toast.LENGTH_SHORT).show()
+            }
+            return@rememberLauncherForActivityResult
+        }
+        // 等页面从扫码 Activity 回来、系统栏动画落定后再弹，避免"整页先跳一下"。
+        scope.launch {
+            delay(180)
+            pendingTicket = ticket
+        }
+    }
+
     val userCenterViewModel = tabViewModel<UserCenterViewModel>(
         nav = nav,
         factory = UserCenterViewModel.factory(
@@ -91,6 +120,21 @@ private fun UserCenterRoute(nav: NavHostController, container: AppContainer) {
             },
             onHistoryClick = { item -> nav.openContinueWatching(container, item, scope) },
             onOpenMessages = { nav.navigate(UserNavigation.MESSAGES_ROUTE) },
+            // 扫码确认需要"我是谁"：未登录先走登录，登录后再扫。
+            onScanClick = {
+                if (session?.isLoggedIn == true) {
+                    scanner.launch(
+                        ScanOptions().apply {
+                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            setPrompt("扫描网页登录二维码")
+                            setBeepEnabled(false)
+                            setOrientationLocked(false)
+                        },
+                    )
+                } else {
+                    loginPrompt.show(LoginReason.GENERAL)
+                }
+            },
             onLogoutClick = {
                 userCenterViewModel.logout()
                 container.onSignedOut()
@@ -98,6 +142,25 @@ private fun UserCenterRoute(nav: NavHostController, container: AppContainer) {
             },
         ),
     )
+
+    pendingTicket?.let { ticket ->
+        ScanLoginDialog(
+            accountName = container.sessionSnapshot()?.let { it.nickName.ifBlank { it.userName } }.orEmpty(),
+            onConfirm = {
+                pendingTicket = null
+                scope.launch {
+                    when (val confirmed = container.authRepository.qrConfirm(ticket)) {
+                        is AppResult.Success ->
+                            Toast.makeText(context, "已确认，网页正在登录", Toast.LENGTH_SHORT).show()
+
+                        is AppResult.Failure ->
+                            Toast.makeText(context, confirmed.error.scanErrorText(), Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            onDismiss = { pendingTicket = null },
+        )
+    }
 }
 
 
@@ -114,4 +177,28 @@ private fun NavHostController.openUserCenterEntry(container: AppContainer, promp
     } else {
         prompt.show(LoginReason.GENERAL)
     }
+}
+
+/**
+ * 从扫码结果里取 ticket：只认本站的 `starveil://qrlogin?ticket=...`。
+ *
+ * 不把任意 URL/文本当凭证：扫到别的二维码时应明确提示，而不是拿一段随机串去确认。
+ */
+private fun parseQrTicket(raw: String): String? {
+    val text = raw.trim()
+    if (!text.startsWith("starveil://qrlogin", ignoreCase = true)) return null
+    return Regex("[?&]ticket=([^&]+)")
+        .find(text)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.takeIf { it.isNotBlank() }
+}
+
+/** 扫码确认失败时的短提示；toast 只放一句，详细错误看日志。 */
+private fun AppError.scanErrorText(): String = when (this) {
+    is AppError.Business -> message.ifBlank { "扫码确认失败" }
+    is AppError.Network -> "网络异常，请稍后重试"
+    is AppError.Http -> "服务异常（$code）"
+    is AppError.Serialization -> "数据解析失败"
+    is AppError.Unknown -> "扫码确认失败"
 }

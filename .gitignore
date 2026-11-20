@@ -47,15 +47,13 @@ starveil-server/*.test
 .env.*
 !.env.example
 
-# ---- 后台前端（与 Go 后端同仓库、同在 starveil-server 下） ----
-starveil-server/admin/node_modules/
-starveil-server/admin/dist/
-starveil-server/admin/.vite/
-starveil-server/admin/coverage/
-starveil-server/admin/playwright-report/
-starveil-server/admin/test-results/
-starveil-server/admin/*.local
-starveil-server/admin/.env.local
+# ---- 前端（C 端 + 后台同一个 package，Vite 产物与依赖不入库） ----
+starveil-server/frontend/node_modules/
+starveil-server/frontend/dist/
+starveil-server/frontend/.vite/
+starveil-server/frontend/coverage/
+starveil-server/frontend/playwright-report/
+starveil-server/frontend/test-results/
 
 # 架构决策记录只留本地，不随仓库发布
 docs/architecture.md

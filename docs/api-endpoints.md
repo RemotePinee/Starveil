@@ -63,6 +63,9 @@
 | GET | `v1.auth/findpasssms` | `to`,`ac=phone` | `String` | 与注册短信不同路径 |
 | POST | `v1.auth/deviceLogin` | `device_token`,`device_name`,`recovery` | `DeviceLoginDto` | 首调建号；恢复会换 token |
 | POST | `v1.auth/logout` | – | `Unit` | 清 cookie 并轮换会话盐 |
+| GET | `v1.auth/qrCreate` | – | `{ticket,secret,qr_text,expires_in}` | 网页扫码登录：二维码内容 `starveil://qrlogin?ticket=...`，2 分钟有效 |
+| GET | `v1.auth/qrPoll` | `ticket`,`secret` | `{status,user?}` | `pending` / `confirmed` / `expired`；`confirmed` 时下发与登录相同的 3 个 cookie |
+| POST | `v1.auth/qrConfirm` | `ticket` | `{status}` | 需 App 登录态；扫码后把票据绑到当前账号，票据一次性 |
 | GET | `v1.user/detail` | – | `UserInfoDto` | 未登录 403 |
 | POST | `v1.user/index` | `user_nick_name` | `JsonElement` | 白名单字段 |
 | GET | `v1.user/favs` | `page`,`limit`,`ulog_type=2` | `PageDto<FavoriteDto>` | |

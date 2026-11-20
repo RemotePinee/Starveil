@@ -152,6 +152,12 @@ dependencies {
     // feature 模块各自 implementation 进来的那份不会传递到 :app。
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // 扫码登录的 ScanContract / CaptureActivity 在 :app 的「我的」页里调起；
+    // feature 模块的 implementation 不向 :app 传递，所以这里单独声明一份。
+    implementation(libs.zxing.embedded) {
+        exclude(group = "com.google.zxing", module = "core")
+    }
+    implementation(libs.zxing.core)
 
     implementation(libs.androidx.datastore.preferences)
 

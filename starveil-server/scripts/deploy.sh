@@ -5,12 +5,15 @@
 #   DEPLOY_HOST=root@1.2.3.4 ./scripts/deploy.sh
 # 连账号链路一起冒烟（用已有测试账号，不会新建账号）：
 #   DEPLOY_HOST=root@1.2.3.4 SMOKE_WRITE=1 SMOKE_USER=tester SMOKE_PASSWORD=... ./scripts/deploy.sh
+# 线上不部署运营后台（只有 C 端 + 接口）：
+#   DEPLOY_HOST=root@1.2.3.4 WITH_ADMIN=0 ./scripts/deploy.sh
+#   服务器 nginx 同时不要挂 /admin/，见 deploy/nginx.conf 里标了 ADMIN 的两段。
 #
 # 目录约定（deploy.sh / deploy/starveil.service / deploy/nginx.conf / docs/deploy.md 共用一套）：
 #   $DEPLOY_DIR（默认 /srv/starveil-server）
 #     ├── bin/api         后端二进制
 #     ├── bin/migrate     迁移器：每次部署先跑它，再重启服务
-#     ├── admin/dist      后台静态文件（vite base=/admin/，nginx 直接 alias）
+#     ├── frontend/dist   一个 package 的产物：C 端在根，后台在 dist/admin/
 #     ├── data/uploads    用户上传
 #     └── .env            运行配置，chmod 600
 #
@@ -25,6 +28,9 @@ DIR="${DEPLOY_DIR:-/srv/starveil-server}"
 SSH_PORT="${DEPLOY_SSH_PORT:-22}"
 SERVICE="${DEPLOY_SERVICE:-starveil}"
 SMOKE_WRITE="${SMOKE_WRITE:-0}"
+# 是否部署运营后台。线上没有后台时给 WITH_ADMIN=0：构建照常（后台与 C 端同包），
+# 上传后从产物里删掉 dist/admin，nginx 的 ADMIN 段也不要挂。
+WITH_ADMIN="${WITH_ADMIN:-1}"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -39,13 +45,13 @@ go build -trimpath -ldflags "-s -w" -o bin/api ./cmd/api
 go build -trimpath -ldflags "-s -w" -o bin/migrate ./cmd/migrate
 go build -trimpath -ldflags "-s -w" -o bin/smoke ./tools/smoke
 
-echo "==> 构建后台（gate + build）"
-(cd admin && npm ci --silent && npm run gate && npm run build)
+echo "==> 构建前端（C 端 + 后台同一个 package）"
+(cd frontend && npm ci --silent && npm run gate && npm run build)
 
 echo "==> 检查服务器目录与 .env"
 ssh_run "test -f $DIR/.env || { echo '缺少 $DIR/.env：照 .env.example 建好后 chmod 600'; exit 1; }"
 ssh_run "perm=\$(stat -c %a $DIR/.env); [ \"\$perm\" = 600 ] || echo \"    警告：$DIR/.env 权限是 \$perm，应为 600（内含数据库口令与支付密钥）\""
-ssh_run "mkdir -p $DIR/bin $DIR/admin $DIR/data/uploads"
+ssh_run "mkdir -p $DIR/bin $DIR/frontend $DIR/data/uploads"
 
 echo "==> 同步二进制"
 scp -P "$SSH_PORT" -q bin/api "$HOST:$DIR/bin/api.new"
@@ -57,8 +63,12 @@ ssh_run "chmod +x $DIR/bin/api.new $DIR/bin/migrate.new && mv $DIR/bin/migrate.n
 echo "==> 执行迁移"
 ssh_run "set -a; . $DIR/.env; set +a; cd $DIR && ./bin/migrate"
 
-echo "==> 同步后台静态文件"
-tar -C admin/dist -czf - . | ssh_run "rm -rf $DIR/admin/dist && mkdir -p $DIR/admin/dist && tar -C $DIR/admin/dist -xzf -"
+echo "==> 同步前端静态文件（C 端 + 后台同一个 dist）"
+tar -C frontend/dist -czf - . | ssh_run "rm -rf $DIR/frontend/dist && mkdir -p $DIR/frontend/dist && tar -C $DIR/frontend/dist -xzf -"
+if [ "$WITH_ADMIN" = "0" ]; then
+  ssh_run "rm -rf $DIR/frontend/dist/admin"
+  echo "    WITH_ADMIN=0：已移除 dist/admin；nginx 的 ADMIN 段也要删"
+fi
 
 echo "==> 切换二进制并重启服务"
 ssh_run "mv $DIR/bin/api.new $DIR/bin/api"

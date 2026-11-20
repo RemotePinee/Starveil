@@ -36,6 +36,9 @@ type Page struct {
 	EmbedURL string
 	// OpenExternal 是"新窗口打开"地址：解析站拒绝被嵌入时用户仍有出口。
 	OpenExternal string
+	// WatchHref 指向站内播放页 /watch/{vod}/{sid}/{nid}：带登录态、试看、
+	// 单集解锁、弹幕与评论。分享页本身是匿名的，只负责把用户送过去。
+	WatchHref string
 	// Notice 是页面上的一条提示（锁着、解析地址缺失等），空串不渲染。
 	Notice string
 	// Tip 是播放器配置里的运营提示。

@@ -1,0 +1,43 @@
+/*
+ * 样式入口。main.tsx 只 import 这一个文件。
+ *
+ * 顺序有意义，不要调换：
+ * 1. tailwindcss —— 先把工具类与 theme 机制装好
+ * 2. tokens.css  —— 令牌是纯 CSS 变量，必须早于任何引用它们的规则
+ * 3. theme.css   —— @theme 把令牌映射成工具类，并在 base 层写全局基础样式
+ * 4. components/ —— 组件样式，按语义域拆开，各自 60-150 行
+ *
+ * 拆成这样是为了「知道该改哪个文件」：
+ * 改配色/字号 → tokens.css；改按钮/输入框 → controls.css；
+ * 改表格/徽标 → data.css；改面板/栅格/分隔条 → layout.css；
+ * 改动画 → motion.css；改纯装饰（logo 扫光、主格底纹）→ decor.css。
+ */
+@import 'tailwindcss';
+@import './tokens.css';
+@import './theme.css';
+@import './components/layout.css';
+@import './components/controls.css';
+@import './components/data.css';
+@import './components/decor.css';
+@import './components/login.css';
+@import './components/motion.css';
+
+/* 原生控件（select / input / 滚动条）跟随主题；缺了它切主题会闪一下系统白底。 */
+html {
+  color-scheme: dark;
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+}
+
+/*
+ * 切主题的两帧禁掉 transition：按钮/下拉框的过渡会把颜色从旧主题动画到新主题，
+ * 肉眼就是"闪一下白 / 闪一下黑"。
+ */
+html.theme-switch,
+html.theme-switch *,
+html.theme-switch *::before,
+html.theme-switch *::after {
+  transition: none !important;
+}

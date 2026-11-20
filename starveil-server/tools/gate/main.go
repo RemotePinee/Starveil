@@ -10,11 +10,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 )
 
 // maxFileLines 与客户端 verifyFileLength 同阈值：目标 400、硬上限 450。
@@ -54,20 +58,105 @@ func checkFormat() error {
 	return fmt.Errorf("以下文件未格式化（gofmt -w）:\n%s", trimmed)
 }
 
-// checkFileSize 限制单个 .go 文件行数，避免出现千行大文件。
+// checkFileSize 限制单个 .go 文件行数。450 是触发判断：拆分或登记豁免，
+// 不是无条件硬拆。豁免文件与 Android/前端共用仓库根的 config/file-size-exemptions.json。
 func checkFileSize() error {
-	offenders, err := oversizedFiles()
+	files, err := oversizedFiles()
 	if err != nil {
 		return err
 	}
+	exemptions, err := loadExemptions()
+	if err != nil {
+		return err
+	}
+	offenders := evaluateFileSizes(files, exemptions, time.Now())
 	if len(offenders) == 0 {
 		return nil
 	}
-	return fmt.Errorf("文件超出 %d 行，请拆分:\n%s", maxFileLines, strings.Join(offenders, "\n"))
+	return fmt.Errorf(
+		"文件规模闸门失败：450 行是触发判断，不是必须拆。\n"+
+			"拆分按职责切；不拆请在 config/file-size-exemptions.json 登记 reason/owner/reviewBy。\n%s",
+		strings.Join(offenders, "\n"),
+	)
 }
 
-func oversizedFiles() ([]string, error) {
+const serverPathPrefix = "starveil-server/"
+
+type fileExemption struct {
+	Path     string `json:"path"`
+	MaxLines int    `json:"maxLines"`
+	Reason   string `json:"reason"`
+	Owner    string `json:"owner"`
+	ReviewBy string `json:"reviewBy"`
+}
+
+func loadExemptions() (map[string]fileExemption, error) {
+	path := filepath.Join("..", "config", "file-size-exemptions.json")
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]fileExemption{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Exemptions []fileExemption `json:"exemptions"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("解析 %s: %w", path, err)
+	}
+	out := make(map[string]fileExemption, len(doc.Exemptions))
+	for _, ex := range doc.Exemptions {
+		out[filepath.ToSlash(ex.Path)] = ex
+	}
+	return out, nil
+}
+
+// evaluateFileSizes 只处理超过 450 行的文件；豁免是固定额度，不是永久豁免。
+func evaluateFileSizes(files map[string]int, exemptions map[string]fileExemption, today time.Time) []string {
 	var offenders []string
+	for path, lines := range files {
+		repoPath := serverPathPrefix + filepath.ToSlash(path)
+		ex, ok := exemptions[repoPath]
+		if !ok {
+			offenders = append(offenders, fmt.Sprintf(
+				"%s: %d 行（超过 %d，且无豁免；请拆分或登记 config/file-size-exemptions.json）",
+				repoPath, lines, maxFileLines,
+			))
+			continue
+		}
+		if lines > ex.MaxLines {
+			offenders = append(offenders, fmt.Sprintf(
+				"%s: %d 行（豁免上限 %d，涨了要重新评估）", repoPath, lines, ex.MaxLines,
+			))
+		}
+		if strings.TrimSpace(ex.Reason) == "" {
+			offenders = append(offenders, repoPath+": 豁免缺少 reason")
+		}
+		if strings.TrimSpace(ex.Owner) == "" {
+			offenders = append(offenders, repoPath+": 豁免缺少 owner")
+		}
+		reviewBy, err := time.Parse("2006-01-02", ex.ReviewBy)
+		if err != nil || reviewBy.Before(today) {
+			offenders = append(offenders, fmt.Sprintf(
+				"%s: 豁免 reviewBy 缺失或已过期（%s）", repoPath, ex.ReviewBy,
+			))
+		}
+	}
+	for repoPath := range exemptions {
+		if !strings.HasPrefix(repoPath, serverPathPrefix) || !strings.HasSuffix(repoPath, ".go") {
+			continue // 非 Go 文件的豁免由 Android / admin / 前端各自的闸门检查
+		}
+		if _, ok := files[strings.TrimPrefix(repoPath, serverPathPrefix)]; !ok {
+			offenders = append(offenders, repoPath+": 豁免已失效（文件不存在或已不超过 450 行），请删除")
+		}
+	}
+	sort.Strings(offenders)
+	return offenders
+}
+
+func oversizedFiles() (map[string]int, error) {
+	offenders := map[string]int{}
 	err := filepath.WalkDir(".", func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -83,7 +172,7 @@ func oversizedFiles() ([]string, error) {
 			return readErr
 		}
 		if lines > maxFileLines {
-			offenders = append(offenders, fmt.Sprintf("%s: %d 行（上限 %d）", path, lines, maxFileLines))
+			offenders[filepath.ToSlash(path)] = lines
 		}
 		return nil
 	})

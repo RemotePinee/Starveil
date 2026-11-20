@@ -113,6 +113,15 @@ interface StarveilApi : DeviceAuthApi, AdApi {
     ): ApiEnvelopeDto<JsonElement>
 
     /**
+     * 扫码登录：把网页二维码里的 ticket 绑到当前账号。
+     *
+     * 必须已登录（App 的 cookie 就是"我是谁"的证明）；成功后网页轮询会拿到同一账号的会话。
+     */
+    @FormUrlEncoded
+    @POST(ApiPaths.QR_CONFIRM)
+    suspend fun qrConfirm(@Field("ticket") ticket: String): ApiEnvelopeDto<JsonElement>
+
+    /**
      * 注册。表单字段 `user_name` / `user_pwd` / `user_pwd2` / `uid`（渠道号，常用 `App.CHANNE`）。
      * `data` 同样用 [JsonElement] 接。注册成功不等于登录成功——注册后仍要再登录一次。
      */

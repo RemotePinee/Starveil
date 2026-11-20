@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/RemotePinee/starveil-server/internal/domain/home"
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
@@ -43,7 +44,7 @@ func toItemsDTO(items []vod.Item) []dto.VodItem {
 //
 // 每一集的 url / locked 都已经由付费墙判定改写（见 Vod.applyPlayGate）：
 // 这里只做映射，不判断能不能播——判定要账号与后台配置，dto 层拿不到也不该拿。
-func toDetailDTO(d vod.Detail) dto.VodItem {
+func toDetailDTO(d vod.Detail, pi home.PlayerInfo) dto.VodItem {
 	out := toItemDTO(d.Item)
 	sources := make([]dto.PlaySource, 0, len(d.Sources))
 	for _, s := range d.Sources {
@@ -69,7 +70,15 @@ func toDetailDTO(d vod.Detail) dto.VodItem {
 			Tip:          s.Tip,
 			URLCount:     len(urls),
 			URLs:         urls,
-			PlayerInfo:   dto.PlayerInfo{Hongguo: "0", PlayLocked: playLocked},
+			PlayerInfo: dto.PlayerInfo{
+				Parse2:       pi.Parse2,
+				Features:     pi.Features,
+				IsSetHead:    pi.IsSetHead,
+				Headers:      pi.Headers,
+				Hongguo:      pi.Hongguo,
+				HongguoMatch: pi.HongguoMatch,
+				PlayLocked:   playLocked,
+			},
 		})
 	}
 	out.PlayList = sources

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/domain/home"
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -30,6 +31,17 @@ type Vod struct {
 	// warnNoGate 让"没注入 gate"这条 Error 每个处理器只打一次：
 	// 详情页会被反复重拉，逐请求刷屏反而把真正的错误淹掉。
 	warnNoGate sync.Once
+	// playerInfo 提供 setting.player_info（解析接口 / 直链正则 / 红果解密开关）。
+	// 允许为 nil（单测）：nil 时下发默认"全关"配置，与老数据行为一致。
+	playerInfo PlayerInfoSource
+}
+
+// PlayerInfoSource 是播放器全局配置的读取抽象（实现见 service.HomeService）。
+//
+// 收接口而不是直接收 *service.HomeService：handler 单测不必起整套首页服务，
+// 也让"详情页依赖的是配置读取"这件事在类型上写清楚。
+type PlayerInfoSource interface {
+	PlayerInfo(ctx context.Context) (home.PlayerInfo, error)
 }
 
 // PlayGate 是付费墙判定的抽象，实现见 service.AccountService.DecidePlay。
@@ -51,6 +63,12 @@ type PlayGate interface {
 func NewVod(accounts *Account, svc *service.VodService, gate PlayGate) *Vod {
 	return &Vod{accounts: accounts, svc: svc, gate: gate}
 }
+
+// SetPlayerInfo 注入播放器配置读取器（见 cmd/api/wiring.go）。
+//
+// 单独一个 setter 而不是加构造参数：现有单测与 Web 播放页都只关心付费墙，
+// 加必填参数会把所有调用点改成传 nil，反而更容易漏。
+func (h *Vod) SetPlayerInfo(source PlayerInfoSource) { h.playerInfo = source }
 
 // Register 把内容域接口挂到分发器上。
 //
@@ -101,10 +119,28 @@ func (h *Vod) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	degraded := h.applyPlayGate(r, &detail)
-	out := toDetailDTO(detail)
+	pi := h.loadPlayerInfo(r)
+	out := toDetailDTO(detail, pi)
 	// gate_degraded 是"判定挂了、不是你没买"的唯一信号：客户端据此重试一次详情
 	out.GateDegraded = degraded
 	transport.OK(w, out)
+}
+
+// loadPlayerInfo 读全局播放器配置；失败只记日志并下发默认值。
+//
+// 读不到时必须按"红果关闭"处理：宁可红果片暂时放不了，
+// 也不能让普通片源误入解密分支。
+func (h *Vod) loadPlayerInfo(r *http.Request) home.PlayerInfo {
+	defaults := home.PlayerInfo{Hongguo: "0"}
+	if h.playerInfo == nil {
+		return defaults
+	}
+	info, err := h.playerInfo.PlayerInfo(r.Context())
+	if err != nil {
+		applog.From(r.Context()).Error("播放器配置读取失败", "err", err.Error())
+		return defaults
+	}
+	return info
 }
 
 // applyPlayGate 对详情页每一集做付费墙判定，就地改写 URL 与 locked。

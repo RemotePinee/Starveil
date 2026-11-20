@@ -20,6 +20,7 @@ type AdminCatalogRepo interface {
 	AdminListGroups(ctx context.Context) ([]mysql.GroupAdminRow, error)
 	AdminSaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error)
 	AdminDeleteGroup(ctx context.Context, id int) error
+	AdminSetGroupDefaults(ctx context.Context, registerID, guestID int) error
 
 	AdminListPlayers(ctx context.Context, wd string, page, limit int) ([]mysql.PlayerAdminRow, int, error)
 	AdminSavePlayer(ctx context.Context, p mysql.PlayerAdminRow) (int, error)
@@ -118,12 +119,21 @@ func (s *AdminCatalogService) SaveGroup(ctx context.Context, g mysql.GroupAdminR
 		 * 后台的 errorText 把 `service:` / `mysql:` 开头的串当成技术噪声，
 		 * 换成「保存失败，请重试」——运营看不到原因，只会反复点保存。
 		 */
-		if errors.Is(err, mysql.ErrNeedDefaultGroup) || errors.Is(err, mysql.ErrGroupIsDefault) {
+		if errors.Is(err, mysql.ErrNeedDefaultGroup) || errors.Is(err, mysql.ErrGroupIsDefault) ||
+			errors.Is(err, mysql.ErrNeedGuestGroup) || errors.Is(err, mysql.ErrGroupIsGuestDefault) {
 			return 0, err
 		}
 		return 0, fmt.Errorf("service: 保存会员组失败: %w", err)
 	}
 	return id, nil
+}
+
+// SetGroupDefaults 设置「注册归入」与「设备登录归入」两个全局组。
+func (s *AdminCatalogService) SetGroupDefaults(ctx context.Context, registerID, guestID int) error {
+	if err := s.repo.AdminSetGroupDefaults(ctx, registerID, guestID); err != nil {
+		return err
+	}
+	return nil
 }
 
 // DeleteGroup 删除会员组。
@@ -137,6 +147,8 @@ func (s *AdminCatalogService) DeleteGroup(ctx context.Context, id int) error {
 		// 这句操作指令，折掉之后运营只知道删不掉、不知道该去哪儿改。
 		if errors.Is(err, mysql.ErrGroupIsDefault) ||
 			errors.Is(err, mysql.ErrNeedDefaultGroup) ||
+			errors.Is(err, mysql.ErrGroupIsGuestDefault) ||
+			errors.Is(err, mysql.ErrNeedGuestGroup) ||
 			errors.Is(err, mysql.ErrGroupNotEmpty) ||
 			errors.Is(err, mysql.ErrGroupHasPlans) {
 			return err

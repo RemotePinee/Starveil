@@ -49,6 +49,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.Bell
 import com.adamglin.phosphoricons.regular.Palette
+import com.adamglin.phosphoricons.regular.Scan
 import com.adamglin.phosphoricons.regular.ShareNetwork
 import com.starveil.core.designsystem.LocalDockInset
 import com.starveil.core.designsystem.LocalSkinSelection
@@ -101,6 +102,7 @@ fun UserCenterScreen(
                 UserCenterTopAction.Messages -> actions.onOpenMessages()
                 UserCenterTopAction.Skin -> showSkinPicker = true
                 UserCenterTopAction.Share -> viewModel.share()
+                UserCenterTopAction.Scan -> actions.onScanClick()
             }
         },
     )
@@ -179,8 +181,8 @@ private fun UserShareLauncher(viewModel: UserCenterViewModel) {
     }
 }
 
-/** 顶栏三个入口：消息 / 换主题皮肤 / 分享海报。合成一个回调，必填参数才降得下来。 */
-private enum class UserCenterTopAction { Messages, Skin, Share }
+/** 顶栏四个入口：消息 / 换主题皮肤 / 分享海报 / 扫码登录（最右）。 */
+private enum class UserCenterTopAction { Messages, Skin, Share, Scan }
 
 /** 主体：加载态 / 英雄区 + 内容面板 / 底部提示。 */
 @Composable
@@ -369,6 +371,15 @@ private fun UserCenterTitleBar(
             Icon(
                 imageVector = PhosphorIcons.Regular.Palette,
                 contentDescription = ACTION_THEME,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(IconSize.md),
+            )
+        }
+        // 扫码放在主题右边：这是「本人操作」的入口，不占页面正文。
+        IconButton(onClick = { onAction(UserCenterTopAction.Scan) }) {
+            Icon(
+                imageVector = PhosphorIcons.Regular.Scan,
+                contentDescription = "扫码",
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(IconSize.md),
             )

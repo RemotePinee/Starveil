@@ -48,6 +48,15 @@ func (h *Vod) PlayPage(w http.ResponseWriter, r *http.Request) {
 	// 两者越界都回落到第一条线路/第一集，而不是 404：删过一集也能打开播放页。
 	source, episode := pickLineAndEpisode(detail.Sources, pathIntAllowZero(r, "sid"), pathInt(r, "nid"))
 	page := buildPlayPage(vodID, detail, source, episode)
+	// 红果中转 MP4 由 App 端解密：分享页是匿名无解密器的，硬播只会黑屏。
+	// 命中后台配置就明确提示去 App，不渲染一个播不了的 <video>。
+	if source != nil && episode != nil && h.loadPlayerInfo(r).MatchesHongguo(episode.URL) {
+		page.Kind = "blocked"
+		page.MediaURL = ""
+		page.EmbedURL = ""
+		page.OpenExternal = ""
+		page.Notice = "这条线路是红果加密片源，网页播放器无法解密；请在 Starveil App 中观看。"
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", playPageCacheControl)
 	// 解析站/第三方页面只在 frame 里跑；脚本只允许本站（play.js 是外链文件，不是内联）
@@ -71,6 +80,7 @@ func buildPlayPage(vodID int, detail vod.Detail, source *vod.Source, episode *vo
 		return page
 	}
 	page.EpisodeName = episode.Title
+	page.WatchHref = watchHref(vodID, source.Index, episode.Number)
 	page.Lines = buildLineLinks(vodID, detail.Sources, source.Index, episode.Number)
 	page.Episodes = buildEpisodeLinks(vodID, source, episode.Number)
 	page.Tip = source.Tip
@@ -146,6 +156,12 @@ func buildEpisodeLinks(vodID int, source *vod.Source, currentNID int) []playpage
 
 func playHref(vodID, sid, nid int) string {
 	return "/play/" + strconv.Itoa(vodID) + "/" + strconv.Itoa(sid) + "/" + strconv.Itoa(nid)
+}
+
+// watchHref 指向 SPA 播放页：带登录态、试看与单集解锁，能发弹幕和评论。
+// 分享页（/play/）保持匿名，只做 SEO 与"去 App/去网页看"的入口。
+func watchHref(vodID, sid, nid int) string {
+	return "/watch/" + strconv.Itoa(vodID) + "/" + strconv.Itoa(sid) + "/" + strconv.Itoa(nid)
 }
 
 // pickLineAndEpisode 按 sid（1 起）与 nid（剧集主键）定位；越界时回落到第一条线路/第一集，
