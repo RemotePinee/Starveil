@@ -58,6 +58,9 @@ type Config struct {
 	AdminPassword string
 	// AdminUsername 是首次引导创建的管理员账号名。
 	AdminUsername string
+	// AdminBase 是后台页面与接口的统一前缀，必须以 / 开头和结尾（默认 /admin/）。
+	// 页面由 nginx 按同一前缀托管；Go 只负责 /admin/api/。
+	AdminBase string
 
 	// 易支付商户参数。密钥只从环境变量读，不落库、不进日志。
 	EpayPID       string
@@ -106,6 +109,7 @@ func Load() (Config, error) {
 		LogLevel:          getenv("LOG_LEVEL", "info"),
 		AdminPassword:     getenv("ADMIN_PASSWORD", ""),
 		AdminUsername:     getenv("ADMIN_USERNAME", "admin"),
+		AdminBase:         normalizeAdminBase(getenv("ADMIN_BASE", DefaultAdminBase)),
 		EpayPID:           getenv("EPAY_PID", ""),
 		EpayKey:           getenv("EPAY_KEY", ""),
 		EpayAPI:           getenv("EPAY_API", ""),
@@ -267,4 +271,47 @@ func getint(key string, fallback int64, problems *[]string) int64 {
 		return fallback
 	}
 	return n
+}
+
+// DefaultAdminBase 是后台默认前缀。改成别的值时，nginx 的 location 与 admin 的
+// Vite base 必须同步，三者来自同一个 ADMIN_BASE。
+const DefaultAdminBase = "/admin/"
+
+// normalizeAdminBase 只做格式归一：补前后斜杠、去掉多余空白。
+// 非法字符留给 checkAdminBase 报错，避免把错配置静默改成"看起来能用"的值。
+func normalizeAdminBase(raw string) string {
+	base := strings.TrimSpace(raw)
+	if base == "" {
+		return DefaultAdminBase
+	}
+	base = "/" + strings.Trim(base, "/")
+	if base == "/" {
+		return base
+	}
+	return base + "/"
+}
+
+// checkAdminBase 校验后台前缀：根路径会与 C 端冲突，不允许；
+// 只接受小写字母、数字、点、下划线、中划线与单层斜杠。
+func (c Config) checkAdminBase() string {
+	base := c.AdminBase
+	if base == "/" {
+		return "ADMIN_BASE 不能是根路径 /（会与 C 端冲突）"
+	}
+	if len(base) < 3 || base[0] != '/' || base[len(base)-1] != '/' {
+		return "ADMIN_BASE 必须以 / 开头和结尾，例如 /admin/"
+	}
+	if strings.Contains(base, "//") || strings.Contains(base, "..") ||
+		strings.ContainsAny(base, " \t\\?#") {
+		return "ADMIN_BASE 含非法路径片段"
+	}
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '/', r == '.', r == '_', r == '-':
+			continue
+		default:
+			return "ADMIN_BASE 只允许小写字母、数字、点、下划线、中划线与斜杠"
+		}
+	}
+	return ""
 }

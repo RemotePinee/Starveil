@@ -13,7 +13,7 @@
 3. `v1.main/startup` 是"后台 → 客户端"的总控面：35 个字段，决定皮肤、首页模块顺序、底栏、登录方式、付费能力位、短剧分类、支付渠道、广告位、详情页区块。
 4. 内容控制是"后台写表 → 客户端读聚合"：`banner` / `home_block` / `home_block_vod` / `home_link` / `category` / `player` / `member_plan` / `pay_channel` / `app_version` / `message`。
 5. 付费判定全在服务端：详情按集置 `locked`，有试看窗口时下发**按窗口签名**的地址、没窗口时清空 URL；判定故障置 `gate_degraded`。`checkVodTrySee` 下发能力位，`v1.vod/playUrl` 按同一规则签单集（`internal/service/playgate.go:190`、`client_extra.go:44`）。
-6. 两处契约断裂已修复（2026-11-20）：`v1.ad/session` 客户端补 `slot`、服务端空值兼容；`v1.user/buy` 客户端改为卡号 + 卡密两段。详见 §10。
+6. 两处契约断裂已修复（2026-11-20）：`v1.ad/session` 客户端补 `slot`、服务端空值兼容；`v1.user/buy` 回归单码（card_no 即卡密，card_pwd 仅历史两段卡）。详见 §10。
 7. 后台"看着能配、实际不生效"的键已收敛：广告位点击地址/副标题、TradPlus 六个位、隐私文案现在都有出口；激励视频原本已由 startup handler 接线。`session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid` 已从后台表单移除。站点六个字段由 `v1.main/site` 下发。
 8. 客户端不消费的 6 个启动字段已删除（§6.1）：`app_cc_fd_jc`、`app_home_ads`、`vip_close_ad`、`app_user_adurl`、`vip_purchase`、`online_recharge` 不再下发；`setting` 行由迁移 0066 清理。
 9. 服务端已可用、客户端未接：`v1.vod/playUrl`、`v1.user/payChannels`、`orderList`、`orderDetail`、`goldWithdraw`、`v1.zhibo/group`、`v1.auth/logout`、`v1.user/watchClaim`。web 应直接用。
@@ -31,6 +31,7 @@
 | 设备登录 | `v1.auth/deviceLogin`，首调建号；web 不要用，网页会话不占设备位 |
 | 后台 | `/admin/api/` 独立 session + CSRF 双提交（`admin_router.go:220`），与 C 端 cookie 无关 |
 | CORS | 未启用；任何跨源 web 都需要额外改后端，本方案不这么做 |
+| 后台前缀 | `ADMIN_BASE`（默认 `/admin/`）：Go 的接口前缀、cookie Path、admin 构建 base、nginx location 四处同源 |
 
 ---
 
@@ -54,6 +55,8 @@
 | `v1.main/messages` | G | `limit` | `{list,total,unread}` | `client_content.go:230` | 必须 |
 | `v1.main/messageRead` | P | JSON `{ids:[]}` 或表单 `ids` / `message_id` | 已读 | `client_content.go:266` | 必须 |
 | `v1.main/version` | G | `platform`（`ios`/其它=android） | `{code,name,url,sha256,force,changelog}` | `client_content.go:320` | web 不用 |
+
+> SEO 页面（不是 JSON 接口）：`GET /vod/{id}`、`/sitemap.xml`、`/robots.txt` 由 `handlers/seo.go` + `web/vodpage` 提供；`/robots.txt` 的 `Disallow` 跟随 `ADMIN_BASE`。
 
 ### 2.2 影片 / 分类 / 搜索 / 榜单 / 进度
 
@@ -108,7 +111,7 @@
 | `v1.user/goldWithdrawApply` | P | `num,type,account,realname,qrcode?` | 只表示已提交 | 必须 |
 | `v1.user/goldWithdraw` | G | `limit` | 提现记录，客户端未接 | 可选 |
 | `v1.upload/withdraw` | P | multipart `file` | 收款码 | 必须 |
-| `v1.user/buy` | P | `card_no,card_pwd` | 两段输入；2026-11-20 修复前只发密码会 400 | 必须 |
+| `v1.user/buy` | P | `card_no`（必填），`card_pwd`（历史两段卡） | 单码卡只发 `card_no`；带 `卡号-密码` 时拆两段 | 必须 |
 | `v1.user/pay` | G | – | H5 支付页（系统浏览器） | 必须 |
 
 ### 2.5 付费墙 / 试看 / 解锁 / 广告
@@ -351,11 +354,13 @@
 | 问题 | 修复 | 验证 |
 |---|---|---|
 | `v1.ad/session` 缺 `slot` | 客户端 `DefaultAdUnlockRepository` 显式发 `sdk_excitation`；服务端空值落默认位并限制 64 字节 | `AdUnlockContractTest`、`TestAdSessionDefaultsMissingSlot` |
-| `v1.user/buy` 缺 `card_no` | 客户端改为卡号 + 卡密两个输入，API/仓库/ViewModel/UI 全链路两字段；后台卡密列表同时补了“卡密”列与“复制卡密”按钮 | `PayContractTest`、`PayCardRedeemTest`、`DefaultPayRepositoryTest` |
+| `v1.user/buy` 缺 `card_no` | 服务端改为单码：生成 16 位 Base32 写 card_no、card_pwd 留空；核验按 stored pwd 是否为空决定；客户端回到一个输入框，历史两段卡用分隔符拆分 | `PayContractTest`、`PayCardRedeemTest`、`DefaultPayRepositoryTest`、`TestRandomCardCodeShape` |
 | 站点名不下发 | `StartupResp` 增加 `name`，`startupDisplay` 映射 `site_name` | `TestStartupCarriesAdsAndSiteName` |
 | 广告位点击地址/副标题丢失 | `startupAds` 把 `ad_*_url` / `ad_feed_subtitle` 写进 slot，`toAdSlotDTO` 映射 `url`/`subtitle` | `TestStartupAdsWiresEveryAdminField` |
 | 隐私文案/TradPlus 丢失 | `toAdsDTO` 填 `AdConsentText` / `TradPlus`；`startupAds` 组装同名键 | 同上 |
 | 站点五个字段无出口 | 新增 `GET v1.main/site`（`SiteResp`），`site_name` 同时随 `startup.name` 下发 | `TestToSiteDTO` |
+| SEO 无入口 | Go 渲染 `/vod/{id}`、`/sitemap.xml`、`/robots.txt`；sitemap 10 分钟缓存 | `TestSEO*` |
+| 后台前缀写死 | `ADMIN_BASE` 贯通 Go 接口/cookie、admin Vite base、nginx；`robots` 的 Disallow 跟随后台前缀 | `TestNormalizeAdminBase`、`TestAdminRouterBasePrefixes` |
 | VIP 仍看到广告 | `UserRepository.profileFlow()` 暴露 `isVip`，`StarveilNavHost` 用 `AdPolicy.shouldShowAds` 把广告位整块换成 `NONE` | `DefaultUserRepositoryTest` |
 | 后台死开关 | 移除 `session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid`；重复的 `ad_reward_image`/`ad_banner_image` 去重 | `npm run gate` |
 | 六个客户端不消费字段 | 从 `StartupResp`、`StartupDto`、`startupFlags` 删除；迁移 0066 删 `setting` 行；契约快照已重生成 | `TestStartupMapsToClientContract`、`go test` |

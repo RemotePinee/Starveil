@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 	"strings"
 )
 
@@ -68,24 +68,32 @@ func (r *AdminOpsRepo) AdminGenerateCards(ctx context.Context, count int, kind s
 	}
 	made := 0
 	for i := 0; i < count; i++ {
-		cardNo, err := randomDigits(12)
-		if err != nil {
-			return made, err
-		}
-		pwd, err := randomDigits(8)
-		if err != nil {
-			return made, err
-		}
 		value := points
 		if kind == "vip" {
 			value = days
 		}
-		if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO card
+		inserted := false
+		// 单码模型：卡密即 card_no，card_pwd 留空。碰撞概率极低（80 bit），
+		// 但仍给三次重试；`INSERT IGNORE` 命中唯一键时 RowsAffected=0。
+		for attempt := 0; attempt < 3 && !inserted; attempt++ {
+			code, err := randomCardCode()
+			if err != nil {
+				return made, err
+			}
+			res, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO card
  (card_no, card_pwd, card_type, card_value, card_money, card_points, status, sale_status)
- VALUES (?,?,?,?,?,?, 'unused', 1)`, cardNo, pwd, kind, value, money, points); err != nil {
-			return made, fmt.Errorf("mysql: 生成卡密失败: %w", err)
+ VALUES (?,'',?,?,?,?, 'unused', 1)`, code, kind, value, money, points)
+			if err != nil {
+				return made, fmt.Errorf("mysql: 生成卡密失败: %w", err)
+			}
+			if n, _ := res.RowsAffected(); n == 1 {
+				made++
+				inserted = true
+			}
 		}
-		made++
+		if !inserted {
+			return made, fmt.Errorf("mysql: 卡密生成连续碰撞，本次已生成 %d 张", made)
+		}
 	}
 	return made, nil
 }
@@ -325,14 +333,19 @@ func (r *AdminOpsRepo) AdminDeletePayChannel(ctx context.Context, id int) error 
 	return nil
 }
 
-func randomDigits(n int) (string, error) {
-	out := make([]byte, n)
-	for i := range out {
-		v, err := rand.Int(rand.Reader, big.NewInt(10))
-		if err != nil {
-			return "", fmt.Errorf("mysql: 生成随机数失败: %w", err)
-		}
-		out[i] = byte('0' + v.Int64()) //nolint:gosec // v 取值 0-9，不会溢出
+// cardCodeBytes = 10 字节 → Base32 16 字符，80 bit 熵。
+//
+// 单码模型要求卡密本身不可猜：数字 12 位只有 40 bit，太弱。
+const cardCodeBytes = 10
+
+// cardCodeEncoding 只用于卡密；无填充，长度固定 16。
+var cardCodeEncoding = base32.StdEncoding.WithPadding(base32.NoPadding) //nolint:gochecknoglobals // 只读编码器
+
+// randomCardCode 生成单码卡密（大写 Base32，16 字符）。
+func randomCardCode() (string, error) {
+	raw := make([]byte, cardCodeBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("mysql: 生成卡密随机数失败: %w", err)
 	}
-	return string(out), nil
+	return cardCodeEncoding.EncodeToString(raw), nil
 }

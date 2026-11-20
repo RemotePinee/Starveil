@@ -12,30 +12,27 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 卡密兑换：两段输入（卡号 + 卡密）、本地校验、提交与结果提示。
+ * 卡密兑换：单码输入、本地校验、提交与结果提示。
  *
- * 单独成类是因为 `PayViewModelTest` 已经贴着 detekt 的 LargeClass 上限；
- * 卡密这条链路和下单/查单无关，拆开也更接近"一个类测一件事"。
+ * 单码是产品契约：新卡 16 位 Base32，历史两段卡用 `卡号-密码` 形式粘贴，
+ * 拆分在仓库层做，页面只看到一个输入框。
  */
 class PayCardRedeemTest {
 
     @Test
-    fun `redeem card success clears both inputs and notifies membership days`() = runTest {
+    fun `redeem card success clears input and notifies membership days`() = runTest {
         val repository = FakePayRepository()
         val viewModel = viewModel(repository)
-        viewModel.onCardNoChange("  card-123  ")
-        viewModel.onCardPwdChange("  pwd-1  ")
+        viewModel.onCardCodeChange("  card-123  ")
 
         viewModel.redeemCard()
 
         val event = viewModel.events.first()
         // 提示按卡类型给天数，不再写死"会员已到账"（后端 v1.user/buy 的 data.card_type/card_value）
         assertEquals(PayEvent.Message("兑换成功，会员已延长 30 天"), event)
-        // 两个字段都 trim 后原样提交：卡号定位、密码校验，不在客户端改写输入
-        assertEquals("card-123", repository.lastCardNo)
-        assertEquals("pwd-1", repository.lastCardPwd)
-        assertEquals("", viewModel.state.value.cardNo)
-        assertEquals("", viewModel.state.value.cardPwd)
+        // 页面只做 trim + 大写；拆分留给仓库层
+        assertEquals("CARD-123", repository.lastCardCode)
+        assertEquals("", viewModel.state.value.cardCode)
     }
 
     @Test
@@ -44,13 +41,12 @@ class PayCardRedeemTest {
             redeemResult = AppResult.Success(CardRedeem(cardType = CardType.GOLD, cardValue = 100)),
         )
         val viewModel = viewModel(repository)
-        viewModel.onCardNoChange("gold-1")
-        viewModel.onCardPwdChange("pwd-1")
+        viewModel.onCardCodeChange("gold-1")
 
         viewModel.redeemCard()
 
         assertEquals(PayEvent.Message("兑换成功，获得 100 金币"), viewModel.events.first())
-        assertEquals("gold-1", repository.lastCardNo)
+        assertEquals("GOLD-1", repository.lastCardCode)
     }
 
     @Test
@@ -59,8 +55,7 @@ class PayCardRedeemTest {
         val viewModel = viewModel(userRepository = users)
         // 进页时已为 Hero 读过一次会员状态；这里只关心"兑换后是否再读一次"
         val callsOnOpen = users.loadCalls
-        viewModel.onCardNoChange("card-123")
-        viewModel.onCardPwdChange("pwd-1")
+        viewModel.onCardCodeChange("card-123")
 
         viewModel.redeemCard()
 
@@ -70,29 +65,27 @@ class PayCardRedeemTest {
     }
 
     @Test
-    fun `too long card fields are rejected without a request`() = runTest {
+    fun `too long card code is rejected without a request`() = runTest {
         val repository = FakePayRepository()
         val viewModel = viewModel(repository)
-        viewModel.onCardNoChange("A".repeat(33))
-        viewModel.onCardPwdChange("pwd-1")
+        viewModel.onCardCodeChange("A".repeat(33))
 
         viewModel.redeemCard()
 
-        assertEquals(PayEvent.Message("卡号或卡密格式不正确，请核对后重试"), viewModel.events.first())
-        assertNull(repository.lastCardNo)
+        assertEquals(PayEvent.Message("卡密格式不正确，请核对后重试"), viewModel.events.first())
+        assertNull(repository.lastCardCode)
         assertFalse(viewModel.state.value.isSubmitting)
     }
 
     @Test
-    fun `missing card password is rejected before the request`() = runTest {
+    fun `empty card code is rejected before the request`() = runTest {
         val repository = FakePayRepository()
         val viewModel = viewModel(repository)
-        viewModel.onCardNoChange("123456789012")
 
         viewModel.redeemCard()
 
         assertEquals(PayEvent.Message("请输入卡密"), viewModel.events.first())
-        assertNull(repository.lastCardNo)
+        assertNull(repository.lastCardCode)
     }
 
     @Test
@@ -101,14 +94,13 @@ class PayCardRedeemTest {
             redeemResult = AppResult.Failure(AppError.Business(409, "卡密已被使用")),
         )
         val viewModel = viewModel(repository)
-        viewModel.onCardNoChange("CARD-409")
-        viewModel.onCardPwdChange("pwd-1")
+        viewModel.onCardCodeChange("CARD-409")
 
         viewModel.redeemCard()
 
         assertEquals(PayEvent.Message("卡密已被使用"), viewModel.events.first())
-        // 失败不清输入框，用户还能核对卡号
-        assertEquals("CARD-409", viewModel.state.value.cardNo)
+        // 失败不清输入框，用户还能核对卡密
+        assertEquals("CARD-409", viewModel.state.value.cardCode)
     }
 }
 

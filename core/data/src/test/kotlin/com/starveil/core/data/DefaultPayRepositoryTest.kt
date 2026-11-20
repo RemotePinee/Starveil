@@ -247,12 +247,12 @@ class DefaultPayRepositoryTest {
             },
         )
 
-        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-123456", "PWD-1")
+        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("abc234def567")
 
         val redeem = (result as AppResult.Success).value
         // 卡号原样上报：trim + 大写是页面层的事，仓库不做第二遍规范化
-        assertEquals("CARD-123456", api.lastCardNo)
-        assertEquals("PWD-1", api.lastCardPwd)
+        assertEquals("ABC234DEF567", api.lastCardNo)
+        assertEquals("", api.lastCardPwd)
         // 会员卡面值是"天数"，页面据此提示"会员延长 30 天"，不再写死"会员已到账"
         assertEquals(CardType.VIP, redeem.cardType)
         assertEquals(30, redeem.cardValue)
@@ -263,7 +263,7 @@ class DefaultPayRepositoryTest {
     fun `redeem card keeps the backend message when the card is rejected`() = runTest {
         val api = FakePayApi(buy = { ApiEnvelopeDto(code = 409, msg = "卡密已被使用") })
 
-        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("CARD-1", "PWD-1")
+        val result = DefaultPayRepository(api, TEST_HOST).redeemCard("ABC234")
 
         val error = (result as AppResult.Failure).error
         assertTrue(error is AppError.Business)

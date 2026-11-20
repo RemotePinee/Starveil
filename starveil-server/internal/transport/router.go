@@ -12,8 +12,16 @@ import (
 // Readiness 是就绪检查：返回 nil 表示可接流量。
 type Readiness func(ctx context.Context) error
 
-// AdminPrefix 是后台接口前缀，与客户端 /api/ 完全隔离。
+// AdminPrefix 是后台接口默认前缀，与客户端 /api/ 完全隔离。
 const AdminPrefix = "/admin/api/"
+
+// AdminAPIPrefix 由后台基础路径派生接口前缀：`/ops/` → `/ops/api/`。
+func AdminAPIPrefix(base string) string {
+	if base == "" || base == "/" {
+		return AdminPrefix
+	}
+	return base + "api/"
+}
 
 // Deps 是新路由需要的依赖。
 //
@@ -28,11 +36,15 @@ type Deps struct {
 	Ready Readiness
 	// Admin 是后台路由；nil 表示未配置后台口令，整块不挂载。
 	Admin http.Handler
+	// AdminPrefix 是后台接口前缀；为空时用 AdminPrefix 默认值。
+	AdminPrefix string
 	// Owner 解析客户端登录态，供 /upload/withdraw/ 归属校验使用。
 	Owner OwnerFunc
 	// WebPlay 是 Web 播放页（/play/{vod}/{sid}/{nid}）；nil 表示不挂载。
 	// 与客户端 API 分开：它是 HTML 页面，不进 v1.* 分发器。
 	WebPlay http.Handler
+	// SEO 提供 /robots.txt、/sitemap.xml 与 /vod/{id} 的服务端渲染页。
+	SEO http.Handler
 }
 
 // NewRouter 组装 mux：健康检查 + API 分发 + 上传文件。
@@ -49,7 +61,11 @@ func NewRouter(deps Deps) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	if deps.Admin != nil {
-		mux.Handle(AdminPrefix, deps.Admin)
+		prefix := deps.AdminPrefix
+		if prefix == "" {
+			prefix = AdminPrefix
+		}
+		mux.Handle(prefix, deps.Admin)
 	}
 
 	// 存活探针：只要进程能处理请求就返回 200，不碰 DB。
@@ -83,6 +99,12 @@ func NewRouter(deps Deps) *http.ServeMux {
 		mux.Handle("/uploads/", http.StripPrefix("/uploads/", uploads))
 		// 客户端契约里提现二维码是 /upload/withdraw/...（单数），两个前缀都给上
 		mux.Handle("/upload/", http.StripPrefix("/upload/", uploads))
+	}
+
+	if deps.SEO != nil {
+		mux.Handle("GET /robots.txt", deps.SEO)
+		mux.Handle("GET /sitemap.xml", deps.SEO)
+		mux.Handle("GET /vod/{vod}", deps.SEO)
 	}
 
 	if deps.WebPlay != nil {

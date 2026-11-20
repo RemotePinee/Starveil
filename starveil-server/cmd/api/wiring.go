@@ -25,7 +25,7 @@ import (
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
 func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Dispatcher,
 	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
-	paySvc *service.PaymentService) (*handlers.Account, http.Handler) {
+	paySvc *service.PaymentService, adminBase string) (*handlers.Account, http.Handler, http.Handler) {
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
@@ -43,11 +43,13 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	 * 装配少一行不报错、接口照样 200 给别的东西，这类"漏挂一整个域"必须由测试兜住：
 	 * handlers 包有 home_test.go 覆盖路由本身，main 侧靠这条注释提醒。
 	 */
-	handlers.NewHome(service.NewHomeService(mysql.NewHomeRepo(db))).Register(d)
+	homeSvc := service.NewHomeService(mysql.NewHomeRepo(db))
+	handlers.NewHome(homeSvc).Register(d)
 	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
 	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
 	gate := playGate(accountSvc)
-	vodHandler := handlers.NewVod(accountHandler, service.NewVodService(mysql.NewVodRepo(db)), gate)
+	vodSvc := service.NewVodService(mysql.NewVodRepo(db))
+	vodHandler := handlers.NewVod(accountHandler, vodSvc, gate)
 	vodHandler.Register(d)
 	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
 	assertPlayGate(ctx, logger, gate, accountSvc)
@@ -63,7 +65,8 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	handlers.NewPayment(paySvc).Register(d)
 	// Web 播放页复用同一个 Vod handler：付费墙、线路/剧集选取与 App 完全同源，
 	// 不让 Web 端再写一套"能不能看"的判断。
-	return accountHandler, http.HandlerFunc(vodHandler.PlayPage)
+	seo := handlers.NewSEO(vodSvc, homeSvc, adminBase)
+	return accountHandler, http.HandlerFunc(vodHandler.PlayPage), seo
 }
 
 // playGate 决定注入给 NewVod 的判定器。
@@ -120,7 +123,7 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 			slog.String("username", cfg.AdminUsername))
 	}
 	opsRepo := mysql.NewAdminOpsRepo(a.db)
-	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc))
+	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc), cfg.AdminBase)
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
 	return router, nil
 }

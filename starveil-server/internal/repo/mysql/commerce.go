@@ -304,8 +304,12 @@ func lockCard(ctx context.Context, tx *sql.Tx, cardNo, cardPwd string) (int64, s
 	if status != "unused" {
 		return 0, "", 0, 0, ErrCardUsed
 	}
-	if !cardPasswordMatches(storedPw, cardPwd) {
-		return 0, "", 0, 0, ErrCardPasswordWrong
+	// 单码卡（card_pwd 为空）：卡号即凭据，忽略附加密码。
+	// 历史两段卡（card_pwd 非空）仍要求密码，避免把旧卡降级成单码。
+	if storedPw != "" {
+		if cardPwd == "" || !cardPasswordMatches(storedPw, cardPwd) {
+			return 0, "", 0, 0, ErrCardPasswordWrong
+		}
 	}
 	if sale == 0 {
 		return 0, "", 0, 0, ErrCardStopped

@@ -41,8 +41,7 @@ class FakePayRepository(
     /** 最近一次下单带上去的展示价：价格来自页面选中的套餐，不再由仓库查价目表。 */
     var lastPrice: String? = null
     var lastPaymentCode: String? = null
-    var lastCardNo: String? = null
-    var lastCardPwd: String? = null
+    var lastCardCode: String? = null
     /** 最近一次单集购买：vodId / episodeNumber / sourceIndex / sid。 */
     var lastEpisode: List<Int>? = null
     var lastOrderCode: String? = null
@@ -58,9 +57,8 @@ class FakePayRepository(
         return payResult
     }
 
-    override suspend fun redeemCard(cardNo: String, cardPwd: String): AppResult<CardRedeem> {
-        lastCardNo = cardNo
-        lastCardPwd = cardPwd
+    override suspend fun redeemCard(code: String): AppResult<CardRedeem> {
+        lastCardCode = code
         return redeemResult
     }
 

@@ -98,7 +98,7 @@
 | GET | `v1.user/goldTip` | – | `GoldTipDto` | 最低提现额在 `msg` |
 | POST | `v1.user/goldWithdrawApply` | `num`,`type`,`account`,`realname`,`qrcode?` | `WithdrawApplyResultDto` | 只表示已提交 |
 | POST | `v1.upload/withdraw` | multipart `file` | `AvatarDto` | 收款码 |
-| POST | `v1.user/buy` | `card_no`,`card_pwd` | `BuyCardResultDto` | 卡号定位 + 密码恒定时间比较；只发密码会 400 |
+| POST | `v1.user/buy` | `card_no`（必填），`card_pwd`（仅历史两段卡） | `BuyCardResultDto` | 单码卡只发 `card_no`；服务端按 stored pwd 是否为空决定是否校验密码 |
 | POST | `v1.shortPlay/unlock` | `vod_id`,`episode_index` | `PlayInfo` | 单集解锁：会员直通 / 扣积分；旧的 `v1.user/buypopedom` 已下线 |
 | GET | `v1.user/pay` | （H5 支付页，系统浏览器打开） | HTML | 不在 Retrofit 里 |
 

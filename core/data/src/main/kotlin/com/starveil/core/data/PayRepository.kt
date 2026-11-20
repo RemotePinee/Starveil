@@ -64,10 +64,12 @@ interface PayRepository {
      * 只留这一个入口：从前还并存一个返回 `AppResult<Unit>` 的旧签名，两个方法打同一个
      * 接口、调用方各取一套——契约一变要改两处，每个 fake 还得同时满足两条。
      *
+     * 单码模型：用户只输入一个卡密。历史两段卡允许用 `卡号-密码` / 空格分隔输入，
+     * 由 [splitCardCode] 拆成两段再提交；新卡 `card_pwd` 为空。
+     *
      * 接口给默认实现，是为了让不关心核销结果的假仓库（各 feature 的测试）不必实现它。
      */
-    suspend fun redeemCard(cardNo: String, cardPwd: String): AppResult<CardRedeem> =
-        AppResult.Success(CardRedeem())
+    suspend fun redeemCard(code: String): AppResult<CardRedeem> = AppResult.Success(CardRedeem())
 
     /**
      * 单集购买（`POST v1.shortPlay/unlock`；旧的 `v1.user/buypopedom` 已下线）。
@@ -175,10 +177,12 @@ class DefaultPayRepository(
         return createOrder(planId, priceText, paymentCode)
     }
 
-    override suspend fun redeemCard(cardNo: String, cardPwd: String): AppResult<CardRedeem> =
-        apiCall { api.buyCard(cardNo = cardNo, cardPwd = cardPwd) }
+    override suspend fun redeemCard(code: String): AppResult<CardRedeem> {
+        val (cardNo, cardPwd) = splitCardCode(code)
+        return apiCall { api.buyCard(cardNo = cardNo, cardPwd = cardPwd) }
             .requireData()
             .map { dto -> dto.toDomain() }
+    }
 
     override suspend fun buyEpisode(
         vodId: Int,
@@ -305,3 +309,17 @@ private fun MemberGroupCatalogDto.planGroup(): MemberGroupDto? =
 private const val PAYMENT_PARAM = "payment"
 
 private const val ORDER_CODE_PARAM = "order_code"
+
+/**
+ * 把用户输入拆成服务端两段。
+ *
+ * - 新卡是单码（16 位 Base32）：整串作为 `card_no`，`card_pwd` 为空；
+ * - 历史两段卡允许 `卡号-密码`、`卡号:密码` 或空格分隔：拆开后两段都提交。
+ *
+ * 只按显式分隔符拆：Base32 大写字母与数字里没有这些字符，不会误伤新卡。
+ */
+internal fun splitCardCode(raw: String): Pair<String, String> {
+    val code = raw.trim().uppercase()
+    val parts = code.split('-', ':', ' ', '\t', '\n').filter { it.isNotBlank() }
+    return if (parts.size == 2) parts[0] to parts[1] else code to ""
+}

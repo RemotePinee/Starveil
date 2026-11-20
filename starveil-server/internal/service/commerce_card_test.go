@@ -29,12 +29,14 @@ type fakeCardRepo struct {
 	expires time.Time
 	err     error
 	calls   int
+	gotPwd  string
 }
 
 func (f *fakeCardRepo) RedeemCard(
-	context.Context, int64, string, string, time.Time,
+	_ context.Context, _ int64, _ string, pwd string, _ time.Time,
 ) (string, int, time.Time, error) {
 	f.calls++
+	f.gotPwd = pwd
 	if f.kind == "" {
 		f.kind = "vip"
 	}
@@ -275,5 +277,19 @@ func TestApplyWithdrawFloorsPoints(t *testing.T) {
 	}
 	if got := repo.created[0].Points; got != 15 {
 		t.Fatalf("1.55 元应按整积分扣 15 分，实际 %v", got)
+	}
+}
+
+// 单码模型：card_pwd 为空也必须允许核销，仓储层按"stored pwd 是否为空"决定。
+func TestRedeemCardSingleCodeAllowsEmptyPassword(t *testing.T) {
+	now := time.Now()
+	repo := &fakeCardRepo{value: 30, expires: now.AddDate(0, 0, 30)}
+	svc := newCardSvc(repo, &memStore{}, func() time.Time { return now })
+
+	if _, _, _, err := svc.RedeemCard(context.Background(), 10086, "ABC234", "", "1.2.3.4"); err != nil {
+		t.Fatalf("单码卡不应因密码为空失败: %v", err)
+	}
+	if repo.gotPwd != "" {
+		t.Fatalf("空密码应原样传给仓储层，实际 %q", repo.gotPwd)
 	}
 }

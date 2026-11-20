@@ -9,22 +9,14 @@
 ## 0. 结论先行
 
 - **功能**：与 Android 端对齐（浏览、搜索、筛选、详情、播放、短剧、榜单、专题、直播、账号、收藏、历史、积分、会员、支付、卡密、提现、评论、弹幕、留言、消息），差异只在表现层与少数平台能力（见 §8）。
-- **结构**：同域、根路径 = web、后台 = 可配置前缀；**一个 workspace、一条构建命令、一个 release 包、两个入口产物**。
+- **结构**：一个 package、一个 Vite 工程、一个 dist；同域根路径 = web，`/admin/*` 是后台路由组（lazy）。后台前缀可配，但不作为安全边界。
 - **技术栈**：React 19 + Vite + TypeScript + Tailwind 4 + TanStack Router/Query（与 `admin/` 同一套，团队只有一种写法）。
-- **不做 SSR**（首版）。需要 SEO 的详情页由 Go 模板产出，见 §7。
+- **公开页 SSR**：`/vod/{id}`、`/sitemap.xml`、`/robots.txt` 已由 Go 提供；SPA 只做交互页。见 §7。
 - **不做**：离线下载、投屏、推送、设备登录、App 内广告 SSV 的前端部分、同步观影（`feature/watchparty` 只剩构建产物，源码不在仓库）。
 
-### 为什么"一个前端工程"仍是两个入口产物
+### 单 dist 的代价
 
-后台路径要可配、且不能被 C 端产物泄露。只要后台路由写进 C 端 bundle，任何人 `grep` 一下 dist 就知道前缀。验收命令：
-
-```bash
-grep -r "<ADMIN_BASE>" web/dist && echo "泄露了" && exit 1
-```
-
-因此产物必须两个入口：`dist/index.html`（C 端）与 `dist/<ADMIN_BASE>/index.html`（后台）。工程层面仍然是一个 workspace、一份 lockfile、一次 `pnpm build`、一次部署——这是"一个前端"的合理解释。
-
-若以后放弃"隐藏后台路径"，把两个入口合成一个 SPA 是纯机械改动，随时可做。
+后台路由字符串在 C 端 bundle 里，`/admin` 一定能被读包的人看到。因此路径只作为运维便利，安全靠认证：2FA、登录限流、Origin / Sec-Fetch-Site 校验、CSRF 不再放在可读 cookie 里。真要隔离就上独立子域，而不是换路径。
 
 ---
 
@@ -51,28 +43,23 @@ grep -r "<ADMIN_BASE>" web/dist && echo "泄露了" && exit 1
 
 ```
 starveil-server/
-  pnpm-workspace.yaml
-  package.json                 # 只放脚本：build / lint / test
-  web/                         # C 端
-    index.html
+  frontend/                    # 唯一前端包
+    package.json
     vite.config.ts             # base: '/'
+    index.html
     src/
       app/                     # 入口、Provider、错误边界、路由
-      routes/                  # 页面（见 §3）
-      features/                # 按领域拆：vod / player / account / pay / danmaku …
-      lib/api/                 # client、types、query keys
-      styles/                  # tailwind 入口 + tokens.css（由脚本生成）
-      assets/
-  admin/                       # 现状不动，只并入 workspace（构建入口见 §6）
-  packages/
-    tokens/                    # 从 Android 令牌生成的 CSS 变量 + TS 常量
-    api-types/                 # 手写 TS 类型，与 Go DTO 一一对应
+      web/                     # C 端路由与页面（见 §3）
+      admin/                   # 后台路由与页面（全部 lazy）
+      shared/                  # UI、api client、类型、令牌、query keys
+      styles/                  # tailwind 入口 + tokens.css（生成物）
 ```
 
 约束：
 
-- `web/src/lib/api` 是唯一允许 `fetch` 的地方；页面里禁止裸 `fetch`。
-- `packages/tokens` 由脚本从 Kotlin 令牌生成，**不许手改**；生成脚本进 CI，产物不一致就失败。
+- `shared/api` 是唯一允许 `fetch` 的地方；页面与 `admin` 都禁止裸 `fetch`。
+- `admin/*` 与 `web/*` 不互相 import，只允许走 `shared/*`；ESLint 硬边界。
+- `tokens.css` 由脚本从 Kotlin 令牌生成，**不许手改**；生成脚本进 CI。
 - 不新增第二个 UI 框架、第二个请求库。
 
 ---
@@ -99,7 +86,7 @@ starveil-server/
 | P2 | `/me/messages`、`/me/feedback` | 消息 / 留言 | `main/messages`、`messageRead`、`gbook` |
 | P2 | `/about`、`/terms` | 关于 / 协议 / 免责声明 | 静态 |
 
-后台新增路由（同一个 workspace，独立入口）：`/<ADMIN_BASE>/*`，前缀由构建期变量注入，默认 `admin`。
+后台路由组：`/<ADMIN_BASE>/*`，与 C 端同一个 package，全部 lazy；前缀由构建期变量注入，默认 `/admin/`。
 
 ---
 
@@ -147,7 +134,7 @@ starveil-server/
 
 - 下单 `POST v1.user/order` → 拿到支付信息；H5 支付页 `v1.user/pay` 新标签打开（系统浏览器语义）。
 - 轮询 `GET v1.user/order?order_code=`，`order_status=1` 后刷新会员态与订单列表。
-- 卡密 `POST v1.user/buy` 必须同时带 `card_no` + `card_pwd`（Android 已同步改为两段；web 按同一契约实现）；订单列表用 `v1.user/orderList`，积分兑换 `redeemPlan`，提现 `goldWithdrawApply` + `upload/withdraw`（收款码）。
+- 卡密 `POST v1.user/buy` 默认只带 `card_no`（单码）；历史两段卡用 `卡号-密码` 拆分后带 `card_pwd`；订单列表用 `v1.user/orderList`，积分兑换 `redeemPlan`，提现 `goldWithdrawApply` + `upload/withdraw`（收款码）。
 - 幂等：同一次点击只发一个下单请求（按钮 loading + 服务端已有 429 频控）。
 
 ### 5.5 首页编排
@@ -186,12 +173,15 @@ starveil-server/
 
 ## 7. SEO
 
-首版 CSR，**不为 SEO 引入 Node 运行时**。分级处理：
+公开内容页必须 SSR，账号与交互页才用 SPA。
 
-1. `/`、`/type/*`、`/search`：CSR 即可（可被收录但不保证）。
-2. `/vod/:id`、`/play/*`：由 Go 模板渲染（`internal/web/playpage` 已有先例），输出 `<title>`、`description`、OG 标签；SPA 里对应路由做 301/直链到该页，或由 nginx 直接命中 Go。
-3. `sitemap.xml`：Go 侧新增一个命令，从 `vod` 表分页生成，进定时任务。
-4. 真需要整站 SSR 时再评估 Next——那会多一个 Node 进程，属于"新增服务"，单独立项。
+已落到 Go 侧（`internal/transport/handlers/seo.go` + `internal/web/vodpage`）：
+
+1. `/vod/{id}`：服务端渲染详情页，含 `<title>`、`description`、canonical、OG、海报、线路与选集；不输出付费墙地址。
+2. `/sitemap.xml`：从 `vod` 表分页生成，带 10 分钟内存缓存；站点地址优先取后台 `site_url`。
+3. `/robots.txt`：允许公开页，禁止后台/接口/个人中心；带 sitemap 绝对地址。
+4. SPA 只负责 `/`、`/search`、`/me/*` 等交互页；`/vod/*` 与 `/play/*` 由 Go 命中，不在 SPA 注册。
+5. 真需要整站 SSR 时再评估 Next——那会多一个 Node 进程，属于"新增服务"，单独立项。
 
 ---
 
@@ -217,7 +207,7 @@ starveil-server/
 | XSS | 评论/弹幕/留言一律按文本渲染；禁用 `dangerouslySetInnerHTML`；CSP `script-src 'self'` |
 | Cookie | 复用现有 `SameSite=Lax` 会话；不新增 token 存储 |
 | CORS | 不启用；web 与 API 同源 |
-| 后台路径 | 构建期注入 `<ADMIN_BASE>`；CI 校验 C 端 dist 不含该串 |
+| 后台路径 | 构建期注入 `<ADMIN_BASE>`；单 dist 下路径可见，不作为安全边界，安全靠认证 |
 | 后台鉴权 | 补 `Origin` / `Sec-Fetch-Site` 校验；CSRF 仍是双提交 |
 | 上传 | 修 `/uploads/`、`/upload/` 的 nginx alias（当前绕过 `withdraw/` 归属校验） |
 | 限流 | nginx 对登录/短信接口加 `limit_req`，与 Go 内 15 分钟锁定叠加 |
@@ -252,7 +242,7 @@ starveil-server/
 | M2 | 播放（跳 Go 页）、进度、弹幕 | 真实源播放通过；进度与弹幕回写正确 | 5–8 |
 | M3 | 账号、收藏、历史、积分、会员、支付、卡密、提现 | 支付闭环（测试商户）；订单轮询幂等 | 8–12 |
 | M4 | 短剧、专题、直播、评论、留言、消息 | 功能对齐清单 100% | 5–8 |
-| M5 | 后台：药丸切换、WebPreview、`<ADMIN_BASE>` 构建 | 预览与线上同源（iframe）；dist 不含后台前缀 | 3–5 |
+| M5 | 后台：药丸切换、WebPreview、`<ADMIN_BASE>` 构建 | 预览与线上同源（iframe）；前后台路由硬边界 | 3–5 |
 | M6 | 性能、SEO、CSP、nginx、上线 | Lighthouse ≥ 90；smoke 全绿；回滚演练通过 | 3–5 |
 
 合计约 **32–51 人日**，不含真实源联调被卡的时间。
@@ -264,7 +254,7 @@ starveil-server/
 - **契约**：每个 DTO 一份真实响应 fixture；字段缺失/类型变化直接测试失败。
 - **E2E（Playwright）**：首页加载、搜索→详情→播放、登录→收藏→取消、下单→轮询、弹幕发送。
 - **视觉**：关键页面截图对比（至少 375 / 768 / 1440 三档）。
-- **部署**：沿用 `scripts/deploy.sh`，增加 web 构建与 `<ADMIN_BASE>` 校验；`/` 返回 200、`<ADMIN_BASE>` 返回 200、`/admin/` 返回 404（若前缀已改）。
+- **部署**：沿用 `scripts/deploy.sh`，一次构建一个 dist；`/` 与 `<ADMIN_BASE>` 返回 200，接口前缀与 cookie Path 一致。
 
 ---
 
@@ -387,7 +377,7 @@ Netflix 登录后的页面是客户端渲染 + 类名哈希 + 持续 A/B，扒�
 6. **`v1.vod` 一个路由四种语义**：分类/筛选/搜索/短剧分类，参数错一个会静默返回全量。每个参数都要有契约测试。
 7. **假开关已清理**：`session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid` 已从后台表单移除；广告点击地址/副标题、TradPlus、隐私文案已接线。六个客户端不消费的旧启动字段（`app_cc_fd_jc` 等）已从响应与 `setting` 表删除（迁移 0066）。web 不要再读这些键。
 8. **站点信息**：`GET v1.main/site` 下发 URL/Logo/备案/关键词/描述；站点名同时随 `startup.name` 下发。web 页头与 SEO 直接用这个接口，不要再走构建期配置。
-9. **两处 App 侧契约断裂已修复**：`v1.ad/session` 现在显式带 `slot`（服务端仍兼容空值），`v1.user/buy` 改为 `card_no` + `card_pwd` 两段。web 按这个契约实现，不要照抄旧客户端。
+9. **两处 App 侧契约断裂已修复**：`v1.ad/session` 显式带 `slot`（服务端兼容空值）；`v1.user/buy` 回归单码，`card_no` 即卡密，历史两段卡用分隔符拆分。web 按这个契约实现。
 10. **web 不做 `v1.main/version`**：那是 App 安装包更新接口（`force`/`sha256`/https 下载地址），web 的"版本"是发布 sha。
 
 ### 17.1 开工前需要补的后端改动
@@ -395,9 +385,11 @@ Netflix 登录后的页面是客户端渲染 + 类名哈希 + 持续 A/B，扒�
 | 改动 | 原因 | 状态 |
 |---|---|---|
 | `GET v1.main/site` | web 读站点 Logo/备案/SEO 关键词/描述 | ✅ 2026-11-20 |
-| 后台卡密页展示 `card_pwd` | 运营看不到密码，无法交付凭证 | ✅ 2026-11-20 |
+| 后台卡密页恢复单码 | 生成器 16 位 Base32，列表只展示一个卡密 | ✅ 2026-11-20 |
+| SEO 入口 | `/vod/{id}`、`/sitemap.xml`、`/robots.txt` 由 Go 渲染 | ✅ 2026-11-20 |
+| `ADMIN_BASE` | Go 接口/cookie、admin base、nginx 同源可配 | ✅ 2026-11-20 |
 | 修 `v1.ad/session` 的 `slot` | Android 广告解锁恒 400 | ✅ 2026-11-20 |
-| 修 `v1.user/buy` 的 `card_no` | Android 卡密兑换恒 400 | ✅ 2026-11-20 |
+| 修 `v1.user/buy` 的 `card_no` | 单码模型 + 历史两段兼容 | ✅ 2026-11-20 |
 | `docs/api-endpoints.md` 补 10 个 action | 契约漂移 | ✅ 2026-11-20 |
 
 ### 17.2 web 联调的最小闭环

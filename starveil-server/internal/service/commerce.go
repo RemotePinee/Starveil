@@ -277,7 +277,8 @@ func (s *AccountService) RedeemCard(
 ) (string, int, time.Time, error) {
 	cardNo = strings.TrimSpace(cardNo)
 	cardPwd = strings.TrimSpace(cardPwd)
-	if cardNo == "" || cardPwd == "" {
+	// 单码模型只要求 card_no；card_pwd 仅历史两段卡使用，由仓储层决定是否需要。
+	if cardNo == "" {
 		return "", 0, time.Time{}, ErrWeakInput
 	}
 	if err := s.cool.Cool(ctx, scopeCooldownCard, accountID, ip); err != nil {

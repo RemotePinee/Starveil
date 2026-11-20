@@ -152,11 +152,6 @@ export function CardsPage() {
     setNotice(ok ? `已复制卡号 ${card.card_no}` : '复制失败，请手动选择卡号');
   }
 
-  async function copyPwd(card: Card) {
-    const ok = await copyText(card.card_pwd);
-    setNotice(ok ? `已复制卡密 ${card.card_pwd}` : '复制失败，请手动选择卡密');
-  }
-
   /* 首屏：铺表格骨架，别先渲染一张空表再被数据填满 */
 
   return (
@@ -201,7 +196,6 @@ export function CardsPage() {
               rows={shown as unknown as Record<string, unknown>[]}
               columns={[
                 { key: 'card_no', label: '卡号', strong: true },
-                { key: 'card_pwd', label: '卡密' },
                 {
                   key: 'card_type',
                   label: '类型',
@@ -238,10 +232,7 @@ export function CardsPage() {
                 return (
                   <>
                     <button type="button" className="row-act" onClick={() => void copyNo(card)}>
-                      复制卡号
-                    </button>
-                    <button type="button" className="row-act ml-1" onClick={() => void copyPwd(card)}>
-                      复制卡密
+                      复制
                     </button>
                     {unused ? (
                       <button

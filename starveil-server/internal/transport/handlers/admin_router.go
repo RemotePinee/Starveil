@@ -25,6 +25,8 @@ type AdminHandler func(w http.ResponseWriter, r *http.Request)
 
 // AdminRouter 负责后台路由、鉴权、CSRF 与审计。
 type AdminRouter struct {
+	// base 是后台页面与 cookie 的统一前缀（例如 /admin/）。
+	base       string
 	auth       *admin.Auth
 	log        *slog.Logger
 	home       *AdminHome
@@ -63,14 +65,30 @@ type AdminDeps struct {
 }
 
 // NewAdminRouter 装配后台路由。
-func NewAdminRouter(auth *admin.Auth, log *slog.Logger, deps AdminDeps) *AdminRouter {
-	r := &AdminRouter{auth: auth, log: log, home: deps.Home, vod: deps.Vod, ops: deps.Ops,
+func NewAdminRouter(auth *admin.Auth, log *slog.Logger, deps AdminDeps, base string) *AdminRouter {
+	if base == "" {
+		base = "/admin/"
+	}
+	r := &AdminRouter{base: base, auth: auth, log: log, home: deps.Home, vod: deps.Vod, ops: deps.Ops,
 		manage: deps.Manage, collect: deps.Collect, catalog: deps.Catalog,
 		commerce: deps.Commerce, cron: deps.Cron, adminUsers: deps.AdminUsers,
 		refund: deps.Refund, reconcile: deps.Reconcile}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r
+}
+
+// apiPrefix 返回后台接口前缀；页面前缀与接口前缀永远同源。
+func (a *AdminRouter) apiPrefix() string {
+	return a.cookiePath() + "api/"
+}
+
+// cookiePath 是后台 cookie 的 Path：与页面前缀一致，缩小同源脚本的可见范围。
+func (a *AdminRouter) cookiePath() string {
+	if a.base == "" {
+		return "/admin/"
+	}
+	return a.base
 }
 
 // SetUploadMaxBytes 覆盖上传体积上限（来自 config.UPLOAD_MAX_BYTES）。
@@ -92,7 +110,7 @@ func (a *AdminRouter) collectEnqueue(w http.ResponseWriter, r *http.Request) {
 
 // ServeHTTP 分发后台请求。
 func (a *AdminRouter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	path := strings.TrimPrefix(r.URL.Path, transport.AdminPrefix)
+	path := strings.TrimPrefix(r.URL.Path, a.apiPrefix())
 
 	// 来源校验先于登录：登录接口本身也是写操作，跨站登录同样不该发生。
 	if unsafeMethod(r.Method) && !sameOrigin(r) {
@@ -217,7 +235,7 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	csrf := issueAdminCookies(w, r, res)
+	csrf := issueAdminCookies(w, r, res, a.cookiePath())
 	transport.OK(w, map[string]any{
 		"token":      res.Token,
 		"csrf":       csrf,
@@ -229,7 +247,7 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 //
 // 会话 cookie 必须 HttpOnly（脚本读不到），CSRF cookie 必须可读（双提交要取出来），
 // 两者都用 SameSite=Strict：后台没有跨站场景。
-func issueAdminCookies(w http.ResponseWriter, r *http.Request, res admin.LoginResult) string {
+func issueAdminCookies(w http.ResponseWriter, r *http.Request, res admin.LoginResult, path string) string {
 	csrf := admin.HashToken(res.Token + clientIP(r))[:32]
 	secure := isHTTPS(r)
 	// SameSite=Lax 而不是 Strict：后台经常从 Gitea / 书签跳进来，
@@ -237,12 +255,12 @@ func issueAdminCookies(w http.ResponseWriter, r *http.Request, res admin.LoginRe
 	// 写操作另有 CSRF 双提交保护，不依赖 Strict。
 	//nolint:gosec // Secure 由 isHTTPS 决定（支持反代终止 TLS），HttpOnly/SameSite 已显式设置
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieSession, Value: res.Token, Path: "/", HttpOnly: true,
+		Name: cookieSession, Value: res.Token, Path: path, HttpOnly: true,
 		Secure: secure, SameSite: http.SameSiteLaxMode, Expires: res.ExpiresAt,
 	})
 	//nolint:gosec // CSRF cookie 必须能被前端读取（双提交），HttpOnly=false 是有意为之
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieCSRF, Value: csrf, Path: "/", HttpOnly: false,
+		Name: cookieCSRF, Value: csrf, Path: path, HttpOnly: false,
 		Secure: secure, SameSite: http.SameSiteLaxMode, Expires: res.ExpiresAt,
 	})
 	return csrf
@@ -258,7 +276,7 @@ func (a *AdminRouter) logout(w http.ResponseWriter, r *http.Request) {
 	clear := func(name string, httpOnly bool) *http.Cookie {
 		//nolint:gosec // 清理 cookie：属性与签发时保持一致，避免浏览器拒绝覆盖
 		return &http.Cookie{
-			Name: name, Value: "", Path: "/", MaxAge: -1,
+			Name: name, Value: "", Path: a.cookiePath(), MaxAge: -1,
 			HttpOnly: httpOnly, Secure: isHTTPS(r), SameSite: http.SameSiteStrictMode,
 		}
 	}
