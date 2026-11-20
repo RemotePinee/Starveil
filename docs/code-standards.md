@@ -56,7 +56,7 @@
 
 ## 6. 日志
 
-- 统一封装 `StarveilLogger`，禁止裸 `Log.d`。
+- 统一走已有的日志封装（投屏链路是 `CastLog`；其它模块需要日志时先抽封装），禁止裸 `Log.d`。
 - 禁止打印 Cookie、Authorization、手机号、用户 ID、播放地址。
 - Release 构建关闭 DEBUG 日志（用 `BuildConfig` 或注入开关）。
 

@@ -13,7 +13,7 @@ labels: enhancement
 
 ## 影响范围
 
-- 端：Android 客户端 / 插件 / 两端
+- 端：Android 客户端 / 服务端 / Web 与后台 / 多端
 - 是否需要改接口契约 —— 改契约必须两端同一个 PR，否则运行时静默降级
 - 是否引入新依赖 —— 见 [AGENTS.md](../../AGENTS.md) 第 6 节禁止清单
 

@@ -7,8 +7,8 @@
 
 | 项 | 状态 | 怎么验 |
 |---|---|---|
-| 客户端 49 条路径全部有实现 | ✅ | `comm -23` 比对 `ApiPaths.kt` 与路由表，结果为空 |
-| 启动配置字段名与 `StartupDto` 一致 | ✅ | `v1.main/startup` 返回 `force_login`/`vip_purchase`/`payments`；`TestStartupMapsToClientContract` |
+| 客户端 57 个路径常量全部有实现 | ✅ | `comm -23` 比对 `ApiPaths.kt` 与路由表，结果为空 |
+| 启动配置字段名与 `StartupDto` 一致 | ✅ | `v1.main/startup` 返回 `force_login`/`member_enabled`/`payments`；`TestStartupMapsToClientContract` |
 | 弹幕走 `v1.danmu`（不再有 CMS 兼容壳） | ✅ | `code==200`，`data.{total,list}` 与客户端 `DanmuDto` 对齐；参数非法 400、未登录 401、频控 429、`client_msg_id` 幂等 |
 | 支付回调 | ✅（协议层） | 验签 → 金额 → **主动查单** → 幂等 → 发权益；4 个流程测试 |
 | 订单查询接口已开通（`api.php?act=order`） | ⚠️ **必须人工确认** | 拿一个**不存在的单号**查一次，返回结构正确的 JSON（`code:1` + `data`）才算开通；返回 HTML/404、或 `code:0` 说明定制版没开——此时回调会被一律判 `reject:query-failed`（用户付了钱拿不到权益），日对账也一条都跑不动 |
@@ -22,7 +22,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 表结构与线上 macCMS 对齐 | ✅ | `danmaku` 14 列、`task`/`task_log`、`account_group` 22 列、`card` 双金额 |
+| 表结构与迁移脚本一致 | ✅ | `schema_migrations` 校验通过；`danmaku` 14 列、`task`/`task_log`、`account_group` 22 列、`card` 双金额 |
 | 迁移可重复执行 | ✅ | `cmd/migrate` 按版本记录，已执行文件不会重跑 |
 | 老数据迁移 | ❌（你已明确暂不做） | `tools/import` 目前只覆盖分类 + 影片 + 剧集 |
 | 快照/缓存失效 | ✅ | 无本地快照，接口直连库 |
@@ -39,14 +39,14 @@
 | 订单 / 提现审核 / 卡密（生成·停售·导出）/ 支付渠道 | ✅ |
 | 用户（详情：积分流水/订单/设备）/ 会员组 | ✅ |
 | 采集（选源·入队·历史）/ 采集源 / 定时任务 | ✅ |
-| 设置（12 组 100+ 键） | ✅ |
+| 设置（11 组 79 项） | ✅ |
 
 ## 四、需要你提供或拍板
 
 1. **易支付商户号**：`EPAY_PID` / `EPAY_KEY` / `EPAY_API`。
    拿到后跑一次真实小额下单，确认回调落库、权益到账、`payment_log` 有 `accept` 记录。
-2. **Gitea Actions 开关**：`.gitea/workflows/ci.yml` 已就绪，但 `app.ini [actions] ENABLED=false`
-   是关闭状态。开启方式见 `deploy.md`；不开启则 CI 永远不跑。
+2. **CI 开关**：`.github/workflows/server.yml` 已就绪；Gitea 侧若不开 Actions，
+   合并前需在本地跑 `go run ./tools/gate`。开启方式见 `deploy.md`。
 3. **广告 SSV 密钥**：`ad_ssv_secret` 在后台设置页填，广告平台侧回调地址填
    `https://<域名>/api/v1.ad/ssv`。
 

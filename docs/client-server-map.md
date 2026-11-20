@@ -8,9 +8,9 @@
 
 ## 0. 十条结论
 
-1. 客户端实际调用 **62 个 Retrofit 方法 / 55 个唯一路径**（`core/network/.../ApiPaths.kt` + 10 个 `*Api.kt`）；服务端注册 **87 个 `v1.*` action**（含别名）。
+1. 客户端实际调用 **63 个 Retrofit 方法 / 57 个路径常量**（`core/network/.../ApiPaths.kt` + 12 个 `*Api.kt`）；服务端注册 **91 个 `v1.*` action**（含别名与同路径多动词）。
 2. 鉴权是 3 个 cookie：`user_check` / `user_name` / `user_id`，全部非 HttpOnly（客户端要读），服务端用库里的盐重算 `user_check` 做校验（`internal/transport/handlers/account_dto.go:62`）。后端不开 CORS，web 必须同源。
-3. `v1.main/startup` 是"后台 → 客户端"的总控面：35 个字段，决定皮肤、首页模块顺序、底栏、登录方式、付费能力位、短剧分类、支付渠道、广告位、详情页区块。
+3. `v1.main/startup` 是"后台 → 客户端"的总控面：30 个顶层字段，决定皮肤、首页模块顺序、底栏、登录方式、付费能力位、短剧分类、支付渠道、广告位、详情页区块。
 4. 内容控制是"后台写表 → 客户端读聚合"：`banner` / `home_block` / `home_block_vod` / `home_link` / `category` / `player` / `member_plan` / `pay_channel` / `app_version` / `message`。
 5. 付费判定全在服务端：详情按集置 `locked`，有试看窗口时下发**按窗口签名**的地址、没窗口时清空 URL；判定故障置 `gate_degraded`。`checkVodTrySee` 下发能力位，`v1.vod/playUrl` 按同一规则签单集（`internal/service/playgate.go:190`、`client_extra.go:44`）。
 6. 两处契约断裂已修复（2026-11-20）：`v1.ad/session` 客户端补 `slot`、服务端空值兼容；`v1.user/buy` 回归单码（card_no 即卡密，card_pwd 仅历史两段卡）。详见 §10。
@@ -43,7 +43,7 @@
 
 | 路径 | 方法 | 参数 | 响应要点 | 服务端 | web |
 |---|---|---|---|---|---|
-| `v1.main/startup` | G | – | 35 字段启动配置（§3） | `handlers/startup_dto.go` | 必须 |
+| `v1.main/startup` | G | – | 30 个顶层字段启动配置（§3） | `handlers/startup_dto.go` | 必须 |
 | `v1.main/site` | G | – | `{name,url,logo,icp,keywords,description}` | `handlers/home.go:65` | 必须（Web 页头/SEO） |
 | `v1.main/banner` | G | `type_id` | `{list:[{id,title,subtitle,pic,vod_id,url,style}]}` | `client_content.go` | 必须 |
 | `v1.main/category` | G | `need_vod` | `{list:[{id,title,subtitle,layout,vods[]}]}` | 同上 | 必须 |
@@ -273,7 +273,7 @@
 
 六个字段已从客户端 DTO、服务端响应和 `setting` 表（迁移 `0066_drop_unused_startup_settings.sql`）中移除，不再为旧客户端保留。
 
-| 字段 | 旧版用途（按字段名与旧插件默认值还原） | 处理 |
+| 字段 | 旧版用途（按字段名与旧后端默认值还原） | 处理 |
 |---|---|---|
 | `app_cc_fd_jc` | 旧模板的“客户端完整性/版权检测”标记，默认 `1`（客户端曾命名为 `copyrightFlag`） | 删除；`[推断]` 语义最不确定 |
 | `app_home_ads` | 首页广告开关，默认 `0` | 删除；统一由 `startup.ads` 五个广告位控制 |
@@ -286,7 +286,7 @@
 
 ### 6.2 后台可配、服务端不读（已收敛）
 
-原先 21 个"填了不起作用"的键里，广告点击地址/副标题、TradPlus 六个位、隐私文案已在 `startupAds` / `toAdsDTO` 接线；`session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid` 已从 `admin/src/features/settings/schema.ts` 移除。
+原先 21 个"填了不起作用"的键里，广告点击地址/副标题、TradPlus 六个位、隐私文案已在 `startupAds` / `toAdsDTO` 接线；`session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid` 已从 `starveil-server/frontend/admin/src/features/settings/schema.ts` 移除。
 
 `site_*` 六个字段已接线：`site_name` 同时随 `startup.name` 下发，其余五个走 `GET v1.main/site`（`settings` → `SiteResp`）。
 

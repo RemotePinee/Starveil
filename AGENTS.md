@@ -34,6 +34,7 @@
 :core:designsystem  设计令牌 + 主题 + 原子组件
 :core:data          仓库实现、本地存储、缓存
 :core:network       Retrofit 接口、DTO、拦截器、Cookie 存储
+:core:hongguo       红果 CENC 解密（纯 Kotlin，只依赖 :core:common）
 :core:model         纯 Kotlin 领域模型
 :core:common        纯 Kotlin 公共设施（AppResult、AppError、调度器抽象）
 ```
@@ -43,9 +44,10 @@
 | 模块 | 允许依赖 |
 |---|---|
 | `:app` | 任意 `:feature:*`、任意 `:core:*` |
-| `:feature:*` | `:core:designsystem`、`:core:data`、`:core:model`、`:core:common` |
+| `:feature:*` | `:core:designsystem`、`:core:data`、`:core:model`、`:core:common`、`:core:hongguo`（仅 player） |
 | `:core:data` | `:core:network`、`:core:model`、`:core:common` |
 | `:core:network` | `:core:model`、`:core:common` |
+| `:core:hongguo` | `:core:common` |
 | `:core:model` | `:core:common` |
 | `:core:designsystem` | `:core:common` |
 | `:core:common` | 无（除标准库与 coroutines） |

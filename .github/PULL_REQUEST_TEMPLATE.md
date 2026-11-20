@@ -3,13 +3,14 @@
 ## 影响范围
 
 - [ ] Android 客户端
-- [ ] 插件（`server/starveilapi`）
+- [ ] 服务端（`starveil-server/`）
+- [ ] Web 与后台（`starveil-server/frontend/`）
 - [ ] 文档
 
 ## 契约变化
 
 - [ ] 没有改接口契约
-- [ ] 改了契约 —— 两端已在同一个 PR 里同步（写明改了哪些字段）
+- [ ] 改了契约 —— 客户端与服务端已在同一个 PR 里同步（写明改了哪些字段）
 
 ## 自检
 
@@ -17,10 +18,14 @@
 
 - [ ] `./gradlew check` 全绿（编译 + 单测 + Lint + detekt + 四道闸门）
 
-改了插件：
+改了服务端：
 
-- [ ] 逐文件 `php -l` 通过
-- [ ] 改了业务逻辑的话，本地跑过 `tests/smoke.sh`，结果：PASS ___ / FAIL ___
+- [ ] `go run ./tools/gate` 通过
+- [ ] `golangci-lint run ./...` 通过
+
+改了 Web/后台：
+
+- [ ] `cd starveil-server/frontend && npm run gate` 通过
 
 都适用：
 

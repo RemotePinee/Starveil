@@ -32,9 +32,6 @@ d.json
 j.json
 shot.png
 
-# ---- 插件打包产物 ----
-server/*.zip
-
 # ---- 后端构建产物 ----
 starveil-server/bin/
 starveil-server/*.exe

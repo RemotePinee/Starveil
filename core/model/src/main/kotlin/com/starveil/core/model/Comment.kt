@@ -2,7 +2,7 @@ package com.starveil.core.model
 
 /**
  * 影片评论，来自 `GET/POST v1.comment`
- * （服务端 `server/starveilapi/src/Controller/CommentController.php`）。
+ * （服务端 `starveil-server/internal/repo/mysql/client_ops.go`）。
  *
  * 列表按 `comment_id desc` 返回，只有 `status = 1`（已通过审核）的评论可见，
  * 所以服务端过滤掉的内容客户端拿不到、也不需要判断。

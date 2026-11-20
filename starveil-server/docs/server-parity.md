@@ -4,9 +4,9 @@
 > `internal/transport/handlers/*.go` 里 `d.Handle` 的注册与函数名为准；数据表以
 > handler 最终读写的表为准（`h.xxx` 指 `*Account` / `*Vod` 等 handler 结构体上的方法）。
 > 状态列写的是 Go 后端当前的实现情况。
-> 历史 PHP 插件已下线，契约以 Go handler 为准；本表最后按代码核对：2026-11-18。
+> 历史 PHP 插件已下线，契约以 Go handler 为准；本表最后按代码核对：2026-11-21。
 
-## 一、客户端接口（50 条）
+## 一、客户端接口（60 条，含已下线与别名）
 
 | 客户端路径 | 新后端 handler | 数据表 | 状态 |
 |---|---|---|---|
@@ -28,12 +28,14 @@
 | `v1.vod/vodPhbAll` | `h.rankAll` | `vod` | ✅ |
 | `v1.vod/videoProgress` GET/POST | `h.progress` / `h.saveProgress` | `play_log` | ✅ |
 | `v1.vod/playUrl` | `h.playURL` | `vod`+`episode_unlock`+CDN 签名 | ✅（客户端尚未切过去，详情接口已自带付费墙） |
+| `v1.vod/play` | `h.recordPlay` | `vod_play_daily` | ✅ 起播上报，榜单热度来源 |
 | `v1.topic/topicList` | `h.topics` | `topic` | ✅ `topicList` 与旧名 `index` 都注册 |
 | `v1.topic/topicDetail` | `h.topicDetail` | `topic_vod`+`vod` | ✅ `topicDetail` 与旧名 `detail` 都注册 |
 | `v1.zhibo`（裸路径） | `h.lives` | `live`+`live_group` | ✅ 裸路径 + `zhibo/index` + `zhibo/group` |
 | `v1.auth/login` | `h.login` | `account` | ✅ |
 | `v1.auth/register` | `h.register` | `account` | ✅ |
 | `v1.auth/deviceLogin` | `h.deviceLogin` | `account`+`device` | ✅ |
+| `v1.auth/qrConfirm` | `h.qrConfirm` | `account`（票据在内存） | ✅ App 扫码确认网页登录 |
 | `v1.auth/registerSms` | `h.registerSms` | `sms_code` | ✅ |
 | `v1.auth/findpasssms` | `h.findpassSms` | 同上 | ✅ |
 | `v1.auth/findpass` | `h.findpass` | 同上 + `account` | ✅ |
@@ -79,28 +81,20 @@
 ## 三、差多少（结论）
 
 - 客户端路径：**只剩 `v1.user/buypopedom` 一条没有实现**，其余全部有实现（含别名与裸路径）。
-- 不在 ApiPaths 里的三条（`ad/ssv`、`shortPlay/unlock`、`vod/playUrl`）均已实现；
-  其中 `vod/playUrl` 客户端还没切过去。
-- 后台配置项：`setting` 表的键覆盖了全部 10 组 / 75 项站点配置，配置页全量渲染。
+- 不在 ApiPaths 里的服务端路由：`v1.ad/ssv`、`v1.vod/playUrl`、`v1.auth/qrCreate`、
+  `v1.auth/qrPoll`、`v1.auth/logout`、`v1.Payment/notify|return` 均已实现；
+  其中 `vod/playUrl` 客户端还没切过去，QR create/poll 由 Web 用。
+- 后台配置项：`setting` 表的键覆盖了全部 11 组 / 79 项站点配置，配置页全量渲染。
 
-## 四、TODO（按上线优先级）
+## 四、仍未做
 
-### P0 接口对齐（不改就无法切流）
-1. `v1.user/buypopedom`（会员组购买）
-2. `v1.ad/session` 参数名 `episode_number`、响应 `{token,seconds,video_url}` 核对（已实现，契约未对齐）
-3. `v1.ad/complete` 补"播放进度 + 真实经过时间"校验（现在只校验参数齐全）
+1. `v1.user/buypopedom`：明确不做，短剧解锁统一走 `v1.shortPlay/unlock`。
+2. `v1.ad/complete` 只校验会话 token，尚未校验“播放进度 + 真实经过时间”——
+   当前不能防“秒上报解锁”，上线前应补。
+3. `v1.ad/session` 的 `episode_number` 与响应字段已按客户端契约实现，仍需真实广告平台联调。
 
-### P1 运营可用性
-4. 采集页支持多源站点配置（现在只能手填入队）
-5. 采集任务历史（现在只有 Redis 里最后一条）
-6. 片库详情抽屉（改片名/分类/上下架）
-7. 订单/提现导出 CSV
-8. 用户详情（积分流水、订单、设备）
-
-### P2 工程收尾
-9. 全量真库冒烟脚本入库（tools/smoke）
-10. GitHub Actions 恢复（或 Gitea Actions 打开）跑三闸门
-11. 部署文档：nginx 反代 `/api/` 与 `/admin/`、Redis、MySQL 迁移
+P1（采集多源、任务历史、片库详情、订单/提现导出、用户详情）与 P2（smoke、CI、部署文档）
+均已在当前工作树落地，不再列为 TODO。
 
 ## 五、历史表名对照（排障用）
 

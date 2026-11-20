@@ -10,8 +10,11 @@
 | 角色 | 代码位置 |
 |---|---|
 | 采集中转（参考实现） | `E:/Kinova/tools/hema-collector`（`api/relay.py`、`platforms/hongguo/*`） |
-| 片库 API（本仓库） | `server/starveilapi`（`src/Repo/Vods.php`、`src/Support/Setting.php`） |
+| 片库 API（本仓库） | `starveil-server`（`internal/transport/handlers/dto.go`、`internal/repo/mysql/`） |
 | 客户端解密（本仓库） | `core/hongguo`（6 个文件）、`feature/player`（`HongguoPlaying.kt` 等） |
+
+> 说明：后端自带通用采集模块（`starveil-server/internal/collect/`），负责普通源站的
+> 配置、队列、解析与入库；本文的「采集端」特指红果材料中转，是另一条链路，不在该模块里。
 
 ---
 
@@ -35,7 +38,7 @@
   └─ 输出 vod_play_url：https://<relay>/hongguo/<book_id>/<index>.mp4
         │
         ▼
-星幕 API（server/starveilapi）
+星幕 API（starveil-server）
   详情接口 vod_play_list[].urls[].url 原样下发中转地址
   同一层级下发 player_info.hongguo / player_info.hongguo_match（总开关 + 识别规则）
         │
@@ -68,15 +71,14 @@ Android 客户端（feature/player + core/hongguo）
 
 ## 2. 服务端接口契约
 
-### 2.1 先分清：哪部分在 `starveilapi`，哪部分在采集端
+### 2.1 先分清：哪部分在 `starveil-server`，哪部分在采集端
 
-`server/starveilapi` 里**没有**材料接口，也没有解密相关代码。它对红果只做两件事：
+服务端（`starveil-server/`）里**没有**材料接口，也没有解密相关代码。它对红果只做两件事：
 
-- 把 `vod_play_url` 里的中转地址原样放进详情响应（`Vods::playSources()`）；
+- 把入库的播放地址原样放进详情响应（`internal/transport/handlers/dto.go` 的播放源组装）；
 - 把后台配置的 `player_info.hongguo` / `player_info.hongguo_match` 一起下发。
 
-材料接口（`?d=1`）在中转服务里，也就是采集端。这一点和旧文档的「插件只提供一个开关值」一致，
-但旧文档没写材料接口长什么样，本文第 2.3 节补上。
+材料接口（`?d=1`）在中转服务里，也就是采集端。本文第 2.3 节补上它的契约。
 
 ### 2.2 中转播放：`GET /{platform}/{book_id}/{index}[.{ext}]`
 
@@ -198,17 +200,16 @@ body 大于 1KB 且客户端声明 `Accept-Encoding: gzip` 时启用 gzip（`api
 | 500 | `{"code":1,"msg":"平台不可用: ..."}` | 平台初始化失败 |
 | 502 | `{"code":1,"msg":"没有取到播放材料"}` | 上游取材料失败 |
 
-注意它用的是 `code: 0/1` 语义（0 成功），和 `starveilapi` 的 `code: 200` 是两套约定，不要混。
+注意它用的是 `code: 0/1` 语义（0 成功），和服务端的 `code: 200` 是两套约定，不要混。
 
 ### 2.5 客户端拿到的开关：`vod_play_list[].player_info`
 
-详情接口是 `GET /api/v1.vod/detail`。`starveilapi` 在 `Vods::playSources()`
-（`server/starveilapi/src/Repo/Vods.php:500-535`）里给每条播放源附一份 `player_info`：
-附一份 `player_info`：
+详情接口是 `GET /api/v1.vod/detail`。服务端在 `internal/transport/handlers/dto.go`
+的播放源组装里给每条播放源附一份 `player_info`：
 
 ```json
 {
-  "parse2": "...", "features": "...", "issethead": "...", "headers": "Referer:...||User-Agent:...",
+  "parse2": "...", "features": "...", "issethead": "...", "headers": "Referer=>...||User-Agent=>...",
   "hongguo": "0",
   "hongguo_match": "/hongguo/,/cenc/"
 }
@@ -219,15 +220,15 @@ body 大于 1KB 且客户端声明 `Accept-Encoding: gzip` 时启用 gzip（`api
 | `hongguo` | `"0"` / `"1"` | 总开关，默认 `"0"`。只有 `"1"` 才算开 |
 | `hongguo_match` | 逗号分隔子串 | 地址包含任一子串即命中，忽略大小写。空 = 不命中 |
 
-写入链路：后台「解析配置」→ `SettingsSave.php` → `cuican_setting.player_info`（JSON 字符串）→
-`Setting::playerInfo()` 补齐默认值 → 详情接口下发 → 客户端 `VodMapper` 转成
+写入链路：后台「播放与解析」→ `/admin/api/settings` → `setting.player_info`（JSON 字符串）→
+`ParsePlayerInfo()` 补齐默认值 → 详情接口下发 → 客户端 `VodMapper` 转成
 `PlayerInfo.hongguoEnabled / hongguoMatch` → `HongguoConfig.parse()`。
 
-`player_info` 是**全站一份**，不按播放源区分（`Vods.php` 注释里写明了这是简化）。
-后台两个输入框的文案在 `SettingsPage.php:158-168`：
+`player_info` 是**全站一份**，不按播放源区分。后台字段在
+`starveil-server/frontend/admin/src/features/settings/JsonEditors.tsx`：
 
-- 「红果 CENC 解密」：`0=关（默认） 1=开`；
-- 「红果识别规则」：`逗号分隔的地址特征，命中即尝试解密。例：/hongguo/,/cenc/`。
+- 「红果解密」：开启 / 关闭；
+- 「红果地址匹配」：逗号分隔的地址片段，命中即尝试解密。
 
 客户端的判定（`core/hongguo/HongguoConfig.kt:13-16`）：
 
@@ -901,8 +902,6 @@ def relay(book_id: str, index: int, request: Request):
   `/api/hongguo/play` 返回 `EXPIRE_SECONDS`（21600），而实测直链约 6 小时。三者含义不同，
   客户端不读这个字段。
 - **`docs/architecture.md:53` 仍写「重建 moov」**：实际实现不重建容器，该句过期（本次按约束未改）。
-- **`server/starveilapi/README.md` 的 `player_info` 说明只列了 4 个字段**，
-  实际还有 `hongguo` / `hongguo_match`（同样未改，属于另一份文档）。
 - **磁盘缓存的落盘路径缺父目录**：`HongguoDiskCache.save()` 用 `"<series>/<episode>"` 当 tag，
   但只创建了 `hongguo/` 这一层目录，写入 `hongguo/<series>/<episode>.key` 会因父目录不存在失败，
   异常被 `runCatching` 吞掉。静态阅读判断磁盘缓存实际不生效；未在设备上实测，详见第 4.5 节。
@@ -921,7 +920,7 @@ def relay(book_id: str, index: int, request: Request):
 | 1 | 解析只需「头部那几十上百 KB」 | moov 实测约 782KB；客户端先拉 800KB，失败补到 2MB | `HongguoPlaying.kt:194-205`、`322-325` |
 | 2 | 排查第 4 步「密钥 ID 与容器里记录的是否一致」 | 客户端不读 `kid`，也不校验容器 KID | 全仓库 `.kt` 无 `kid` 读取；材料解析只取 `spade_a`/`main_url` |
 | 3 | 「地址有时效，密钥没有，密钥可以缓存」 | 密钥会变：磁盘缓存注释明确写到服务端换 `spade_a` 的场景，因此才有 30 分钟 TTL | `HongguoDiskCache.kt:20-27` |
-| 4 | 「插件就是苹果CMS 的后台插件，把 `vod_play_from` 原样下发」 | 实际是 `starveilapi` 独立 API：把 `vod_play_from/url` 还原成 `vod_play_list[]`，并附全站一份 `player_info` | `Vods.php:500-535` |
+| 4 | 「就是苹果CMS 的后台插件，把 `vod_play_from` 原样下发」 | 实际是独立 Go 服务端：把 `vod_play_from/url` 还原成 `vod_play_list[]`，并附全站一份 `player_info` | `internal/transport/handlers/dto.go` |
 | 5 | 排查第 5 步「`mdat` 首字节」 | 代码里没有这一步，属于人工排查手段，不是程序行为 | `HongguoPlaying.kt` 无 mdat 读取 |
 | 6 | 「IV 看起来像每条递增只是巧合」 | 代码逐条读 `senc`，不依赖递增；该说法无法从代码验证 | `Mp4SampleTable.readIvs` |
 | 7 | 第 3 节称采集侧「不开源、不提供部署方式」 | 现有参考实现 `hema-collector`，本文按它写契约 | `E:/Kinova/tools/hema-collector` |
@@ -936,7 +935,7 @@ def relay(book_id: str, index: int, request: Request):
 | **上游要求注册设备身份** | 2026-10-27 起只认注册过的 `device_id` / `iid` / `klink_egdi`；未注册表现为 200 + 零字节。这是本次最重要的新增，旧文档完全没有 |
 | **材料接口 `?d=1` 的完整契约** | 路径、扁平 JSON、四个字段、错误码、Referer 白名单 |
 | **备用接口 `/api/hongguo/play`** | 入参、`code:0/1` 语义、错误码 |
-| **`starveilapi` 下发的 `player_info.hongguo` / `hongguo_match`** | 字段取值、写入链路、客户端匹配规则 |
+| **服务端下发的 `player_info.hongguo` / `hongguo_match`** | 字段取值、写入链路、客户端匹配规则 |
 | **中转 URL 的硬性形状** | `/hongguo/<数字>/<数字>[.mp4]`，以及「两段必须是数字」的原因 |
 | **播放字节仍走中转 302** | `main_url` 只用于解析 moov；与采集端注释的说法相反 |
 | **`spade_a` 派生算法的完整步骤与自检样本** | 含全部失败条件、`0xeb - popcount(i)` 这类易错点 |

@@ -1,10 +1,10 @@
 # 使用限制与免责声明
 
-> **English summary:** Starveil is a client + CMS plugin. It ships **no content, no scraping capability, no credentials and no hosted service**. Scraping third-party video and publishing it publicly is copyright infringement in most jurisdictions, and operating a video-on-demand service in mainland China requires licences that individuals and ordinary private companies cannot obtain. This disclaimer limits the authors' liability; it does **not** transfer or excuse your own legal responsibility. See the Chinese text below, which is authoritative.
+> **English summary:** Starveil is an Android client + standalone Go backend + web/admin frontend. It ships **no content, no credentials and no hosted service**. Scraping third-party video and publishing it publicly is copyright infringement in most jurisdictions, and operating a video-on-demand service in mainland China requires licences that individuals and ordinary private companies cannot obtain. This disclaimer limits the authors' liability; it does **not** transfer or excuse your own legal responsibility. See the Chinese text below, which is authoritative.
 
 本文件是 [README.md](README.md) 的一部分，与代码同等重要。**部署、分发或商业使用前请完整阅读。**
 
-**最后更新：2026-10-27**
+**最后更新：2026-11-21**
 
 > 本文中的「作者」指项目维护者本人（GitHub 账号 `RemotePinee`）。全文统一用这个称呼，
 > §3.4 是作者本人的立场表态，不改变其余章节作为项目声明的性质。
@@ -13,7 +13,7 @@
 
 ## 1. 一句话立场
 
-本项目提供一个**技术实现**：Android 播放客户端与苹果 CMS 接口插件。它不提供内容，不提供内容来源，不提供可对外运营的服务，也没有为"抓取他人影片再公开播放"这一用途做过任何设计或优化。
+本项目提供一个**技术实现**：Android 播放客户端、独立 Go 后端与 Web/运营后台。它不提供内容，不提供内容来源，不提供可对外运营的服务，也没有为"抓取他人影片再公开播放"这一用途做过任何设计或优化。
 
 作者**既不授权、也不推荐、也不协助**将本项目用于侵犯他人著作权或违反所在地法律法规的用途。
 
@@ -22,13 +22,14 @@
 **提供：**
 
 - 一套 Android 客户端源代码（Kotlin / Compose / Media3）
-- 一套苹果 CMS V10 插件源代码（PHP），提供 JSON 接口层、会员与订单逻辑、后台管理页
+- 一套独立后端源代码（Go + MySQL + Redis），提供 JSON 接口层、会员与订单逻辑、采集调度与解析、运营后台（不含任何采集源）
+- 一套 Web 与运营后台源代码（React / Vite），与后端同仓构建
 - 文档、测试与构建脚本
 
 **不提供，且仓库内不存在：**
 
 - 任何影片、剧集、直播源、播放地址、封面图或分类数据
-- **任何采集/抓取第三方站点的功能**。插件代码中不存在此类逻辑；苹果 CMS 自带的采集功能属于苹果 CMS，与本仓库无关，作者未对其做过任何改动以适配侵权用途
+- **任何采集源、采集账号或影片数据。** 仓库包含采集调度与解析代码，但不附带任何源站地址；采集什么、是否有权采集，由部署者自行负责
 - 任何服务端地址、域名、备案信息或可用于连接的线上实例
 - 任何支付商户号、短信通道、广告平台账号或密钥
 - 任何用户数据、种子账号或测试凭据
@@ -42,7 +43,7 @@
 
 ### 3.1 采集技术本身是中立的
 
-网络抓取是通用技术，合法用途很多：采集自己拥有版权的内容、采集已获授权的分销内容、采集公开数据进行学术研究、做自有站点的数据迁移与备份、CI 环境里跑接口测试。这些都与本项目无关，也不需要本项目。
+网络抓取是通用技术，合法用途很多：采集自己拥有版权的内容、采集已获授权的分销内容、采集公开数据进行学术研究、做自有站点的数据迁移与备份、CI 环境里跑接口测试。这些用途不需要本项目；本项目后端自带采集调度与解析模块，但不附带任何源站、账号或内容，是否使用及使用是否合法由部署者负责。
 
 ### 3.2 但「采集 + 公开播放」不是中立行为
 
@@ -51,7 +52,7 @@
 - 《中华人民共和国著作权法》第十条第一款第十二项：信息网络传播权，即以有线或者无线方式向公众提供作品，使公众可以在其选定的时间和地点获得作品的权利。
 - 同法第五十三条：未经著作权人许可，通过信息网络向公众传播其作品的，应当承担侵权责任。
 
-**有没有用本项目、用什么工具抓取，与是否构成侵权无关。** 工具中立不等于使用行为中立。用 curl 抓和用苹果 CMS 采集，法律评价完全一样。
+**有没有用本项目、用什么工具抓取，与是否构成侵权无关。** 工具中立不等于使用行为中立。用 curl 抓和用现成采集工具，法律评价完全一样。
 
 ### 3.3 加上广告变现，性质更重
 
@@ -86,8 +87,8 @@
 
 此外还有：
 
-- **实名制**：《网络安全法》第二十四条，用户注册需真实身份信息核验。本插件提供了短信验证码接口，但验证码通道与实名策略要你自己接、自己担责。
-- **内容审核**：你有义务对站内全部内容承担审核责任，包括用户上传的头像、弹幕、评论、留言。本插件提供了冷却时间与字段白名单，这不等于完成了审核义务。
+- **实名制**：《网络安全法》第二十四条，用户注册需真实身份信息核验。本项目提供了短信验证码接口，但验证码通道与实名策略要你自己接、自己担责。
+- **内容审核**：你有义务对站内全部内容承担审核责任，包括用户上传的头像、弹幕、评论、留言。本项目提供了冷却时间与字段白名单，这不等于完成了审核义务。
 - **广告合规**：广告内容、广告主资质、可投品类受《广告法》《互联网广告管理办法》约束。本仓库不附带任何广告位与广告账号，接入即由你承担合规责任。
 - **个人信息保护**：《个人信息保护法》要求告知同意、最小必要、可撤回。客户端已按最小权限设计（见 `docs/security.md` §6），但隐私政策、SDK 清单、数据出境等仍需你自行准备。
 
@@ -137,8 +138,9 @@
 - 你对站内全部内容拥有合法权利或已取得完整授权，并能提供授权凭证。
 - 你已取得开展相关业务所需的全部备案、许可与资质；未取得的，你不会对外提供服务。
 - 你自行负责内容审核、用户实名、广告合规、个人信息保护与数据安全。
-- 你自行负责服务端的接口鉴权、越权校验、支付验签、限流与日志留存。**客户端不能替代服务端安全**，`docs/security.md` §10 列出的 6 项服务端整改必须由你完成。
-- 你自行负责备份、容灾与数据恢复。本插件卸载时**不删除数据表**，也不会替你清理任何数据。
+- 你自行负责采集源的选择与采集行为的合法性；后端采集模块只是执行工具，不附带任何内容授权。
+- 你自行负责服务端的接口鉴权、越权校验、支付验签、限流与日志留存。**客户端不能替代服务端安全**，`docs/security.md` §10 列出的服务端职责必须逐条落实。
+- 你自行负责备份、容灾与数据恢复。后端不提供一键卸载或删库；卸载前请自行备份并清理数据。
 - 你知悉本项目按现状提供，存在 `README.md`「已知阻塞项」中列出的未完成项。
 
 ## 8. 权利人的通知与处理
@@ -160,7 +162,7 @@
 
 - 适销性、特定用途适用性、无侵权
 - 功能完整、无缺陷、无漏洞、连续可用
-- 与任何特定 CMS 版本、PHP 版本、Android 版本、广告平台、支付通道的兼容性
+- 与任何特定 Go 版本、MySQL 版本、Node 版本、Android 版本、广告平台、支付通道的兼容性
 - 安全性足以承载真实用户数据与资金交易
 
 已知的未完成项、未实测环境与安全阻塞项均写在 `README.md` 与 `docs/security.md` 中，请在上线前逐条确认。

@@ -254,9 +254,8 @@ val verifySecurityBaseline by tasks.registering {
         "android.permission.CAMERA",
     )
 
-    // 扫描范围：kt/java/xml/kts/properties/toml 之外还要算上 php —— 插件服务端在
-    // server/ 下，明文 URL 与写死的密钥和客户端是同一类风险，之前完全在闸门之外。
-    val scannedExtensions = setOf("kt", "java", "xml", "kts", "properties", "toml", "php")
+    // 扫描范围：Android 工程内的源码与配置。Go 服务端由 starveil-server/tools/gate 自己扫。
+    val scannedExtensions = setOf("kt", "java", "xml", "kts", "properties", "toml")
 
     // 放行范围只到"必须写下这些字符串才能检查/说明的地方"：
     // docs 要拿它们当反面例子，本文件要拿它们当规则，README / AGENTS 同理。
@@ -264,9 +263,7 @@ val verifySecurityBaseline by tasks.registering {
         relative == "build.gradle.kts" ||
             relative == "AGENTS.md" ||
             relative.startsWith("README") ||
-            relative.startsWith("docs/") ||
-            // 测试脚本里的 localhost / 占位密钥是给本地跑的，不参与生产风险
-            relative.startsWith("server/starveilapi/tests/")
+            relative.startsWith("docs/")
     }
 
     // 行级例外必须带上理由：`// security-baseline-allow: <为什么这样写是安全的>`
@@ -295,7 +292,7 @@ val verifySecurityBaseline by tasks.registering {
     )
 
     val forbiddenPatterns = linkedMapOf(
-        // 不设变量名边界：PHP 的 $api_secret / $app_token 必须命中（加环视会把它们漏掉）；
+        // 不设变量名边界：`api_secret` / `app_token` 这类命名必须命中（加环视会漏掉）；
         // 「键名常量」如 KEY_TOKEN 的误报用行内 security-baseline-allow 豁免，别靠削正则
         "硬编码密钥" to Regex("""(?i)(password|apikey|secret|token)\s*=\s*['"][^'"]{4,}['"]"""),
         "明文 URL" to Regex("""http://(?!127\.0\.0\.1|localhost|schemas\.android\.com|www\.w3\.org)[^\s"']+"""),

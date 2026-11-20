@@ -86,13 +86,15 @@
 
 ## 5. 下载与安装
 
-- 应用内更新**不做静默安装**：不申请 `REQUEST_INSTALL_PACKAGES`，
-  下载完 APK 后通过 FileProvider + `ACTION_VIEW` 交给系统安装器，由用户确认。
+- 应用内更新**不做静默安装**：`DownloadManager` 下载 APK，校验通过后用
+  `ACTION_VIEW` 拉起系统安装器，由用户在系统界面确认。
+  manifest 声明 `REQUEST_INSTALL_PACKAGES` 只为拉起安装器这一条路径，代码里没有
+  自动安装或绕过用户确认的分支。
 - 下载文件必须校验：HTTPS + 服务端提供 SHA-256（或签名），不匹配即删除。
-- 下载目录用应用私有目录或 MediaStore，**不写外部存储根目录**
+- 下载目录用应用专属外部目录（`external-files/Documents`），**不写外部存储根目录**
   （写 `/sdcard/apkDownload.apk` 是不合规做法）。
 - FileProvider 的 `authorities` 只用 `${applicationId}.fileprovider`，
-  `paths` 最小化（只暴露下载子目录）。
+  `paths` 最小化（当前只暴露 `cache/share`，用于分享海报）。
 
 ## 6. 权限最小化
 白名单上限（`build.gradle.kts` 的 `allowedPermissions`，机器校验）：
@@ -100,26 +102,27 @@
 ```
 INTERNET
 ACCESS_NETWORK_STATE
-ACCESS_WIFI_STATE         (聚合广告 SDK 判定网络类型与信号强度)
-POST_NOTIFICATIONS        (Android 13+，播放通知需要)
-FOREGROUND_SERVICE        (后台播放)
+ACCESS_WIFI_STATE             (聚合广告 SDK 判定网络类型与信号强度)
+CHANGE_WIFI_MULTICAST_STATE   (投屏 SSDP 发现)
+POST_NOTIFICATIONS            (Android 13+，播放通知需要)
+FOREGROUND_SERVICE            (投屏/后台播放)
 FOREGROUND_SERVICE_MEDIA_PLAYBACK
-WAKE_LOCK                 (后台播放保持屏幕唤醒)
-CAMERA                    (扫码登录；只读二维码，不录像/不存图)
+WAKE_LOCK                     (白名单上限；当前 manifest 未声明)
+REQUEST_INSTALL_PACKAGES      (应用内更新拉起系统安装器)
+CAMERA                        (扫码登录；只读二维码，不录像/不存图)
 ```
 
-**这只是上限，不等于当前已声明**。`AndroidManifest.xml` 现在实际只写了四项：
-`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`AD_ID`。
-播放通知与前台服务尚未实现，等做的时候再从白名单里取用，不要提前往 manifest 里加。
-
-```
+**这只是上限，不等于全部已声明。** `AndroidManifest.xml` 当前实际声明了：
+`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE`、
+`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、
+`REQUEST_INSTALL_PACKAGES`、`CAMERA`，以及 `com.google.android.gms.permission.AD_ID`。
 
 白名单之外还有一项由 SDK manifest 合并进来、本仓库 manifest 也显式声明的
 `com.google.android.gms.permission.AD_ID`（Google 广告 ID，境外广告源必需）。
 闸门的判定是"整行包含 `android.permission.` 才抽取
-`android\.permission\.[A-Z_0-9]+`"（`build.gradle.kts:222-225`），
-`com.google.android.gms.permission.AD_ID` 不含该子串，所以它不会进入权限集合，
-也就无须进白名单。**这不是漏配**：改那条正则时要连同这里一起看。
+`android\.permission\.[A-Z_0-9]+`"，`com.google.android.gms.permission.AD_ID`
+不含该子串，所以它不会进入权限集合，也就无须进白名单。**这不是漏配**：改那条正则时
+要连同这里一起看。
 
 广告 SDK 合并进 APK 的权限不在闸门校验范围内（闸门只扫源码里的 manifest，
 不进 `build/`）。上表因此是"我们主动声明的上限"：若上游合并出
@@ -141,8 +144,8 @@ manifest 声明、`allowedPermissions` 加条目、本节同步；缺一处 `che
 | 悬浮窗画中画 | `SYSTEM_ALERT_WINDOW` | 改用系统 PiP（`enterPictureInPictureMode`），无需该权限 |
 | 语音搜索/语音弹幕 | `RECORD_AUDIO` | 首期不做；确需时运行时申请 + 说明用途 |
 | 扫码登录 | `CAMERA` | 本期做：仅扫码确认网页登录；运行时申请，不录像、不存图 |
-| 应用内更新 | `REQUEST_INSTALL_PACKAGES` | 跳浏览器下载，不申请 |
-| 本地下载缓存 | 存储权限 | 应用私有目录 + MediaStore |
+| 应用内更新 | `REQUEST_INSTALL_PACKAGES` | 已声明：`DownloadManager` 下载 + `ACTION_VIEW` 拉起系统安装器，用户确认 |
+| 本地下载缓存 | 存储权限 | 应用专属外部目录，不申请存储权限 |
 
 ## 7. 第三方 SDK
 
@@ -173,15 +176,15 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 
 ## 10. 服务端职责（客户端无法替代）
 
-以下几项只能由服务端保证。本插件的处理方式逐条列在
-[`server/starveilapi/README.md`](../server/starveilapi/README.md) §2「已加固的常见缺陷」：
+以下几项只能由服务端保证。实现与部署检查见
+[`starveil-server/README.md`](../starveil-server/README.md) 与 [`starveil-server/docs/deploy.md`](../starveil-server/docs/deploy.md)：
 
-| 项 | 插件侧 |
+| 项 | 服务端侧 |
 |---|---|
 | 登录参数注入 | 没有 openid / 列名参数入口，登录只按 `user_name` 查库 |
 | 资料越权写 | 只允许改昵称与头像 |
 | 上传鉴权与路径拼接 | 固定目录 + 随机文件名 + 大小限制 |
-| 支付金额与回调重放 | 服务端算价 + `trans_id` 唯一索引 |
+| 支付金额与回调重放 | 服务端算价 + `trade_no` 唯一索引 + 订单状态流转 |
 | 回调验签 | 验签失败一律拒绝，不 fail-open |
 
 仍然需要部署方自己确认：
@@ -196,4 +199,4 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 | 明文流量、`TrustAll`、`addJavascriptInterface`、`System.exit`、WebView 放开、硬编码密钥、明文 URL、权限白名单 | `verifySecurityBaseline`（构建失败） |
 | 日志脱敏、SDK 延迟初始化、混淆开关 | `verifySecurityBaseline` + 人工评审 |
 | 签名从环境读取、Release 不得用 debug 签名 | Gradle 构建脚本逻辑 |
-| 后端 6 项 | 服务端整改清单，不在本仓库 |
+| 后端职责 | 服务端代码与 `starveil-server/tools/gate` |

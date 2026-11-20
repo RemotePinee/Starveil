@@ -16,7 +16,7 @@ import retrofit2.http.POST
  * 独立接口而不是塞进 [StarveilApi]：后者被十几个测试 fake 实现，每加一个方法都要改一圈
  * （与 [HomeContentApi] / [ProgressListApi] 同一约定）。
  *
- * 后端口径见 `server/starveilapi/src/Controller/UserController.php`：
+ * 后端口径见 `starveil-server/internal/service/account.go`：
  * `v1.user/sign` 是 GET 查状态、POST 签到，同一路径两种动词。
  */
 interface PointsApi {

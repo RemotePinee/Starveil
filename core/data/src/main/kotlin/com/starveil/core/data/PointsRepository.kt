@@ -19,7 +19,7 @@ import kotlinx.serialization.serializer
 /**
  * 积分中心：签到 + 今日任务。
  *
- * 后端口径（`server/starveilapi/src/Controller/UserController.php`）：
+ * 后端口径（`starveil-server/internal/service/account.go`）：
  * - `v1.user/sign` GET 查今天签没签，POST 签到并发放 `sign_points`
  * - `v1.user/task` GET 列今日任务，POST `key=watch` 领取"观看满 30 分钟"
  * - `v1.user/shareScore` POST 领分享奖励（每天首次有效）

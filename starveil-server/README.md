@@ -2,6 +2,10 @@
 
 Starveil 独立后端（Go）。**不依赖 macCMS**：内容、分类、用户、积分、采集、运营后台全部自持。
 
+> **迁移提示**：早期版本的 PHP 苹果 CMS 插件（`server/starveilapi/`）已从仓库删除，
+> 不再维护。之前 fork 过旧版的请直接按本 README 与 `docs/deploy.md` 部署独立后端；
+> 旧库数据用 `tools/import` 迁移，不要再安装旧插件。
+
 规划与规则：
 - `docs/api-endpoints.md`（仓库根）——客户端接口契约
 - `docs/server-plan.md`（仓库根）——依赖审计、采集协议、技术栈、分期计划
@@ -51,9 +55,9 @@ CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflow
 
 | 面 | 现状 |
 |---|---|
-| 客户端接口 | 85 个 action（`v1.<domain>/<action>`，前缀 `/api/`），未注册 action 回 `9001` + HTTP 404 |
+| 客户端接口 | 91 个注册（`v1.<domain>/<action>`，前缀 `/api/`；含同路径多动词与别名），未注册 action 回 `9001` + HTTP 404 |
 | 弹幕接口 | `v1.danmu`（列表，keyset 分页）与 `v1.danmu/add`（待审 + `client_msg_id` 幂等），统一走 `/api/` 前缀，成功码 `code==200` |
-| 后台接口 | 70 个 action（`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置 |
+| 后台接口 | 66 个 action（69 个方法，`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置 |
 | 后台前端 | `frontend/admin/`（同一 package 的第二入口）：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
 | 数据库 | MySQL，`migrations/` 里 20+ 个前向迁移（编号连续，校验和防改历史） |
 | 采集 | Redis 队列 + 消费 worker + 定时任务调度器（调度器单实例，见下） |

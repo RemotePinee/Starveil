@@ -110,8 +110,8 @@ const PLAYER_ITEMS: {
   {
     key: 'headers',
     label: '播放请求头',
-    hint: '每行一个，格式「键: 值」；例如 Referer: https://example.com',
-    placeholder: 'Referer: https://example.com\nUser-Agent: Mozilla/5.0',
+    hint: '双竖线分隔，每项「键=>值」；例如 Referer=>https://example.com||User-Agent=>Mozilla/5.0',
+    placeholder: 'Referer=>https://example.com||User-Agent=>Mozilla/5.0',
     textarea: true,
     full: true,
   },

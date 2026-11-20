@@ -1,8 +1,8 @@
 # Starveil Web（C 端）实施方案
 
-> 状态：实施中（M0 + 首页/搜索/榜单已落地）
-> 范围：浏览器端 C 端。**不新增任何接口**，全部复用 `docs/api-endpoints.md` 里已有的 `/api/` 契约。
-> 对照物：Android 客户端 `feature/*` 的 10 个模块 + 后台 `admin/` 的首页编排。
+> 状态：P0–P2 已落地（C 端路由、播放、弹幕/评论、后台迁移完成）
+> 范围：浏览器端 C 端。除扫码登录的 `v1.auth/qrCreate` / `qrPoll` 外，不新增接口，其余复用 `docs/api-endpoints.md` 的 `/api/` 契约。
+> 对照物：Android 客户端 `feature/*` + 后台 `admin/` 的首页编排。
 
 ---
 
@@ -44,7 +44,7 @@
 | 响应壳 | `{code,msg,data}`，`code == 200` 成功 |
 | 签名参数 | `apikey` / `keytime` 由客户端拦截器统一拼上；**后端不校验，不得当作安全机制** |
 | C 端登录态 | 3 个 cookie：`user_check` / `user_name` / `user_id`（`Path=/`，`SameSite=Lax`，非 HttpOnly）；服务端重算 `user_check` 校验 |
-| 登出 | 服务端已实现 `v1.auth/logout`（`auth_sms.go`），契约文档缺失、Android 未接；web 可直接用 |
+| 登出 | 服务端已实现 `v1.auth/logout`（`auth_sms.go`），已写入 `docs/api-endpoints.md`；Android 未接，web 可直接用 |
 | CORS | 后端不开 CORS。web 必须与接口同源，本方案满足 |
 | 后台鉴权 | `/admin/api/`，独立 session cookie + CSRF 双提交，与 C 端完全隔离 |
 | 播放页 | 已有 `/play/{vod}/{sid}/{nid}` + `/play-static/`，但它是**无登录态分享页**：锁定集提示去 App，JSON 解析线路不支持 web |
@@ -61,25 +61,33 @@
 
 ```
 starveil-server/frontend/      # 唯一前端包
-  src/
-    app/                       # 入口、Provider、router、错误边界
+  src/                         # C 端入口
+    app/                       # App、Provider、router、queryClient
     routes/web/                # C 端路由声明（薄）
-    routes/admin/              # 后台路由声明（全部 lazy）
     features/                  # C 端业务模块，按领域切
-    admin/                     # 后台业务模块
-    shared/                    # api、ui、auth、lib、styles
-  scripts/                     # 文件规模 / 依赖方向闸门
+    shared/                    # api、ui、layout、lib、styles、theme
+  admin/                       # 后台第二个 Vite 入口
+    index.html
+    src/
+      main.tsx
+      router.tsx
+      components/              # shell / ui / charts
+      features/                # 后台业务模块
+      lib/                     # api、errors、theme、hooks
+      styles/                  # 后台自己的 tokens
+  scripts/                     # 文件规模 / 依赖方向 / 令牌闸门
+  e2e/                         # Playwright
 ```
 
 硬约束：
 
-- 依赖单向：`app → routes → features/admin → shared`；`features/x` 只能通过 `index.ts` 被引用。
-- `shared/api` 是唯一允许 `fetch` 的地方；页面与 `admin` 都禁止裸 `fetch`。
-- `admin/*` 与 `web/*` 不互相 import，只允许走 `shared/*`；`dependency-cruiser` 硬边界。
-- `tokens.css` 由脚本从 Kotlin 令牌生成，**不许手改**；生成脚本进 CI。
+- C 端依赖单向：`app → routes → features → shared`；`features/x` 只通过自己的 `api.ts` 对外，跨 feature 复用先下沉 `shared`。
+- 后台是同一个 package 的第二个入口（`admin/src/`），与 C 端互不 import。
+- `shared/api` 是 C 端唯一允许封装 `fetch` 的地方；页面禁止裸 `fetch`。
+- `tokens.css` 手工维护，`check-tokens.mjs` 只做闸门（除 tokens.css 外禁止颜色字面量）。
 - 不新增第二个 UI 框架、第二个请求库、第二套鉴权 Provider。
 - 文件超过 450 行先判断拆不拆；不拆必须登记 `config/file-size-exemptions.json`，
-  规则见 [web-architecture.md §13](./web-architecture.md#13-文件规模先判断再拆或豁免)。
+  规则见 [web-architecture.md §10](./web-architecture.md#10-文件规模先判断再拆或豁免)。
 
 ---
 
@@ -374,7 +382,7 @@ Netflix 登录后的页面是客户端渲染 + 类名哈希 + 持续 A/B，扒�
 3. YouTube 上的 UI 录屏与评测、公开的 design teardown、Dribbble/Behance 上的概念稿（只看结构）；
 4. 你自己的 Android 端截图——首页模块序列、卡片比例、信息层级已经定好了，web 只是换个容器。
 
-执行方式：收集 15–20 张参考图 → 只提炼三件事（**栅格密度、悬停反馈、标题与元信息的层级**）→ 用 16.2 的令牌重画 → 在 `/__ui`（仅 dev）里把所有组件摆一页做视觉验收。整个过程不引入任何 Netflix 资源文件。
+执行方式：收集 15–20 张参考图 → 只提炼三件事（**栅格密度、悬停反馈、标题与元信息的层级**）→ 用 16.2 的令牌重画 → 在页面与 Playwright 截图里做视觉验收。整个过程不引入任何 Netflix 资源文件。
 
 ### 16.9 明确不做
 

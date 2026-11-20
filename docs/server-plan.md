@@ -2,8 +2,9 @@
 
 > 目标：**完全不依赖 macCMS 的独立后端**。内容、分类、用户、积分、采集、运营后台全部自持。
 > 采集侧要求：**与 macCMS 采集接口 100% 兼容** —— 任何能被 macCMS 采的资源站，改个 URL 就能被新后端采。
-> 现状：`server/starveilapi` 是 macCMS 插件（ThinkPHP 5.0.24），15.6k 行 PHP / 15 控制器 / 约 70 接口。
-> 依赖清单与采集协议均来自源码逐行核对（`application/common/model/Collect.php`、`mac_collect` 建表语句）。
+> **状态（2026-11-21）：迁移已完成。** 独立后端位于 `starveil-server/`；旧 PHP 插件
+> （`server/starveilapi`，ThinkPHP 5.0.24）已从仓库删除，不再维护。本文保留为设计与迁移记录。
+> 依赖清单与采集协议来自旧插件源码逐行核对（`application/common/model/Collect.php`、`mac_collect` 建表语句）。
 
 ---
 
@@ -252,7 +253,7 @@ favorite(account_id, vod_id, created_at)
 | **M4 运营后台** | 首页编排（`home_modules`、`bottom_tab_icons`、dock）、精选/专区/专题/直播/推送/版本/广告/支付渠道/提现审核/用户 | 2.5 周 | 后台完成一次完整首页编排并发布到 staging |
 | **M5 切流下线** | nginx 灰度、双跑对账、回滚演练、关闭 macCMS | 1 周 | p95 与错误率不劣化；回滚 < 5 分钟 |
 
-合计约 **10.5 周（单人）/ 6 周（双人）**。M5 之前 PHP 插件保持在线，按 `v1.<domain>` 逐段接管。
+合计约 **10.5 周（单人）/ 6 周（双人）**。迁移期间 PHP 插件曾保持在线，按 `v1.<domain>` 逐段接管；M5 完成后已下线并删除。
 
 ### 一次性数据迁移
 

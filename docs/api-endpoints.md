@@ -1,8 +1,8 @@
-# 客户端接口全量清单（后端开发基线）
+# 客户端接口全量清单（当前契约）
 
 > 来源：`core/network/src/main/kotlin/com/starveil/core/network/` 下 12 个 Retrofit 接口，逐条对过签名。
-> 共 **61 个端点**（`ApiPaths` 54 个常量，部分路径 GET/POST 复用）。
-> 这是重写后端时唯一要满足的契约面；客户端不改，路径与响应壳不变。
+> 客户端共 **63 个 HTTP 方法、57 个路径常量**（`ApiPaths`）。
+> 本文同时收录服务端已注册、客户端尚未接入的 `v1.*` 路由；客户端不改，路径与响应壳不变。
 
 ---
 
@@ -24,12 +24,12 @@
 
 | 方法 | 路径 | 参数 | 响应 | 后端来源 |
 |---|---|---|---|---|
-| GET | `v1.main/startup` | – | `StartupDto` | 插件（含 mac_type 分类树） |
+| GET | `v1.main/startup` | – | `StartupDto` | 服务端（分类树来自 `category` 表） |
 | GET | `v1.main/site` | – | `SiteDto` | Web/分享页：站点名、URL、Logo、备案、SEO |
-| GET | `v1.main/banner` | `type_id` | `HomeBannerListDto` | `cuican_banner` |
-| GET | `v1.main/category` | `need_vod` | `HomeBlockListDto` | `cuican_block` + `mac_vod` |
-| GET | `v1.main/links` | – | `HomeLinkListDto` | `cuican_link` + `mac_vod` |
-| GET | `v1.main/featured` | `type_id` | `HomeSpotlightDto`（单对象） | `cuican_card` + `mac_vod` |
+| GET | `v1.main/banner` | `type_id` | `HomeBannerListDto` | `banner` |
+| GET | `v1.main/category` | `need_vod` | `HomeBlockListDto` | `home_block` + `vod` |
+| GET | `v1.main/links` | – | `HomeLinkListDto` | `home_link` + `vod` |
+| GET | `v1.main/featured` | `type_id` | `HomeSpotlightDto`（单对象） | `card` + `vod` |
 | GET | `v1.main/hot` | `type_id` | `HomeSpotlightDto` | 同上 |
 | GET | `v1.main/guess` | `type_id` | `HomeSpotlightDto` | 同上 |
 | GET | `v1.main/push` | – | `HomePushDto` | 需登录；`{count}` 未读数 |
@@ -41,18 +41,18 @@
 | GET | `v1.vod` | `type`,`page`,`limit`,`class`,`area`,`year`,`lang`,`by`,`type_ids` | `PageDto<VodDto>` | 同时承担列表/筛选/搜索；`type_ids` 是逗号串 |
 | GET | `v1.vod`（搜索） | `wd`,`page`,`limit`,`type?` | `PageDto<VodDto>` | 同路由，多 `wd` |
 | GET | `v1.vod/detail` | `vod_id`,`rel_limit` | `VodDto` | 含三层播放列表 |
-| GET | `v1.vod/types` | – | `VodTypeListDto` | mac_type |
+| GET | `v1.vod/types` | – | `VodTypeListDto` | `category` |
 | GET | `v1.vod/vodphb` | `order_by`,`type`,`page`,`limit` | `RankBoardDto` | `order_by` 带方向空格；无 total |
 | GET | `v1.vod/vodPhbAll` | – | `RankCatalogDto` | `{zhui, list}` 两组 |
 | POST | `v1.vod/play` | `vod_id` | `{ok:true}` | 起播上报；榜单热度唯一来源 |
 | GET | `v1.vod/playUrl` | `vod_id`,`sid`,`nid` | `PlayInfo` | 按集签名地址 + 试看窗口；`locked`/`try_see_seconds`/`points_price` |
 | GET | `v1.vod/videoProgress` | `vod_id` | `VideoProgressDto` | 需登录；未看过回 0 |
-| POST | `v1.vod/videoProgress` | `vod_id`,`source_index`,`episode_index`,`progress`,`vod_name`,`vod_pic` | `String` | 落 `cuican_vlog` |
+| POST | `v1.vod/videoProgress` | `vod_id`,`source_index`,`episode_index`,`progress`,`vod_name`,`vod_pic` | `String` | 落 `play_log` |
 | GET | `v1.user/checkVodTrySee` | `id`,`nid`,`mid` | `TrySeeDto` | 试看判定 |
 | GET | `v1.user/videoProgressList` | – | `VideoProgressListDto` | 最近 10 条 |
 | POST | `v1.user/viewSeconds` | `view_seconds` | `ScoreDto` | **增量**秒数，不是累计 |
 
-## 3. 鉴权 / 用户 / 收藏（14）
+## 3. 鉴权 / 用户 / 收藏（17）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
@@ -136,7 +136,7 @@
 | GET | `v1.danmu` | `vod_id`（必填）,`sid`=0,`nid`（必填）,`limit`=200（≤500）,`after_time`,`after_id` | `DanmuListDto`（`{total,list}`，每行带 `pending`） |
 | POST | `v1.danmu/add` | `vod_id`,`sid`,`nid`,`text`（1..200 字）,`color`,`at`,`type`=0（0 滚动 / 1 顶部 / 2 底部，其它值 400）,`client_msg_id` | `Unit`（待审；未登录 401、频控 429、参数非法 400） |
 
-> 翻页是 keyset（`after_time` + `after_id` 上一页末条），不是 offset：弹幕持续增长，offset 会在新弹幕插入后重复或漏条。苹果CMS 兼容的 `/api.php/danmaku/*` 已从服务端删除。
+> 翻页是 keyset（`after_time` + `after_id` 上一页末条），不是 offset：弹幕持续增长，offset 会在新弹幕插入后重复或漏条。旧的 `/api.php/danmaku/*` 兼容接口已从服务端删除。
 
 ---
 
@@ -155,17 +155,15 @@
 
 ---
 
-## 10. 与后端计划的对应
+## 10. 数据来源（独立后端）
 
-| 清单分区 | 计划阶段 | 自持后数据来源 |
-|---|---|---|
-| 1 启动与首页 | M1 + M4 | `cuican_*` + `vod` |
-| 2 影片/榜单/进度 | M1 | `category` / `vod` / `vod_episode` / `play_log` |
-| 3 鉴权与用户 | M2 | `account` |
-| 4 积分任务 | M2 | `points_ledger` |
-| 5 会员订单支付 | M2 | `member_group` / `order` / `card_key` |
-| 6 广告 | M2（纯自有） | `cuican_ad_session` |
-| 7 运营内容 | M4 | `cuican_*` |
-| 8 弹幕 | M4（新实现） | `danmaku`（`v1.danmu`，无 CMS 兼容层） |
-
-下一步：按本清单生成 `api/openapi.yaml`（M0 产物），再按第 2 节采集协议写 worker。
+| 清单分区 | 数据来源 |
+|---|---|
+| 1 启动与首页 | `home_block` / `banner` / `card` / `vod` |
+| 2 影片/榜单/进度 | `category` / `vod` / `vod_episode` / `play_log` |
+| 3 鉴权与用户 | `account` |
+| 4 积分任务 | `points_ledger` |
+| 5 会员订单支付 | `account_group` / `order` / `card` |
+| 6 广告 | `ad_session` |
+| 7 运营内容 | `home_block` / `home_link` / `card` |
+| 8 弹幕 | `danmaku`（`v1.danmu`，无兼容层） |
