@@ -19,8 +19,11 @@ export function LoginPage() {
   const search = useSearch({ strict: false }) as { next?: string; reason?: string };
   const [username, setUsername] = useState(() => localStorage.getItem('sf_last_user') ?? '');
   const [password, setPassword] = useState('');
+  const [totp, setTotp] = useState('');
+  const [needTOTP, setNeedTOTP] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const totpRef = useRef<HTMLInputElement>(null);
   // 登录失败也走右下角：表单中间插一块红条会把按钮顶下去
   const toast = useToast();
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
@@ -44,12 +47,16 @@ export function LoginPage() {
     if (username === '') userRef.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (needTOTP) totpRef.current?.focus();
+  }, [needTOTP]);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError('');
     try {
-      await login(username.trim(), password);
+      await login(username.trim(), password, totp);
       localStorage.setItem('sf_last_user', username.trim());
       // 回跳地址只接受站内路径，且不能回登录页自己（否则登录成功后原地打转）
       const raw = search.next ?? '';
@@ -60,7 +67,13 @@ export function LoginPage() {
        * 登录走的是不套 401 守卫的通道（api.login 里 probeSession=false），
        * 所以 ApiError 的 message 就是后端原文：
        * "账号或口令错误" / "尝试过于频繁，请 15 分钟后再试" / "登录服务暂不可用，请稍后重试"。
+       * 4011 是"口令已通过、还需要动态码"，不提示错误，直接展开输入框。
        */
+      if (err instanceof ApiError && err.code === 4011) {
+        setNeedTOTP(true);
+        setTotp('');
+        return;
+      }
       setError(err instanceof ApiError ? err.message : '登录失败，请重试');
     } finally {
       setBusy(false);
@@ -213,6 +226,25 @@ export function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="login-input"
             />
+
+            {needTOTP ? (
+              <>
+                <label className="sr-only" htmlFor="totp">
+                  动态验证码
+                </label>
+                <input
+                  id="totp"
+                  ref={totpRef}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="6 位动态验证码"
+                  value={totp}
+                  onChange={(e) => setTotp(e.target.value.replace(/\D/g, ''))}
+                  className="login-input"
+                />
+              </>
+            ) : null}
           </div>
 
           {/*
@@ -221,7 +253,7 @@ export function LoginPage() {
            */}
           <button
             type="submit"
-            disabled={busy || password.length === 0 || username.trim() === ''}
+            disabled={busy || password.length === 0 || username.trim() === '' || (needTOTP && totp.length !== 6)}
             className="login-submit mt-6 w-full"
           >
             {busy ? '登录中…' : '登录'}

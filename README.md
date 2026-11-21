@@ -26,7 +26,7 @@ Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS*
 | 部分 | 技术栈 | 位置 | 规模 |
 |---|---|---|---|
 | Android 客户端 | Kotlin / Compose / Media3 / Retrofit | `app/` `core/` `feature/` | 约 13,400 行主源码（含测试约 32,000 行），17 个 Gradle 模块 |
-| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 91 个 action 注册、后台 66 个 action（69 个方法）、前向迁移 |
+| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 91 个 action 注册、后台 67 个 action（70 个方法）、前向迁移 |
 | Web 与后台 | React / Vite / Tailwind | `starveil-server/frontend/` | C 端页面 + `/admin/` 运营后台，一次构建两个入口 |
 
 客户端按 `{code,msg,data}` 响应壳调用 `/api/v1.*`，后台走 `/admin/api/`；两条链路都在同一个 Go 进程里。
@@ -59,7 +59,7 @@ Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS*
 
 2. **`apikey` / `keytime` 不是安全机制。** 服务端不校验这两个参数，客户端仍按契约携带只是为了兼容其它实现。真正的鉴权靠会话 cookie 与路由白名单。**不要**把它当成防刷/防盗链手段。
 
-3. **后端只支持单实例部署。** 定时任务调度器跑在 API 进程里，没有 leader election；起第二个实例会重复执行关单、对账、补发等任务。
+3. **定时任务用 MySQL `GET_LOCK` 选主。** 多个 API 实例同时存在时只有 leader 执行订单治理、对账与 `cron_task`，不会重复执行；但上传文件仍落本机 `data/uploads`，跨主机扩容需要共享存储/对象存储。
 
 4. **迁移只增不改。** `starveil-server/migrations/` 文件名即版本号，运行时会校验已应用脚本的 checksum；改历史迁移会让 `/readyz` 直接 503。
 
@@ -109,6 +109,8 @@ go run ./tools/gate
 ```
 
 一键部署脚本是 `starveil-server/scripts/deploy.sh`，配置模板是 `starveil-server/.env.example`。
+生产部署使用 `releases/<release>` + `current` 软链原子切换，健康检查失败自动回滚；
+nginx 安全头、后台 IP 白名单、备份与健康检查 timer 见 [`starveil-server/docs/deploy.md`](starveil-server/docs/deploy.md)。
 
 ### Web 与运营后台
 
@@ -130,7 +132,7 @@ npm run gate       # typecheck + lint + 令牌/行数/边界 + 单测
 - **站点地址靠 `local.properties` 的 `starveil.apiHost` 注入**（`app/build.gradle.kts` 的 `resValue`）。没配这个键时用占位地址 `https://api.example.com`，构建能过但连不上任何后端——**第一次构建前先填自己的域名**。
 - **`apikey` 未在服务端校验**，见上文特殊性第 2 条。
 - **支付只实测了易支付（Epay）**，微信/支付宝原生参数未接。
-- **后端只支持单实例**，定时任务没有分布式锁；要水平扩容得先把调度器拆出去。
+- **默认按单机部署**：调度器已有 MySQL leader 锁，但上传落本机 `data/uploads`；多主机扩容要先接共享存储/对象存储。
 - **短剧广告 SSV 接口已就绪，但客户端 `AdGateway` 仍是 Noop**，需要你接入真实广告平台后才能真正解锁。
 
 ## 社区

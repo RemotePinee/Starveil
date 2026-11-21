@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Starveil health check every minute
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+Unit=starveil-health.service
+
+[Install]
+WantedBy=timers.target

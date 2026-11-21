@@ -3,6 +3,7 @@ import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { SplitHandle } from '@/components/ui/SplitHandle';
+import { TwoFactorCard } from './TwoFactorCard';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -212,6 +213,7 @@ export function AdminUsersPage() {
         </div>
         <div className="pane-body">
           <div className="flex flex-col gap-3 p-4">
+            <TwoFactorCard />
             <label className="flex flex-col gap-1.5" htmlFor="admin-new-username">
               <span className="text-xs text-fg3">新账号名</span>
               <input className="ctl" id="admin-new-username" value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -264,7 +266,7 @@ export function AdminUsersPage() {
             >
               重置口令
             </button>
-            <p className="text-xs text-fg3">重置、停用或删除都会立即吊销该账号已登录的会话。</p>
+            <p className="text-xs text-fg3">重置口令会同时清除该账号的两步验证；重置、停用或删除都会立即吊销已登录会话。</p>
           </div>
         </div>
       </section>

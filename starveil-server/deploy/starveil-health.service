@@ -1,0 +1,11 @@
+[Unit]
+Description=Starveil health check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# 只读检查；需要读 /var/log/nginx 与 /srv/backup（700），所以用 root。
+User=root
+EnvironmentFile=-/etc/starveil/health.env
+ExecStart=/usr/local/bin/starveil-healthcheck.sh

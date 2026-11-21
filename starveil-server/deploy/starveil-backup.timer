@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Starveil backup daily at 03:10
+
+[Timer]
+OnCalendar=*-*-* 03:10:00
+Persistent=true
+Unit=starveil-backup.service
+
+[Install]
+WantedBy=timers.target

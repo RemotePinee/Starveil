@@ -49,6 +49,10 @@ var (
 	ErrUnauthorized = errors.New("admin: 未授权")
 	// ErrTooManyAttempts 触发登录频控。
 	ErrTooManyAttempts = errors.New("admin: 尝试过于频繁")
+	// ErrTOTPRequired 口令正确，但该账号已启用 TOTP，需要再提交动态码。
+	ErrTOTPRequired = errors.New("admin: 需要动态验证码")
+	// ErrTOTPInvalid TOTP 动态码错误。
+	ErrTOTPInvalid = errors.New("admin: 动态验证码错误")
 )
 
 // Store 是会话与审计的持久化契约。
@@ -85,6 +89,7 @@ type AdminUser struct {
 	ID           int
 	Username     string
 	PasswordHash string
+	TOTPSecret   string
 	Status       string
 }
 
@@ -159,6 +164,21 @@ type LoginResult struct {
 // 只按 IP 计数在反代部署下会把所有管理员算成同一个 IP，一个脚本就能把整站锁死；
 // 只按用户名计数则会让"打一个字错的号"变成故意锁人，所以两条都要。
 func (a *Auth) Login(ctx context.Context, username, password, ip, userAgent string) (LoginResult, error) {
+	return a.login(ctx, username, password, "", ip, userAgent)
+}
+
+// LoginWithTOTP 在口令之后校验 6 位动态码；未启用 TOTP 的账号忽略该参数。
+//
+// 先验口令、再验动态码：不存在"只凭动态码登录"的旁路。
+func (a *Auth) LoginWithTOTP(
+	ctx context.Context, username, password, totpCode, ip, userAgent string,
+) (LoginResult, error) {
+	return a.login(ctx, username, password, totpCode, ip, userAgent)
+}
+
+func (a *Auth) login(
+	ctx context.Context, username, password, totpCode, ip, userAgent string,
+) (LoginResult, error) {
 	now := a.now()
 	ipKey, userKey := attemptKey("ip", ip), attemptKey("user", username)
 	ipFailures, err := a.store.CountFailures(ctx, ipKey, now.Add(-FailWindow))
@@ -183,6 +203,16 @@ func (a *Auth) Login(ctx context.Context, username, password, ip, userAgent stri
 	}
 	if user.Status != "active" || !verifyHash(password, user.PasswordHash) {
 		return LoginResult{}, a.reject(ctx, ipKey, userKey, ip, now)
+	}
+	if user.TOTPSecret != "" {
+		if strings.TrimSpace(totpCode) == "" {
+			return LoginResult{}, ErrTOTPRequired
+		}
+		if !VerifyTOTP(user.TOTPSecret, totpCode, now) {
+			a.recordAttempt(ctx, ipKey, ip, false, now)
+			a.recordAttempt(ctx, userKey, ip, false, now)
+			return LoginResult{}, ErrTOTPInvalid
+		}
 	}
 	a.recordAttempt(ctx, ipKey, ip, true, now)
 	a.touchLogin(ctx, user.ID, ip, now)
@@ -318,4 +348,74 @@ func hashPassword(password string) (string, error) { return account.HashPassword
 func verifyHash(password, stored string) bool {
 	ok, _, err := account.VerifyPassword(password, stored)
 	return err == nil && ok
+}
+
+// TOTPStore 是 TOTP 设置所需的额外存储能力。
+//
+// 单独声明而不是塞进 Store：内存测试实现不需要为了 TOTP 补三个空方法；
+// 生产用 MySQL 实现，运行时用类型断言判断是否支持。
+type TOTPStore interface {
+	AdminByID(ctx context.Context, id int) (AdminUser, error)
+	SetAdminTOTP(ctx context.Context, id int, secret string) error
+}
+
+// TOTPSetup 是启用 TOTP 时返回给前端的 secret 与 otpauth URL。
+// 未启用时每次 GET 生成新的临时 secret；只有 POST 验证通过后才落库。
+type TOTPSetup struct {
+	Enabled bool   `json:"enabled"`
+	Secret  string `json:"secret,omitempty"`
+	URL     string `json:"url,omitempty"`
+}
+
+var errTOTPUnsupported = errors.New("admin: 存储不支持 TOTP")
+
+// SetupTOTP 返回当前账号的 TOTP 状态；未启用时生成新 secret。
+func (a *Auth) SetupTOTP(ctx context.Context, id int) (TOTPSetup, error) {
+	store, ok := a.store.(TOTPStore)
+	if !ok {
+		return TOTPSetup{}, errTOTPUnsupported
+	}
+	user, err := store.AdminByID(ctx, id)
+	if err != nil {
+		return TOTPSetup{}, err
+	}
+	if user.TOTPSecret != "" {
+		return TOTPSetup{Enabled: true}, nil
+	}
+	secret, err := GenerateTOTPSecret()
+	if err != nil {
+		return TOTPSetup{}, err
+	}
+	return TOTPSetup{Secret: secret, URL: OTPAuthURL(secret, user.Username, "Starveil")}, nil
+}
+
+// EnableTOTP 校验一次性动态码后保存 secret。
+func (a *Auth) EnableTOTP(ctx context.Context, id int, secret, code string) error {
+	store, ok := a.store.(TOTPStore)
+	if !ok {
+		return errTOTPUnsupported
+	}
+	if _, err := decodeTOTPSecret(secret); err != nil {
+		return err
+	}
+	if !VerifyTOTP(secret, code, a.now()) {
+		return ErrTOTPInvalid
+	}
+	return store.SetAdminTOTP(ctx, id, secret)
+}
+
+// DisableTOTP 关闭 TOTP；必须再次验证当前口令，防止会话被劫持后直接关掉。
+func (a *Auth) DisableTOTP(ctx context.Context, id int, password string) error {
+	store, ok := a.store.(TOTPStore)
+	if !ok {
+		return errTOTPUnsupported
+	}
+	user, err := store.AdminByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !verifyHash(password, user.PasswordHash) {
+		return ErrUnauthorized
+	}
+	return store.SetAdminTOTP(ctx, id, "")
 }

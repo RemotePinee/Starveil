@@ -157,7 +157,11 @@ export const api = {
     tracked(request<T>(path, { method: 'POST', body: JSON.stringify(body) })),
   put: <T>(path: string, body: unknown) =>
     tracked(request<T>(path, { method: 'PUT', body: JSON.stringify(body) })),
-  del: <T>(path: string) => tracked(request<T>(path, { method: 'DELETE' })),
+  del: <T>(path: string, body?: unknown) =>
+    tracked(request<T>(path, {
+      method: 'DELETE',
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })),
   /*
    * 文件上传。单独开一个方法而不是让调用方自己 fetch：
    * 走这里才会计入在飞请求数（顶部进度条要它驱动），CSRF 也由 request 统一补。
@@ -166,12 +170,14 @@ export const api = {
   upload: <T>(path: string, form: FormData) =>
     tracked(request<T>(path, { method: 'POST', body: form })),
 };
-/** 登录：账号 + 口令；成功后服务端下发 HttpOnly 会话 cookie 与可读的 CSRF cookie。 */
-export async function login(username: string, password: string): Promise<void> {
+/** 登录：账号 + 口令；启用 TOTP 的账号再带 6 位动态码。成功后下发 HttpOnly 会话 cookie 与可读 CSRF cookie。 */
+export async function login(username: string, password: string, totpCode = ''): Promise<void> {
   // probeSession=false：登录失败的 401 是业务拒绝，不是掉线
+  const body: Record<string, string> = { username, password };
+  if (totpCode.trim()) body.totp_code = totpCode.trim();
   await request<{ token: string }>(
     'login',
-    { method: 'POST', body: JSON.stringify({ username, password }) },
+    { method: 'POST', body: JSON.stringify(body) },
     { probeSession: false },
   );
 }

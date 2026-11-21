@@ -23,7 +23,7 @@ internal/
   platform/             config（环境变量+校验）、log、migrate（前向迁移+校验和）、
                         admin（后台鉴权）、cron（cron 表达式）、redisx
   repo/mysql/           MySQL 访问层：连接池 + 各领域查询实现
-  schedule/             定时任务调度器（跑在 API 进程里，只支持单实例）
+  schedule/             定时任务调度器（GET_LOCK 选主，多实例安全）
   service/              编排与事务边界
   transport/            响应壳、中间件、v1.<domain>/<action> 分发、后台路由
 migrations/             前向迁移，文件名即版本号（0001_*.sql 起，只增不改）
@@ -57,17 +57,18 @@ CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflow
 |---|---|
 | 客户端接口 | 91 个注册（`v1.<domain>/<action>`，前缀 `/api/`；含同路径多动词与别名），未注册 action 回 `9001` + HTTP 404 |
 | 弹幕接口 | `v1.danmu`（列表，keyset 分页）与 `v1.danmu/add`（待审 + `client_msg_id` 幂等），统一走 `/api/` 前缀，成功码 `code==200` |
-| 后台接口 | 66 个 action（69 个方法，`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置 |
+| 后台接口 | 67 个 action（70 个方法，`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置、两步验证 |
 | 后台前端 | `frontend/admin/`（同一 package 的第二入口）：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
 | 数据库 | MySQL，`migrations/` 里 20+ 个前向迁移（编号连续，校验和防改历史） |
-| 采集 | Redis 队列 + 消费 worker + 定时任务调度器（调度器单实例，见下） |
-| 鉴权 | 后台会话 cookie（HttpOnly + CSRF 双提交）；客户端账号会话与设备登录 |
+| 采集 | Redis 队列 + 消费 worker + 定时任务调度器（GET_LOCK 选主，多实例安全） |
+| 鉴权 | 后台会话 cookie（HttpOnly + CSRF 双提交）+ 可选 TOTP；客户端账号会话与设备登录 |
 | 支付 | 易支付：验签 → 金额比对 → 主动查单 → 幂等发权益，回调写 `payment_log` |
 | 健康检查 | `/livez`（进程存活）、`/readyz`（DB 可 ping + schema 版本一致，不满足 503） |
 
 已知边界（不是待办，是设计取舍）：
 
-- **只支持单实例部署**：定时任务调度器随 API 进程启动，没有 leader election，起第二个实例会重复执行任务；
+- **默认单机部署**：定时任务已用 MySQL `GET_LOCK` 选主，多个 API 不会重复执行；
+  但上传文件落本机 `data/uploads`，跨主机扩容需要共享存储/对象存储；
 - `/readyz` 不检查 Redis：采集队列不可用只影响采集页，不该摘掉整站流量。
 
 ## 本地运行

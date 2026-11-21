@@ -1,0 +1,7 @@
+[Unit]
+Description=Starveil daily backup (MySQL + uploads + .env)
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/starveil/health.env
+ExecStart=/usr/local/bin/starveil-backup.sh

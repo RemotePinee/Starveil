@@ -41,6 +41,6 @@ smoke-write:     ## 带账号链路的冒烟（用已有账号，不会新建）
 	  SMOKE_SKIP_WRITE=0 SMOKE_USER=$$SMOKE_USER SMOKE_PASSWORD=$$SMOKE_PASSWORD go run ./tools/smoke
 
 deploy:          ## 构建并发布到服务器（需要 DEPLOY_HOST）
-	./scripts/deploy.sh
+	bash scripts/deploy.sh
 
 verify: gate lint web-gate  ## 提交前应有的全绿状态

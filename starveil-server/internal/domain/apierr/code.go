@@ -19,6 +19,8 @@ const (
 	ParamInvalid Code = 400
 	// Unauthorized 未登录 / 登录态失效（客户端据此弹登录）。
 	Unauthorized Code = 401
+	// TOTPRequired 后台口令已通过，但账号启用了两步验证，需要提交动态码。
+	TOTPRequired Code = 4011
 	// Forbidden 已登录但无权限（含封禁）。
 	Forbidden Code = 403
 	// NotFound 资源不存在。
@@ -42,6 +44,8 @@ func (c Code) Message() string {
 		return "参数错误"
 	case Unauthorized:
 		return "请先登录"
+	case TOTPRequired:
+		return "请输入动态验证码"
 	case Forbidden:
 		return "无权限"
 	case NotFound:
@@ -66,6 +70,8 @@ func (c Code) HTTPStatus() int {
 	case ParamInvalid:
 		return 400
 	case Unauthorized:
+		return 401
+	case TOTPRequired:
 		return 401
 	case Forbidden:
 		return 403

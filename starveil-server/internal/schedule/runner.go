@@ -1,10 +1,9 @@
 // Package schedule 按 cron_task 表里的配置驱动定时任务。
 //
-// 设计取舍：调度器跑在 API 进程里，**只支持单实例部署**。没有 leader election，
-// 同时起两个 API 实例时同一条任务会被两边各执行一遍：ranThisMinute 只能挡住
-// 同一进程内的 ticker 抖动，挡不住跨进程并发。
-// 要横向扩容，先把"领任务"改成基于库的独占（cron_task 加行锁，或
-// SELECT ... FOR UPDATE SKIP LOCKED 抢一条再执行），否则定时采集会重复入库。
+// 调度器跑在 API 进程里。多个 API 实例同时存在时，每轮 tick 先用 MySQL
+// 会话级咨询锁（GET_LOCK）选一个 leader，只有 leader 执行订单治理、对账与
+// cron_task；其余实例本轮直接跳过。锁随连接断开自动释放，进程崩溃不会永久
+// 占着调度权。
 // 每分钟扫一次启用的任务；同一条任务在同一分钟内只执行一次。
 package schedule
 
@@ -202,6 +201,20 @@ func (r *Runner) reconcilePending(ctx context.Context) {
 
 // tick 扫一次到期任务，并顺带跑订单治理：主动查单、补发权益、关闭超时单、日对账。
 func (r *Runner) tick(ctx context.Context) {
+	// 多个 API 实例同时存在时，用 MySQL 会话锁选一个执行者。
+	// 锁覆盖整个 tick：订单治理、对账和 cron_task 都不会被两个实例同时跑；
+	// 拿不到锁的实例本轮直接跳过，下一分钟再竞争。
+	release, leader, err := r.repo.TrySchedulerLock(ctx, "starveil:scheduler")
+	if err != nil {
+		r.log.Warn("获取调度器锁失败", "err", err)
+		return
+	}
+	if !leader {
+		r.log.Debug("当前实例不是调度器 leader，跳过本轮")
+		return
+	}
+	defer release()
+
 	// 主动查单必须排在关单之前：30 分钟没回调的单正是即将被关掉的那批，
 	// 先查一次还有机会按"平台已支付"补结算；反过来先关单，settleSkip 会把
 	// closed 当终态拒绝，钱就真的对不上账了。

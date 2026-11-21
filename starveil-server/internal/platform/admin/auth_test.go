@@ -193,3 +193,28 @@ func (f *fakeStore) SessionAdminID(_ context.Context, hash string) (int, error) 
 	}
 	return 0, nil
 }
+
+func TestLoginRequiresTOTPWhenEnabled(t *testing.T) {
+	auth, store := newTestAuth(t)
+	secret, err := GenerateTOTPSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := store.users["admin"]
+	u.TOTPSecret = secret
+	store.users["admin"] = u
+
+	if _, err := auth.Login(context.Background(), "admin", "s3cret-pass", "1.1.1.1", "ua"); !errors.Is(err, ErrTOTPRequired) {
+		t.Fatalf("启用 TOTP 后无动态码应返回 ErrTOTPRequired，实际 %v", err)
+	}
+	if _, err := auth.LoginWithTOTP(context.Background(), "admin", "s3cret-pass", "000000", "1.1.1.1", "ua"); !errors.Is(err, ErrTOTPInvalid) {
+		t.Fatalf("错误动态码应返回 ErrTOTPInvalid，实际 %v", err)
+	}
+	code, err := TOTPCode(secret, auth.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.LoginWithTOTP(context.Background(), "admin", "s3cret-pass", code, "1.1.1.1", "ua"); err != nil {
+		t.Fatalf("正确口令 + 动态码应登录: %v", err)
+	}
+}

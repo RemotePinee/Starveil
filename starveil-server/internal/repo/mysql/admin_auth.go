@@ -140,8 +140,8 @@ func (s *AdminAuthStore) Audit(ctx context.Context, entry admin.AuditEntry) erro
 func (s *AdminAuthStore) AdminByUsername(ctx context.Context, username string) (admin.AdminUser, error) {
 	var u admin.AdminUser
 	err := s.db.db.QueryRowContext(ctx,
-		"SELECT id, username, password_hash, status FROM admin_user WHERE username = ?", username).
-		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Status)
+		"SELECT id, username, password_hash, totp_secret, status FROM admin_user WHERE username = ?", username).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.TOTPSecret, &u.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return admin.AdminUser{}, admin.ErrUnauthorized
 	}
@@ -149,6 +149,30 @@ func (s *AdminAuthStore) AdminByUsername(ctx context.Context, username string) (
 		return admin.AdminUser{}, fmt.Errorf("mysql: 查询管理员失败: %w", err)
 	}
 	return u, nil
+}
+
+// AdminByID 按 id 取后台账号（TOTP 设置用）。
+func (s *AdminAuthStore) AdminByID(ctx context.Context, id int) (admin.AdminUser, error) {
+	var u admin.AdminUser
+	err := s.db.db.QueryRowContext(ctx,
+		"SELECT id, username, password_hash, totp_secret, status FROM admin_user WHERE id = ?", id).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.TOTPSecret, &u.Status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return admin.AdminUser{}, admin.ErrUnauthorized
+	}
+	if err != nil {
+		return admin.AdminUser{}, fmt.Errorf("mysql: 查询管理员失败: %w", err)
+	}
+	return u, nil
+}
+
+// SetAdminTOTP 写入/清空管理员的 TOTP secret。
+func (s *AdminAuthStore) SetAdminTOTP(ctx context.Context, id int, secret string) error {
+	if _, err := s.db.db.ExecContext(ctx,
+		"UPDATE admin_user SET totp_secret = ? WHERE id = ?", secret, id); err != nil {
+		return fmt.Errorf("mysql: 更新 TOTP 失败: %w", err)
+	}
+	return nil
 }
 
 // SeedAdmin 表里没有任何管理员时创建第一个账号。

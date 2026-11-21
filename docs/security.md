@@ -26,6 +26,10 @@
   合并进来的同名配置（TradPlus 自带一份含明文放行项的）。
   部署方必须自备证书并全站 HTTPS；`local.properties` 的 `starveil.apiHost` 只能写
   `https://`，站点侧也应把 80 端口 301 到 443。
+  Web/后台的生产 nginx 必须 include `deploy/nginx-security-headers.conf`：HSTS、
+  `X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`
+  与 CSP。CSP 的 `script-src 'self'` 要求主题初始化脚本外置为 `/theme-init.js`，不要改回内联。
+  `/admin/` 与 `/admin/api/` 默认应配 IP 白名单/VPN；公网直开后台不满足生产基线。
   debug 变体保留信任用户 CA（`app/src/debug/res/xml/`），便于本地抓包；Release 不放行。
 - 引导域名（bootstrap）与运行时下发 API 地址：**当前未实现**。
   `starveil.apiHost` 在构建期注入成资源字符串，客户端不向服务端请求域名、
@@ -186,6 +190,10 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 | 上传鉴权与路径拼接 | 固定目录 + 随机文件名 + 大小限制 |
 | 支付金额与回调重放 | 服务端算价 + `trade_no` 唯一索引 + 订单状态流转 |
 | 回调验签 | 验签失败一律拒绝，不 fail-open |
+| 后台账号接管 | 会话 HttpOnly + CSRF；管理员可启用 TOTP 两步验证；重置口令会清 TOTP 并吊销会话 |
+
+后台管理员的两步验证是 TOTP（30 秒 / 6 位 / SHA-1），secret 存在 `admin_user.totp_secret`；
+登录必须先通过口令再验动态码。生产仍建议把 `/admin/` 放在 IP 白名单/VPN 后，TOTP 不能替代网络边界。
 
 仍然需要部署方自己确认：
 

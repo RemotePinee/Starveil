@@ -75,7 +75,8 @@ app → routes → features → shared
 ## 4. 路由与布局
 
 - C 端：TanStack Router，路由表在 `src/app/router.tsx`，页面声明在 `src/routes/web/*`。
-- 后台：TanStack Router，路由表在 `admin/src/router.tsx`，页面组件在 `admin/src/features/*`。
+- 后台：TanStack Router，路由表在 `admin/src/router.tsx`，页面组件在 `admin/src/features/*`；
+  页面全部 `lazyRouteComponent`，首包只含外壳与路由表，根路由有 `AdminError` 错误边界。
 - C 端布局：`src/shared/layout/WebLayout.tsx`（页头/页脚/主题）。
 - 后台布局：`admin/src/components/shell/Shell.tsx`。
 - `/vod/{id}`、`/play/*`、`/sitemap.xml`、`/robots.txt` 由 Go 渲染，SPA 不注册。

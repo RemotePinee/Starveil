@@ -111,3 +111,32 @@ func (r *AdminOpsRepo) MarkCronRun(ctx context.Context, id int, result string, a
 	}
 	return nil
 }
+
+// TrySchedulerLock 尝试拿 MySQL 会话级咨询锁，用于调度器选主。
+//
+// 锁绑定在连接上：拿不到就立刻返回 ok=false（timeout 0），不排队；
+// 进程崩溃/连接断开时 MySQL 自动释放，不需要额外的过期清理。
+// release 必须调用；调用方用 defer，保证 tick 结束即让出。
+func (r *AdminOpsRepo) TrySchedulerLock(ctx context.Context, name string) (release func(), ok bool, err error) {
+	acquireCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn, err := r.db.db.Conn(acquireCtx)
+	if err != nil {
+		return nil, false, fmt.Errorf("mysql: 获取调度器锁连接失败: %w", err)
+	}
+	var got sql.NullInt64
+	if err := conn.QueryRowContext(acquireCtx, "SELECT GET_LOCK(?, 0)", name).Scan(&got); err != nil {
+		_ = conn.Close()
+		return nil, false, fmt.Errorf("mysql: 获取调度器锁失败: %w", err)
+	}
+	if !got.Valid || got.Int64 != 1 {
+		_ = conn.Close()
+		return nil, false, nil
+	}
+	return func() {
+		releaseCtx, releaseCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer releaseCancel()
+		_, _ = conn.ExecContext(releaseCtx, "DO RELEASE_LOCK(?)", name)
+		_ = conn.Close()
+	}, true, nil
+}

@@ -5,19 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Starveil 影视" />
     <title>Starveil</title>
-    <script>
-      // 首帧前定主题，避免深色用户看到一瞬白屏：theme 与 React 的 ThemeProvider 同键。
-      (function () {
-        try {
-          var mode = localStorage.getItem('starveil.web.theme') || 'system';
-          var dark = mode === 'dark' || (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-          document.documentElement.dataset.skin = localStorage.getItem('starveil.web.skin') || '0';
-        } catch (e) {
-          document.documentElement.dataset.theme = 'dark';
-        }
-      })();
-    </script>
+    <!-- 非 module 的阻塞脚本：必须在首帧前执行；独立文件以便 CSP 禁止 inline script。 -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

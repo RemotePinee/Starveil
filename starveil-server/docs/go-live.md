@@ -61,7 +61,7 @@ DB_DSN="..." go run ./cmd/migrate
 #    至少要有 DB_DSN / ADMIN_PASSWORD / EPAY_*，Redis 可选
 
 # 3. 发布（迁移由脚本在重启前自动执行；冒烟默认只读）
-DEPLOY_HOST=root@your.host ./scripts/deploy.sh
+DEPLOY_HOST=root@your.host bash scripts/deploy.sh
 
 # 4. 自检
 BASE=https://your.domain ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \

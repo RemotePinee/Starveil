@@ -1,147 +1,201 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
 import { Shell } from '@/components/shell/Shell';
-import { DashboardPage } from '@/features/dashboard/DashboardPage';
-import { ComposePage } from '@/features/home/ComposePage';
-import { BannersPage } from '@/features/home/BannersPage';
-import { LinksPage } from '@/features/home/LinksPage';
-import { BlocksPage } from '@/features/home/BlocksPage';
-import { FeaturedPage } from '@/features/home/FeaturedPage';
-import { PushPage } from '@/features/push/PushPage';
-import { ReleasePage } from '@/features/release/ReleasePage';
-import { PayPage } from '@/features/pay/PayPage';
-import { WithdrawPage } from '@/features/withdraw/WithdrawPage';
-import { RefundPage } from '@/features/refunds/RefundPage';
-import { ReconcilePage } from '@/features/reconcile/ReconcilePage';
-import { SettingsPage } from '@/features/settings/SettingsPage';
-import { ResourcePage } from '@/features/resources/ResourcePage';
-import { GroupsPage } from '@/features/groups/GroupsPage';
-import { CollectPage } from '@/features/collect/CollectPage';
-import { CollectLogPage } from '@/features/collect/CollectLogPage';
-import { CardsPage } from '@/features/cards/CardsPage';
-import { CronPage } from '@/features/cron/CronPage';
-import { LoginPage } from '@/features/auth/LoginPage';
-import { AdminUsersPage } from '@/features/adminusers/AdminUsersPage';
-import { RESOURCES } from '@/features/resources/schema';
+import { AdminError } from '@/components/shell/AdminError';
 
-const rootRoute = createRootRoute({ component: Shell });
+const rootRoute = createRootRoute({ component: Shell, errorComponent: AdminError });
 
 /**
  * 路由全部逐个声明（不用 map 批量生成）：@tanstack/react-router 靠字面量
  * 推导 `to` 的联合类型，批量 map 会把路径退化成 `string`，
  * 顶栏的 <Link to="/collect"> 立刻报类型错。
+ *
+ * 页面全部走 lazyRouteComponent：后台首包只含外壳与路由表，登录/概览/设置等
+ * 各自成 chunk。props 固定的页面（推荐位、通用资源页）用薄包装模块保持具名导出。
  */
 
 // 独立登录页：不套后台外壳（Shell 里对 /login 直接渲染 Outlet）
-const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage });
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/login',
+  component: lazyRouteComponent(() => import('@/features/auth/LoginPage'), 'LoginPage'),
+});
 
-const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: DashboardPage });
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: lazyRouteComponent(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage'),
+});
 
-// 首页装修：编排 + 轮播 / 快捷入口 / 专区 / 三个推荐位，与插件 HomePage 一一对应
-const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/home', component: ComposePage });
-const bannersRoute = createRoute({ getParentRoute: () => rootRoute, path: '/home/banners', component: BannersPage });
-const linksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/home/links', component: LinksPage });
-const blocksRoute = createRoute({ getParentRoute: () => rootRoute, path: '/home/blocks', component: BlocksPage });
+// 首页装修：编排 + 轮播 / 快捷入口 / 专区 / 三个推荐位
+const homeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/home',
+  component: lazyRouteComponent(() => import('@/features/home/ComposePage'), 'ComposePage'),
+});
+const bannersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/home/banners',
+  component: lazyRouteComponent(() => import('@/features/home/BannersPage'), 'BannersPage'),
+});
+const linksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/home/links',
+  component: lazyRouteComponent(() => import('@/features/home/LinksPage'), 'LinksPage'),
+});
+const blocksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/home/blocks',
+  component: lazyRouteComponent(() => import('@/features/home/BlocksPage'), 'BlocksPage'),
+});
 const featuredRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/home/featured',
-  component: () => <FeaturedPage position="featured" />,
+  component: lazyRouteComponent(() => import('@/features/home/FeaturedRoutes'), 'FeaturedRoute'),
 });
 const hotRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/home/hot',
-  component: () => <FeaturedPage position="hot" />,
+  component: lazyRouteComponent(() => import('@/features/home/FeaturedRoutes'), 'HotRoute'),
 });
 const guessRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/home/guess',
-  component: () => <FeaturedPage position="guess" />,
+  component: lazyRouteComponent(() => import('@/features/home/FeaturedRoutes'), 'GuessRoute'),
 });
 
 // 手写功能页：字段比通用资源页多，各自独立成页
-const pushRoute = createRoute({ getParentRoute: () => rootRoute, path: '/push', component: PushPage });
-const releaseRoute = createRoute({ getParentRoute: () => rootRoute, path: '/release', component: ReleasePage });
-const payRoute = createRoute({ getParentRoute: () => rootRoute, path: '/pay', component: PayPage });
-const withdrawRoute = createRoute({ getParentRoute: () => rootRoute, path: '/withdraw', component: WithdrawPage });
+const pushRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/push',
+  component: lazyRouteComponent(() => import('@/features/push/PushPage'), 'PushPage'),
+});
+const releaseRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/release',
+  component: lazyRouteComponent(() => import('@/features/release/ReleasePage'), 'ReleasePage'),
+});
+const payRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/pay',
+  component: lazyRouteComponent(() => import('@/features/pay/PayPage'), 'PayPage'),
+});
+const withdrawRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/withdraw',
+  component: lazyRouteComponent(() => import('@/features/withdraw/WithdrawPage'), 'WithdrawPage'),
+});
 // 交易闭环的两端：退款要人工确认，对账只摆差异（处置另有入口）
-const refundsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/refunds', component: RefundPage });
-const reconcileRoute = createRoute({ getParentRoute: () => rootRoute, path: '/reconcile', component: ReconcilePage });
-const collectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/collect', component: CollectPage });
-const collectLogRoute = createRoute({ getParentRoute: () => rootRoute, path: '/collect/logs', component: CollectLogPage });
-const cardsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/cards', component: CardsPage });
-const cronRoute = createRoute({ getParentRoute: () => rootRoute, path: '/cron', component: CronPage });
-const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage });
-const adminUsersRoute = createRoute({ getParentRoute: () => rootRoute, path: '/adminusers', component: AdminUsersPage });
+const refundsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/refunds',
+  component: lazyRouteComponent(() => import('@/features/refunds/RefundPage'), 'RefundPage'),
+});
+const reconcileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reconcile',
+  component: lazyRouteComponent(() => import('@/features/reconcile/ReconcilePage'), 'ReconcilePage'),
+});
+const collectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/collect',
+  component: lazyRouteComponent(() => import('@/features/collect/CollectPage'), 'CollectPage'),
+});
+const collectLogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/collect/logs',
+  component: lazyRouteComponent(() => import('@/features/collect/CollectLogPage'), 'CollectLogPage'),
+});
+const cardsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cards',
+  component: lazyRouteComponent(() => import('@/features/cards/CardsPage'), 'CardsPage'),
+});
+const cronRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/cron',
+  component: lazyRouteComponent(() => import('@/features/cron/CronPage'), 'CronPage'),
+});
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage'),
+});
+const adminUsersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/adminusers',
+  component: lazyRouteComponent(() => import('@/features/adminusers/AdminUsersPage'), 'AdminUsersPage'),
+});
 
 // 资源页：一份 schema 覆盖片库/专题/直播/订单/用户等，全部走真接口
 const contentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/content',
-  component: () => <ResourcePage name={'content' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'ContentRoute'),
 });
 const topicsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/topics',
-  component: () => <ResourcePage name={'topics' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'TopicsRoute'),
 });
 const liveRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/live',
-  component: () => <ResourcePage name={'live' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'LiveRoute'),
 });
 const ordersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/orders',
-  component: () => <ResourcePage name={'orders' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'OrdersRoute'),
 });
 const usersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/users',
-  component: () => <ResourcePage name={'users' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'UsersRoute'),
 });
 const categoriesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/categories',
-  component: () => <ResourcePage name={'categories' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'CategoriesRoute'),
 });
 const groupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/groups',
-  component: GroupsPage,
+  component: lazyRouteComponent(() => import('@/features/groups/GroupsPage'), 'GroupsPage'),
 });
 const playersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/players',
-  component: () => <ResourcePage name={'players' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'PlayersRoute'),
 });
 const plansRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/plans',
-  component: () => <ResourcePage name={'plans' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'PlansRoute'),
 });
 const danmakuRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/danmaku',
-  component: () => <ResourcePage name={'danmaku' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'DanmakuRoute'),
 });
 const commentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/comments',
-  component: () => <ResourcePage name={'comments' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'CommentsRoute'),
 });
 const gbookRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/gbook',
-  component: () => <ResourcePage name={'gbook' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'GbookRoute'),
 });
 const liveGroupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/livegroups',
-  component: () => <ResourcePage name={'livegroups' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'LiveGroupsRoute'),
 });
 const sourcesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/sources',
-  component: () => <ResourcePage name={'sources' as keyof typeof RESOURCES} />,
+  component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'SourcesRoute'),
 });
 
 const routeTree = rootRoute.addChildren([

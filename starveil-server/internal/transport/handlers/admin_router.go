@@ -208,6 +208,7 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		TOTPCode string `json:"totp_code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&in); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "请求体不是合法 JSON")
@@ -217,11 +218,17 @@ func (a *AdminRouter) login(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "账号与口令都要填")
 		return
 	}
-	res, err := a.auth.Login(r.Context(), in.Username, in.Password, clientIP(r), r.UserAgent())
+	res, err := a.auth.LoginWithTOTP(r.Context(), in.Username, in.Password, in.TOTPCode, clientIP(r), r.UserAgent())
 	if err != nil {
 		switch {
 		case errors.Is(err, admin.ErrTooManyAttempts):
 			transport.FailMsg(w, apierr.TooManyRequests, "尝试过于频繁，请 15 分钟后再试")
+		case errors.Is(err, admin.ErrTOTPRequired):
+			transport.FailMsg(w, apierr.TOTPRequired, "请输入动态验证码")
+		case errors.Is(err, admin.ErrTOTPInvalid):
+			a.log.Warn("admin TOTP rejected",
+				slog.String("ip", clientIP(r)), slog.String("user", in.Username))
+			transport.FailMsg(w, apierr.Unauthorized, "动态验证码错误")
 		case errors.Is(err, admin.ErrUnauthorized):
 			a.log.Warn("admin login rejected",
 				slog.String("ip", clientIP(r)), slog.String("user", in.Username))

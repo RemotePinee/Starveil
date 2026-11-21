@@ -61,8 +61,10 @@ func (s *AdminAuthStore) SetAdminPassword(ctx context.Context, id int, passwordH
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// 改密同时清掉 TOTP：手机丢失/换机是最常见的锁死场景，由另一个管理员重置口令后
+	// 重新登录再自行绑定新 secret。这是受信任的管理员操作，不是普通用户自助关闭。
 	res, err := tx.ExecContext(ctx,
-		"UPDATE admin_user SET password_hash = ? WHERE id = ?", passwordHash, id)
+		"UPDATE admin_user SET password_hash = ?, totp_secret = '' WHERE id = ?", passwordHash, id)
 	if err != nil {
 		return fmt.Errorf("mysql: 重置口令失败: %w", err)
 	}

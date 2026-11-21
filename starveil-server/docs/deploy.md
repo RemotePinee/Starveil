@@ -19,13 +19,11 @@
 
 ```
 /srv/starveil-server
-├── bin/
-│   ├── api              # 后端二进制（deploy.sh 上传）
-│   └── migrate          # 迁移器（deploy.sh 上传，每次部署先跑）
-├── frontend/
-│   └── dist/            # 一个 package 的产物：C 端在根（vite base=/），后台在 dist/admin/（base=/admin/）
+├── releases/
+│   └── <release>/       # 每次部署独立目录：bin/{api,migrate,smoke} + frontend/dist
+├── current -> releases/<release>   # 原子切换的当前版本；回滚只切 symlink
 ├── data/
-│   └── uploads/         # 用户上传（头像、提现二维码），www-data 可写
+│   └── uploads/         # 用户上传（头像、提现二维码），跨 release 共享，www-data 可写
 └── .env                 # 运行配置，chmod 600
 ```
 
@@ -33,9 +31,9 @@
 
 | 位置 | 引用方式 |
 |---|---|
-| `deploy/starveil.service` | `WorkingDirectory=` / `ExecStart=` |
-| `deploy/nginx.conf` | `alias /srv/starveil-server/frontend/dist/admin/`、`root /srv/starveil-server/frontend/dist` 与上传目录 |
-| `scripts/deploy.sh` | `DEPLOY_DIR` 默认值 |
+| `deploy/starveil.service` | `WorkingDirectory=/srv/starveil-server`、`ExecStart=/srv/starveil-server/current/bin/api` |
+| `deploy/nginx.conf` | `alias /srv/starveil-server/current/frontend/dist/admin/`、`root /srv/starveil-server/current/frontend/dist` 与上传目录 |
+| `scripts/deploy.sh` | `DEPLOY_DIR` 默认值；每次写 `releases/<release>` 后切 `current` |
 
 > 历史坑：曾经同时存在 `/srv/starveil`（脚本）、`/srv/starveil-server`（unit）、`/srv/starveil-admin`（nginx）三套路径，
 > 结果后台上传的图 404、静态文件也找不到。现在只有这一套。
@@ -98,8 +96,9 @@ unit 文件是 `deploy/starveil.service`（下面命令都在 `starveil-server/`
 ```bash
 sudo cp deploy/starveil.service /etc/systemd/system/starveil.service
 sudo systemctl daemon-reload
-sudo systemctl enable --now starveil
-systemctl status starveil   # 查看状态；日志：journalctl -u starveil -f
+# 只 enable，不 start：ExecStart 指向 current/bin/api，首次部署由 deploy.sh 切好 current 后再启动
+sudo systemctl enable starveil
+systemctl status starveil   # 首次部署前显示 inactive 是正常的
 ```
 
 上传目录要给运行用户写权限：
@@ -122,9 +121,16 @@ unit 里两个值有讲究：
 
 ```bash
 sudo cp deploy/nginx.conf /etc/nginx/conf.d/starveil.conf
-sudo vi /etc/nginx/conf.d/starveil.conf   # 改 server_name 与证书路径
+sudo mkdir -p /etc/nginx/snippets
+sudo cp deploy/nginx-security-headers.conf /etc/nginx/snippets/starveil-security-headers.conf
+sudo cp deploy/nginx-admin.conf /etc/nginx/snippets/starveil-admin.conf
+sudo vi /etc/nginx/conf.d/starveil.conf           # 改 server_name 与证书路径
+sudo vi /etc/nginx/snippets/starveil-admin.conf   # 加办公 IP / VPN 段到 allow
 sudo nginx -t && sudo systemctl reload nginx
 ```
+
+`starveil-admin.conf` 是单独 include 的后台段：`deploy.sh` 在 `WITH_ADMIN=0` 时把它备份并改成 404 段，
+`WITH_ADMIN=1` 时恢复；不要把它和主配置合并回去。
 
 每个 location 的作用（**一个都不能少**）：
 
@@ -132,8 +138,8 @@ sudo nginx -t && sudo systemctl reload nginx
 |---|---|---|
 | `/api/` | 客户端主接口（App 里写死的前缀，同时承载 Web 端的 JSON 接口） | App 所有接口 404 |
 | `/admin/api/` | 后台接口 | 后台登录 404 |
-| `/admin/` | 后台前端，alias 到 `frontend/dist/admin`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
-| `/` | C 端 Web，root 到 `frontend/dist`，SPA 回退 `index.html` | 首页与搜索白屏或刷新 404 |
+| `/admin/` | 后台前端，alias 到 `current/frontend/dist/admin`，SPA 回退 `index.html` | 后台白屏或刷新 404 |
+| `/` | C 端 Web，root 到 `current/frontend/dist`，SPA 回退 `index.html` | 首页与搜索白屏或刷新 404 |
 | `/assets/` | C 端 hash 资源；后台资源走 `/admin/assets/` | C 端白屏 |
 | `/uploads/`、`/upload/` | 用户上传（两个前缀是历史契约） | 头像、提现二维码 404 |
 | `/play/` | Web 分享页（服务端渲染，按线路判定直链/解析） | 网页播放全站 404 |
@@ -155,12 +161,21 @@ sudo nginx -t && sudo systemctl reload nginx
 线上只要 API + C 端页面时：
 
 ```bash
-DEPLOY_HOST=root@1.2.3.4 WITH_ADMIN=0 ./scripts/deploy.sh
+DEPLOY_HOST=root@1.2.3.4 WITH_ADMIN=0 bash scripts/deploy.sh
 ```
 
-`WITH_ADMIN=0` 会在上传后删除服务器上的 `frontend/dist/admin/`（构建照常，不产生第二套流程）。
-nginx 侧把 `deploy/nginx.conf` 里 `ADMIN 段开始/结束` 之间的两段（`/admin/api/` 与 `/admin/`）
-整段删掉再 reload；否则后台接口仍然对公网可达。删除不影响冒烟：冒烟直连 `127.0.0.1:8080`。
+`WITH_ADMIN=0` 会删除 release 里的 `frontend/dist/admin/`，并把
+`/etc/nginx/snippets/starveil-admin.conf` 备份为 `.disabled` 后改写成 404 段，再 `nginx -t` + reload：
+页面与 `/admin/api/` 在 nginx 层同时 404，不需要人工删配置。恢复后台时用 `WITH_ADMIN=1` 重新部署即可。
+nginx 不由本机管理时给 `MANAGE_NGINX=0` 跳过这一步。
+
+生产默认建议**保留后台但启用 `/admin/` 白名单**：只允许办公固定 IP 或 VPN 出口访问；
+白名单在 `/etc/nginx/snippets/starveil-admin.conf` 的 `allow` 列表里配置，默认只放行本机与内网。
+管理员可在后台「管理员 → 我的两步验证」绑定 TOTP（Google Authenticator / 1Password）；
+重置口令会同时清除该账号的 TOTP，用于手机丢失后的恢复。**即使启用 TOTP，也不要无白名单直接公网开放后台。**
+若唯一管理员丢失了 Authenticator 且没有其他管理员可重置：在服务器上执行
+`UPDATE admin_user SET totp_secret = '' WHERE username = '<账号>';`，登录后立即重新绑定；
+这是数据库级应急操作，执行前确认 `admin_user` 表与账号名。
 
 ### 后台前端为什么要 `base: '/admin/'`
 
@@ -171,8 +186,10 @@ nginx 侧把 `deploy/nginx.conf` 里 `ADMIN 段开始/结束` 之间的两段（
 ```bash
 cd starveil-server/frontend
 npm ci && npm run gate && npm run build   # 先 dist/，再 dist/admin/
-sudo rsync -a --delete dist/ /srv/starveil-server/frontend/dist/
 ```
+
+生产**不要**手工 `rsync` 覆盖 `current/frontend/dist`：那会在请求中途换文件、且没有回滚。
+用 `scripts/deploy.sh` 创建 `releases/<release>` 后原子切 `current`。
 
 C 端构建可注入观测端点（可选；不注入则所有上报静默）：
 
@@ -211,64 +228,70 @@ Redis 挂了**不会**让 `/readyz` 变 503：采集队列不可用只影响采�
 在 `starveil-server/` 下执行：
 
 ```bash
-DEPLOY_HOST=root@your.host ./scripts/deploy.sh
+DEPLOY_HOST=root@your.host bash scripts/deploy.sh
 ```
 
 可选变量：`DEPLOY_DIR`（默认 `/srv/starveil-server`）、`DEPLOY_SERVICE`（默认 `starveil`）、
-`DEPLOY_SSH_PORT`（默认 22）、`WITH_ADMIN=0`（上传后移除后台产物）、`ADMIN_USERNAME`、`ADMIN_PASSWORD`（自检用）。
+`DEPLOY_SSH_PORT`（默认 22）、`DEPLOY_RELEASE`（默认时间戳 + git sha）、`DEPLOY_KEEP`（默认保留 5 个 release）、
+`WITH_ADMIN=0`（移除本 release 的后台产物并把 nginx 后台段改为 404）、`MANAGE_NGINX=0`（不由本机改 nginx）、
+`NGINX_ADMIN_CONF`（默认 `/etc/nginx/snippets/starveil-admin.conf`）、`ADMIN_USERNAME`、`ADMIN_PASSWORD`（自检用）。
 
 脚本顺序（任何一步失败立即非 0 退出）：
 
 1. 本地交叉编译 `GOOS=linux` 的 `bin/api`、`bin/migrate`、`bin/smoke`；
 2. 本地 `npm ci && npm run gate && npm run build` 打前端产物（C 端 + 后台，同一个 dist）；
-3. 检查服务器上的 `.env` 存在且权限是 600；
-4. 上传二进制 → **先跑 `bin/migrate`**（失败就停，线上仍是老二进制 + 老 schema）；
-5. 推送 `frontend/dist` → 切换二进制 → `systemctl restart`；
-6. `curl /livez` 与 `curl /readyz`；
-7. 冒烟：默认 `SMOKE_SKIP_WRITE=1`（只读，不建账号）。要跑账号链路：
+3. 检查服务器上的 `.env` 存在且权限严格是 600（不是 600 直接拒绝部署）；
+4. 上传到 `releases/<release>/{bin,frontend/dist}`，**不碰正在服务的 current**；
+5. 从新 release 跑 `bin/migrate`（失败就停，线上仍是老二进制 + 老 schema）；
+6. `mv -T` 原子切换 `current` → 重启 → 等 `/livez` 与 `/readyz`；
+7. 冒烟：默认 `SMOKE_SKIP_WRITE=1`（只读，不建账号）；失败自动切回上一 release。要跑账号链路：
 
 ```bash
-DEPLOY_HOST=root@your.host SMOKE_WRITE=1 SMOKE_USER=tester SMOKE_PASSWORD='<口令>' ./scripts/deploy.sh
+DEPLOY_HOST=root@your.host SMOKE_WRITE=1 SMOKE_USER=tester SMOKE_PASSWORD='<口令>' bash scripts/deploy.sh
 ```
 
-冒烟工具跑完即从服务器删除（`bin/smoke` 不留在生产机上）。
-注意：迁移已经是"先迁移再重启"，如果迁移成功而重启失败，线上是**新 schema + 老二进制**，
-本仓库的迁移只做加法，老二进制仍能工作；修好启动问题再重跑脚本即可。
+冒烟工具随 release 上传到 `releases/<release>/bin/smoke`，不写入 `current/bin`；旧 release 清理时一并删除。
+注意：迁移是"先迁移再切 current"。如果迁移成功而新版本健康检查失败，脚本会自动切回上一 release；
+回滚只回应用，不回数据库（迁移只做加法，上一版二进制仍能工作）。
+手动回滚时切回上一个 release 再重启：
+
+```bash
+ls -1dt /srv/starveil-server/releases/*
+sudo -u root ln -sfn /srv/starveil-server/releases/<上一个> /srv/starveil-server/current.next
+sudo mv -Tf /srv/starveil-server/current.next /srv/starveil-server/current
+sudo systemctl restart starveil
+curl -fsS http://127.0.0.1:8080/readyz
+```
 
 ## 9. CI
 
-两套等价配置，都在**仓库根**（GitHub Actions 只扫根 `.github/workflows/`）：
+CI 只有一份，在**仓库根**：`.github/workflows/server.yml`。
 
-- `.github/workflows/server.yml`（GitHub Actions）
-- `.gitea/workflows/ci.yml`（Gitea Actions；只有仓库托管在 Gitea 时才会被读）
+路径过滤 `starveil-server/**`，四个 job：
 
-路径过滤都是 `starveil-server/**`，四个 job：`gate`（gofmt + 文件规模 + vet + 单测）、
-`race`（`go test -race ./...`）、`lint`（golangci-lint，版本锁在 `v2.14.0`）、
-`admin`（`npm ci` + `npm run gate` + `npm run build`）。
+- `gate`：gofmt + 文件规模 + vet + 单测；
+- `race`：`go test -race ./...`；
+- `lint`：golangci-lint（版本锁在 workflow 里的 `v2.14.0`）；
+- `web`：`npm ci` + `npm run gate` + `npm run build` + Playwright E2E。
 
 lint 刻意不用 `golangci-lint-action`：v6 只认 golangci-lint v1，配 v2 会失败；
-workflow 里直接下载锁定版本的二进制，两个平台跑同一条命令。
+workflow 里直接下载锁定版本的二进制。
 
-Gitea 默认**关闭** Actions，需要管理员改 `app.ini` 后重启 Gitea：
+本地等价命令：`make verify`（gate + lint + web-gate）。
 
-```ini
-[actions]
-ENABLED = true
-```
+## 10. 多实例边界
 
-本地等价命令：`make verify`（gate + lint + admin-gate）。
+定时任务调度器已用 MySQL 会话咨询锁选主：每一轮 tick 先 `GET_LOCK('starveil:scheduler', 0)`，
+拿到锁的实例执行订单治理、日对账与 `cron_task`，其余实例本轮跳过。锁随连接断开自动释放，
+进程崩溃不会永久占着调度权；多实例不会重复执行定时任务。
 
-## 10. 单实例前提
+仍需注意：
 
-**本服务只支持单实例部署**，不要起第二个 `starveil` 进程，也不要做"两个 API + 负载均衡"：
-
-- 定时任务调度器跑在 API 进程里（`internal/schedule/runner.go`），按 `cron_task` 每分钟扫一次，
-  用 `last_run_at` 的分钟粒度防重——只能防进程内 ticker 抖动，**挡不住跨进程并发**。
-  两个实例会把同一条采集任务各跑一遍，内容重复入库。
-- 采集 worker 用 Redis `BRPOP` 抢任务，多实例是安全的；但调度器不是。
-
-要横向扩容，先给 `cron_task` 加行锁（`SELECT ... FOR UPDATE SKIP LOCKED` 领任务）再做。
-在那之前，重启/升级只能一台机器上做（`systemctl restart`，不是滚动发布）。
+- **上传文件落本机 `data/uploads`**。同机多进程共享；跨主机扩容必须把上传目录换成共享存储/对象存储，
+  否则 A 实例上传的图在 B 实例 404。
+- `deploy.sh` 仍然按单机发布（切 `current` 后 `systemctl restart`），有几秒停机；
+  它不是滚动发布/零停机方案。
+- 采集 worker 用 Redis `BRPOP` 抢任务，多实例安全；API 会话在 MySQL，多个实例共享。
 
 ## 11. 支付回调
 
@@ -322,7 +345,12 @@ host=127.0.0.1
 EOF
 ```
 
-写入 `/usr/local/bin/starveil-backup.sh`（`sudo vi` 打开编辑），内容：
+仓库已提供 `scripts/backup.sh`（内容就是下面这份，含单事务快照、uploads、.env、保留策略与空文件校验），直接安装：
+
+```bash
+sudo install -m 700 scripts/backup.sh /usr/local/bin/starveil-backup.sh
+sudo /usr/local/bin/starveil-backup.sh && ls -lh /srv/backup/starveil/daily
+```
 
 ```bash
 #!/usr/bin/env bash
@@ -361,16 +389,20 @@ for f in "$DAY_DIR/db-$STAMP.sql.gz" "$DAY_DIR/uploads-$STAMP.tar.gz"; do
 done
 ```
 
-```bash
-sudo chmod 700 /usr/local/bin/starveil-backup.sh
-sudo /usr/local/bin/starveil-backup.sh && ls -lh /srv/backup/starveil/daily
-```
+### 12.2 定时执行（systemd timer）
 
-### 12.2 crontab
+仓库已带同一份脚本与 unit，直接安装：
 
 ```bash
-sudo crontab -e
+sudo install -m 700 scripts/backup.sh /usr/local/bin/starveil-backup.sh
+sudo install -m 644 deploy/starveil-backup.service /etc/systemd/system/
+sudo install -m 644 deploy/starveil-backup.timer   /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now starveil-backup.timer
+systemctl list-timers starveil-backup.timer
 ```
+
+默认每天 03:10 执行。若坚持用 cron，等价条目：
 
 ```cron
 # 每天 03:10 全量备份（含库、uploads、.env），保留策略在脚本里
@@ -383,7 +415,31 @@ sudo crontab -e
 > `uploads/` 里的文件删了不可恢复，且可能有库里仍引用的旧头像。上面的任务只**打印**候选清单；
 > 确认清单里没有在用的文件后，把 `-print` 换成 `-delete`。不要一上来就删。
 
-### 12.3 恢复演练（每月一次，恢复到一个一次性库）
+### 12.3 健康检查与告警
+
+仓库带最小健康检查（`/livez` + `/readyz`），可接任意接收 `{"text":"..."}` 的 webhook：
+
+```bash
+sudo install -m 755 scripts/healthcheck.sh /usr/local/bin/starveil-healthcheck.sh
+sudo install -m 644 deploy/starveil-health.service /etc/systemd/system/
+sudo install -m 644 deploy/starveil-health.timer   /etc/systemd/system/
+sudo install -d -m 700 /etc/starveil
+sudo tee /etc/starveil/health.env >/dev/null <<'EOF'
+BASE=https://your.domain
+ALERT_WEBHOOK=https://hooks.example.com/your-webhook
+EOF
+sudo chmod 600 /etc/starveil/health.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now starveil-health.timer
+```
+
+健康检查覆盖：`/livez`、`/readyz`、`/api/v1.main/startup` 延迟（默认 2000ms）、
+`/srv/starveil-server` 磁盘使用率（默认 85%）、最近备份文件年龄（默认 36h）、
+nginx 最近 2000 条里的 5xx（≥5 条告警）。可用 `LATENCY_MAX_MS` / `DISK_MAX_PERCENT` /
+`BACKUP_MAX_AGE_HOURS` / `ACCESS_LOG` 覆盖。它仍只是单机探针；长期趋势、调用链与
+外部可用性监控应接独立的 uptime/APM 系统。
+
+### 12.4 恢复演练（每月一次，恢复到一个一次性库）
 
 ```bash
 # 1) 建演练库
@@ -425,7 +481,7 @@ sudo systemctl start starveil && curl -fsS http://127.0.0.1:8080/readyz
 
 | 现象 | 原因与处理 |
 |---|---|
-| 后台白屏、控制台 `/assets/*.js` 404 | 产物没用 `base=/admin/` 构建，或 nginx 缺 `/admin/` alias。重新 `npm run build` 并按第 6 节核对 |
+| 后台白屏、控制台 `/admin/assets/*.js` 404 | 产物没用 `base=/admin/` 构建，或 nginx alias 没指向 `current/frontend/dist/admin/`，或 current 没切到新 release。重新 `deploy.sh` 并按第 6 节核对 |
 | 后台上传图片返回 413 | `/admin/api/` 的 `client_max_body_size` 还是默认 1m |
 | `/readyz` 返回 503 | DB 不可连，或 schema 落后（跑 `cmd/migrate`）；响应体 `msg` 是"服务异常"，细节看 `journalctl -u starveil` |
 | 重启后立刻又挂 | `.env` 写错被配置校验拒绝，`journalctl` 里会点名具体键（例如 `READ_TIMEOUT 不是合法时长`） |
