@@ -1,8 +1,12 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { MagnifyingGlass, Moon, Sun } from '@phosphor-icons/react';
+import { Moon, SidebarSimple, Sun, UserCircle, X } from '@phosphor-icons/react';
 import { useSession } from '@/shared/api/auth';
 import { useSite } from '@/shared/api/config';
 import { useTheme } from '@/shared/theme/ThemeProvider';
+import { cn } from '@/shared/lib/cn';
+import brandLogo from '@/assets/starveil-mark-transparent.png';
+import { HeaderSearch } from './HeaderSearch';
 
 const NAV = [
   { to: '/', label: '首页' },
@@ -11,98 +15,188 @@ const NAV = [
   { to: '/shortplay', label: '短剧' },
   { to: '/topic', label: '专题' },
   { to: '/live', label: '直播' },
-  { to: '/search', label: '搜索' },
+] as const;
+
+const DRAWER_NAV = [
+  ...NAV,
+  { to: '/me', label: '我的' },
   { to: '/about', label: '关于' },
 ] as const;
 
+/** 顶栏：76px，全站透明起步；滚动 10px 后切毛玻璃。 */
 export function SiteHeader() {
   const site = useSite();
   const session = useSession();
   const location = useLocation();
   const { resolved, toggle } = useTheme();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [routeChanging, setRouteChanging] = useState(false);
+  const previousPath = useRef(location.pathname);
   const name = site.data?.name || 'STARVEIL';
   const user = session.data;
+  const solid = location.pathname !== '/' || scrolled;
+
+  /*
+   * 路由切换时顶栏的 solid 值会从 true 变成 false（进入首页）或反过来。
+   * 如果仍走 0.3s transition，用户会先看到上一页的半透明背景再淡出，像闪了一下。
+   * 这一帧关掉 transition；滚动引起的毛玻璃渐变仍然保留。
+   */
+  useLayoutEffect(() => {
+    if (previousPath.current === location.pathname) return;
+    previousPath.current = location.pathname;
+    setRouteChanging(true);
+    const frame = window.requestAnimationFrame(() => setRouteChanging(false));
+    return () => window.cancelAnimationFrame(frame);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 10);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    document.body.style.overflow = menuOpen ? 'hidden' : '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [menuOpen]);
 
   return (
-    <header className="fixed inset-x-0 top-0 z-40 border-b border-ink-700/60 bg-page/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-18 w-full max-w-7xl items-center gap-6 px-page">
-        <Link to="/" className="group flex shrink-0 items-baseline gap-1.5" aria-label={`${name} 首页`}>
-          <span className="text-lg font-semibold tracking-[0.16em] text-ink-50">{name.toUpperCase()}</span>
-          <span className="size-1.5 rounded-pill bg-aqua transition group-hover:scale-125" aria-hidden />
-        </Link>
-
-        <nav className="hidden items-center gap-1 md:flex" aria-label="主导航">
-          {NAV.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              activeOptions={item.to === '/' ? { exact: true } : undefined}
-              className="rounded-pill px-3 py-2 text-kicker text-ink-300 transition hover:text-ink-50"
-              activeProps={{ className: 'text-ink-50' }}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-
-        <div className="ml-auto flex items-center gap-2">
+    <>
+      <header className={cn('sf-head', solid && 'is-scrolled', routeChanging && 'is-route-changing')}>
+        <div className="sf-head-inner">
           <button
             type="button"
-            onClick={toggle}
-            aria-label={resolved === 'dark' ? '切换到浅色' : '切换到深色'}
-            className="grid size-9 place-items-center rounded-pill border border-ink-600 bg-ink-900/60 text-ink-300 transition hover:border-aqua hover:text-ink-50"
+            onClick={() => setMenuOpen(true)}
+            aria-label="打开菜单"
+            className="sf-icon-btn sf-mobile-menu mr-3"
           >
-            {resolved === 'dark' ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
+            <SidebarSimple className="size-5" weight="bold" aria-hidden />
           </button>
-          <Link
-            to="/search"
-            className="inline-flex items-center gap-2 rounded-pill border border-ink-600 bg-ink-900/60 px-3 py-2 text-kicker text-ink-300 transition hover:border-aqua hover:text-ink-50 md:px-4"
-            aria-label="搜索"
-          >
-            <MagnifyingGlass className="size-4" aria-hidden />
-            <span className="hidden md:inline">搜索片名</span>
+
+          <Link to="/" className="sf-logo" aria-label={`${name} 首页`}>
+            <span className="sf-logo-mark">
+              <img src={brandLogo} alt="" aria-hidden />
+            </span>
+            <span className="sf-logo-word">STARVEIL</span>
           </Link>
 
-          {user ? (
-            <Link
-              to="/me"
-              className="inline-flex items-center gap-2 rounded-pill border border-ink-600 bg-ink-900/60 py-1.5 pl-1.5 pr-3 text-kicker text-ink-100 transition hover:border-aqua"
-              aria-label="个人中心"
+          <nav className="sf-nav" aria-label="主导航">
+            {NAV.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                activeOptions={item.to === '/' ? { exact: true } : undefined}
+                activeProps={{ 'data-status': 'active' }}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+
+          <div className="sf-head-actions">
+            <HeaderSearch />
+            <button
+              type="button"
+              onClick={toggle}
+              aria-label={resolved === 'dark' ? '切换到浅色' : '切换到深色'}
+              className="sf-icon-btn sf-theme-btn"
             >
-              <span className="grid size-6 place-items-center rounded-pill bg-aqua text-micro font-semibold text-void">
-                {(user.user_nick_name || user.user_name).slice(0, 1)}
-              </span>
-              <span className="hidden max-w-24 truncate md:inline">
-                {user.user_nick_name || user.user_name}
-              </span>
-            </Link>
-          ) : session.isLoading ? (
-            <span className="size-8 animate-pulse rounded-pill bg-ink-800" aria-hidden />
-          ) : (
-            <Link
-              to="/login"
-              search={{ redirect: location.pathname }}
-              className="rounded-pill bg-aqua px-4 py-2 text-kicker font-semibold text-void transition hover:bg-aqua-soft"
-            >
-              登录
-            </Link>
-          )}
+              {resolved === 'dark' ? <Sun className="size-5" aria-hidden /> : <Moon className="size-5" aria-hidden />}
+            </button>
+
+            {user ? (
+              <Link to="/me" aria-label="个人中心" className="sf-icon-btn sf-user-btn">
+                <span className="grid size-6 place-items-center rounded-full bg-accent text-micro font-semibold text-on-accent">
+                  {(user.user_nick_name || user.user_name).slice(0, 1)}
+                </span>
+              </Link>
+            ) : session.isLoading ? (
+              <span className="size-6 rounded-full bg-overlay/70" aria-hidden />
+            ) : (
+              <Link
+                to="/login"
+                search={{ redirect: location.pathname }}
+                aria-label="登录"
+                className="sf-icon-btn sf-user-btn"
+              >
+                <UserCircle className="size-5" aria-hidden />
+              </Link>
+            )}
+          </div>
         </div>
-      </div>
+      </header>
 
-      <nav className="flex items-center gap-1 overflow-x-auto px-page pb-2 md:hidden" aria-label="移动导航">
-        {NAV.map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            activeOptions={item.to === '/' ? { exact: true } : undefined}
-            className="shrink-0 rounded-pill px-3 py-1.5 text-micro text-ink-300"
-            activeProps={{ className: 'bg-ink-800 text-ink-50' }}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-    </header>
+
+      {menuOpen ? (
+        <div className="fixed inset-0 z-[1000] lg:hidden" role="dialog" aria-modal="true" aria-label="站点菜单">
+          <button
+            type="button"
+            aria-label="关闭菜单"
+            onClick={() => setMenuOpen(false)}
+            className="absolute inset-0 bg-cinema/72 backdrop-blur-md"
+          />
+          <div className="mobile-drawer">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-2.5">
+                <span className="grid size-8 place-items-center overflow-hidden rounded-pill bg-cinema">
+                  <img src={brandLogo} alt="" aria-hidden className="size-6 bg-transparent object-contain" />
+                </span>
+                <span className="font-display text-sm font-bold tracking-[0.18em] text-primary">STARVEIL</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="关闭菜单"
+                className="mobile-drawer-close"
+              >
+                <X className="size-4" aria-hidden />
+              </button>
+            </div>
+
+            <p className="mobile-drawer-label">Navigation</p>
+            <nav className="mt-2 flex flex-col" aria-label="移动导航">
+              {DRAWER_NAV.map((item, index) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  activeOptions={item.to === '/' ? { exact: true } : undefined}
+                  className="mobile-drawer-link"
+                  activeProps={{ 'data-status': 'active' }}
+                >
+                  <span className="mobile-drawer-link-label">
+                    {item.label}
+                  </span>
+                  <span className="mobile-drawer-index">0{index + 1}</span>
+                </Link>
+              ))}
+            </nav>
+
+            <div className="mt-auto flex items-center gap-2.5 pt-8">
+              <button type="button" onClick={toggle} className="mobile-drawer-theme">
+                {resolved === 'dark' ? <Sun className="size-4" aria-hidden /> : <Moon className="size-4" aria-hidden />}
+                {resolved === 'dark' ? '浅色' : '深色'}
+              </button>
+              {user ? (
+                <Link to="/me" className="mobile-drawer-login">
+                  个人中心
+                </Link>
+              ) : (
+                <Link to="/login" search={{ redirect: location.pathname }} className="mobile-drawer-login">
+                  登录
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }

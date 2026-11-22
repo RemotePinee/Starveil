@@ -45,6 +45,8 @@ open class StubStarveilApi : StarveilApi {
 
     override suspend fun login(userName: String, password: String): ApiEnvelopeDto<JsonElement> = unused()
 
+    override suspend fun qrConfirm(ticket: String): ApiEnvelopeDto<JsonElement> = unused()
+
     override suspend fun listVod(
         type: Int,
         page: Int,

@@ -1,39 +1,62 @@
-import { WarningCircle, MagnifyingGlass } from '@phosphor-icons/react';
+import { WarningCircle, FilmSlate, ArrowClockwise } from '@phosphor-icons/react';
+import { buttonClass } from './Button';
 
-export function RailSkeleton({ count = 6 }: { count?: number }) {
+export function RailSkeleton({ count = 6, landscape = false }: { count?: number; landscape?: boolean }) {
   return (
     <div className="flex gap-gutter overflow-hidden" aria-hidden>
       {Array.from({ length: count }, (_, index) => (
-        <div key={index} className="w-poster-sm shrink-0 md:w-poster-lg">
-          <div className="aspect-2/3 animate-pulse rounded-poster bg-ink-800" />
-          <div className="mt-2 h-3 w-3/4 animate-pulse rounded-pill bg-ink-800" />
+        <div key={index} className={landscape ? 'w-70 shrink-0' : 'w-poster-sm shrink-0 md:w-poster-lg'}>
+          <div className={landscape ? 'aspect-video animate-pulse rounded-poster bg-raised' : 'aspect-2/3 animate-pulse rounded-poster bg-raised'} />
+          <div className="mt-3 h-3 w-2/3 animate-pulse rounded-pill bg-raised" />
+          <div className="mt-2 h-2.5 w-1/3 animate-pulse rounded-pill bg-raised" />
         </div>
       ))}
     </div>
   );
 }
 
-export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+type EmptyProps = {
+  title: string;
+  hint?: string;
+  action?: React.ReactNode;
+  compact?: boolean;
+};
+
+export function EmptyState({ title, hint, action, compact = false }: EmptyProps) {
   return (
-    <div className="grid place-items-center rounded-card border border-ink-700 bg-ink-900/40 px-page py-16 text-center">
-      <MagnifyingGlass className="size-8 text-ink-500" aria-hidden />
-      <p className="mt-3 text-body font-medium text-ink-100">{title}</p>
-      {hint ? <p className="mt-1 text-kicker text-ink-300">{hint}</p> : null}
+    <div
+      className={
+        compact
+          ? 'flex flex-col items-center justify-center rounded-card bg-surface px-page py-11 text-center'
+          : 'relative flex flex-col items-center justify-center overflow-hidden rounded-panel bg-surface px-page py-20 text-center'
+      }
+    >
+      {!compact ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(ellipse_at_50%_0%,var(--color-accent-soft),transparent_70%)]"
+        />
+      ) : null}
+      <span className="relative grid size-14 place-items-center rounded-pill bg-raised text-tertiary">
+        <FilmSlate className="size-6" aria-hidden />
+      </span>
+      <p className="relative mt-5 text-title font-medium text-primary">{title}</p>
+      {hint ? <p className="relative mt-2 max-w-md text-body leading-6 text-secondary">{hint}</p> : null}
+      {action ? <div className="relative mt-6">{action}</div> : null}
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="grid place-items-center rounded-card border border-ink-700 bg-ink-900/40 px-page py-16 text-center">
-      <WarningCircle className="size-8 text-coral" aria-hidden />
-      <p className="mt-3 text-body font-medium text-ink-100">{message}</p>
+    <div className="flex flex-col items-center justify-center rounded-panel bg-surface px-page py-20 text-center">
+      <span className="grid size-14 place-items-center rounded-pill bg-danger/12 text-danger">
+        <WarningCircle className="size-6" aria-hidden />
+      </span>
+      <p className="mt-5 text-title font-medium text-primary">{message}</p>
       {onRetry ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-4 rounded-pill bg-ink-800 px-5 py-2 text-kicker text-ink-50 transition hover:bg-ink-600"
-        >
+        <button type="button" onClick={onRetry} className={buttonClass('secondary', 'md', 'mt-6')}>
+          <ArrowClockwise className="size-4" aria-hidden />
           重试
         </button>
       ) : null}
@@ -41,12 +64,31 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
+export function PosterGridSkeleton({ count = 12 }: { count?: number }) {
+  return (
+    <div
+      className="grid grid-cols-2 gap-x-gutter gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
+      aria-hidden
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index}>
+          <div className="aspect-2/3 animate-pulse rounded-poster bg-raised" />
+          <div className="mt-3 h-3 w-2/3 animate-pulse rounded-pill bg-raised" />
+          <div className="mt-2 h-2.5 w-1/3 animate-pulse rounded-pill bg-raised" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function PageLoading() {
   return (
-    <div className="mx-auto w-full max-w-7xl px-page py-10">
-      <div className="h-8 w-40 animate-pulse rounded-pill bg-ink-800" />
-      <div className="mt-6">
-        <RailSkeleton count={8} />
+    <div className="page-shell screen-pad">
+      <div className="h-3 w-24 animate-pulse rounded-pill bg-raised" />
+      <div className="mt-5 h-12 w-72 max-w-full animate-pulse rounded-card bg-raised" />
+      <div className="mt-5 h-3 w-96 max-w-full animate-pulse rounded-pill bg-raised" />
+      <div className="mt-14">
+        <RailSkeleton count={7} />
       </div>
     </div>
   );

@@ -18,11 +18,16 @@ interface HomeContentApi {
     @GET(ApiPaths.BANNER)
     suspend fun banners(@Query("type_id") typeId: Int = 0): ApiEnvelopeDto<HomeBannerListDto>
 
+    /** 首页专区：`type_id` 与轮播同口径，0 = 首页/全局，分类 Tab 额外叠加自己的专区。 */
     @GET(ApiPaths.CATEGORY)
-    suspend fun blocks(@Query("need_vod") needVod: Int = 1): ApiEnvelopeDto<HomeBlockListDto>
+    suspend fun blocks(
+        @Query("type_id") typeId: Int = 0,
+        @Query("need_vod") needVod: Int = 1,
+    ): ApiEnvelopeDto<HomeBlockListDto>
 
+    /** 首页快捷入口：`type_id` 同上。 */
     @GET(ApiPaths.LINKS)
-    suspend fun links(): ApiEnvelopeDto<HomeLinkListDto>
+    suspend fun links(@Query("type_id") typeId: Int = 0): ApiEnvelopeDto<HomeLinkListDto>
 
     /** 首页「编辑精选」：单对象壳，不是 list。 */
     @GET(ApiPaths.FEATURED)

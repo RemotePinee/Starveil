@@ -10,15 +10,17 @@
  * 保存策略见 lib/use-save-queue：单飞 + 合并 + 失败回滚，
  * 不再"先改 state 再 await"，也不会出现两次并发 PUT 互相覆盖。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { useSaveQueue } from '@/lib/use-save-queue';
 import { PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
+import { WebPreview } from './WebPreview';
 import { LibraryPanel } from './compose/LibraryPanel';
 import { ModulePanel } from './compose/ModulePanel';
+import { usePreviewVods } from './compose/usePreviewVods';
 import {
   ALL_MODULES,
   DEFAULT_DOCK,
@@ -42,11 +44,11 @@ export function ComposePage() {
   const [memberOff, setMemberOff] = useState(false);
   const [rows, setRows] = useState<Rows>({ banners: [], blocks: [], links: [] });
   const [current, setCurrent] = useState('hot');
+  const [surface, setSurface] = useState<'app' | 'web'>('app');
   const [keyword, setKeyword] = useState('');
   const [results, setResults] = useState<PreviewVod[]>([]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const queryClient = useQueryClient();
   // 上一轮提交是否挤掉了底栏（决定保存成功后显示哪句提示）
   const droppedNotice = useRef(false);
 
@@ -79,6 +81,7 @@ export function ComposePage() {
    * 重新进页面时 initialized 重置，照常拉最新。
    */
   const initialized = useRef(false);
+  const rowsDirty = useRef(false);
   useEffect(() => {
     if (!query.data || initialized.current) return;
     initialized.current = true;
@@ -88,13 +91,35 @@ export function ComposePage() {
     markSaved(query.data.config);
   }, [query.data, markSaved]);
 
+  /** 重新进页面时用最新 rows 刷新（本地有未同步编辑时不覆盖）。 */
+  useEffect(() => {
+    if (!query.data || rowsDirty.current) return;
+    setRows(query.data.rows);
+  }, [query.data]);
+
   useEffect(() => {
     if (query.error instanceof AuthError) setAuthed(false);
   }, [query.error]);
 
   useAuthGuard(authed);
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['compose'] });
+  /**
+   * 首页三张表的本地行状态。
+   *
+   * query 只在首次进页面时初始化；编辑动作保存成功后必须直接改这里。
+   * 只 invalidate 不写本地的话，initialized 会挡住新数据，预览要整页刷新才更新。
+   */
+  const putBlock = useCallback((next: Row) => {
+    rowsDirty.current = true;
+    setRows((prev) => {
+      const id = Number(next.id);
+      const exists = prev.blocks.some((b) => Number(b.id) === id);
+      return {
+        ...prev,
+        blocks: exists ? prev.blocks.map((b) => (Number(b.id) === id ? next : b)) : [...prev.blocks, next],
+      };
+    });
+  }, []);
 
   /**
    * commit 把一次修改规范化成整份配置，再交给串行队列。
@@ -112,22 +137,41 @@ export function ComposePage() {
     submit(normalized);
   };
 
-  const preview = usePreviewVods(rows);
-  const blocksOf = (slot: string) => rows.blocks.filter((b) => b.slot === slot && b.status === 'published');
+  const { preview, remember: rememberVod } = usePreviewVods(rows.blocks);
+  // 预览只画首页/全局（category_id=0）：Web 首页与 App「推荐」Tab 的取数口径一致；
+  // 分类专属配置只在 App 对应 Tab 生效，不能串进首页预览。
+  const isGlobal = (row: Row) => Number(row.category_id ?? 0) === 0;
+  const blocksOf = (slot: string) =>
+    rows.blocks.filter((b) => b.slot === slot && b.status === 'published' && isGlobal(b));
+  const previewBanners = rows.banners
+    .filter((b) => b.status === 'published' && isGlobal(b))
+    .map((b) => ({
+      id: Number(b.id),
+      title: String(b.title ?? ''),
+      subtitle: String(b.subtitle ?? ''),
+      pic: String(b.pic ?? ''),
+    }));
+  const previewLinks = rows.links
+    .filter((l) => l.status === 'published' && isGlobal(l))
+    .map((l) => ({
+      title: String(l.title ?? ''),
+      subtitle: String(l.subtitle ?? ''),
+      pic: String(l.bg ?? ''),
+    }));
 
-  /** group 取某个位置的专区，标题用后台配的 title（留空回落到默认文案）。 */
+  /** group 取某个位置的内容组，标题用后台配的 title（留空回落到默认文案）。 */
   const group = (slot: string, fallback: string) => {
     const block = blocksOf(slot)[0];
     return { title: String(block?.title ?? '') || fallback, vods: block ? preview([block]) : [] };
   };
 
-  /** 当前模块已配置的影片（专区取第一个 home 区块）。 */
+  /** 当前模块已配置的影片（首页栏目取第一个 home 区块）。 */
   const configuredVods: PreviewVod[] =
     current === 'banner' || current === 'links'
       ? []
       : preview(blocksOf(current === 'blocks' ? 'home' : current));
 
-  const currentBlock = rows.blocks.find((b) => b.slot === (current === 'blocks' ? 'home' : current));
+  const currentBlock = blocksOf(current === 'blocks' ? 'home' : current)[0];
   const enabledModules = config.modules.filter((m) => m.on).map((m) => m.key);
 
   const toggleModule = (key: string) =>
@@ -165,7 +209,7 @@ export function ComposePage() {
    * 该位置还没有 block 时用最小字段新建一条，否则运营改完看不到效果。
    */
   async function saveBlockTitle(slot: string, title: string, subtitle: string) {
-    const block = rows.blocks.find((b) => b.slot === slot);
+    const block = blocksOf(slot)[0];
     const body: Row = {
       id: Number(block?.id ?? 0),
       title,
@@ -178,9 +222,9 @@ export function ComposePage() {
       vod_ids: Array.isArray(block?.vod_ids) ? block.vod_ids : [],
     };
     try {
-      await api.post('home/blocks', body);
+      const res = await api.post<{ id: number }>('home/blocks', body);
+      putBlock({ ...body, id: Number(res.id) });
       setNotice('标题已保存');
-      await refresh();
     } catch (err) {
       setError(errorText(err, '标题保存失败，请重试'));
     }
@@ -188,9 +232,9 @@ export function ComposePage() {
 
   async function addVod(vod: PreviewVod) {
     const slot = current === 'blocks' ? 'home' : current;
-    const block = rows.blocks.find((b) => b.slot === slot) ?? rows.blocks[0];
+    const block = blocksOf(slot)[0];
     if (!block) {
-      setError('该模块还没有对应的专区，请先在「专区」里新建');
+      setError('该模块还没有对应的内容组，请先在首页装修里新建');
       return;
     }
     const ids = Array.isArray(block.vod_ids) ? (block.vod_ids as number[]) : [];
@@ -200,8 +244,11 @@ export function ComposePage() {
     }
     try {
       await api.post('home/blocks', { ...block, vod_ids: [...ids, vod.id] });
+      // 标题、已配置列表、App/Web 预览都读 rows，保存成功必须立刻写回，
+      // 否则要整页刷新才能看到（query 只初始化一次）。
+      putBlock({ ...block, vod_ids: [...ids, vod.id] });
+      rememberVod(vod);
       setNotice(`已把「${vod.name}」加入该模块`);
-      await refresh();
     } catch (err) {
       setError(errorText(err, '加入失败，请重试'));
     }
@@ -210,15 +257,15 @@ export function ComposePage() {
   /** removeVod 从当前模块里摘掉一部片，顺序保持其余不变。 */
   async function removeVod(vodID: number) {
     const slot = current === 'blocks' ? 'home' : current;
-    const block = rows.blocks.find((b) => b.slot === slot);
+    const block = blocksOf(slot)[0];
     if (!block) return;
     const ids = (Array.isArray(block.vod_ids) ? (block.vod_ids as number[]) : []).filter(
       (id) => Number(id) !== vodID,
     );
     try {
       await api.post('home/blocks', { ...block, vod_ids: ids });
+      putBlock({ ...block, vod_ids: ids });
       setNotice('已移除，配置页同步更新');
-      await refresh();
     } catch (err) {
       setError(errorText(err, '移除失败，请重试'));
     }
@@ -255,31 +302,75 @@ export function ComposePage() {
       />
 
       {/* 中：客户端预览。直接坐在页面底上，靠投影分层，不要再套一大块背板 */}
-      <section className="hidden min-h-0 items-center justify-center py-2 lg:flex">
-        <PhonePreview
-          dockIcons={config.icons}
-          dockTabs={
-            config.dock
-              // 会员体系关闭时，客户端不画会员入口，预览也不该画（不然对不上真机）
-              .filter((t) => !(memberOff && t.id === 'member'))
-              .map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]
-          }
-          modules={enabledModules}
-          banners={rows.banners
-            .filter((b) => b.status === 'published')
-            .map((b) => ({ id: Number(b.id), title: String(b.title ?? ''), pic: String(b.pic ?? '') }))}
-          links={rows.links.map((l) => ({ title: String(l.title ?? '') }))}
-          featured={group('featured', '编辑精选')}
-          blocks={blocksOf('home').map((b) => ({
-            id: Number(b.id),
-            title: String(b.title ?? ''),
-            layout: String(b.layout ?? 'row'),
-            vods: preview([b]),
-          }))}
-          hot={group('hot', '热度榜')}
-          guess={group('guess', '猜你喜欢')}
-          continueWatching={preview(blocksOf('continue'))}
-        />
+      <section className="hidden min-h-0 flex-col items-center justify-center gap-3 py-2 lg:flex">
+        <div className="flex w-full flex-wrap items-center justify-center gap-2">
+          <div className="flex items-center gap-0.5 rounded-pill bg-tile p-1" role="tablist" aria-label="预览端">
+            {([
+              ['app', 'APP'],
+              ['web', 'WEB'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={surface === value}
+                onClick={() => setSurface(value)}
+                className={`rounded-pill px-3 py-1 text-kicker font-semibold transition ${
+                  surface === value ? 'bg-lime text-ink' : 'text-fg3 hover:text-fg'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="text-kicker text-fg3">
+            {surface === 'app'
+              ? 'APP：推荐位按顶部分类 Tab 切片；轮播按分类配置'
+              : 'WEB：无分类 Tab，热度榜/猜你喜欢按全库切片；轮播取首页轮播'}
+          </p>
+        </div>
+
+        <div className="min-h-0 w-full flex-1">
+          {surface === 'app' ? (
+            <PhonePreview
+              dockIcons={config.icons}
+              dockTabs={
+                config.dock
+                  // 会员体系关闭时，客户端不画会员入口，预览也不该画（不然对不上真机）
+                  .filter((t) => !(memberOff && t.id === 'member'))
+                  .map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]
+              }
+              modules={enabledModules}
+              banners={previewBanners}
+              links={previewLinks}
+              featured={group('featured', '编辑精选')}
+              blocks={blocksOf('home').map((b) => ({
+                id: Number(b.id),
+                title: String(b.title ?? ''),
+                layout: String(b.layout ?? 'row'),
+                vods: preview([b]),
+              }))}
+              hot={group('hot', '热度榜')}
+              guess={group('guess', '猜你喜欢')}
+              continueWatching={preview(blocksOf('continue'))}
+            />
+          ) : (
+            <WebPreview
+              modules={enabledModules}
+              banners={previewBanners}
+              links={previewLinks}
+              featured={group('featured', '编辑精选')}
+              blocks={blocksOf('home').map((b) => ({
+                id: Number(b.id),
+                title: String(b.title ?? ''),
+                layout: String(b.layout ?? 'row'),
+                vods: preview([b]),
+              }))}
+              hot={group('hot', '热度榜')}
+              guess={group('guess', '猜你喜欢')}
+            />
+          )}
+        </div>
       </section>
 
       {/* 右：片库选片 */}
@@ -331,40 +422,3 @@ async function fetchCompose(): Promise<ComposeData> {
   };
 }
 
-/** 把专区里的 vod_ids 换成真实影片（一次批量取回）。 */
-function usePreviewVods(rows: Rows) {
-  const [cache, setCache] = useState<Record<number, PreviewVod>>({});
-  const ids = useMemo(() => {
-    const all = rows.blocks.flatMap((b) => (Array.isArray(b.vod_ids) ? (b.vod_ids as number[]) : []));
-    return [...new Set(all.map(Number))].slice(0, 60);
-  }, [rows.blocks]);
-
-  useEffect(() => {
-    const missing = ids.filter((id) => !cache[id]);
-    if (missing.length === 0) return;
-    void api
-      .get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
-        `vods?ids=${missing.join(',')}&limit=60`,
-      )
-      .then((res) => {
-        setCache((prev) => {
-          const next = { ...prev };
-          for (const v of res.list ?? []) {
-            next[v.vod_id] = { id: v.vod_id, name: v.vod_name, pic: v.vod_pic };
-          }
-          return next;
-        });
-      })
-      // 预览缺图不影响保存：这里静默跳过，页面上仍有片名占位
-      .catch(() => undefined);
-  }, [ids, cache]);
-
-  return useCallback(
-    (list: Row[]): PreviewVod[] => {
-      const first = list[0];
-      const vodIDs = Array.isArray(first?.vod_ids) ? (first.vod_ids as number[]) : [];
-      return vodIDs.map((id) => cache[Number(id)] ?? { id: Number(id), name: `#${id}` });
-    },
-    [cache],
-  );
-}

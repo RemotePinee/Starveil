@@ -133,19 +133,3 @@ export function useToast(): ToastApi {
   };
 }
 
-/**
- * 兼容旧调用点：`<Toast text={notice} />`。
- *
- * 老页面把它挂在树的任意位置，现在改成推送到全局队列；
- * 保留这个导出是为了不必一次性改完所有页面，且不会出现两条提示。
- */
-export function Toast({ text, kind = 'info' }: { text: string; kind?: ToastKind }) {
-  const toast = useToast();
-  const last = useRef('');
-  if (text && text !== last.current) {
-    last.current = text;
-    // 渲染期直接调会触发 React 警告，推到微任务里
-    queueMicrotask(() => toast[kind](text));
-  }
-  return null;
-}

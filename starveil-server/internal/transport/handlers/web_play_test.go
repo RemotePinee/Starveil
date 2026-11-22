@@ -88,6 +88,21 @@ func TestPlayPageParseLineEmbedsParseSite(t *testing.T) {
 	}
 }
 
+func TestPlayPageRejectsScriptURLs(t *testing.T) {
+	detail := playDetail()
+	detail.Sources[1].ParseURL = "javascript:alert(1)"
+	body := getPlay(t, playMux(detail), "/play/7/1/201").Body.String()
+	if strings.Contains(body, "javascript:alert(1)") || strings.Contains(body, "<iframe") {
+		t.Fatalf("解析地址里的 javascript: 不能进入 iframe: %s", body)
+	}
+
+	detail.Sources[0].Episodes[0].URL = "javascript:alert(1)"
+	body = getPlay(t, playMux(detail), "/play/7/0/101").Body.String()
+	if strings.Contains(body, `data-kind="direct"`) && strings.Contains(body, "javascript:alert(1)") {
+		t.Fatalf("javascript: 不能进入 video: %s", body)
+	}
+}
+
 func TestPlayPageJSONParseLineIsNotEmbedded(t *testing.T) {
 	detail := playDetail()
 	detail.Sources[1].ParseURL = "https://api.example.com/json.php?url="

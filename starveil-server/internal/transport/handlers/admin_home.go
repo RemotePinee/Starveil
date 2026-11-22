@@ -55,6 +55,7 @@ type linkIn struct {
 	TargetType string `json:"target_type"`
 	TargetID   int    `json:"target_id"`
 	URL        string `json:"url"`
+	CategoryID int    `json:"category_id"`
 	Sort       int    `json:"sort"`
 	Status     string `json:"status"`
 }
@@ -151,7 +152,8 @@ func (h *AdminHome) SaveLink(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := h.svc.SaveLink(r.Context(), mysql.LinkRow{
 		ID: in.ID, Title: in.Title, Subtitle: in.Subtitle, Bg: in.Bg, Icon: in.Icon,
-		TargetType: in.TargetType, TargetID: in.TargetID, URL: in.URL, Sort: in.Sort, Status: in.Status,
+		TargetType: in.TargetType, TargetID: in.TargetID, URL: in.URL,
+		CategoryID: in.CategoryID, Sort: in.Sort, Status: in.Status,
 	})
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())

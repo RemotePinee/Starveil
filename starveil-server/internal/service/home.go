@@ -14,7 +14,7 @@ const defaultPerBlock = 20
 type HomeReader interface {
 	Banners(ctx context.Context, categoryID int) ([]home.Banner, error)
 	Blocks(ctx context.Context, slot home.Slot, categoryID, perBlock int) ([]home.Block, error)
-	Links(ctx context.Context) ([]home.Link, error)
+	Links(ctx context.Context, categoryID int) ([]home.Link, error)
 	Settings(ctx context.Context) (map[string]string, error)
 	PayChannels(ctx context.Context) ([]map[string]string, error)
 	// HomeCategories 返回全部分类（含父子），启动配置据此拼短剧的三份分类数据。
@@ -49,20 +49,31 @@ func (s *HomeService) Blocks(ctx context.Context, categoryID int) ([]home.Block,
 
 // Spotlight 返回固定卡片位。
 //
-// 与旧插件一致：同一 slot 只取 sort 最小的启用组；组不存在或组内没有已上架影片时
-// 返回空列表 + 默认标题，客户端按"没有这个卡片位"降级，不报错。
-func (s *HomeService) Spotlight(ctx context.Context, slot home.Slot) (home.Spotlight, error) {
+// 同一 slot 每个分类最多渲染一组：分类 Tab 优先用该分类自己的组，没有才回落到全局组。
+// 组不存在或组内没有已上架影片时返回空列表 + 默认标题，客户端按"没有这个卡片位"降级。
+// categoryID 与轮播/专区同口径：0 只取首页全局组，>0 额外带上该分类。
+func (s *HomeService) Spotlight(ctx context.Context, slot home.Slot, categoryID int) (home.Spotlight, error) {
 	if !slot.Valid() || slot == home.SlotHome {
 		return home.Spotlight{}, fmt.Errorf("service: 非法卡片位 %q", slot)
 	}
-	blocks, err := s.repo.Blocks(ctx, slot, 0, defaultPerBlock)
+	blocks, err := s.repo.Blocks(ctx, slot, maxInt(categoryID, 0), defaultPerBlock)
 	if err != nil {
 		return home.Spotlight{}, fmt.Errorf("service: 卡片位失败: %w", err)
 	}
 	if len(blocks) == 0 {
 		return home.Spotlight{Title: slot.DefaultTitle()}, nil
 	}
+	// 分类 Tab 优先用该分类自己的组；没有再回落到首页/全局组。
+	// 只按 sort 取第一条会让全局组（通常 id 更小）永远压住分类组。
 	first := blocks[0]
+	if categoryID > 0 {
+		for _, b := range blocks {
+			if b.CategoryID == categoryID {
+				first = b
+				break
+			}
+		}
+	}
 	title := first.Title
 	if title == "" {
 		title = slot.DefaultTitle()
@@ -83,8 +94,8 @@ func (s *HomeService) PlayerInfo(ctx context.Context) (home.PlayerInfo, error) {
 }
 
 // Links 返回快捷入口。
-func (s *HomeService) Links(ctx context.Context) ([]home.Link, error) {
-	out, err := s.repo.Links(ctx)
+func (s *HomeService) Links(ctx context.Context, categoryID int) ([]home.Link, error) {
+	out, err := s.repo.Links(ctx, maxInt(categoryID, 0))
 	if err != nil {
 		return nil, fmt.Errorf("service: 快捷入口失败: %w", err)
 	}

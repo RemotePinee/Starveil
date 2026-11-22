@@ -3,7 +3,6 @@ import { useToast } from '@/components/ui/Toast';
 import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
@@ -298,7 +297,6 @@ export function PushPage() {
         </div>
       </section>
 
-      <Toast text={notice} />
     </div>
   );
 }

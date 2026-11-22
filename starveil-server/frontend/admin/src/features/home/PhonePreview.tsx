@@ -5,7 +5,7 @@
  * - 轮播：整宽 16:9，标题压在左下、圆点在右下，图上有一层自下而上的渐变；
  * - 编辑精选：横向滑动，卡片宽高比 0.72，**片名在图片下方**，不压在海报上；
  * - 热度榜：横向滑动，海报 0.66，左上角名次角标，片名 + 元信息都在海报下方；
- * - 专区：网格，`grid2` 两列、其它三列，海报 0.66 + 片名在下；
+ * - 首页栏目：网格，`grid2` 两列、其它三列，海报 0.66 + 片名在下；
  * - 猜你喜欢：三列海报网格，片名在下；
  * - 快捷入口：每行 2 个 16:9 卡片，背景图 + 底部渐变 + 标题压在图上。
  */
@@ -14,8 +14,8 @@ import { MODULE_LABELS } from './preview-labels';
 import { EmptyBanner, EmptyLinks, EmptySection, SectionTitle } from './preview-empty';
 
 export type PreviewVod = { id: number; name: string; pic?: string };
-export type PreviewBanner = { id: number; title: string; pic: string };
-export type PreviewLink = { title: string; pic?: string };
+export type PreviewBanner = { id: number; title: string; subtitle?: string; pic: string };
+export type PreviewLink = { title: string; subtitle?: string; pic?: string };
 export type PreviewBlock = { id: number; title: string; layout: string; vods: PreviewVod[] };
 export type PreviewDock = { label: string; icon: string; visible: boolean };
 
@@ -112,8 +112,8 @@ function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
     case 'links':
       return props.links.length > 0 ? <LinkGrid links={props.links} /> : <EmptyLinks />;
     case 'blocks':
-      /* 专区一屏可能有好几个，空的时候整体给一块，不要每个都画一遍 */
-      /* 客户端专区是 LazyRow 横滑（BLOCK_CARD_WIDTH = 84dp ≈ 21.5% 屏宽），
+      /* 首页栏目一屏可能有好几个，空的时候整体给一块，不要每个都画一遍 */
+      /* 客户端首页栏目是 LazyRow 横滑（BLOCK_CARD_WIDTH = 84dp ≈ 21.5% 屏宽），
          不是 3 列栅格；只有 grid2 配置才排两列 */
       return props.blocks.length > 0 ? (
         <>
@@ -265,7 +265,7 @@ function ScrollRow({
   );
 }
 
-/** 海报网格：专区（2/3 列）与猜你喜欢（3 列），片名都在海报下方。 */
+/** 海报网格：首页栏目（2/3 列）与猜你喜欢（3 列），片名都在海报下方。 */
 function PosterGrid({ title, vods, columns }: { title: string; vods: PreviewVod[]; columns: number }) {
   return (
     <div className="flex shrink-0 flex-col gap-1.5">

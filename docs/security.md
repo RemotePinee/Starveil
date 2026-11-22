@@ -191,6 +191,9 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 | 支付金额与回调重放 | 服务端算价 + `trade_no` 唯一索引 + 订单状态流转 |
 | 回调验签 | 验签失败一律拒绝，不 fail-open |
 | 后台账号接管 | 会话 HttpOnly + CSRF；管理员可启用 TOTP 两步验证；重置口令会清 TOTP 并吊销会话 |
+| C 端 Web 会话 | `user_check` 等会话 Cookie HttpOnly；登出必须走服务端轮换盐，不能只删浏览器 Cookie |
+| C 端 Web 写请求 | SameSite=Lax + Origin / Sec-Fetch-Site 同源校验；非浏览器客户端（无这些头）保持兼容 |
+| 依赖漏洞 | CI 跑 `govulncheck` 与 `npm audit --audit-level=high`，任一失败即阻断 |
 
 后台管理员的两步验证是 TOTP（30 秒 / 6 位 / SHA-1），secret 存在 `admin_user.totp_secret`；
 登录必须先通过口令再验动态码。生产仍建议把 `/admin/` 放在 IP 白名单/VPN 后，TOTP 不能替代网络边界。

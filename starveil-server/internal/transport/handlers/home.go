@@ -107,7 +107,7 @@ func (h *Home) category(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Home) links(w http.ResponseWriter, r *http.Request) {
-	links, err := h.svc.Links(r.Context())
+	links, err := h.svc.Links(r.Context(), atoi(r.URL.Query().Get("type_id")))
 	if err != nil {
 		applog.From(r.Context()).Error("快捷入口读取失败", "err", err.Error())
 		transport.Fail(w, apierr.Internal)
@@ -119,7 +119,7 @@ func (h *Home) links(w http.ResponseWriter, r *http.Request) {
 // spotlight 生成某个固定卡片位的 handler。
 func (h *Home) spotlight(slot home.Slot) transport.Handler {
 	return func(w http.ResponseWriter, r *http.Request) {
-		sp, err := h.svc.Spotlight(r.Context(), slot)
+		sp, err := h.svc.Spotlight(r.Context(), slot, atoi(r.URL.Query().Get("type_id")))
 		if err != nil {
 			applog.From(r.Context()).Error("卡片位读取失败", "err", err.Error(), "slot", string(slot))
 			transport.Fail(w, apierr.Internal)

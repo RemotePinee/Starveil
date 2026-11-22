@@ -1,8 +1,8 @@
 import { createRouter } from '@tanstack/react-router';
 import { rootRoute } from '@/routes/rootRoute';
 import { homeRoute } from '@/routes/web/home';
-import { searchRoute } from '@/routes/web/search';
 import { rankRoute } from '@/routes/web/rank';
+import { detailRoute } from '@/routes/web/detail';
 import { filterRoute } from '@/routes/web/filter';
 import { typeRoute } from '@/routes/web/type';
 import { aboutRoute } from '@/routes/web/about';
@@ -29,10 +29,10 @@ import { watchRoute } from '@/routes/web/watch';
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  searchRoute,
   filterRoute,
   typeRoute,
   rankRoute,
+  detailRoute,
   aboutRoute,
   loginRoute,
   registerRoute,
@@ -60,6 +60,8 @@ export const router = createRouter({
   routeTree,
   defaultPreload: 'intent',
   scrollRestoration: true,
+  // 刷新/回退直接落到上次位置；逐帧滚过整页会把海报解码卡顿放大成掉帧。
+  scrollRestorationBehavior: 'instant',
 });
 
 declare module '@tanstack/react-router' {

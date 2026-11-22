@@ -1,0 +1,204 @@
+/* 全站页脚：参考站的三列快捷入口 + 居中帮助链接。 */
+.sf-site-footer {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-top: var(--spacing-section);
+  background: var(--color-canvas);
+  color: var(--color-primary);
+}
+
+.sf-footer-art {
+  position: absolute;
+  right: 3%;
+  bottom: -16%;
+  z-index: 0;
+  width: min(38vw, 520px);
+  opacity: 0.1;
+  filter: grayscale(1);
+  pointer-events: none;
+  user-select: none;
+}
+
+.sf-site-footer > .page-shell {
+  position: relative;
+  z-index: 1;
+}
+
+.sf-footer-quick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 50px;
+  padding: 60px 0;
+  border-bottom: 1px solid var(--color-divider);
+  font-weight: 500;
+}
+
+.sf-footer-column {
+  min-width: 0;
+}
+
+.sf-footer-title {
+  margin: 0 0 21px;
+  color: color-mix(in srgb, var(--color-primary) 80%, transparent);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: center;
+}
+
+.sf-footer-card {
+  display: flex;
+  min-height: 145px;
+  flex-wrap: wrap;
+  align-content: center;
+  padding: 24px 26px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+  row-gap: 28px;
+}
+
+/* 第一列 5 个入口：上排 2 个、下排 3 个，和参考站一致。 */
+.sf-footer-card.is-five {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  row-gap: 28px;
+}
+
+.sf-footer-card.is-five .sf-footer-item {
+  width: auto;
+}
+
+.sf-footer-card.is-five .sf-footer-item:nth-child(-n + 2) {
+  grid-column: span 3;
+}
+
+.sf-footer-card.is-five .sf-footer-item:nth-child(n + 3) {
+  grid-column: span 2;
+}
+
+.sf-footer-item {
+  display: flex;
+  width: 50%;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--color-secondary);
+  font-size: 16px;
+  line-height: 22px;
+  white-space: nowrap;
+  transition: color 0.2s ease;
+}
+
+.sf-footer-item:hover {
+  color: var(--color-primary);
+}
+
+.sf-footer-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  opacity: 0.8;
+}
+
+.sf-footer-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 40px 0 42px;
+}
+
+.sf-footer-help {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  color: var(--color-secondary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.sf-footer-help-link {
+  color: inherit;
+  transition: color 0.2s ease;
+}
+
+.sf-footer-help-link:hover {
+  color: var(--color-primary);
+}
+
+.sf-footer-separator {
+  color: var(--color-tertiary);
+  transform: scale(0.7, 1);
+}
+
+.sf-footer-copy {
+  margin: 0;
+  color: var(--color-tertiary);
+  font-size: 16px;
+  line-height: 22px;
+  text-align: center;
+}
+
+@media (max-width: 1329px) {
+  .sf-footer-quick {
+    gap: 40px;
+  }
+
+  .sf-footer-card {
+    padding-inline: 20px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .sf-footer-quick {
+    gap: 20px;
+  }
+
+  .sf-footer-item {
+    font-size: 15px;
+  }
+
+  .sf-footer-icon {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .sf-footer-quick {
+    grid-template-columns: 1fr;
+    gap: 28px;
+    padding: 40px 0;
+  }
+
+  .sf-footer-title {
+    margin-bottom: 12px;
+    text-align: left;
+  }
+
+  .sf-footer-card {
+    min-height: 0;
+    padding: 20px 14px;
+  }
+
+  .sf-footer-item {
+    font-size: 14px;
+  }
+
+  .sf-footer-bottom {
+    gap: 18px;
+    padding: 28px 0 32px;
+  }
+
+  .sf-footer-help {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px 18px;
+    font-size: 13px;
+  }
+
+  .sf-footer-copy {
+    font-size: 12px;
+  }
+}

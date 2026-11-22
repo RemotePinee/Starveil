@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
@@ -48,6 +51,7 @@ func (h *Vod) PlayPage(w http.ResponseWriter, r *http.Request) {
 	// 两者越界都回落到第一条线路/第一集，而不是 404：删过一集也能打开播放页。
 	source, episode := pickLineAndEpisode(detail.Sources, pathIntAllowZero(r, "sid"), pathInt(r, "nid"))
 	page := buildPlayPage(vodID, detail, source, episode)
+	page.Skin = h.loadSkin(r)
 	// 红果中转 MP4 由 App 端解密：分享页是匿名无解密器的，硬播只会黑屏。
 	// 命中后台配置就明确提示去 App，不渲染一个播不了的 <video>。
 	if source != nil && episode != nil && h.loadPlayerInfo(r).MatchesHongguo(episode.URL) {
@@ -57,12 +61,20 @@ func (h *Vod) PlayPage(w http.ResponseWriter, r *http.Request) {
 		page.OpenExternal = ""
 		page.Notice = "这条线路是红果加密片源，网页播放器无法解密；请在 Starveil App 中观看。"
 	}
+	if !isCrawler(r.UserAgent()) {
+		target := page.WatchHref
+		if target == "" {
+			target = fmt.Sprintf("/detail/%d", vodID)
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", playPageCacheControl)
 	// 解析站/第三方页面只在 frame 里跑；脚本只允许本站（play.js 是外链文件，不是内联）
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'self'; img-src 'self' data: https:; media-src 'self' https: blob:; "+
-			"frame-src https:; script-src 'self'; style-src 'self'; connect-src 'self' https:")
+			"frame-src 'self' https:; script-src 'self'; style-src 'self'; connect-src 'self' https:")
 	if err := playpage.Render(w, page); err != nil {
 		// 头已经发出去了，只能记日志；用户拿到的是半页
 		applog.From(r.Context()).Error("播放页渲染失败", "err", err.Error(), "vod_id", vodID)
@@ -89,18 +101,18 @@ func buildPlayPage(vodID int, detail vod.Detail, source *vod.Source, episode *vo
 	page.Kind = string(kind)
 	switch kind {
 	case vod.PlayKindDirect:
-		page.MediaURL = episode.URL
+		page.MediaURL = safeWebURL(episode.URL)
 	case vod.PlayKindParse:
-		page.EmbedURL = source.ParsePlayURL(*episode)
+		page.EmbedURL = safeFrameURL(source.ParsePlayURL(*episode))
 		page.Notice = lockedNotice(*episode)
 	case vod.PlayKindPage:
-		page.EmbedURL = episode.URL
+		page.EmbedURL = safeFrameURL(episode.URL)
 		page.Notice = lockedNotice(*episode)
 	case vod.PlayKindJSON:
 		// JSON 解析接口在浏览器里只会显示一段文本，不做假装能播的 iframe。
 		// 仍然给一条"新窗口打开"：有些 JSON 接口在浏览器里会渲染成调试页，至少不是死路。
 		page.Notice = "这条线路只配了 JSON 解析接口，网页端无法直接播放；请用 App，或在后台给这条线路补一个网页型解析地址。"
-		page.OpenExternal = source.JSONParseURL()
+		page.OpenExternal = safeWebURL(source.JSONParseURL())
 	default:
 		page.Notice = lockedNotice(*episode)
 		if page.Notice == "" {
@@ -109,9 +121,41 @@ func buildPlayPage(vodID int, detail vod.Detail, source *vod.Source, episode *vo
 	}
 	page.OpenExternal = page.EmbedURL
 	if kind == vod.PlayKindDirect && episode.URL != "" {
-		page.OpenExternal = episode.URL
+		page.OpenExternal = safeWebURL(episode.URL)
 	}
 	return page
+}
+
+// safeWebURL 只放行 http(s) 绝对地址或本站绝对路径；采集来的 javascript:/data: 不能进 href/media。
+func safeWebURL(raw string) string {
+	value := strings.TrimSpace(raw)
+	if localPath(value) {
+		return value
+	}
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
+}
+
+// safeFrameURL 额外强制 https：生产页面是 https，iframe 的 http 混合内容会被浏览器拦。
+func safeFrameURL(raw string) string {
+	value := strings.TrimSpace(raw)
+	if localPath(value) {
+		return value
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
+}
+
+// localPath 只认本站绝对路径；`//host` 仍按外部 URL 交给上面的协议判断。
+func localPath(value string) bool {
+	return strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") &&
+		!strings.Contains(value, `\`) && !strings.ContainsAny(value, "\r\n")
 }
 
 // lockedNotice 是付费墙的统一措辞：Web 端没有登录入口，只能引导回 App。

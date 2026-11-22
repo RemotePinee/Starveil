@@ -94,7 +94,7 @@ func Load() (Config, error) {
 	var parseErrs []string
 	c := Config{
 		Env:               Env(strings.ToLower(getenv("ENV", string(EnvDev)))),
-		Addr:              getenv("ADDR", ":8080"),
+		Addr:              getenv("ADDR", "127.0.0.1:8080"),
 		DBDSN:             os.Getenv("DB_DSN"),
 		RedisAddr:         os.Getenv("REDIS_ADDR"),
 		ReadHeaderTimeout: getdur("READ_HEADER_TIMEOUT", 5*time.Second, &parseErrs),

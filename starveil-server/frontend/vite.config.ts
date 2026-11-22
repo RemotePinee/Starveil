@@ -6,7 +6,9 @@ import path from 'node:path';
 // C 端与 Go 同源：生产走 /api/，开发由 Vite 代理到本机后端。
 // 不把后端地址编译进产物，避免出现第二套环境配置。
 const proxyTarget = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8080';
-const backend = { target: proxyTarget, changeOrigin: true } as const;
+// 保持浏览器的 Origin/Host 视角：Go 的写接口会校验同源，改成 true 会把
+// Host 换成 127.0.0.1:8080，开发环境的同源 POST 会被误判成跨站。
+const backend = { target: proxyTarget, changeOrigin: false } as const;
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

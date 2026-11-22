@@ -1,0 +1,361 @@
+.sf-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  /* 参考站桌面端按视口 50vw 占位；滚动条占宽时仍保持同样的视觉高度。 */
+  min-height: 50vw;
+  background: var(--color-cinema);
+  color: var(--color-onimage);
+}
+
+.sf-hero-slide::after,
+.sf-hero-fallback::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  content: "";
+  background:
+    linear-gradient(
+      to top,
+      color-mix(in srgb, var(--color-cinema) 96%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 72%, transparent) 24%,
+      color-mix(in srgb, var(--color-cinema) 12%, transparent) 62%,
+      transparent 100%
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--color-cinema) 74%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 26%, transparent) 42%,
+      transparent 74%
+    );
+  pointer-events: none;
+}
+
+.sf-hero-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 300ms ease;
+  will-change: transform;
+}
+
+.sf-hero-track.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.sf-hero-slide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+/* 参考站：当前 slide 的标签/标题/简介/按钮从右下 60/20px 处错峰进场。 */
+.sf-hero-slide .sf-hero-tags,
+.sf-hero-slide .sf-hero-title,
+.sf-hero-slide .sf-hero-desc,
+.sf-hero-slide .sf-hero-actions {
+  opacity: 0;
+  transform: translate3d(60px, 20px, 0) scale(0.95);
+  transition:
+    opacity 0.8s ease,
+    transform 1s cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+.sf-hero-slide.is-active .sf-hero-tags {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0.1s;
+}
+
+.sf-hero-slide.is-active .sf-hero-title {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0.2s;
+}
+
+.sf-hero-slide.is-active .sf-hero-desc {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0.3s;
+}
+
+.sf-hero-slide.is-active .sf-hero-actions {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition-delay: 0.4s;
+}
+
+.sf-hero-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  pointer-events: none;
+}
+
+.sf-hero-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse at 76% 12%, var(--color-accent-soft), transparent 55%),
+    linear-gradient(145deg, var(--color-cinema-overlay), var(--color-cinema));
+}
+
+.sf-hero-bottom {
+  position: absolute;
+  right: 0;
+  bottom: 20px;
+  left: 0;
+  z-index: 5;
+  padding: 80px 0 60px;
+}
+
+.sf-hero-copy {
+  max-width: 720px;
+}
+
+.sf-hero-tags {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.sf-hero-tag {
+  display: inline-flex;
+  height: 22px;
+  align-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-onimage) 20%, transparent);
+  padding: 0 14px;
+  color: var(--color-onimage);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.7px;
+  backdrop-filter: blur(12px) saturate(150%);
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+
+.sf-hero-tag:hover {
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+}
+
+.sf-hero-kind {
+  color: color-mix(in srgb, var(--color-onimage) 62%, transparent);
+  font-size: 12px;
+}
+
+.sf-hero-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 20px;
+  color: var(--color-onimage);
+  font-size: 37px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -1px;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  text-shadow: 0 2px 20px color-mix(in srgb, var(--color-cinema) 34%, transparent);
+}
+
+.sf-hero-desc {
+  display: block;
+  overflow: hidden;
+  max-width: 528px;
+  min-height: 20px;
+  margin: 0 0 20px;
+  color: color-mix(in srgb, var(--color-onimage) 62%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sf-hero-btn {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 13px;
+  padding: 0 22px;
+  color: var(--color-onimage);
+  font-size: 14px;
+  font-weight: 700;
+  text-shadow: 0 0 10px color-mix(in srgb, var(--color-cinema) 30%, transparent);
+  transition:
+    transform 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.sf-hero-btn:hover {
+  transform: translateY(-1px);
+}
+
+.sf-hero-btn:active {
+  transform: scale(0.97);
+}
+
+.sf-hero-btn.is-primary {
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+  text-shadow: none;
+}
+
+.sf-hero-btn.is-secondary {
+  background: color-mix(in srgb, var(--color-onimage) 24%, transparent);
+}
+
+.sf-hero-btn.is-round {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-onimage) 20%, transparent);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.sf-hero-btn.is-round:hover,
+.sf-hero-btn.is-round.is-active {
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+}
+
+.sf-hero-btn.is-round:disabled {
+  opacity: 0.55;
+}
+
+.sf-hero-dots {
+  position: absolute;
+  right: 0;
+  bottom: 10px;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+
+.sf-hero-dot {
+  width: 7px;
+  height: 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-onimage) 30%, transparent);
+  transition:
+    width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1),
+    background-color 0.4s ease;
+}
+
+.sf-hero-dot:only-child {
+  display: none;
+}
+
+.sf-hero-dot.is-active {
+  width: 17px;
+  background: color-mix(in srgb, var(--color-onimage) 95%, transparent);
+}
+
+.sf-hero-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 10;
+  display: flex;
+  width: 30px;
+  height: 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-onimage) 15%, transparent);
+  color: color-mix(in srgb, var(--color-onimage) 60%, transparent);
+  transform: translateY(-50%);
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.sf-hero-arrow:hover {
+  background: color-mix(in srgb, var(--color-onimage) 28%, transparent);
+  color: var(--color-onimage);
+}
+
+.sf-hero-arrow:active {
+  transform: translateY(-50%) scale(0.92);
+}
+
+.sf-hero-arrow.is-prev {
+  left: 60px;
+}
+
+.sf-hero-arrow.is-next {
+  right: 60px;
+}
+
+.sf-section {
+  margin-top: 32px;
+}
+
+.sf-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 0;
+}
+
+.sf-section .sf-card {
+  margin-top: 12px;
+}
+
+.sf-section-title {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 32px;
+}
+
+.sf-section-sub {
+  margin: 2px 0 0;
+  color: var(--color-secondary);
+  font-size: 13px;
+}
+
+.sf-section-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  transition: color 0.2s ease;
+}
+
+.sf-section-more:hover {
+  color: var(--color-primary);
+}

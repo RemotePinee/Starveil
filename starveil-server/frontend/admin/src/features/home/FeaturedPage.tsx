@@ -3,13 +3,13 @@
  *
  * 接口：GET home/blocks、POST home/blocks（整块回写，vod_ids 的顺序就是展示顺序）；
  * 片名用 GET vods?ids=1,2,3&limit=60 批量取，取不到就退回显示 #id。
- * 组信息存的是该 slot 的第一个 block：列表里本来就没有，保存时新建一个。
+ * 组信息按 slot + category_id 定位：同一卡片位每个分类各一组，列表里没有时保存即新建。
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
+import { CategorySelect } from './CategorySelect';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -19,12 +19,12 @@ type Block = {
   category_id: number; sort: number; status: string; vod_ids: number[] | null;
 };
 type Vod = { vod_id: number; vod_name: string; vod_pic?: string };
-type Form = { title: string; subtitle: string; status: string };
+type Form = { title: string; subtitle: string; status: string; category_id: string };
 type Row = Record<string, unknown>;
 
 const POSITION_TEXT: Record<string, string> = { featured: '编辑精选', hot: '热度榜', guess: '猜你喜欢' };
 const STATUSES = [{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }, { value: 'offline', label: '已下线' }];
-const BLANK: Form = { title: '', subtitle: '', status: 'published' };
+const BLANK: Form = { title: '', subtitle: '', status: 'published', category_id: '0' };
 const NO_IDS: number[] = [];
 
 function parseIDs(raw: string): number[] {
@@ -38,6 +38,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Block[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
+  const [cat, setCat] = useState('0');
   const [vods, setVods] = useState<Record<number, Vod>>({});
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
@@ -48,31 +49,31 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
-  const syncedFor = useRef('');
 
-  // 组信息只认该 slot 的第一个 block（老插件也是这个规则）
-  const block = rows.find((b) => b.slot === position) ?? null;
+  // 同一 slot 每个分类各一组；0 是首页/全局，切 App 分类 Tab 时叠加自己的组。
+  const block = rows.find((b) => b.slot === position && String(b.category_id) === cat) ?? null;
   const ids = block?.vod_ids ?? NO_IDS;
+
+  // 分类变化（或保存后重新拉取）时把右侧表单切到该分类的组；不覆盖用户正在输入的内容。
+  useEffect(() => {
+    setForm(block
+      ? { title: block.title, subtitle: block.subtitle, status: block.status, category_id: String(block.category_id) }
+      : { ...BLANK, category_id: cat });
+  }, [block, cat]);
 
   const load = useCallback(async () => {
     try {
       const res = await api.get<{ list: Block[] }>('home/blocks');
-      const list = res.list ?? [];
-      setRows(list);
-      if (syncedFor.current !== position) {
-        syncedFor.current = position;
-        const hit = list.find((b) => b.slot === position);
-        setForm(hit ? { title: hit.title, subtitle: hit.subtitle, status: hit.status } : BLANK);
-      }
+      setRows(res.list ?? []);
       setAuthed(true);
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '专区块加载失败，请重试'));
+      else setError(errorText(err, '内容组加载失败，请重试'));
     } finally {
       setLoading(false);
     }
-  }, [position]);
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
   useAuthGuard(authed);
@@ -123,7 +124,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
         subtitle: form.subtitle.trim(),
         layout: block?.layout ?? 'row',
         slot: position,
-        category_id: block?.category_id ?? 0,
+        category_id: Number(cat),
         sort: block?.sort ?? 0,
         status: form.status,
         vod_ids: block?.vod_ids ?? NO_IDS,
@@ -139,7 +140,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
 
   function addVods() {
     if (!block) {
-      setError('该卡片位还没有专区，先填标题并保存组信息');
+      setError('该卡片位还没有内容组，先填标题并保存组信息');
       return;
     }
     const extra = parseIDs(input);
@@ -209,6 +210,10 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
                 onChange={(e) => setForm((prev) => ({ ...prev, subtitle: e.target.value }))}
               />
             </label>
+            <label className="flex w-40 flex-col gap-1.5" htmlFor="featured-group-category">
+              <span className="text-mini text-fg3">分类 <em className="not-italic text-kicker text-fg3">0 = 首页/全局，分类组只在 App 对应 Tab 生效</em></span>
+              <CategorySelect value={cat} onChange={setCat} id="featured-group-category" />
+            </label>
             <label className="flex w-32 flex-col gap-1.5" htmlFor="featured-group-status">
               <span className="text-mini text-fg3">状态</span>
               <Select
@@ -234,7 +239,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
           <DataTable
             idKey="id"
             rows={listRows}
-            empty={block ? '这个卡片位还没有影片' : '该卡片位还没有专区，先填标题并保存组信息'}
+            empty={block ? '这个卡片位还没有影片' : '该卡片位还没有内容组，先填标题并保存组信息'}
             columns={[
               { key: 'vod_id', label: '影片ID', width: 'w-20', numeric: true },
               { key: 'name', label: '片名', strong: true },
@@ -270,7 +275,6 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
         </div>
       </section>
 
-      <Toast text={notice} />
     </div>
   );
 }

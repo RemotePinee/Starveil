@@ -65,11 +65,12 @@ type Banner struct {
 
 // Block 是首页专区（一组有序影片）。
 type Block struct {
-	ID       int
-	Title    string
-	Subtitle string
-	Layout   string
-	Vods     []vod.Item
+	ID         int
+	Title      string
+	Subtitle   string
+	Layout     string
+	CategoryID int
+	Vods       []vod.Item
 }
 
 // Link 是搜索栏下方的快捷入口。

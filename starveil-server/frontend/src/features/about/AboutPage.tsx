@@ -25,24 +25,43 @@ export function AboutPage() {
   }, []);
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-page pb-20 pt-28">
-      <p className="text-kicker tracking-[0.18em] text-aqua">ABOUT</p>
-      <h1 className="mt-2 max-w-2xl text-3xl font-semibold leading-tight tracking-tight text-ink-50 md:text-5xl">
-        一个把片单、剧集和播放放在同一张桌面上的影视站。
-      </h1>
-      <p className="mt-5 max-w-2xl text-body leading-7 text-ink-300">
-        Starveil 的 Web 端与 Android 共用接口契约：首页编排、分类筛选、榜单与详情页由同一套后端提供。
-        公开详情页由服务端渲染，站内导航保持 SPA 的响应速度。
-      </p>
+    <main className="screen-pad">
+      <div className="page-shell">
+        <section className="relative isolate overflow-hidden rounded-panel bg-surface px-6 py-16 md:px-12 md:py-24">
+          <div
+            aria-hidden
+            className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_78%_12%,var(--color-accent-soft),transparent_50%),linear-gradient(150deg,var(--color-raised),var(--color-surface)_62%)]"
+          />
+          <span
+            aria-hidden
+            className="absolute -right-6 top-0 -z-10 font-display text-[26vw] leading-none text-primary/4"
+          >
+            S
+          </span>
+          <p className="eyebrow text-accent">About Starveil</p>
+          <h1 className="display-title mt-6 max-w-4xl text-display text-primary">
+            一个把片单、剧集和播放放在同一张桌面上的影视站。
+          </h1>
+          <p className="mt-7 max-w-2xl text-body leading-7 text-secondary">
+            Starveil 的 Web 端与 Android 共用接口契约：首页编排、分类筛选、榜单与详情页由同一套后端提供。
+            公开详情页由服务端渲染，站内导航保持 SPA 的响应速度。
+          </p>
+        </section>
 
-      <div className="mt-10 grid gap-gutter md:grid-cols-3">
-        {CARDS.map((card) => (
-          <section key={card.title} className="rounded-card border border-ink-700 bg-ink-900/50 p-6">
-            <card.icon className="size-6 text-aqua" aria-hidden />
-            <h2 className="mt-4 text-body font-semibold text-ink-50">{card.title}</h2>
-            <p className="mt-2 text-kicker leading-6 text-ink-300">{card.body}</p>
-          </section>
-        ))}
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          {CARDS.map((card, index) => (
+            <section key={card.title} className="rounded-panel bg-surface p-7">
+              <div className="flex items-center justify-between">
+                <span className="grid size-11 place-items-center rounded-pill bg-raised text-accent">
+                  <card.icon className="size-5" aria-hidden />
+                </span>
+                <span className="font-mono text-micro text-tertiary">{String(index + 1).padStart(2, '0')}</span>
+              </div>
+              <h2 className="display-title mt-6 text-title text-primary">{card.title}</h2>
+              <p className="mt-2 text-body leading-6 text-secondary">{card.body}</p>
+            </section>
+          ))}
+        </div>
       </div>
     </main>
   );

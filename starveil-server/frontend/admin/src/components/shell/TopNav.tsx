@@ -23,7 +23,7 @@ const GROUPS: NavGroup[] = [
       { to: '/home', label: '编排' },
       { to: '/home/banners', label: '轮播' },
       { to: '/home/links', label: '快捷入口' },
-      { to: '/home/blocks', label: '专区' },
+      { to: '/home/blocks', label: '首页栏目' },
       { to: '/home/featured', label: '编辑精选' },
       { to: '/home/hot', label: '热度榜' },
       { to: '/home/guess', label: '猜你喜欢' },

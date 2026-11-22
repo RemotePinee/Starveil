@@ -22,8 +22,8 @@
 | `v1.main/startup` | GET | `StarveilApi` | 启动配置：皮肤、底栏、模块顺序、广告位、支付方式 |
 | `v1.main/site` | GET | — | Web 站点信息（名称/URL/Logo/备案/关键词/描述）；Web 调用，App 不调用 |
 | `v1.main/banner` | GET | `HomeContentApi` | 首页轮播（`banner` 表） |
-| `v1.main/category` | GET | `HomeContentApi` | 首页专区，`need_vod=1` 带影片 |
-| `v1.main/links` | GET | `HomeContentApi` | 快捷入口 |
+| `v1.main/category` | GET | `HomeContentApi` | 首页栏目（`home_block`），`type_id` 分类、`need_vod=1` 带影片 |
+| `v1.main/links` | GET | `HomeContentApi` | 快捷入口，`type_id` 分类 |
 | `v1.main/featured` | GET | `HomeContentApi` | 编辑精选 |
 | `v1.main/hot` | GET | `HomeContentApi` | 热度榜 |
 | `v1.main/guess` | GET | `HomeContentApi` | 猜你喜欢 |

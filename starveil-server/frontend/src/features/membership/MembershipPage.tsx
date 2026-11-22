@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Crown, Sparkle } from '@phosphor-icons/react';
+import { ArrowLeft, Check, Crown, Sparkle } from '@phosphor-icons/react';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { sessionKeys, useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
 import { cn } from '@/shared/lib/cn';
 import type { MemberPlan, OrderCreate } from '@/shared/api/types';
+import { PageHeader } from '@/shared/ui/PageHeader';
+import { Chip } from '@/shared/ui/Chip';
+import { buttonClass } from '@/shared/ui/Button';
 import { createOrder, fetchMemberCatalog, fetchOrderStatus, fetchPayChannels, fetchPayTip, redeemPlan, vipPlans } from './api';
 import { payPageUrl } from './card';
 
@@ -26,34 +29,28 @@ function orderStatusLabel(code: number): string {
   return '待支付';
 }
 
-function PlanCard({
-  plan,
-  selected,
-  onSelect,
-}: {
-  plan: MemberPlan;
-  selected: boolean;
-  onSelect: () => void;
-}) {
+function PlanCard({ plan, selected, onSelect }: { plan: MemberPlan; selected: boolean; onSelect: () => void }) {
   return (
     <button
       type="button"
       onClick={onSelect}
       className={cn(
-        'relative flex flex-col items-start rounded-card border p-5 text-left transition',
-        selected ? 'border-aqua bg-aqua/10' : 'border-ink-700 bg-ink-900/40 hover:border-ink-500',
+        'relative flex flex-col items-start rounded-panel p-6 text-left transition-colors duration-200',
+        selected ? 'bg-accent-soft' : 'bg-surface hover:bg-raised',
       )}
     >
-      {selected ? (
-        <span className="absolute right-4 top-4 grid size-5 place-items-center rounded-pill bg-aqua text-void">
-          <Check weight="bold" className="size-3" aria-hidden />
-        </span>
-      ) : null}
-      <span className="text-kicker text-ink-300">{plan.title || plan.period}</span>
-      <span className="mt-2 text-3xl font-semibold tracking-tight text-ink-50">{displayPrice(plan)}</span>
-      <span className="mt-1 text-micro text-ink-300">{plan.days} 天会员</span>
+      <span className="flex w-full items-center justify-between gap-3">
+        <span className="text-kicker text-secondary">{plan.title || plan.period}</span>
+        {selected ? (
+          <span className="grid size-5 place-items-center rounded-pill bg-accent text-on-accent">
+            <Check weight="bold" className="size-3" aria-hidden />
+          </span>
+        ) : null}
+      </span>
+      <span className="mt-4 font-display text-display leading-none text-primary">{displayPrice(plan)}</span>
+      <span className="mt-2 text-micro text-secondary">{plan.days} 天会员</span>
       {plan.points_price > 0 ? (
-        <span className="mt-3 inline-flex items-center gap-1 rounded-pill bg-gold/10 px-2.5 py-1 text-micro text-gold">
+        <span className="mt-4 inline-flex items-center gap-1.5 rounded-pill bg-gold/12 px-2.5 py-1 text-micro text-gold">
           <Sparkle className="size-3" aria-hidden />
           {plan.points_price} 积分可兑
         </span>
@@ -129,127 +126,156 @@ export function MembershipPage() {
 
   return (
     <AuthGate title="登录后开通会员" hint="会员权益与订单跟账号绑定。">
-      <main className="mx-auto w-full max-w-6xl px-page pb-20 pt-28">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-kicker tracking-[0.18em] text-gold">MEMBERSHIP</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-50">会员中心</h1>
-            <p className="mt-2 text-kicker text-ink-300">
-              {session.data?.is_vip ? `当前：${session.data.group?.group_name || '会员'}` : '开通会员，解锁完整剧集与高清播放。'}
-            </p>
-          </div>
-          <Link to="/me/orders" className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 transition hover:border-aqua">
-            我的订单
+      <main className="screen-pad">
+        <div className="page-shell">
+          <Link
+            to="/me"
+            className="mb-8 inline-flex items-center gap-1.5 text-micro text-secondary transition-colors hover:text-primary"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden />
+            个人中心
           </Link>
-        </div>
+          <PageHeader
+            index="Membership"
+            eyebrow="Privilege"
+            title="会员中心"
+            lead={
+              session.data?.is_vip
+                ? `当前：${session.data.group?.group_name || '会员'}。权益持续到会员到期。`
+                : '开通会员，解锁完整剧集与高清播放。'
+            }
+            actions={
+              <Link to="/me/orders" className={buttonClass('secondary', 'md')}>
+                我的订单
+              </Link>
+            }
+          />
 
-        <section className="mt-8">
-          <h2 className="text-title font-semibold text-ink-50">选择套餐</h2>
-          {catalog.isLoading ? <div className="mt-4 h-32 animate-pulse rounded-card bg-ink-800" /> : null}
-          {catalog.isError ? (
-            <p className="mt-4 text-kicker text-coral">
-              价目表加载失败。
-              <button type="button" onClick={() => void catalog.refetch()} className="ml-2 text-aqua underline">
-                重试
-              </button>
-            </p>
-          ) : null}
-          {!catalog.isLoading && plans.length === 0 ? (
-            <p className="mt-4 rounded-card border border-ink-700 bg-ink-900/40 p-5 text-kicker text-ink-300">
-              暂无可购买的套餐，请稍后刷新。
-            </p>
-          ) : null}
-          <div className="mt-4 grid gap-gutter sm:grid-cols-2 lg:grid-cols-3">
-            {plans.map((plan) => (
-              <PlanCard key={plan.plan_id} plan={plan} selected={plan.plan_id === planId} onSelect={() => setPlanId(plan.plan_id)} />
-            ))}
-          </div>
-        </section>
-
-        <section className="mt-8 rounded-card border border-ink-700 bg-ink-900/40 p-5">
-          <h2 className="text-title font-semibold text-ink-50">支付方式</h2>
-          {channelList.length === 0 ? (
-            <p className="mt-3 text-kicker text-ink-300">
-              {channels.isLoading
-                ? '加载中…'
-                : channels.isError
-                  ? '支付渠道加载失败，请刷新后重试。'
-                  : '在线支付暂未开放，可使用卡密开通。'}
-            </p>
-          ) : (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {channelList.map((item) => (
-                <button
-                  key={item.code}
-                  type="button"
-                  onClick={() => setChannel(item.code)}
-                  className={cn(
-                    'rounded-pill border px-4 py-2 text-kicker transition',
-                    channel === item.code ? 'border-aqua bg-aqua/10 text-aqua' : 'border-ink-600 text-ink-100 hover:border-ink-500',
-                  )}
-                >
-                  {item.name || item.code}
+          <section className="mt-[var(--spacing-section)]">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="display-title text-heading text-primary">选择套餐</h2>
+              <span className="font-mono text-micro text-tertiary">{plans.length} OPTIONS</span>
+            </div>
+            {catalog.isLoading ? <div className="mt-5 h-40 animate-pulse rounded-panel bg-raised" /> : null}
+            {catalog.isError ? (
+              <p className="mt-5 text-kicker text-danger">
+                价目表加载失败。
+                <button type="button" onClick={() => void catalog.refetch()} className="ml-2 text-accent underline">
+                  重试
                 </button>
+              </p>
+            ) : null}
+            {!catalog.isLoading && plans.length === 0 ? (
+              <p className="mt-5 rounded-panel bg-surface p-6 text-kicker text-secondary">暂无可购买的套餐，请稍后刷新。</p>
+            ) : null}
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {plans.map((plan) => (
+                <PlanCard
+                  key={plan.plan_id}
+                  plan={plan}
+                  selected={plan.plan_id === planId}
+                  onSelect={() => setPlanId(plan.plan_id)}
+                />
               ))}
             </div>
-          )}
+          </section>
 
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={!selectedPlan || !channel || order.isPending}
-              onClick={() => { setError(''); order.mutate(); }}
-              className="rounded-pill bg-aqua px-6 py-3 text-body font-semibold text-void transition hover:bg-aqua-soft disabled:opacity-50"
-            >
-              {order.isPending ? '下单中…' : selectedPlan ? `去支付 ${displayPrice(selectedPlan)}` : '请选择套餐'}
-            </button>
-            {selectedPlan?.points_price ? (
+          <section className="mt-[var(--spacing-section)] grid gap-6 lg:grid-cols-[1fr_380px]">
+            <div className="rounded-panel bg-surface p-6 md:p-7">
+              <h2 className="display-title text-title text-primary">支付方式</h2>
+              {channelList.length === 0 ? (
+                <p className="mt-3 text-kicker text-secondary">
+                  {channels.isLoading
+                    ? '加载中…'
+                    : channels.isError
+                      ? '支付渠道加载失败，请刷新后重试。'
+                      : '在线支付暂未开放，可使用卡密开通。'}
+                </p>
+              ) : (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {channelList.map((item) => (
+                    <Chip key={item.code} active={channel === item.code} onClick={() => setChannel(item.code)}>
+                      {item.name || item.code}
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              {tip.data?.hint ? <p className="mt-5 text-micro leading-5 text-tertiary">{tip.data.hint}</p> : null}
+              <p className="mt-5 flex items-center gap-2 text-micro text-tertiary">
+                <Crown className="size-3.5 text-gold" aria-hidden />
+                支付与积分兑换由服务端结算；页面不缓存余额。
+              </p>
+            </div>
+
+            <div className="rounded-panel bg-surface p-6 md:p-7">
+              <p className="eyebrow">Checkout</p>
+              <p className="mt-4 font-display text-display leading-none text-primary">
+                {selectedPlan ? displayPrice(selectedPlan) : '—'}
+              </p>
+              <p className="mt-2 text-micro text-tertiary">
+                {selectedPlan ? `${selectedPlan.title || selectedPlan.period} · ${selectedPlan.days} 天` : '先选择一个套餐'}
+              </p>
               <button
                 type="button"
-                disabled={points.isPending}
-                onClick={() => { setError(''); points.mutate(selectedPlan.plan_id); }}
-                className="rounded-pill border border-gold/50 px-5 py-3 text-kicker text-gold transition hover:bg-gold/10 disabled:opacity-50"
+                disabled={!selectedPlan || !channel || order.isPending}
+                onClick={() => {
+                  setError('');
+                  order.mutate();
+                }}
+                className={buttonClass('primary', 'lg', 'mt-6 w-full')}
               >
-                {points.isPending ? '兑换中…' : `${selectedPlan.points_price} 积分兑换`}
+                {order.isPending ? '下单中…' : selectedPlan ? `去支付 ${displayPrice(selectedPlan)}` : '请选择套餐'}
               </button>
-            ) : null}
-          </div>
-
-          {tip.data?.hint ? <p className="mt-4 text-micro leading-5 text-ink-300">{tip.data.hint}</p> : null}
-          {error ? <p className="mt-3 rounded-control bg-coral/10 px-3 py-2 text-kicker text-coral">{error}</p> : null}
-          {notice ? <p className="mt-3 rounded-control bg-aqua/10 px-3 py-2 text-kicker text-aqua-soft">{notice}</p> : null}
-
-          {pending ? (
-            <div className="mt-5 rounded-control border border-ink-600 bg-ink-950/40 p-4">
-              <p className="text-kicker text-ink-300">
-                订单 <span className="text-ink-100">{pending.order.order_code}</span> · {pending.order.order_price} 元
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <a
-                  href={payPageUrl(pending.payment, pending.order.order_code)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-pill bg-aqua px-4 py-2 text-kicker font-semibold text-void"
-                >
-                  前往支付
-                </a>
+              {channel ? <p className="mt-3 text-center text-micro text-tertiary">支付渠道：{channel}</p> : null}
+              {selectedPlan?.points_price ? (
                 <button
                   type="button"
-                  onClick={() => { setError(''); check.mutate(); }}
-                  disabled={check.isPending}
-                  className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 disabled:opacity-50"
+                  disabled={points.isPending}
+                  onClick={() => {
+                    setError('');
+                    points.mutate(selectedPlan.plan_id);
+                  }}
+                  className={buttonClass('secondary', 'md', 'mt-2.5 w-full bg-gold/12 text-gold hover:bg-gold/20')}
                 >
-                  {check.isPending ? '查询中…' : '我已完成支付'}
+                  {points.isPending ? '兑换中…' : `${selectedPlan.points_price} 积分兑换`}
                 </button>
-              </div>
-            </div>
-          ) : null}
-        </section>
+              ) : null}
 
-        <p className="mt-6 flex items-center gap-2 text-micro text-ink-500">
-          <Crown className="size-3.5 text-gold" aria-hidden />
-          支付与积分兑换由服务端结算；页面不缓存余额，成功后重新读取账户。
-        </p>
+              {error ? <p className="mt-4 rounded-control bg-danger/10 px-3.5 py-2.5 text-kicker text-danger">{error}</p> : null}
+              {notice ? <p className="mt-4 rounded-control bg-accent-soft px-3.5 py-2.5 text-kicker text-accent">{notice}</p> : null}
+
+              {pending ? (
+                <div className="mt-5 rounded-card bg-canvas p-4">
+                  <p className="text-micro text-secondary">
+                    订单 <span className="font-mono text-primary">{pending.order.order_code}</span>
+                  </p>
+                  <p className="mt-1 font-display text-title text-primary">{pending.order.order_price} 元</p>
+                  <div className="mt-4 flex flex-col gap-2">
+                    <a
+                      href={payPageUrl(pending.payment, pending.order.order_code)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonClass('primary', 'sm')}
+                    >
+                      前往支付
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        check.mutate();
+                      }}
+                      disabled={check.isPending}
+                      className={buttonClass('secondary', 'sm')}
+                    >
+                      {check.isPending ? '查询中…' : '我已完成支付'}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        </div>
       </main>
     </AuthGate>
   );

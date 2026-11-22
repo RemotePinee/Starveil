@@ -69,6 +69,10 @@ func (s *AdminHomeService) SaveBanner(ctx context.Context, b mysql.BannerRow) (i
 	if b.VodID < 0 || b.CategoryID < 0 {
 		return 0, fmt.Errorf("service: vod_id / category_id 不能为负")
 	}
+	// banner.subtitle 是 VARCHAR(200)：提前给可读错误，别等 MySQL 回 1406。
+	if len([]rune(b.Subtitle)) > 200 {
+		return 0, fmt.Errorf("service: 副标题最多 200 个字")
+	}
 	if len(b.Pic) > 255 || len(b.URL) > 255 {
 		return 0, fmt.Errorf("service: 图片或跳转地址过长")
 	}
@@ -106,6 +110,9 @@ func (s *AdminHomeService) SaveBlock(ctx context.Context, b mysql.BlockRow) (int
 	}
 	if !b.Slot.Valid() {
 		return 0, fmt.Errorf("service: 非法卡片位 %q", b.Slot)
+	}
+	if b.CategoryID < 0 {
+		return 0, fmt.Errorf("service: category_id 不能为负")
 	}
 	if b.Layout == "" {
 		b.Layout = "row"
@@ -155,6 +162,9 @@ func normalizeLink(l *mysql.LinkRow) error {
 	if err := validateStatus(l.Status); err != nil {
 		return err
 	}
+	if l.CategoryID < 0 {
+		return fmt.Errorf("service: category_id 不能为负")
+	}
 	if l.TargetType == "" {
 		l.TargetType = "url"
 	}
@@ -184,12 +194,35 @@ func (s *AdminHomeService) DeleteLink(ctx context.Context, id int) error {
 }
 
 // Settings 返回全部配置键值，供后台渲染表单。
+//
+// 密钥类配置只回键不回值：后台表单用“留空表示不修改”，
+// 否则管理页源码、浏览器内存与任何后台 XSS 都能直接拿到 session_secret、
+// CDN 签名密钥与广告回调密钥。保存逻辑本来就会跳过未编辑的 secret。
 func (s *AdminHomeService) Settings(ctx context.Context) ([]mysql.SettingPair, error) {
 	out, err := s.repo.ListSettings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("service: 配置列表失败: %w", err)
 	}
-	return out, nil
+	return redactSettings(out), nil
+}
+
+// redactSettings 是纯函数，便于单测钉住“哪些键绝不能回显”。
+func redactSettings(rows []mysql.SettingPair) []mysql.SettingPair {
+	for i := range rows {
+		if isSecretSetting(rows[i].Key) {
+			rows[i].Value = ""
+		}
+	}
+	return rows
+}
+
+// isSecretSetting 只认真正的密钥键；ad_sdk_appid 这类公开标识不在此列。
+func isSecretSetting(key string) bool {
+	switch key {
+	case "cdn_sign_key", "device_recovery_salt", "session_secret", "ad_ssv_secret":
+		return true
+	}
+	return strings.HasSuffix(key, "_secret") || strings.HasSuffix(key, "_sign_key") || strings.HasSuffix(key, "_salt")
 }
 
 // SaveSettings 批量保存配置；只接受库里已存在的键，避免后台写入拼错的键。

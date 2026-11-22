@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compactCount, linkHref, vodMeta } from './format';
+import { compactCount, linkHref, safeExternalHref, safeFrameUrl, safeInternalPath, vodMeta } from './format';
 
 describe('compactCount', () => {
   it('turns large play counts into Chinese units', () => {
@@ -22,10 +22,40 @@ describe('vodMeta', () => {
 
 describe('linkHref', () => {
   it('prefers internal vod links and falls back to the configured url', () => {
-    expect(linkHref({ target_type: 'vod', target_id: 7, url: 'https://example.com' })).toBe('/vod/7');
+    expect(linkHref({ target_type: 'vod', target_id: 7, url: 'https://example.com' })).toBe('/detail/7');
     expect(linkHref({ target_type: 'url', target_id: 0, url: 'https://example.com' })).toBe(
       'https://example.com',
     );
     expect(linkHref({ target_type: '', target_id: 0, url: '' })).toBe('#');
+  });
+
+  it('drops javascript and protocol-relative tricks from configured urls', () => {
+    expect(linkHref({ target_type: 'url', target_id: 0, url: 'javascript:alert(1)' })).toBe('#');
+    expect(linkHref({ target_type: 'url', target_id: 0, url: '/\\evil.example' })).toBe('#');
+    expect(safeExternalHref('javascript:alert(1)')).toBe('');
+    expect(safeExternalHref('data:text/html,<script>alert(1)</script>')).toBe('');
+  });
+});
+
+describe('safeInternalPath', () => {
+  it('accepts only same-origin absolute paths', () => {
+    expect(safeInternalPath('/me')).toBe('/me');
+    expect(safeInternalPath('/filter?type=1')).toBe('/filter?type=1');
+    expect(safeInternalPath('//evil.example')).toBe('');
+    expect(safeInternalPath('/\\evil.example')).toBe('');
+    expect(safeInternalPath('javascript:alert(1)')).toBe('');
+    expect(safeInternalPath('https://evil.example')).toBe('');
+    expect(safeInternalPath(`/${'a'.repeat(400)}`)).toBe('');
+  });
+});
+
+describe('safeFrameUrl', () => {
+  it('allows https parse sites but rejects script and mixed-content urls', () => {
+    expect(safeFrameUrl('https://jx.example.com/?url=https%3A%2F%2Fv.example.com%2F1.m3u8')).toBe(
+      'https://jx.example.com/?url=https%3A%2F%2Fv.example.com%2F1.m3u8',
+    );
+    expect(safeFrameUrl('http://jx.example.com/')).toBe('');
+    expect(safeFrameUrl('javascript:alert(1)')).toBe('');
+    expect(safeFrameUrl('//jx.example.com/')).toBe('https://jx.example.com/');
   });
 });

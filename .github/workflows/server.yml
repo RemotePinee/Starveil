@@ -44,6 +44,8 @@ jobs:
           cache-dependency-path: starveil-server/go.sum
       - name: gate（gofmt + 文件规模 + vet + 单测）
         run: go run ./tools/gate
+      - name: govulncheck（标准库与调用链漏洞）
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   # 竞态检测单独一个 job：Windows 本地缺 cgo，跑不了 -race。
   race:
@@ -95,6 +97,8 @@ jobs:
           cache-dependency-path: starveil-server/frontend/package-lock.json
       - name: npm ci
         run: npm ci
+      - name: npm audit（high/critical 阻断）
+        run: npm audit --audit-level=high
       - name: gate
         run: npm run gate
       - name: build

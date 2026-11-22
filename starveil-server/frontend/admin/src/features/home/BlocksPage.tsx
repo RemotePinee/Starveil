@@ -1,5 +1,8 @@
 /**
- * 首页专区：左侧一行一个专区（行内可加片）+ 右侧编辑面板。
+ * 首页栏目：左侧一行一个栏目（行内可加片）+ 右侧编辑面板。
+ *
+ * 只管理 `slot=home`。编辑精选/热度榜/猜你喜欢是三个固定推荐位，
+ * 分别走各自的页面；同一张 home_block 表不等于同一种运营概念。
  *
  * 接口：GET home/blocks、POST home/blocks、DELETE home/blocks/{id}。
  * 保存时带完整字段 + vod_ids：服务层按数组顺序重写 home_block_vod
@@ -9,7 +12,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { CategorySelect } from './CategorySelect';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -21,15 +25,11 @@ type Block = {
 
 /** 表单里的数字一律存字符串；vod_ids 存「逗号分隔」的原文，保存时再解析。 */
 type Form = {
-  id: number; title: string; subtitle: string; layout: string; slot: string;
+  id: number; title: string; subtitle: string; layout: string;
   category_id: string; sort: string; status: string; vod_ids: string;
 };
 
 const LAYOUTS = [{ value: 'row', label: '横排' }, { value: 'grid2', label: '两列' }, { value: 'grid3', label: '三列' }];
-const SLOTS = [
-  { value: 'home', label: '首页专区' }, { value: 'featured', label: '编辑精选' },
-  { value: 'hot', label: '热度榜' }, { value: 'guess', label: '猜你喜欢' },
-];
 const STATUSES = [{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }, { value: 'offline', label: '已下线' }];
 const STATUS_TEXT: Record<string, string> = { published: '已发布', draft: '草稿', offline: '已下线' };
 
@@ -45,13 +45,13 @@ function parseIDs(raw: string): number[] {
 }
 
 const BLANK: Form = {
-  id: 0, title: '', subtitle: '', layout: 'row', slot: 'home',
+  id: 0, title: '', subtitle: '', layout: 'row',
   category_id: '0', sort: '0', status: 'published', vod_ids: '',
 };
 
 function toForm(b: Block): Form {
   return {
-    id: b.id, title: b.title, subtitle: b.subtitle, layout: b.layout, slot: b.slot,
+    id: b.id, title: b.title, subtitle: b.subtitle, layout: b.layout,
     category_id: String(b.category_id), sort: String(b.sort), status: b.status,
     vod_ids: (b.vod_ids ?? []).join(','),
   };
@@ -77,12 +77,12 @@ export function BlocksPage() {
   const load = useCallback(async () => {
     try {
       const res = await api.get<{ list: Block[] }>('home/blocks');
-      setRows(res.list ?? []);
+      setRows((res.list ?? []).filter((b) => b.slot === 'home'));
       setAuthed(true);
       setError('');
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '专区加载失败，请重试'));
+      else setError(errorText(err, '首页栏目加载失败，请重试'));
     } finally {
       setLoading(false);
     }
@@ -95,7 +95,7 @@ export function BlocksPage() {
     setForm(BLANK);
     setConfirmID(0);
     setError('');
-    setNotice('新增专区：填好标题后保存');
+    setNotice('新增首页栏目：填好标题后保存');
   }
 
   function pick(b: Block) {
@@ -119,6 +119,7 @@ export function BlocksPage() {
     try {
       const res = await api.post<{ id: number }>('home/blocks', {
         ...form,
+        slot: 'home',
         title: form.title.trim(), subtitle: form.subtitle.trim(),
         category_id: intOf(form.category_id), sort: intOf(form.sort), vod_ids: parseIDs(form.vod_ids),
       });
@@ -159,7 +160,7 @@ export function BlocksPage() {
     const current = b.vod_ids ?? [];
     const merged = [...new Set([...current, ...extra])];
     if (merged.length === current.length) {
-      setNotice('这些影片已经在该专区里了');
+      setNotice('这些影片已经在该栏目里了');
       return;
     }
     setBusy(true);
@@ -182,8 +183,8 @@ export function BlocksPage() {
       <section className="pane">
         <div className="pane-head">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">专区 / blocks</b>
-            <h2 className="truncate text-sm font-semibold tracking-tight text-fg">首页专区</h2>
+            <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">首页栏目 / blocks</b>
+            <h2 className="truncate text-sm font-semibold tracking-tight text-fg">首页栏目</h2>
           </div>
           <span className="badge">{rows.length}</span>
           <span className="flex-1" />
@@ -197,11 +198,11 @@ export function BlocksPage() {
                 form.id === b.id ? 'bg-tile2' : ''}`}>
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-mini font-semibold text-fg">{b.title || '未命名专区'}</span>
+                    <span className="block truncate text-mini font-semibold text-fg">{b.title || '未命名栏目'}</span>
                     <span className="block truncate text-kicker text-fg3">{b.subtitle || '—'}</span>
                   </span>
                   <Chip text={b.layout} />
-                  <Chip text={b.slot} />
+                  <Chip text={`分类 ${b.category_id}`} />
                   <span className="shrink-0 font-mono text-kicker text-fg3">{(b.vod_ids ?? []).length} 片</span>
                   <span className="shrink-0 font-mono text-kicker text-fg3">#{b.sort}</span>
                   <StatusPill status={b.status} />
@@ -217,7 +218,7 @@ export function BlocksPage() {
                 </div>
               </div>
             ))}
-            {rows.length === 0 ? <p className="empty">还没有专区</p> : null}
+            {rows.length === 0 ? <p className="empty">还没有首页栏目</p> : null}
           </div>
         </div>
       </section>
@@ -228,9 +229,9 @@ export function BlocksPage() {
         <div className="pane-head">
           <div className="flex min-w-0 flex-col gap-0.5">
             <b className="font-mono text-kicker uppercase tracking-[0.2em] text-fg3">
-              {form.id > 0 ? `编辑 #${form.id}` : '新增专区'}
+              {form.id > 0 ? `编辑 #${form.id}` : '新增首页栏目'}
             </b>
-            <h3 className="truncate text-sm font-semibold tracking-tight text-fg">{form.title || '未命名专区'}</h3>
+            <h3 className="truncate text-sm font-semibold tracking-tight text-fg">{form.title || '未命名栏目'}</h3>
           </div>
           <span className="flex-1" />
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save()}>
@@ -243,9 +244,8 @@ export function BlocksPage() {
             <Field label="标题"><input className="ctl" value={form.title} onChange={(e) => edit('title', e.target.value)} /></Field>
             <Field label="副标题"><input className="ctl" value={form.subtitle} onChange={(e) => edit('subtitle', e.target.value)} /></Field>
             <Field label="排版" hint="layout"><Select value={form.layout} options={LAYOUTS} onChange={(v) => edit('layout', v)} ariaLabel="排版" /></Field>
-            <Field label="卡片位" hint="slot"><Select value={form.slot} options={SLOTS} onChange={(v) => edit('slot', v)} ariaLabel="卡片位" /></Field>
-            <Field label="分类" hint="0 = 不限">
-              <input className="ctl" inputMode="numeric" value={form.category_id} onChange={(e) => edit('category_id', e.target.value)} />
+            <Field label="分类" hint="0 = 首页/全局；分类位只对 App 对应 Tab 生效">
+              <CategorySelect value={form.category_id} onChange={(v) => edit('category_id', v)} />
             </Field>
             <Field label="排序" hint="小的在前">
               <input className="ctl" inputMode="numeric" value={form.sort} onChange={(e) => edit('sort', e.target.value)} />
@@ -267,7 +267,6 @@ export function BlocksPage() {
         </div>
       </section>
 
-      <Toast text={notice} />
     </div>
   );
 }
@@ -280,9 +279,15 @@ function Chip({ text }: { text: string }) {
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-mini text-fg3">
-        {label}
-        {hint ? <em className="ml-1 not-italic text-kicker text-fg3">{hint}</em> : null}
+      <span className="flex min-h-5 min-w-0 items-center gap-1 text-mini text-fg3">
+        <span className="shrink-0">{label}</span>
+        {hint ? (
+          <span className="min-w-0 flex-1">
+            <Tooltip text={hint}>
+              <em className="block w-full truncate not-italic text-kicker text-fg3">{hint}</em>
+            </Tooltip>
+          </span>
+        ) : null}
       </span>
       {children}
     </label>

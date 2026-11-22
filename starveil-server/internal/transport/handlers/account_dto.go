@@ -57,25 +57,23 @@ func statusCode(s account.Status) int {
 
 // setSessionCookies 按旧契约下发三个 cookie。
 //
-// 客户端读 user_name/user_id 展示，user_check 由服务端校验；
-// 这里刻意不设 HttpOnly：客户端要在 JS/原生侧读取，与旧行为一致。
+// HttpOnly 对原生 HTTP 客户端没有影响（它们只按 Set-Cookie 存取），
+// 但浏览器里的任何脚本都不能再读取或重放 user_check；Web 退出登录
+// 必须走服务端 logout，让响应把这三个 cookie 一起清掉。
 func setSessionCookies(w http.ResponseWriter, r *http.Request, s service.Session) {
 	secure := isHTTPS(r)
 	maxAge := 30 * 24 * 3600
-	//nolint:gosec // 客户端要在原生侧读这些 cookie；校验权在服务端（user_check 用库里的盐算）
 	http.SetCookie(w, &http.Cookie{
 		Name: account.CookieUserCheck, Value: s.UserCheck, Path: "/",
-		MaxAge: maxAge, Secure: secure, SameSite: http.SameSiteLaxMode,
+		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	//nolint:gosec // 同上：user_name 是展示用，不含敏感信息
 	http.SetCookie(w, &http.Cookie{
 		Name: account.CookieUserName, Value: s.Username, Path: "/",
-		MaxAge: maxAge, Secure: secure, SameSite: http.SameSiteLaxMode,
+		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	//nolint:gosec // 同上：user_id 仅用于拼 user_check
 	http.SetCookie(w, &http.Cookie{
 		Name: account.CookieUserID, Value: strconv.FormatInt(s.AccountID, 10), Path: "/",
-		MaxAge: maxAge, Secure: secure, SameSite: http.SameSiteLaxMode,
+		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
 }
 

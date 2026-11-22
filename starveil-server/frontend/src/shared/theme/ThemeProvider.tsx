@@ -25,11 +25,11 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 function readMode(): ThemeMode {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
+    if (stored === 'light' || stored === 'dark') return stored;
   } catch {
-    // 隐私模式下 localStorage 可能抛异常：按跟随系统处理。
+    // 隐私模式下 localStorage 可能抛异常：仍按影视站默认深色处理。
   }
-  return 'system';
+  return 'dark';
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

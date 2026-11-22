@@ -1,0 +1,254 @@
+.sf-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin-right: -16px;
+}
+
+.sf-card {
+  position: relative;
+  z-index: 1;
+  margin: 18px 0 25px;
+  padding-right: 16px;
+  perspective: 1000px;
+  transition:
+    transform 0.08s ease,
+    filter 0.12s ease,
+    box-shadow 0.12s ease,
+    z-index 0.3s;
+  will-change: transform;
+}
+
+.sf-card:hover {
+  z-index: 10;
+}
+
+/* 参考站的地面椭圆阴影：卡片提起时落在片名下方。 */
+.sf-card::after {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  z-index: -1;
+  width: 64%;
+  height: 18px;
+  content: "";
+  background: radial-gradient(
+    ellipse at center,
+    var(--sf-card-ground) 0%,
+    color-mix(in srgb, var(--sf-card-ground) 72%, var(--sf-card-ground-fade)) 35%,
+    var(--sf-card-ground-fade) 70%
+  );
+  filter: blur(8px);
+  opacity: 0;
+  transform: translateX(-50%);
+  transition:
+    opacity 0.18s ease,
+    transform 0.12s ease;
+  pointer-events: none;
+}
+
+.sf-card:hover::after {
+  opacity: 0.85;
+}
+
+.sf-card.is-pressing {
+  transform: scale(0.99);
+  filter: brightness(0.96);
+  box-shadow: var(--sf-card-press-shadow);
+}
+
+.sf-card.is-pressing .sf-card-remarks {
+  opacity: 0.38;
+}
+
+.sf-grid > .sf-card {
+  width: 20%;
+}
+
+.sf-card:active {
+  transform: scale(0.985);
+  filter: brightness(0.96);
+}
+
+.sf-card-link {
+  display: block;
+  color: inherit;
+}
+
+.sf-card-inner {
+  position: relative;
+  overflow: hidden;
+  border: 0 solid color-mix(in srgb, var(--color-onimage) 8%, transparent);
+  border-radius: 6px;
+  box-shadow: var(--sf-card-shadow);
+  transform-style: preserve-3d;
+  transition:
+    transform 0.1s cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: transform, box-shadow;
+  -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
+.sf-card:hover .sf-card-inner {
+  box-shadow: var(--sf-card-hover-shadow);
+}
+
+/* 参考站的两层镜面高光：模糊光斑 + 斜向高光带。 */
+.sf-card-inner::after {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  content: "";
+  background: radial-gradient(
+    circle at var(--lx, 50%) var(--ly, 50%),
+    color-mix(in srgb, var(--color-onimage) 28%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 14%, transparent) 12%,
+    color-mix(in srgb, var(--color-onimage) 6%, transparent) 28%,
+    var(--color-canvas-fade) 50%
+  );
+  filter: blur(32px);
+  mix-blend-mode: screen;
+  opacity: var(--glow, 0);
+  transition: opacity 0.25s ease;
+  transform: translateZ(21px);
+  border-radius: inherit;
+  pointer-events: none;
+  will-change: background, opacity;
+}
+
+.sf-card-inner::before {
+  position: absolute;
+  inset: -20%;
+  content: "";
+  background: linear-gradient(
+    130deg,
+    var(--color-canvas-fade) 40%,
+    color-mix(in srgb, var(--color-onimage) 14%, transparent) 50%,
+    var(--color-canvas-fade) 60%
+  );
+  filter: blur(6px);
+  mix-blend-mode: screen;
+  opacity: calc(var(--glow, 0) * 0.85);
+  transform: translate(calc((var(--lx, 50%) - 50%) * 0.35), calc((var(--ly, 50%) - 50%) * 0.35))
+    translateZ(0);
+  transition:
+    opacity 0.2s ease,
+    transform 0.12s ease-out;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* 浅色图片上 screen 混合会把白光吃掉，改成 normal 并提高中心亮度。 */
+:root[data-theme='light'] .sf-card-inner::after {
+  filter: blur(24px);
+  mix-blend-mode: normal;
+  background: radial-gradient(
+    circle at var(--lx, 50%) var(--ly, 50%),
+    color-mix(in srgb, var(--color-onimage) 52%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 24%, transparent) 16%,
+    color-mix(in srgb, var(--color-onimage) 10%, transparent) 34%,
+    var(--color-canvas-fade) 58%
+  );
+}
+
+:root[data-theme='light'] .sf-card-inner::before {
+  mix-blend-mode: normal;
+  background: linear-gradient(
+    130deg,
+    var(--color-canvas-fade) 35%,
+    color-mix(in srgb, var(--color-onimage) 24%, transparent) 50%,
+    var(--color-canvas-fade) 65%
+  );
+  opacity: calc(var(--glow, 0) * 0.9);
+}
+
+.sf-card-media {
+  position: relative;
+  width: 100%;
+  padding-top: 62%;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--color-raised);
+}
+
+.sf-card-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: translateZ(0) scale(1);
+  transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.sf-card:hover .sf-card-img {
+  transform: translateZ(20px) scale(1);
+  box-shadow: var(--sf-card-image-hover-shadow);
+}
+
+.sf-card-shade {
+  position: absolute;
+  right: 0;
+  bottom: -4px;
+  left: 0;
+  height: 50%;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--color-cinema) 40%, transparent) 100%);
+  pointer-events: none;
+}
+
+.sf-card-score {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  min-width: 38px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-cinema) 30%, transparent);
+  padding: 2px 10px;
+  color: var(--color-onimage);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  backdrop-filter: blur(8px);
+  box-shadow: var(--sf-card-score-shadow);
+}
+
+.sf-card-score.is-rank {
+  right: auto;
+  left: 8px;
+}
+
+.sf-card-remarks {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  z-index: 2;
+  max-width: 90%;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--color-onimage) 87%, transparent);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-card-title {
+  display: block;
+  overflow: hidden;
+  margin-top: 8px;
+  color: var(--color-primary);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.35s ease, opacity 0.12s ease;
+}
+
+.sf-card:hover .sf-card-title {
+  color: var(--color-primary);
+}
+
+.sf-card.is-pressing .sf-card-title {
+  opacity: 0.38;
+}

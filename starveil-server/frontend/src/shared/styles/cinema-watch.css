@@ -1,0 +1,162 @@
+/* ---- 播放页：参照金牌影院播放页的内容宽度与右栏断点 ---- */
+.watch-shell {
+  width: calc(100% - 80px);
+  max-width: 1400px;
+  margin-inline: auto;
+}
+
+.watch-stage {
+  display: grid;
+  gap: 0;
+}
+
+.watch-side {
+  display: none;
+}
+
+.watch-inline {
+  display: block;
+}
+
+@media (max-width: 767px) {
+  .watch-shell {
+    width: calc(100% - 32px);
+  }
+}
+
+@media (min-width: 1351px) {
+  .watch-stage {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .watch-side {
+    display: block;
+  }
+
+  .watch-inline {
+    display: none;
+  }
+}
+
+/* 参考站播放器工具栏：54px 高，右侧弹幕输入条 32px 高、6px 圆角、8% 白底。 */
+.watch-toolbar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  height: 54px;
+  padding: 0 24px;
+  backdrop-filter: blur(10px);
+}
+
+.watch-send {
+  height: 32px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+}
+
+.watch-send-input {
+  width: 172px;
+  height: 18px;
+  padding: 1px 2px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 14px;
+}
+
+.watch-send-input::placeholder {
+  color: var(--color-tertiary);
+}
+
+/* 参考站选集格子：窄屏 41px 高，宽屏右栏 43px 正方格，6px 圆角。 */
+.watch-ep-card {
+  height: 41px;
+  border-radius: 6px;
+}
+
+.watch-ep-compact {
+  height: 43px;
+}
+
+/* 参考站评论区：72px 输入条；列表按页展示，不无限延伸。 */
+.comment-compose {
+  min-height: 72px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-raised) 72%, transparent);
+}
+
+.comment-body {
+  font-size: 16px;
+}
+
+/* 弹幕配置面板：参考站的紧凑浮层，白线滑杆与三枚屏蔽开关。 */
+.danmu-popover {
+  position: absolute;
+  right: -9rem;
+  bottom: 60px;
+  z-index: 50;
+}
+
+@media (max-width: 767px) {
+  .danmu-popover {
+    right: 0;
+    bottom: 72px;
+  }
+}
+
+.danmu-panel {
+  width: 340px;
+  max-width: calc(100vw - 48px);
+  border-radius: 8px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--color-cinema-soft) 96%, transparent);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+}
+
+.danmu-panel .text-body {
+  font-size: 12px;
+}
+
+.danmu-range {
+  width: 100%;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.danmu-panel input[type="range"] {
+  height: 18px;
+  cursor: pointer;
+}
+
+.danmu-panel input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px;
+  background: color-mix(in srgb, var(--color-onimage) 28%, transparent);
+}
+
+.danmu-panel input[type="range"]::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -6px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--color-onimage);
+  pointer-events: auto;
+}
+
+.danmu-panel input[type="range"]::-moz-range-track {
+  height: 2px;
+  background: color-mix(in srgb, var(--color-onimage) 28%, transparent);
+}
+
+.danmu-panel input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-onimage);
+  pointer-events: auto;
+}

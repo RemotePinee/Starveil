@@ -20,15 +20,13 @@ type HomeRepo struct {
 // NewHomeRepo 构造仓库。
 func NewHomeRepo(db *DB) *HomeRepo { return &HomeRepo{db: db} }
 
-// Banners 返回启用中的轮播；categoryID>0 时额外按分类过滤。
+// Banners 返回启用中的轮播。
+//
+// categoryID=0 只返回首页（category_id=0）配置；categoryID>0 额外带上该分类，
+// 不把其它分类的轮播串进当前分类。
 func (r *HomeRepo) Banners(ctx context.Context, categoryID int) ([]home.Banner, error) {
-	sqlText := query(qBannerList)
-	args := make([]any, 0, 1)
-	if categoryID > 0 {
-		// category_id = 0 表示"全部分类"，与旧插件一致：通用轮播不该被分类过滤掉。
-		sqlText += " AND (b.category_id = 0 OR b.category_id = ?)"
-		args = append(args, categoryID)
-	}
+	sqlText := query(qBannerList) + " AND (b.category_id = 0 OR b.category_id = ?)"
+	args := []any{max(categoryID, 0)}
 	sqlText += " ORDER BY b.sort, b.id"
 
 	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
@@ -81,12 +79,8 @@ func (r *HomeRepo) Blocks(ctx context.Context, slot home.Slot, categoryID, perBl
 // 改成 ROW_NUMBER() OVER (PARTITION BY block_id ORDER BY ...) 后，MySQL 只回带
 // rn <= perBlock 的行（窗口函数需要 MySQL 8.0，与 docs/deploy.md 的目标版本一致）。
 func blockVodsQuery(slot home.Slot, categoryID, perBlock int) (string, []any) {
-	filter := ""
-	args := []any{string(slot)}
-	if categoryID > 0 {
-		filter = "\n    AND (b.category_id = 0 OR b.category_id = ?)"
-		args = append(args, categoryID)
-	}
+	filter := "\n    AND (b.category_id = 0 OR b.category_id = ?)"
+	args := []any{string(slot), max(categoryID, 0)}
 	if perBlock <= 0 {
 		//nolint:gosec // 拼接的只有常量条件，值走占位符
 		return query(qBlockVods) + filter + "\n ORDER BY bv.block_id, bv.sort, bv.id", args
@@ -137,11 +131,8 @@ func (r *HomeRepo) scanBlockVods(
 func (r *HomeRepo) blockHeaders(ctx context.Context, slot home.Slot, categoryID int) ([]home.Block, error) {
 	//nolint:gosec // 拼接的只有常量条件，值走占位符
 	sqlText := query(qBlockList) + " AND b.slot = ?"
-	args := []any{string(slot)}
-	if categoryID > 0 {
-		sqlText += " AND (b.category_id = 0 OR b.category_id = ?)"
-		args = append(args, categoryID)
-	}
+	args := []any{string(slot), max(categoryID, 0)}
+	sqlText += " AND (b.category_id = 0 OR b.category_id = ?)"
 	sqlText += " ORDER BY b.sort, b.id"
 
 	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
@@ -153,7 +144,7 @@ func (r *HomeRepo) blockHeaders(ctx context.Context, slot home.Slot, categoryID 
 	var out []home.Block
 	for rows.Next() {
 		var b home.Block
-		if err := rows.Scan(&b.ID, &b.Title, &b.Subtitle, &b.Layout, new(string)); err != nil {
+		if err := rows.Scan(&b.ID, &b.Title, &b.Subtitle, &b.Layout, new(string), &b.CategoryID); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描专区失败: %w", err)
 		}
 		out = append(out, b)
@@ -165,8 +156,12 @@ func (r *HomeRepo) blockHeaders(ctx context.Context, slot home.Slot, categoryID 
 }
 
 // Links 返回启用中的快捷入口；bg 为空且指向影片时回退到封面（在 SQL 里完成）。
-func (r *HomeRepo) Links(ctx context.Context) ([]home.Link, error) {
-	rows, err := r.db.db.QueryContext(ctx, query(qLinkList))
+//
+// 分类口径与轮播/专区一致：0 只取全局，>0 时带上该分类。
+func (r *HomeRepo) Links(ctx context.Context, categoryID int) ([]home.Link, error) {
+	rows, err := r.db.db.QueryContext(ctx,
+		query(qLinkList)+" AND (l.category_id = 0 OR l.category_id = ?)",
+		max(categoryID, 0))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询快捷入口失败: %w", err)
 	}

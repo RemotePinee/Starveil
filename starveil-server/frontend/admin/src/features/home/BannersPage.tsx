@@ -8,7 +8,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
@@ -37,6 +36,16 @@ const STATUS_TEXT: Record<string, string> = { published: '已发布', draft: '�
 function intOf(raw: string): number {
   const n = Number(raw.trim());
   return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+/**
+ * 副标题字段是 VARCHAR(200)；简介通常远长于它。
+ * 统一压成单行、按字符截断，并用省略号收尾，避免保存时撞 DB 的 1406。
+ */
+function subtitleFromBlurb(raw: string): string {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(text);
+  return chars.length > 200 ? `${chars.slice(0, 199).join('')}…` : text;
 }
 
 function blankForm(categoryID: string): Form {
@@ -122,19 +131,19 @@ export function BannersPage() {
   }
 
   /**
-   * fillFromVod 按影片 id 回填海报与标题。
+   * fillFromVod 按影片 id 回填海报、标题与副标题。
    *
-   * 插件里这栏的说明就是「填了走详情（名称/海报自动取）」，
-   * 所以填了 vod_id 不该再逼运营另外找图：海报/标题留空时自动补，
-   * 已经填过的不覆盖，免得把手选的图冲掉。
+   * 插件里这栏的说明就是「填了走详情（名称/简介/海报自动取）」；
+   * 海报、标题、副标题留空时自动补，已经填过的不覆盖，免得冲掉运营手填内容。
+   * 简介原文完整入库，前台 hero 副标题做单行省略，和 App 的 maxLines=1 一致。
    */
   async function fillFromVod() {
     const id = intOf(form.vod_id);
     if (!id) return;
     try {
-      const res = await api.get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
-        `vods?ids=${id}&limit=1`,
-      );
+      const res = await api.get<{
+        list: { vod_id: number; vod_name: string; vod_pic?: string; vod_blurb?: string }[];
+      }>(`vods?ids=${id}&limit=1`);
       const vod = (res.list ?? [])[0];
       if (!vod) {
         setError(`片库里没有 id=${id} 的影片`);
@@ -144,8 +153,9 @@ export function BannersPage() {
         ...prev,
         pic: prev.pic.trim() || (vod.vod_pic ?? ''),
         title: prev.title.trim() || vod.vod_name,
+        subtitle: prev.subtitle.trim() || subtitleFromBlurb(vod.vod_blurb ?? ''),
       }));
-      setNotice(`已按影片 #${id} 填入海报与标题`);
+      setNotice(`已按影片 #${id} 填入海报、标题与简介`);
     } catch (err) {
       setError(errorText(err, '取影片失败，请重试'));
     }
@@ -161,7 +171,10 @@ export function BannersPage() {
     try {
       const res = await api.post<{ id: number }>('home/banners', {
         ...form,
-        title: form.title.trim(), subtitle: form.subtitle.trim(), pic: form.pic.trim(), url: form.url.trim(),
+        title: form.title.trim(),
+        subtitle: subtitleFromBlurb(form.subtitle),
+        pic: form.pic.trim(),
+        url: form.url.trim(),
         vod_id: intOf(form.vod_id), category_id: intOf(form.category_id), sort: intOf(form.sort),
       });
       setForm((prev) => ({ ...prev, id: res.id }));
@@ -269,7 +282,12 @@ export function BannersPage() {
               <input className="ctl" value={form.title} onChange={(e) => edit('title', e.target.value)} />
             </Field>
             <Field label="副标题">
-              <input className="ctl" value={form.subtitle} onChange={(e) => edit('subtitle', e.target.value)} />
+              <input
+                className="ctl"
+                maxLength={200}
+                value={form.subtitle}
+                onChange={(e) => edit('subtitle', e.target.value)}
+              />
             </Field>
             <Field label="封面图" hint="pic">
               <ImageField value={form.pic} onChange={(v) => edit('pic', v)} ariaLabel="封面图" />
@@ -277,7 +295,7 @@ export function BannersPage() {
             <Field label="排序" hint="小的在前">
               <input className="ctl" inputMode="numeric" value={form.sort} onChange={(e) => edit('sort', e.target.value)} />
             </Field>
-            <Field label="跳转影片" hint="vod_id · 填完自动取海报">
+            <Field label="跳转影片" hint="vod_id · 自动取海报/标题/简介">
               <div className="flex items-center gap-2">
                 <input
                   className="ctl flex-1"
@@ -286,7 +304,11 @@ export function BannersPage() {
                   onChange={(e) => edit('vod_id', e.target.value)}
                   onBlur={() => void fillFromVod()}
                 />
-                <button type="button" className="row-act shrink-0" onClick={() => void fillFromVod()}>
+                <button
+                  type="button"
+                  className="btn btn-ghost h-(--sf-control-height) shrink-0 px-3 text-mini"
+                  onClick={() => void fillFromVod()}
+                >
                   取海报
                 </button>
               </div>
@@ -322,7 +344,6 @@ export function BannersPage() {
         </div>
       </section>
 
-      <Toast text={notice} />
     </div>
   );
 }

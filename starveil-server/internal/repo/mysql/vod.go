@@ -69,6 +69,13 @@ func (r *VodRepo) ByIDs(ctx context.Context, ids []int) ([]vod.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 后台轮播/卡片位按 id 回填副标题时也要拿到简介；macCMS 的 vod_blurb
+	// 经常为空，正文只存在 vod_content 里。只给空的行补，避免无谓查询。
+	for i := range items {
+		if strings.TrimSpace(items[i].Blurb) == "" {
+			items[i].Blurb = r.contentBlurb(ctx, items[i].ID)
+		}
+	}
 	byID := make(map[int]vod.Item, len(items))
 	for _, it := range items {
 		byID[it.ID] = it

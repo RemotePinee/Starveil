@@ -3,13 +3,13 @@
  *
  * 接口：GET home/links、POST home/links、DELETE home/links/{id}。
  * target_type 决定客户端往哪跳：url 外链 / vod 影片详情 / topic 专题 / live 直播 /
- * second 旧插件的二级页（等同专题列表）。icon 不在表单露出，保存时原样回传。
+ * second 旧插件的专题列表页（历史值名保留）。icon 不在表单露出，保存时原样回传。
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
 import { ImageField } from '@/features/settings/ImageField';
+import { CategorySelect } from './CategorySelect';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -17,13 +17,13 @@ import { useAuthGuard } from '@/lib/auth-guard';
 
 type Link = {
   id: number; title: string; subtitle: string; bg: string; icon: string;
-  target_type: string; target_id: number; url: string; sort: number; status: string;
+  target_type: string; target_id: number; url: string; category_id: number; sort: number; status: string;
 };
 
 /** 表单里的数字一律存字符串：清空输入框时不会被 0 顶回去。 */
 type Form = {
   id: number; title: string; subtitle: string; bg: string; icon: string;
-  target_type: string; target_id: string; url: string; sort: string; status: string;
+  target_type: string; target_id: string; url: string; category_id: string; sort: string; status: string;
 };
 
 const TARGETS = [
@@ -31,7 +31,7 @@ const TARGETS = [
   { value: 'vod', label: '影片' },
   { value: 'topic', label: '专题' },
   { value: 'live', label: '直播' },
-  { value: 'second', label: '二级页' },
+  { value: 'second', label: '专题列表' },
 ];
 const STATUSES = [
   { value: 'published', label: '已发布' },
@@ -47,13 +47,14 @@ function intOf(raw: string): number {
 
 const BLANK: Form = {
   id: 0, title: '', subtitle: '', bg: '', icon: '',
-  target_type: 'url', target_id: '0', url: '', sort: '0', status: 'published',
+  target_type: 'url', target_id: '0', url: '', category_id: '0', sort: '0', status: 'published',
 };
 
 function toForm(l: Link): Form {
   return {
     id: l.id, title: l.title, subtitle: l.subtitle, bg: l.bg, icon: l.icon, target_type: l.target_type,
-    target_id: String(l.target_id), url: l.url, sort: String(l.sort), status: l.status,
+    target_id: String(l.target_id), url: l.url, category_id: String(l.category_id),
+    sort: String(l.sort), status: l.status,
   };
 }
 
@@ -149,7 +150,7 @@ export function LinksPage() {
       const res = await api.post<{ id: number }>('home/links', {
         ...form,
         title: form.title.trim(), subtitle: form.subtitle.trim(), bg: form.bg.trim(), url: form.url.trim(),
-        target_id: intOf(form.target_id), sort: intOf(form.sort),
+        target_id: intOf(form.target_id), category_id: intOf(form.category_id), sort: intOf(form.sort),
       });
       setForm((prev) => ({ ...prev, id: res.id }));
       setNotice('已保存');
@@ -207,6 +208,7 @@ export function LinksPage() {
                   <span className="block truncate text-kicker text-fg3">{l.subtitle || '—'}</span>
                 </span>
                 <span className="w-28 shrink-0 truncate text-right font-mono text-kicker text-fg3">{jumpOf(l)}</span>
+                <span className="w-14 shrink-0 truncate text-right font-mono text-kicker text-fg3">分类 {l.category_id}</span>
                 <StatusPill status={l.status} />
               </button>
             ))}
@@ -278,6 +280,9 @@ export function LinksPage() {
                 </button>
               </div>
             </Field>
+            <Field label="分类" hint="0 = 首页/全局；分类位只对 App 对应 Tab 生效">
+              <CategorySelect value={form.category_id} onChange={(v) => edit('category_id', v)} />
+            </Field>
             <Field label="排序" hint="小的在前">
               <input className="ctl" inputMode="numeric" value={form.sort} onChange={(e) => edit('sort', e.target.value)} />
             </Field>
@@ -306,7 +311,6 @@ export function LinksPage() {
         </div>
       </section>
 
-      <Toast text={notice} />
     </div>
   );
 }

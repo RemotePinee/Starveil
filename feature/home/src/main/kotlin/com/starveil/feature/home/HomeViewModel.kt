@@ -259,6 +259,9 @@ class HomeViewModel(
         val snapshot = categoryLoader.snapshot(typeId)
         if (typeId != selectedTypeId) return
         hot = snapshot.hot; guess = snapshot.guess
+        // 专区/快捷入口按分类取；请求失败时保留当前帧，不能把已经铺出来的模块清空
+        snapshot.blocks?.let { blocks = it }
+        snapshot.links?.let { links = it }
         castFeatured.apply(typeId, snapshot.hero)
         when (val list = snapshot.list) {
             is AppResult.Success ->

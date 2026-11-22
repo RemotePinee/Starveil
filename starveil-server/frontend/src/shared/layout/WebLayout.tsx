@@ -8,11 +8,11 @@ export function WebLayout() {
   if (['/login', '/register', '/findpass'].includes(location.pathname)) return <Outlet />;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-page">
+    <div className="flex min-h-dvh flex-col bg-canvas">
       <SiteHeader />
-      <div className="flex-1">
+      <main className="flex-1">
         <Outlet />
-      </div>
+      </main>
       <SiteFooter />
     </div>
   );

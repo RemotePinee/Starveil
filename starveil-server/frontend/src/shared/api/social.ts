@@ -20,11 +20,12 @@ export type DanmuDraft = {
   text: string;
   at: number;
   type: number;
+  color: string;
 };
 
 /**
- * 发弹幕。颜色留空由服务端补默认白——页面里不写颜色字面量，
- * 令牌闸门只允许 tokens.css 出现十六进制值。
+ * 发弹幕。颜色由页面从 CSS token 解析成 #RRGGBB 后传入；
+ * 页面写令牌名，不写颜色字面量。
  */
 export const sendDanmu = (draft: DanmuDraft) =>
   api.post<null>('v1.danmu/add', {
@@ -34,6 +35,7 @@ export const sendDanmu = (draft: DanmuDraft) =>
     text: draft.text,
     at: draft.at.toFixed(2),
     type: draft.type,
+    color: draft.color,
     client_msg_id: crypto.randomUUID(),
   });
 

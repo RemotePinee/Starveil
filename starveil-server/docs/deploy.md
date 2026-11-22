@@ -170,7 +170,7 @@ DEPLOY_HOST=root@1.2.3.4 WITH_ADMIN=0 bash scripts/deploy.sh
 nginx 不由本机管理时给 `MANAGE_NGINX=0` 跳过这一步。
 
 生产默认建议**保留后台但启用 `/admin/` 白名单**：只允许办公固定 IP 或 VPN 出口访问；
-白名单在 `/etc/nginx/snippets/starveil-admin.conf` 的 `allow` 列表里配置，默认只放行本机与内网。
+白名单在 `/etc/nginx/snippets/starveil-admin.conf` 的 `allow` 列表里配置，默认只放行本机；需要从办公网/VPN 访问时，显式加入实际出口 IP，不要默认放开整个私网。
 管理员可在后台「管理员 → 我的两步验证」绑定 TOTP（Google Authenticator / 1Password）；
 重置口令会同时清除该账号的 TOTP，用于手机丢失后的恢复。**即使启用 TOTP，也不要无白名单直接公网开放后台。**
 若唯一管理员丢失了 Authenticator 且没有其他管理员可重置：在服务器上执行

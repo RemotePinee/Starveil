@@ -2,123 +2,176 @@
  * C 端设计令牌。
  *
  * 唯一允许出现颜色字面量的文件（scripts/check-tokens.mjs 校验）。
- * 数值来自 Android 的 core/designsystem/token/Palette.kt；深色是主形态，浅色与
- * App 共用同一组 Paper / TextOnLight 阶梯。
+ * 结构分三层：
+ *   1. 中性阶梯（canvas → surface → raised → overlay）负责层次；页面不使用边框，
+ *      靠背景明度、阴影与留白切分区域。
+ *   2. 强调色只来自后台 `app_theme_ui`，写在 `--sf-accent`；组件不写死品牌色。
+ *   3. 明暗是第二维，由 `data-theme` 控制，两套中性阶梯共用同一组语义名。
  *
- * 皮肤（app_theme_ui 1-5）只换强调色，不换中性阶梯；明暗是另一维，由
- * `data-theme` 控制。ThemeProvider 把这两个值写到 <html> 上，Tailwind 的
- * 颜色工具类全部读 CSS 变量，所以运行时切换不需要重新构建。
+ * 颜色一律用语义名，禁止在页面里写 `bg-[#...]` 或 `border-*`。
  */
 @theme {
-  /* 中性阶梯：页面底 Void → 卡片 Ink700 → 浮层 Ink850 */
-  --color-void: var(--sf-void);
-  --color-page: var(--sf-page);
-  --color-ink-950: var(--sf-ink-950);
-  --color-ink-900: var(--sf-ink-900);
-  --color-ink-850: var(--sf-ink-850);
-  --color-ink-800: var(--sf-ink-800);
-  --color-ink-700: var(--sf-ink-700);
-  --color-ink-600: var(--sf-ink-600);
-  --color-ink-500: var(--sf-ink-500);
-  --color-ink-300: var(--sf-ink-300);
-  --color-ink-100: var(--sf-ink-100);
-  --color-ink-50: var(--sf-ink-50);
+  /* 中性阶梯：越靠前越接近页面底，越靠后越接近浮层 */
+  --color-canvas: var(--sf-canvas);
+  --color-canvas-fade: var(--sf-canvas-fade);
+  --color-sunken: var(--sf-sunken);
+  --color-surface: var(--sf-surface);
+  --color-raised: var(--sf-raised);
+  --color-overlay: var(--sf-overlay);
+  --color-elevated: var(--sf-elevated);
 
-  /* 品牌与强调：aqua 跟随后台皮肤 */
+  /* 文字阶梯 */
+  --color-primary: var(--sf-text-primary);
+  --color-secondary: var(--sf-text-secondary);
+  --color-tertiary: var(--sf-text-tertiary);
+
+  /* 强调色：只跟随后台皮肤，不参与明暗计算 */
+  --color-accent: var(--sf-accent);
+  --color-accent-soft: var(--sf-accent-soft);
+  --color-accent-deep: var(--sf-accent-deep);
+  --color-on-accent: var(--sf-on-accent);
+
+  /* 语义色 */
+  --color-gold: var(--sf-gold);
+  --color-danger: var(--sf-danger);
+  --color-success: var(--sf-success);
+
+  /* 弹幕可选颜色：只作为发送数据，不参与主题切换 */
+  --color-danmu-green: #52c41a;
+  --color-danmu-blue: #3b82f6;
+  --color-danmu-yellow: #f5c518;
+  --color-danmu-orange: #f97316;
+  --color-danmu-pink: #ec4899;
+  --color-danmu-red: #ef4444;
+  --color-danmu-purple: #a855f7;
+
+  /* 压在图片/视频上的固定色，不随主题变化 */
+  --color-onimage: #ffffff;
+  --color-onimage-soft: #e9e6e1;
+  --color-onimage-faint: #b9b4ad;
+  --color-glass: rgb(255 255 255 / 14%);
+  --color-glass-strong: rgb(255 255 255 / 24%);
+  --color-scrim: rgb(8 8 10 / 82%);
+  --color-scrim-soft: rgb(8 8 10 / 46%);
+  /* 影院画面：无论明暗主题都保持暗底，避免无图 Hero 在浅色下白字消失 */
+  --color-cinema: #08080a;
+  --color-cinema-soft: #141419;
+  --color-cinema-overlay: #1d1d24;
+
+  /* 兼容旧类名：逐步清理，语义已并入上面的阶梯 */
+  --color-void: var(--sf-canvas);
+  --color-page: var(--sf-canvas);
+  --color-ink-950: var(--sf-sunken);
+  --color-ink-900: var(--sf-surface);
+  --color-ink-850: var(--sf-raised);
+  --color-ink-800: var(--sf-raised);
+  --color-ink-700: var(--sf-overlay);
+  --color-ink-600: var(--sf-elevated);
+  --color-ink-500: var(--sf-text-tertiary);
+  --color-ink-300: var(--sf-text-secondary);
+  --color-ink-100: var(--sf-text-primary);
+  --color-ink-50: var(--sf-text-primary);
   --color-aqua: var(--sf-accent);
   --color-aqua-soft: var(--sf-accent-soft);
-  --color-gold: var(--sf-gold);
-  --color-gold-warm: var(--sf-gold-warm);
-  --color-coral: var(--sf-coral);
-
-  /* 选中态：深色下是浅胶囊，浅色下是深胶囊（文字颜色跟着变） */
-  --color-selected: var(--sf-selected);
-  --color-on-selected: var(--sf-on-selected);
-
-  /* 压在图片/视频上的固定色，不随主题 */
-  --color-onimage: #ffffff;
-  --color-onimage-soft: #e9e9ee;
-  --color-onimage-faint: #b9bac2;
-  --color-glass: rgb(255 255 255 / 24%);
-  --color-scrim: rgb(7 8 9 / 92%);
+  --color-coral: var(--sf-danger);
   --color-divider: var(--sf-divider);
+  --color-selected: var(--sf-text-primary);
+  --color-on-selected: var(--sf-canvas);
 
-  /* 字体 */
+  /* 字体：影视站用无衬线展示标题，编号用等宽；不再用杂志式衬线 */
   --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
-  /* 圆角 */
-  --radius-poster: 10px;
-  --radius-card: 18px;
+  /* 圆角：海报/卡片/控件三档，药丸只用于标签 */
+  --radius-poster: 6px;
+  --radius-card: 8px;
+  --radius-panel: 12px;
+  --radius-control: 6px;
   --radius-pill: 999px;
-  --radius-control: 10px;
 
-  /* 间距：页面边距 / 栅格间距 / 大区块间距 */
-  --spacing-page: 24px;
-  --spacing-gutter: 16px;
-  --spacing-rail: 40px;
-  --spacing-poster-sm: 144px;
-  --spacing-poster-lg: 176px;
+  /* 间距：页面边距 / 栅格间距 / 区块间距 / 海报宽度 */
+  --spacing-page: clamp(16px, 4.17vw, 60px);
+  --spacing-gutter: 20px;
+  --spacing-section: clamp(44px, 5vw, 72px);
+  --spacing-rail: 28px;
+  --spacing-poster-sm: 148px;
+  --spacing-poster-lg: 188px;
+  --spacing-poster-xl: 224px;
 
   /* 字号 */
   --text-micro: 11px;
   --text-kicker: 12px;
   --text-body: 14px;
   --text-title: 18px;
+  --text-heading: clamp(22px, 2.2vw, 30px);
+  --text-display: clamp(34px, 4vw, 54px);
+  --text-hero: clamp(38px, 5vw, 72px);
+
+  /* 动效 */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out-soft: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-fast: 160ms;
+  --duration-base: 280ms;
+  --duration-slow: 640ms;
 }
 
-/* 深色（默认）：Android Palette 的 Ink 阶梯 + Void 页面底 */
+/* 深色（默认）：接近影厅的冷黑，画面优先 */
 :root {
-  --sf-void: #070809;
-  --sf-page: #070809;
-  --sf-ink-950: #252525;
-  --sf-ink-900: #292929;
-  --sf-ink-850: #2a2a2a;
-  --sf-ink-800: #2c2c2c;
-  --sf-ink-700: #2e2e2e;
-  --sf-ink-600: #3e3e3e;
-  --sf-ink-500: #7a7a7a;
-  --sf-ink-300: #b4b4b4;
-  --sf-ink-100: #e6e6e6;
-  --sf-ink-50: #f5f5f5;
-  --sf-selected: #f5f5f5;
-  --sf-on-selected: #070809;
-  --sf-gold: #e0b354;
-  --sf-gold-warm: #f0a94f;
-  --sf-coral: #ff4159;
-  --sf-divider: #3e3e3e;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 68%, white);
+  --sf-canvas: #08090b;
+  --sf-canvas-fade: rgb(8 9 11 / 0);
+  --sf-sunken: #0c0e11;
+  --sf-surface: #121418;
+  --sf-raised: #1a1d22;
+  --sf-overlay: #24272e;
+  --sf-elevated: #30343d;
+  --sf-text-primary: #f4f5f6;
+  --sf-text-secondary: #a4a9b0;
+  --sf-text-tertiary: #6f747c;
+  --sf-divider: #282c33;
+  --sf-on-accent: #08090b;
+  --sf-gold: #d8b26a;
+  --sf-danger: #ff6b6b;
+  --sf-success: #62c9a1;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 18%, transparent);
+  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #08090b);
+  --sf-shadow-soft: 0 24px 60px rgb(0 0 0 / 42%);
+  --sf-shadow-card: 0 18px 40px rgb(0 0 0 / 32%);
 }
 
-/* 浅色：Paper 阶梯 + TextOnLight；Image 上的颜色不跟着变 */
+/* 浅色：干净的流媒体浅色，不再是纸张杂志 */
 :root[data-theme='light'] {
-  --sf-page: #ffffff;
-  --sf-ink-950: #f7f8fa;
-  --sf-ink-900: #f7f8fa;
-  --sf-ink-850: #eff1f5;
-  --sf-ink-800: #eff1f5;
-  --sf-ink-700: #e4e7ee;
-  --sf-ink-600: #d7dbe5;
-  --sf-ink-500: #9a9ca6;
-  --sf-ink-300: #5a5c66;
-  --sf-ink-100: #111216;
-  --sf-ink-50: #111216;
-  --sf-selected: #111216;
-  --sf-on-selected: #ffffff;
-  --sf-gold: #b98a2e;
-  --sf-gold-warm: #f0a94f;
-  --sf-coral: #e5484d;
-  --sf-divider: #e4e7ee;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 42%, white);
+  --sf-canvas: #f4f5f6;
+  --sf-canvas-fade: rgb(244 245 246 / 0);
+  --sf-sunken: #e9ebee;
+  --sf-surface: #ffffff;
+  --sf-raised: #eef0f3;
+  --sf-overlay: #e2e5e9;
+  --sf-elevated: #d5d9df;
+  --sf-text-primary: #121418;
+  --sf-text-secondary: #5f666f;
+  --sf-text-tertiary: #9299a2;
+  --sf-divider: #dfe3e8;
+  --sf-on-accent: #08090b;
+  --sf-gold: #9a7224;
+  --sf-danger: #c93f45;
+  --sf-success: #2f8a6a;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
+  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 52%, #121418);
+  --sf-shadow-soft: 0 24px 60px rgb(18 20 24 / 12%);
+  --sf-shadow-card: 0 18px 40px rgb(18 20 24 / 8%);
 }
 
 /*
- * 皮肤：只换强调色与角标，中性阶梯固定。
+ * 皮肤：只换强调色，中性阶梯固定。
  * 取值与 Android SkinPalettes 一一对应：
  *   默认 青 #25CEE8 / 1 石墨灰 #B4B4B4 / 2 暖金 #FFB020
  *   3 B 站粉 #FF679A / 4 霓虹紫 #7C5CFF / 5 AQC 天蓝 #03A9F4
  */
 :root {
   --sf-accent: #25cee8;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 18%, transparent);
+  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #08080a);
 }
 :root[data-skin='1'] {
   --sf-accent: #b4b4b4;
@@ -134,4 +187,30 @@
 }
 :root[data-skin='5'] {
   --sf-accent: #03a9f4;
+}
+
+/* 参考站卡片的悬浮/按压阴影：参数固定，避免各组件各写一套 */
+:root {
+  --sf-card-shadow: 0 8px 18px rgb(0 0 0 / 25%);
+  --sf-card-hover-shadow:
+    0 40px 80px -15px rgb(0 0 0 / 75%),
+    0 20px 30px -10px rgb(0 0 0 / 50%),
+    0 0 0 1px rgb(255 255 255 / 12%) inset;
+  --sf-card-image-hover-shadow: 0 30px 60px -12px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%) inset;
+  --sf-card-ground: rgb(0 0 0 / 30%);
+  --sf-card-ground-fade: rgb(0 0 0 / 0%);
+  --sf-card-press-shadow: 0 6px 16px rgb(0 0 0 / 36%);
+  --sf-card-score-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+}
+
+/* 浅色下保留同样的提起结构，但把阴影改成轻量中性色，避免白底出白影。 */
+:root[data-theme='light'] {
+  --sf-card-shadow: 0 8px 18px rgb(18 20 24 / 8%);
+  --sf-card-hover-shadow:
+    0 22px 40px -12px rgb(18 20 24 / 20%),
+    0 8px 18px rgb(18 20 24 / 10%);
+  --sf-card-image-hover-shadow: 0 20px 40px -12px rgb(18 20 24 / 14%);
+  --sf-card-ground: rgb(18 20 24 / 14%);
+  --sf-card-ground-fade: rgb(18 20 24 / 0%);
+  --sf-card-press-shadow: 0 6px 16px rgb(18 20 24 / 12%);
 }

@@ -57,7 +57,7 @@ const sitemapTTL = 10 * time.Minute
 const maxSitemapPages = 500
 
 func (h *SEO) robots(w http.ResponseWriter, r *http.Request) {
-	_, base := h.site(r)
+	_, base, _ := h.site(r)
 	var b strings.Builder
 	b.WriteString("User-agent: *\n")
 	b.WriteString("Disallow: /admin/\n")
@@ -73,7 +73,7 @@ func (h *SEO) robots(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SEO) sitemap(w http.ResponseWriter, r *http.Request) {
-	_, configuredBase := h.site(r)
+	_, configuredBase, _ := h.site(r)
 	base := configuredBase
 	if base == "" {
 		base = requestBase(r)
@@ -147,6 +147,10 @@ func (h *SEO) vod(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if !isCrawler(r.UserAgent()) {
+		http.Redirect(w, r, fmt.Sprintf("/detail/%d", id), http.StatusFound)
+		return
+	}
 	detail, err := h.vods.Detail(r.Context(), id, 0)
 	if errors.Is(err, mysql.ErrNotFound) {
 		http.NotFound(w, r)
@@ -158,7 +162,7 @@ func (h *SEO) vod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name, base := h.site(r)
+	name, base, accent := h.site(r)
 	if name == "" {
 		name = "Starveil"
 	}
@@ -170,6 +174,7 @@ func (h *SEO) vod(w http.ResponseWriter, r *http.Request) {
 		Canonical:   fmt.Sprintf("%s/vod/%d", base, id),
 		Title:       detail.Name + " - " + name,
 		Description: descriptionOf(detail),
+		Accent:      accent,
 		Vod: vodpage.Vod{
 			ID: detail.ID, Name: detail.Name, Poster: absoluteImage(base, detail.Poster),
 			Year: detail.Year, Area: detail.Area, Score: detail.Score,
@@ -204,7 +209,7 @@ func linesOf(vodID int, sources []vod.Source) []vodpage.Line {
 			}
 			episodes = append(episodes, vodpage.Episode{
 				Label:  label,
-				Href:   fmt.Sprintf("/play/%d/%d/%d", vodID, source.Index, ep.Number),
+				Href:   fmt.Sprintf("/watch/%d/%d/%d", vodID, source.Index, ep.Number),
 				Locked: ep.Locked,
 			})
 		}
@@ -221,12 +226,13 @@ func descriptionOf(d vod.Detail) string {
 	return fmt.Sprintf("在线观看《%s》，%s%s%s。", d.Name, d.Year, d.Area, d.Category)
 }
 
-func (h *SEO) site(r *http.Request) (name, base string) {
+func (h *SEO) site(r *http.Request) (name, base, accent string) {
 	cfg, err := h.home.Startup(r.Context())
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	return strings.TrimSpace(cfg.Settings["site_name"]), strings.TrimRight(strings.TrimSpace(cfg.Settings["site_url"]), "/")
+	return strings.TrimSpace(cfg.Settings["site_name"]), strings.TrimRight(strings.TrimSpace(cfg.Settings["site_url"]), "/"),
+		themeAccent(cfg.Settings["app_theme_ui"])
 }
 
 // requestBase 在没配站点地址时按请求推导绝对地址；反代后的协议看 X-Forwarded-Proto。

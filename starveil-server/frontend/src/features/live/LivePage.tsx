@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Broadcast } from '@phosphor-icons/react';
-import { EmptyState, ErrorState } from '@/shared/ui/States';
-import { cn } from '@/shared/lib/cn';
-import { fetchLive } from './api';
+import { Broadcast, ArrowUpRight } from '@phosphor-icons/react';
+import { PageHeader } from '@/shared/ui/PageHeader';
+import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
+import { safeExternalHref } from '@/shared/lib/format';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { fetchLive } from '@/shared/api/community';
 
 export function LivePage() {
   const [group, setGroup] = useState('');
@@ -14,66 +16,108 @@ export function LivePage() {
     retry: 1,
   });
   const groups = query.data?.groups ?? [];
+  const showSkeleton = useDelayedLoading(query.isLoading);
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-page pb-20 pt-28">
-      <p className="inline-flex items-center gap-2 text-kicker tracking-[0.18em] text-coral">
-        <Broadcast className="size-4" aria-hidden />
-        LIVE
-      </p>
-      <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-50 md:text-4xl">直播</h1>
-      <p className="mt-2 text-kicker text-ink-300">按频道分类浏览，点击频道在新窗口打开。</p>
-
-      {groups.length > 0 ? (
-        <div className="no-scrollbar mt-6 flex gap-2 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setGroup('')}
-            className={cn('shrink-0 rounded-pill px-4 py-2 text-kicker transition', group === '' ? 'bg-selected font-semibold text-on-selected' : 'border border-ink-600 text-ink-100')}
-          >
-            全部
-          </button>
-          {groups.map((item) => (
-            <button
-              key={item.group || 'all'}
-              type="button"
-              onClick={() => setGroup(item.group)}
-              className={cn('shrink-0 rounded-pill px-4 py-2 text-kicker transition', group === item.group ? 'bg-selected font-semibold text-on-selected' : 'border border-ink-600 text-ink-100')}
-            >
-              {item.group || '未分组'} <span className="text-ink-500">{item.count}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {query.isError ? <div className="mt-8"><ErrorState message="直播加载失败" onRetry={() => void query.refetch()} /></div> : null}
-      {query.data && query.data.list.length === 0 ? <div className="mt-8"><EmptyState title="当前分组没有频道" hint="换一个分组看看" /></div> : null}
-
-      <div className="mt-8 grid grid-cols-2 gap-gutter sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-        {(query.data?.list ?? []).map((channel) => (
-          <a
-            key={channel.id}
-            href={channel.url || '#'}
-            target={channel.url ? '_blank' : undefined}
-            rel="noopener noreferrer"
-            className="group overflow-hidden rounded-card border border-ink-700 bg-ink-900/40 transition hover:border-aqua/60"
-          >
-            <div className="relative aspect-video overflow-hidden bg-gradient-to-br from-ink-700 to-void">
-              <div className="grid size-full place-items-center text-2xl font-semibold text-ink-500/60">
-                {channel.name.slice(0, 1)}
-              </div>
-              {channel.img ? <img src={channel.img} alt="" loading="lazy" className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-105" /> : null}
-              <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-pill bg-coral px-2 py-0.5 text-micro font-semibold text-void">
-                <span className="size-1.5 rounded-pill bg-void" aria-hidden />
-                LIVE
+    <main className="screen-pad">
+      <div className="page-shell">
+        <PageHeader
+          eyebrow="Live"
+          title="直播"
+          lead="按频道分类浏览，点击频道在新窗口打开。"
+          actions={
+            <span className="inline-flex items-center gap-2 text-kicker text-secondary">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-danger opacity-60" />
+                <span className="relative inline-flex size-2 rounded-full bg-danger" />
               </span>
-            </div>
-            <div className="p-3">
-              <p className="line-clamp-1 text-body font-medium text-ink-50">{channel.name}</p>
-              <p className="mt-0.5 text-micro text-ink-300">{channel.group || '未分组'}</p>
-            </div>
-          </a>
-        ))}
+              正在直播
+            </span>
+          }
+        />
+
+        <div className="sf-listing">
+        {groups.length > 0 ? (
+          <div className="sf-listing-toolbar flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setGroup('')}
+              className={`sf-filter-chip${group === '' ? ' is-active' : ''}`}
+            >
+              全部
+            </button>
+            {groups.map((item) => (
+              <button
+                key={item.group || 'all'}
+                type="button"
+                onClick={() => setGroup(item.group)}
+                className={`sf-filter-chip${group === item.group ? ' is-active' : ''}`}
+              >
+                {item.group || '未分组'}
+                <span className="ml-2 text-micro opacity-60">{item.count}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {query.isError ? (
+          <div>
+            <ErrorState message="直播加载失败" onRetry={() => void query.refetch()} />
+          </div>
+        ) : null}
+        {showSkeleton ? (
+          <div>
+            <PosterGridSkeleton count={12} />
+          </div>
+        ) : null}
+        {query.data && query.data.list.length === 0 ? (
+          <div>
+            <EmptyState title="当前分组没有频道" hint="换一个分组看看" compact />
+          </div>
+        ) : null}
+
+        {query.data && query.data.list.length > 0 ? (
+          <div className="grid grid-cols-2 gap-x-gutter gap-y-8 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {query.data.list.map((channel) => {
+              const href = safeExternalHref(channel.url);
+              return (
+              <a
+                key={channel.id}
+                href={href || '#'}
+                target={href ? '_blank' : undefined}
+                rel="noopener noreferrer"
+                className="group block min-w-0"
+              >
+                <div className="relative aspect-video overflow-hidden rounded-poster bg-raised">
+                  {channel.img ? (
+                    <img
+                      src={channel.img}
+                      alt=""
+                      loading="lazy"
+                      className="size-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+                    />
+                  ) : (
+                    <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_70%_20%,var(--color-accent-soft),transparent_58%),linear-gradient(140deg,var(--color-overlay),var(--color-sunken))]">
+                      <Broadcast className="size-8 text-tertiary" aria-hidden />
+                    </div>
+                  )}
+                  <div className="absolute inset-0 bg-canvas/0 transition-colors group-hover:bg-canvas/22" />
+                  <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-pill bg-danger px-2.5 py-1 text-micro font-semibold text-onimage">
+                    <span className="size-1.5 rounded-pill bg-onimage" aria-hidden />
+                    LIVE
+                  </span>
+                  <ArrowUpRight className="absolute right-3 top-3 size-4 text-onimage opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
+                </div>
+                <p className="mt-3 line-clamp-1 text-body font-medium text-primary transition-colors group-hover:text-accent">
+                  {channel.name}
+                </p>
+                <p className="mt-1 line-clamp-1 text-micro text-tertiary">{channel.group || '未分组'}</p>
+              </a>
+              );
+            })}
+          </div>
+        ) : null}
+        </div>
       </div>
     </main>
   );

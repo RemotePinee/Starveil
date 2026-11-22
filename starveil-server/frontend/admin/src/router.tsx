@@ -26,7 +26,7 @@ const indexRoute = createRoute({
   component: lazyRouteComponent(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage'),
 });
 
-// 首页装修：编排 + 轮播 / 快捷入口 / 专区 / 三个推荐位
+// 首页装修：编排 + 轮播 / 快捷入口 / 首页栏目 / 三个推荐位
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/home',

@@ -13,7 +13,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * 首页内容位契约：编辑精选 / 热度榜 / 猜你喜欢（同一张 `{title,subtitle,vods}` 结构）
+ * 首页内容位契约：专区 / 快捷入口 / 编辑精选 / 热度榜 / 猜你喜欢
  * 与每日推荐条数。
  *
  * 这条接口取代"从列表裁掉前几条"的卡片位做法，所以解析层要守住两点：
@@ -114,6 +114,26 @@ class HomeContentContractTest {
         // 后台没给标题时映射层不替它选文案：三个位置的回退标题各不相同
         assertEquals("", guess.title)
         assertEquals(listOf(301), guess.items.map { it.id })
+    }
+
+    @Test
+    fun `blocks sends type_id so the tab gets its own category config`() = runTest {
+        server.enqueue(jsonResponse("""{"code":200,"msg":"success","data":{"list":[]}}"""))
+
+        api.blocks(typeId = 5)
+
+        val url = requireNotNull(server.takeRequest().requestUrl)
+        assertEquals("5", url.queryParameter("type_id"))
+        assertEquals("1", url.queryParameter("need_vod"))
+    }
+
+    @Test
+    fun `links sends type_id`() = runTest {
+        server.enqueue(jsonResponse("""{"code":200,"msg":"success","data":{"list":[]}}"""))
+
+        api.links(typeId = 7)
+
+        assertEquals("7", requireNotNull(server.takeRequest().requestUrl).queryParameter("type_id"))
     }
 
     @Test

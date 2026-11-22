@@ -3,6 +3,8 @@ package com.starveil.feature.home
 import com.starveil.core.common.AppResult
 import com.starveil.core.data.VodRepository
 import com.starveil.core.model.HomeBanner
+import com.starveil.core.model.HomeBlock
+import com.starveil.core.model.HomeLink
 import com.starveil.core.model.HomeSpotlight
 import com.starveil.core.model.Vod
 import kotlinx.coroutines.async
@@ -11,8 +13,8 @@ import kotlinx.coroutines.coroutineScope
 /**
  * 切分类时的并发取数。
  *
- * 列表、热度榜/猜你喜欢、编辑精选三路一起发，任何一路先回来都不单独提交——
- * 分两路各写一次状态会让界面先空、再闪上一分类的榜、最后才落到本分类。
+ * 列表、热度榜/猜你喜欢、编辑精选、轮播、专区与快捷入口一起发，任何一路先回来都
+ * 不单独提交——分几路各写一次状态会让界面先空、再闪上一分类的榜、最后才落到本分类。
  *
  * 单独成类是职责切分：`HomeViewModel` 只负责"什么时候切、拿到后怎么写状态"，
  * 不负责"怎么并发取"。
@@ -23,13 +25,18 @@ internal class HomeCategoryLoader(
     private val repository: VodRepository,
 ) {
 
-    /** 三路取数的结果；[hero] 已经做过"空则回退全局"的口径统一之外的处理。 */
+    /**
+     * 一次切分类的取数结果；[hero] 已经做过"空则回退全局"的口径统一之外的处理。
+     * [blocks]/[links] 失败时为 null，ViewModel 保留上一帧，不把已铺好的模块清空。
+     */
     data class Snapshot(
         val list: AppResult<List<Vod>>,
         val hot: HomeSpotlight,
         val guess: HomeSpotlight,
         val hero: HomeSpotlight,
         val banners: List<HomeBanner>,
+        val blocks: List<HomeBlock>?,
+        val links: List<HomeLink>?,
     )
 
     private val byType = mutableMapOf<Int, List<HomeBanner>>()
@@ -58,6 +65,8 @@ internal class HomeCategoryLoader(
         val spots = async { spotlights.load(typeId) }
         val hero = async { repository.featured(typeId) }
         val banners = async { repository.banners(typeId) }
+        val blocks = async { repository.blocksByType(typeId) }
+        val links = async { repository.linksByType(typeId) }
         val pair = spots.await()
         Snapshot(
             list = items.await(),
@@ -65,6 +74,8 @@ internal class HomeCategoryLoader(
             guess = pair.second,
             hero = (hero.await() as? AppResult.Success)?.value ?: HomeSpotlight(),
             banners = (banners.await() as? AppResult.Success)?.value.orEmpty(),
+            blocks = (blocks.await() as? AppResult.Success)?.value,
+            links = (links.await() as? AppResult.Success)?.value,
         ).also { byType[typeId] = it.banners }
     }
 }

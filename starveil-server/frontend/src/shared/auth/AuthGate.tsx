@@ -3,6 +3,7 @@ import { Link, useLocation } from '@tanstack/react-router';
 import { AuthError } from '@/shared/api/client';
 import { useSession } from '@/shared/api/auth';
 import { ErrorState } from '@/shared/ui/States';
+import { buttonClass } from '@/shared/ui/Button';
 
 export function AuthGate({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   const session = useSession();
@@ -10,31 +11,39 @@ export function AuthGate({ title, hint, children }: { title: string; hint: strin
 
   if (session.isLoading) {
     return (
-      <main className="mx-auto w-full max-w-4xl px-page pb-20 pt-28">
-        <div className="h-40 animate-pulse rounded-card bg-ink-800" />
+      <main className="screen-pad">
+        <div className="page-shell-narrow">
+          <div className="h-48 animate-pulse rounded-panel bg-raised" />
+        </div>
       </main>
     );
   }
 
   if (session.isError && !(session.error instanceof AuthError)) {
     return (
-      <main className="mx-auto w-full max-w-4xl px-page pb-20 pt-28">
-        <ErrorState message="账户信息加载失败" onRetry={() => void session.refetch()} />
+      <main className="screen-pad">
+        <div className="page-shell-narrow">
+          <ErrorState message="账户信息加载失败" onRetry={() => void session.refetch()} />
+        </div>
       </main>
     );
   }
 
   if (!session.data) {
     return (
-      <main className="mx-auto grid min-h-[60vh] w-full max-w-3xl place-items-center px-page pt-28 text-center">
-        <div>
-          <p className="text-kicker tracking-[0.18em] text-aqua">ACCOUNT</p>
-          <h1 className="mt-2 text-3xl font-semibold text-ink-50">{title}</h1>
-          <p className="mt-2 text-kicker text-ink-300">{hint}</p>
+      <main className="screen-pad">
+        <div className="page-shell-narrow relative isolate overflow-hidden rounded-panel bg-surface px-page py-24 text-center">
+          <div
+            aria-hidden
+            className="absolute inset-x-0 top-0 -z-10 h-56 bg-[radial-gradient(ellipse_at_50%_0%,var(--color-accent-soft),transparent_70%)]"
+          />
+          <p className="eyebrow text-accent">Account</p>
+          <h1 className="display-title mt-4 text-heading text-primary">{title}</h1>
+          <p className="mt-3 text-body text-secondary">{hint}</p>
           <Link
             to="/login"
             search={{ redirect: location.pathname }}
-            className="mt-6 inline-flex rounded-pill bg-aqua px-5 py-2.5 text-kicker font-semibold text-void transition hover:bg-aqua-soft"
+            className={buttonClass('primary', 'lg', 'mt-8')}
           >
             去登录
           </Link>

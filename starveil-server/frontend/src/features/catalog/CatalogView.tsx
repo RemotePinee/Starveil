@@ -1,15 +1,15 @@
 import { useEffect } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Funnel } from '@phosphor-icons/react';
+import { CaretLeft, CaretRight, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
-import { cn } from '@/shared/lib/cn';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { fetchCatalog, fetchVodTypes } from './api';
 import { buildFilterRows, type FilterKind, type FilterRow } from './filters';
 import type { CatalogSearch } from './searchParams';
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = 42;
 
 type Props = {
   search: CatalogSearch;
@@ -18,35 +18,21 @@ type Props = {
   onTypeChange: (next: number) => void;
 };
 
-function FilterRowView({
-  row,
-  onPick,
-}: {
-  row: FilterRow;
-  onPick: (kind: FilterKind, value: string) => void;
-}) {
+function FilterRowView({ row, onPick }: { row: FilterRow; onPick: (kind: FilterKind, value: string) => void }) {
   return (
-    <div className="flex gap-4 border-t border-ink-700/50 py-3 first:border-t-0">
-      <span className="w-10 shrink-0 pt-1.5 text-micro text-ink-500">{row.label}</span>
-      <div className="no-scrollbar flex flex-1 gap-1.5 overflow-x-auto">
-        {row.options.map((option) => {
-          const active = row.selected === option.value;
-          return (
-            <button
-              key={`${row.kind}-${option.value || 'all'}`}
-              type="button"
-              onClick={() => onPick(row.kind, option.value)}
-              className={cn(
-                'shrink-0 rounded-pill px-3 py-1.5 text-micro transition',
-                active
-                  ? 'bg-selected font-semibold text-on-selected'
-                  : 'text-ink-300 hover:bg-ink-800 hover:text-ink-50',
-              )}
-            >
-              {option.label}
-            </button>
-          );
-        })}
+    <div className="sf-filter-row">
+      <span className="sf-filter-label">{row.label}</span>
+      <div className="sf-filter-options">
+        {row.options.map((option) => (
+          <button
+            key={`${row.kind}-${option.value || 'all'}`}
+            type="button"
+            onClick={() => onPick(row.kind, option.value)}
+            className={`sf-filter-chip${row.selected === option.value ? ' is-active' : ''}`}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -62,19 +48,28 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
   });
   const list = useQuery({
     queryKey: vodKeys.list({ ...search, type: selectedType, page, limit: PAGE_SIZE }),
-    queryFn: ({ signal }) =>
-      fetchCatalog({ ...search, type: selectedType, page, limit: PAGE_SIZE }, signal),
+    queryFn: ({ signal }) => fetchCatalog({ ...search, type: selectedType, page, limit: PAGE_SIZE }, signal),
     placeholderData: keepPreviousData,
     staleTime: 2 * 60 * 1000,
     retry: 1,
   });
 
+  const loaded = Boolean(types.data && list.data);
+  const showSkeleton = useDelayedLoading(!loaded && (types.isLoading || list.isLoading));
   const typeList = types.data?.list ?? [];
   const current = typeList.find((item) => item.type_id === selectedType);
   const rows = buildFilterRows(typeList, search, selectedType);
-  const title = current?.type_name || (selectedType > 0 ? '片库' : '全部影片');
+  const orderRow = rows.find((row) => row.kind === 'order');
+  const filterRows = rows.filter((row) => row.kind !== 'order');
+  const title = current?.type_name || '全部影片';
   const total = list.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const selected = filterRows.flatMap((row) => {
+    const option = row.options.find((item) => item.value === row.selected);
+    if (!option || row.selected === '' || row.selected === '0') return [];
+    return [{ key: `${row.kind}-${row.selected}`, label: option.label, kind: row.kind, value: row.selected }];
+  });
 
   useEffect(() => {
     document.title = `${title} · Starveil`;
@@ -93,89 +88,131 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
     onSearch({ ...search, [key]: value || undefined, page: 1 });
   };
 
+  const clearAll = () => {
+    if (selectedType > 0) {
+      onTypeChange(0);
+      return;
+    }
+    onSearch({ page: 1, by: search.by });
+  };
+
   const goPage = (next: number) => {
     onSearch({ ...search, page: next });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-page pb-20 pt-28">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="inline-flex items-center gap-2 text-kicker tracking-[0.18em] text-aqua">
-            <Funnel className="size-4" aria-hidden />
-            LIBRARY
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-50 md:text-4xl">{title}</h1>
-          <p className="mt-2 text-kicker text-ink-300">按分类、地区、年份与语言收窄，直到找到今晚那一部。</p>
-        </div>
-        {list.data ? <p className="text-kicker text-ink-300">共 {total} 部</p> : null}
-      </header>
+    <main className="screen-pad">
+      <div className="page-shell">
+        <h1 className="sr-only">{title}</h1>
 
-      <section className="mt-7 rounded-card border border-ink-700 bg-ink-900/50 px-4 py-1 md:px-6" aria-label="筛选条件">
-        {rows.map((row) => (
-          <FilterRowView key={row.kind} row={row} onPick={pick} />
-        ))}
-        {rows.length <= 1 ? (
-          <p className="border-t border-ink-700/50 py-3 text-micro text-ink-500">分类配置加载中，先按默认顺序浏览。</p>
-        ) : null}
-      </section>
-
-      {list.isError ? (
-        <div className="mt-8">
-          <ErrorState message="片库加载失败" onRetry={() => void list.refetch()} />
-        </div>
-      ) : null}
-
-      {list.isLoading ? (
-        <div className="mt-8 grid grid-cols-2 gap-gutter sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-          {Array.from({ length: 12 }, (_, index) => (
-            <div key={index}>
-              <div className="aspect-2/3 animate-pulse rounded-poster bg-ink-800" />
-              <div className="mt-2 h-3 w-3/4 animate-pulse rounded-pill bg-ink-800" />
+        {loaded ? (
+        <section className="sf-filter" aria-label="筛选条件">
+          {selected.length > 0 ? (
+            <div className="sf-filter-row">
+              <span className="sf-filter-label">已选</span>
+              <div className="sf-filter-options items-center">
+                {selected.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    className="sf-filter-chip is-active"
+                    onClick={() => pick(item.kind, '')}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+                <button type="button" onClick={clearAll} className="ml-auto inline-flex items-center gap-1.5 text-kicker text-secondary hover:text-primary">
+                  <ArrowCounterClockwise className="size-3.5" aria-hidden />
+                  重置
+                </button>
+              </div>
             </div>
+          ) : null}
+
+          {filterRows.map((row) => (
+            <FilterRowView key={row.kind} row={row} onPick={pick} />
           ))}
-        </div>
-      ) : null}
+          {filterRows.length === 0 ? <p className="py-3 text-kicker text-tertiary">分类配置加载中。</p> : null}
+        </section>
+        ) : null}
 
-      {list.data && list.data.list.length === 0 ? (
-        <div className="mt-8">
-          <EmptyState title="当前条件下没有影片" hint="清掉一两个筛选条件再试" />
-        </div>
-      ) : null}
+        {loaded && orderRow ? (
+          <div className="sf-filter-meta">
+            <div />
+            <div className="sf-sort" role="tablist" aria-label="排序">
+              {orderRow.options.map((option) => (
+                <button
+                  key={option.value || 'latest'}
+                  type="button"
+                  role="tab"
+                  aria-selected={orderRow.selected === option.value}
+                  className={orderRow.selected === option.value ? 'is-active' : ''}
+                  onClick={() => pick('order', option.value)}
+                >
+                  按{option.label}
+                </button>
+              ))}
+            </div>
+            <div />
+          </div>
+        ) : null}
 
-      {list.data && list.data.list.length > 0 ? (
-        <>
-          <div className="mt-8 grid grid-cols-2 gap-gutter sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-            {list.data.list.map((vod) => (
-              <PosterCard key={vod.vod_id} vod={vod} className="w-full md:w-full" />
+        {loaded ? (
+        <div className="sf-result-bar">
+          <span>共 {total.toLocaleString('zh-CN')} 个筛选结果</span>
+          {totalPages > 1 ? (
+            <div className="sf-result-pager">
+              <span>
+                {page} / {totalPages} 页
+              </span>
+              <button type="button" onClick={() => goPage(page - 1)} disabled={page <= 1} aria-label="上一页">
+                <CaretLeft className="size-3.5" aria-hidden />
+              </button>
+              <button type="button" onClick={() => goPage(page + 1)} disabled={page >= totalPages} aria-label="下一页">
+                <CaretRight className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          ) : null}
+        </div>
+        ) : null}
+
+        {types.isError ? (
+          <div className="mt-6">
+            <ErrorState message="片库分类加载失败" onRetry={() => void types.refetch()} />
+          </div>
+        ) : null}
+        {list.isError ? (
+          <div className="mt-6">
+            <ErrorState message="片库加载失败" onRetry={() => void list.refetch()} />
+          </div>
+        ) : null}
+
+        {showSkeleton ? (
+          <div className="sf-poster-grid" aria-hidden>
+            {Array.from({ length: 14 }, (_, index) => (
+              <div key={index}>
+                <div className="aspect-2/3 animate-pulse rounded-poster bg-raised" />
+                <div className="mt-2 h-3 w-3/4 animate-pulse rounded-pill bg-raised" />
+              </div>
             ))}
           </div>
-          {totalPages > 1 ? (
-            <nav className="mt-10 flex items-center justify-center gap-3" aria-label="分页">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => goPage(page - 1)}
-                className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 transition enabled:hover:border-aqua disabled:opacity-40"
-              >
-                上一页
-              </button>
-              <span className="text-kicker text-ink-300">
-                {page} / {totalPages}
-              </span>
-              <button
-                type="button"
-                disabled={page >= totalPages}
-                onClick={() => goPage(page + 1)}
-                className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 transition enabled:hover:border-aqua disabled:opacity-40"
-              >
-                下一页
-              </button>
-            </nav>
-          ) : null}
-        </>
-      ) : null}
+        ) : null}
+
+        {loaded && list.data && list.data.list.length === 0 ? (
+          <div className="mt-8">
+            <EmptyState title="当前条件下没有影片" hint="清掉一两个筛选条件再试" />
+          </div>
+        ) : null}
+
+        {loaded && list.data && list.data.list.length > 0 ? (
+          <div className="sf-poster-grid">
+            {list.data.list.map((vod) => (
+              <PosterCard key={vod.vod_id} vod={vod} className="w-full" />
+            ))}
+          </div>
+        ) : null}
+      </div>
     </main>
   );
 }

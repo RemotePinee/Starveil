@@ -93,7 +93,7 @@ private fun ResetPasswordContent(
             AuthTextField(
                 value = state.password,
                 onValueChange = actions.onPasswordChange,
-                placeholder = "新密码（至少 6 位）",
+                placeholder = "新密码（至少 8 位）",
                 error = state.passwordError,
                 isPassword = true,
                 passwordVisible = state.isPasswordVisible,

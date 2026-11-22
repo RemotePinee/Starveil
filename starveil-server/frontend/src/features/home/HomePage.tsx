@@ -1,11 +1,15 @@
 import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSession } from '@/shared/api/auth';
 import { useSite, useStartup } from '@/shared/api/config';
 import { homeKeys } from '@/shared/api/queryKeys';
 import type { Spotlight } from '@/shared/api/types';
+import { fetchHistory, fetchLive, fetchTopics } from '@/shared/api/community';
 import { EmptyState, ErrorState, PageLoading } from '@/shared/ui/States';
+import { Reveal } from '@/shared/ui/Reveal';
 import { Hero } from './Hero';
 import { BlockRail } from './BlockRail';
+import { ContinueRail, LiveRail, TopicRail } from './DiscoverRails';
 import { QuickLinks } from './QuickLinks';
 import { SpotlightRail } from './SpotlightRail';
 import { moduleOrder, type HomeModule } from './modules';
@@ -28,16 +32,43 @@ export function HomePage() {
   }, [site.data?.name]);
 
   const modules = moduleOrder(startup.data?.home_modules);
-  const banner = banners.data?.list[0];
+  const session = useSession();
+  const topics = useQuery({
+    queryKey: ['topics'],
+    queryFn: fetchTopics,
+    enabled: modules.includes('topic'),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+  const live = useQuery({
+    queryKey: ['live', ''],
+    queryFn: () => fetchLive(''),
+    enabled: modules.includes('live'),
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
+  // 继续观看依赖登录态；未登录不发请求，也不在首页占位。
+  const history = useQuery({
+    queryKey: ['account', 'history'],
+    queryFn: fetchHistory,
+    enabled: Boolean(session.data) && modules.includes('continue'),
+    staleTime: 30 * 1000,
+    retry: 1,
+  });
+
+  const bannerList = banners.data?.list ?? [];
   const blockList = blocks.data?.list ?? [];
   const linkList = links.data?.list ?? [];
   const fallbackVods = fallback.data?.list ?? [];
+  const topicList = topics.data?.list ?? [];
+  const liveList = live.data?.list ?? [];
+  const historyList = history.data?.list ?? [];
   const spotlights = { featured: featured.data, hot: hot.data, guess: guess.data };
 
   /**
    * 卡片位为空时按 App 的口径回退到主列表切片：
-   * 热度榜 drop(3)，猜你喜欢 drop(6)（不足则整段）。
-   * 这不是 Web 自创，Android 的 HomeScreen 对空卡片位是同一套回退。
+   * 主列表取 20 条，热度榜 drop(3) 得 17 条，猜你喜欢 drop(6) 得 14 条（不足则整段）。
+   * Web 不再按固定张数二次截断；横向溢出由 ScrollRail 翻页。
    */
   const spotlightFor = (slot: 'featured' | 'hot' | 'guess'): Spotlight | null => {
     const data = spotlights[slot];
@@ -53,18 +84,32 @@ export function HomePage() {
   };
 
   const loading =
-    banners.isLoading || blocks.isLoading || links.isLoading || featured.isLoading || hot.isLoading || guess.isLoading;
+    banners.isLoading ||
+    blocks.isLoading ||
+    links.isLoading ||
+    featured.isLoading ||
+    hot.isLoading ||
+    guess.isLoading ||
+    topics.isLoading ||
+    live.isLoading ||
+    history.isLoading;
   const failed =
     banners.isError && blocks.isError && links.isError && featured.isError && hot.isError && guess.isError;
   const hasContent =
-    Boolean(banner) ||
+    bannerList.length > 0 ||
     blockList.length > 0 ||
     linkList.length > 0 ||
+    topicList.length > 0 ||
+    liveList.length > 0 ||
+    historyList.length > 0 ||
     fallbackVods.length > 0 ||
     Object.values(spotlights).some((value) => (value?.vods.length ?? 0) > 0);
 
   const retry = () => {
     void queryClient.invalidateQueries({ queryKey: homeKeys.all });
+    void queryClient.invalidateQueries({ queryKey: ['topics'] });
+    void queryClient.invalidateQueries({ queryKey: ['live'] });
+    void queryClient.invalidateQueries({ queryKey: ['account', 'history'] });
   };
 
   if (loading && !hasContent) return <PageLoading />;
@@ -73,11 +118,17 @@ export function HomePage() {
   const renderModule = (module: HomeModule) => {
     switch (module) {
       case 'banner':
-        return banner ? <Hero key="banner" banner={banner} /> : null;
+        return <Hero key="banner" banners={bannerList} />;
       case 'links':
         return <QuickLinks key="links" links={linkList} />;
       case 'blocks':
         return blockList.map((block) => <BlockRail key={block.id} block={block} />);
+      case 'continue':
+        return <ContinueRail key="continue" items={historyList} />;
+      case 'topic':
+        return <TopicRail key="topic" topics={topicList} />;
+      case 'live':
+        return <LiveRail key="live" channels={liveList} />;
       case 'featured':
       case 'hot':
       case 'guess': {
@@ -89,16 +140,40 @@ export function HomePage() {
     }
   };
 
+  const hasHero = modules[0] === 'banner';
+  const rendered = modules
+    .map((module, index) => {
+      const node = renderModule(module);
+      if (!node) return null;
+      if (module === 'banner') return node;
+      return (
+        <Reveal key={`module-${module}-${index}`} delay={index === 0 ? 0 : 40}>
+          {node}
+        </Reveal>
+      );
+    })
+    .filter(Boolean);
+
   return (
-    <main className={banner ? 'pb-20' : 'pb-20 pt-32'}>
-      <div className="flex flex-col gap-rail">
-        {modules.map(renderModule)}
-        {!hasContent ? (
-          <div className="mx-auto w-full max-w-7xl px-page">
-            <EmptyState title="内容正在准备中" hint="稍后刷新，或者先去榜单看看" />
-          </div>
-        ) : null}
-      </div>
-    </main>
+    <div className={hasHero ? '' : 'screen-pad'}>
+      {rendered}
+      {!rendered.length ? (
+        <div className="page-shell">
+          <EmptyState
+            title="内容正在准备中"
+            hint="稍后刷新，或者先去榜单看看"
+            action={
+              <button
+                type="button"
+                onClick={retry}
+                className="rounded-control bg-raised px-5 py-2.5 text-kicker text-primary transition-colors hover:bg-overlay"
+              >
+                重新加载
+              </button>
+            }
+          />
+        </div>
+      ) : null}
+    </div>
   );
 }

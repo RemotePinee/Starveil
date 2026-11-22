@@ -3,7 +3,6 @@ import { useToast } from '@/components/ui/Toast';
 import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -314,7 +313,6 @@ export function ReleasePage() {
         </div>
       </section>
 
-      <Toast text={notice} />
     </div>
   );
 }

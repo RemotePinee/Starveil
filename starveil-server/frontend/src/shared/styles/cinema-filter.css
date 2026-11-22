@@ -1,0 +1,244 @@
+/* ---- 片库筛选 / 海报网格（参考站列表页） ---- */
+.sf-filter {
+  padding-top: 10px;
+}
+
+.sf-filter-row {
+  display: flex;
+  align-items: flex-start;
+  min-height: 46px;
+  padding: 5px 0;
+}
+
+.sf-filter-label {
+  flex: none;
+  width: 60px;
+  padding-top: 9px;
+  color: var(--color-secondary);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.sf-filter-options {
+  display: flex;
+  flex: 1;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.sf-filter-options::-webkit-scrollbar {
+  display: none;
+}
+
+.sf-filter-chip {
+  display: inline-flex;
+  flex: none;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--color-raised);
+  padding: 0 14px;
+  color: var(--color-secondary);
+  font-size: 14px;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.sf-filter-chip:hover {
+  background: var(--color-overlay);
+  color: var(--color-primary);
+}
+
+.sf-filter-chip.is-active {
+  background: var(--color-primary);
+  color: var(--color-canvas);
+}
+
+.sf-filter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 18px;
+}
+
+.sf-sort {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--color-surface);
+  padding: 3px;
+}
+
+.sf-sort button {
+  height: 36px;
+  min-width: 126px;
+  border-radius: 8px;
+  color: var(--color-secondary);
+  font-size: 14px;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.sf-sort button:hover {
+  color: var(--color-primary);
+}
+
+.sf-sort button.is-active {
+  background: var(--color-primary);
+  color: var(--color-canvas);
+}
+
+.sf-result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 24px;
+  color: var(--color-secondary);
+  font-size: 14px;
+}
+
+.sf-result-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.sf-result-pager button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-raised);
+  color: var(--color-primary);
+  transition: background-color 0.2s ease;
+}
+
+.sf-result-pager button:hover:not(:disabled) {
+  background: var(--color-overlay);
+}
+
+.sf-result-pager button:disabled {
+  opacity: 0.3;
+}
+
+.sf-poster-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 26px 20px;
+  margin-top: 20px;
+}
+
+/* 后台 layout=grid2/grid3：按运营指定的列数排，不再套默认 7 列。 */
+.sf-poster-grid.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sf-poster-grid.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sf-poster-grid .sf-card {
+  margin: 0;
+  padding-right: 0;
+}
+
+.sf-poster-grid .sf-card-title {
+  font-size: 15px;
+  line-height: 28px;
+}
+
+.sf-poster-fallback {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  background: var(--color-raised);
+  color: color-mix(in srgb, var(--color-onimage) 16%, transparent);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+@media (max-width: 991px) {
+  .sf-poster-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .sf-filter-label {
+    width: 42px;
+    padding-top: 10px;
+    font-size: 13px;
+  }
+
+  .sf-filter-row {
+    min-height: 44px;
+  }
+
+  .sf-filter-chip {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .sf-filter-meta {
+    flex-direction: column;
+    align-items: stretch;
+    margin-top: 14px;
+  }
+
+  .sf-sort {
+    justify-content: stretch;
+  }
+
+  .sf-sort button {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .sf-result-bar {
+    margin-top: 18px;
+    font-size: 13px;
+  }
+
+  .sf-poster-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+    margin-top: 16px;
+  }
+
+  .sf-poster-grid .sf-card-title {
+    font-size: 13px;
+    line-height: 24px;
+  }
+}
+
+/* 列表页统一：标题区下面 32px 开始内容，工具条与内容 24px */
+.sf-listing {
+  margin-top: 32px;
+}
+
+.sf-listing-toolbar {
+  margin-bottom: 24px;
+}
+
+@media (max-width: 767px) {
+  .sf-listing {
+    margin-top: 24px;
+  }
+
+  .sf-listing-toolbar {
+    margin-bottom: 18px;
+  }
+}

@@ -245,7 +245,7 @@ private fun validatePasswordConfirm(password: String, confirm: String): String? 
 
 private const val MIN_USER_NAME_LENGTH = 2
 private const val MAX_USER_NAME_LENGTH = 30
-private const val MIN_PASSWORD_LENGTH = 6
+private const val MIN_PASSWORD_LENGTH = 8
 private const val MAX_PASSWORD_LENGTH = 32
 private const val CODE_COUNTDOWN_SECONDS = 60
 private const val COUNTDOWN_TICK_MILLIS = 1_000L

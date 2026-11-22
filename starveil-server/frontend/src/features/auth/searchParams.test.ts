@@ -9,6 +9,8 @@ describe('validateLoginSearch', () => {
 
   it('drops protocol-relative and external targets', () => {
     expect(validateLoginSearch({ redirect: '//evil.example' })).toEqual({});
+    expect(validateLoginSearch({ redirect: '/\\evil.example' })).toEqual({});
+    expect(validateLoginSearch({ redirect: '/\t/evil.example' })).toEqual({});
     expect(validateLoginSearch({ redirect: 'https://evil.example' })).toEqual({});
     expect(validateLoginSearch({ redirect: 'javascript:alert(1)' })).toEqual({});
   });

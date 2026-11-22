@@ -4,37 +4,48 @@ import { Link } from '@tanstack/react-router';
 import { ArrowLeft, Trash } from '@phosphor-icons/react';
 import { useSession } from '@/shared/api/auth';
 import type { Favorite } from '@/shared/api/types';
-import { EmptyState, ErrorState } from '@/shared/ui/States';
+import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
+import { PageHeader } from '@/shared/ui/PageHeader';
+import { Pagination } from '@/shared/ui/Pagination';
 import { fetchFavorites, removeFavorites } from './api';
 
 const PAGE_SIZE = 24;
 
 function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void }) {
   return (
-    <div className="group relative">
-      <a href={`/vod/${item.vod_id}`} className="block">
-        <div className="relative aspect-2/3 overflow-hidden rounded-poster bg-ink-800">
+    <div className="group relative min-w-0">
+      <a href={`/detail/${item.vod_id}`} className="block">
+        <div className="relative aspect-2/3 overflow-hidden rounded-poster bg-raised">
           {item.poster ? (
-            <img src={item.poster} alt="" loading="lazy" className="size-full object-cover" />
+            <img
+              src={item.poster}
+              alt=""
+              loading="lazy"
+              className="size-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+            />
           ) : (
-            <div className="grid size-full place-items-center text-2xl font-semibold text-ink-500">
+            <div className="grid size-full place-items-center bg-[linear-gradient(155deg,var(--color-overlay),var(--color-sunken))] font-display text-hero text-primary/10">
               {item.title.slice(0, 1)}
             </div>
           )}
-          <div className="poster-scrim absolute inset-x-0 bottom-0 px-2.5 pb-2.5 pt-10">
-            <p className="line-clamp-1 text-body font-semibold text-onimage">{item.title}</p>
-          </div>
+          <div className="absolute inset-0 bg-canvas/0 transition-colors group-hover:bg-canvas/18" />
         </div>
       </a>
       <button
         type="button"
         onClick={onRemove}
         aria-label={`取消收藏 ${item.title}`}
-        className="absolute right-2 top-2 grid size-8 place-items-center rounded-pill bg-scrim text-onimage opacity-0 transition group-hover:opacity-100 focus:opacity-100"
+        className="absolute right-2.5 top-2.5 grid size-8 place-items-center rounded-pill bg-scrim text-onimage opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus:opacity-100"
       >
-        <Trash className="size-4" aria-hidden />
+        <Trash className="size-3.5" aria-hidden />
       </button>
+      <a href={`/detail/${item.vod_id}`} className="mt-3 block">
+        <p className="line-clamp-1 text-body font-medium text-primary transition-colors group-hover:text-accent">
+          {item.title}
+        </p>
+        <p className="mt-1 line-clamp-1 text-micro text-tertiary">已收藏</p>
+      </a>
     </div>
   );
 }
@@ -59,42 +70,49 @@ export function FavoritesPage() {
 
   return (
     <AuthGate title="登录后查看收藏" hint="收藏跟账号绑定，换设备也能找到。">
-      <main className="mx-auto w-full max-w-7xl px-page pb-20 pt-28">
-        <Link to="/me" className="inline-flex items-center gap-1 text-micro text-ink-300 transition hover:text-aqua">
-          <ArrowLeft className="size-3.5" aria-hidden />
-          个人中心
-        </Link>
-        <div className="mt-3 flex items-end justify-between gap-4">
-          <div>
-            <p className="text-kicker tracking-[0.18em] text-aqua">FAVORITES</p>
-            <h1 className="mt-2 text-3xl font-semibold text-ink-50">我的收藏</h1>
-          </div>
-          {query.data ? <p className="text-kicker text-ink-300">共 {query.data.total} 部</p> : null}
-        </div>
+      <main className="screen-pad">
+        <div className="page-shell">
+          <Link
+            to="/me"
+            className="mb-8 inline-flex items-center gap-1.5 text-micro text-secondary transition-colors hover:text-primary"
+          >
+            <ArrowLeft className="size-3.5" aria-hidden />
+            个人中心
+          </Link>
+          <PageHeader
+            index="Saved"
+            eyebrow="Collection"
+            title="我的收藏"
+            lead="想再看一遍的片，都留在这里。"
+            actions={
+              query.data ? (
+                <span className="rounded-pill bg-surface px-4 py-2.5 font-mono text-micro text-secondary">
+                  {query.data.total} FILMS
+                </span>
+              ) : null
+            }
+          />
 
-        {query.isError ? (
-          <div className="mt-8"><ErrorState message="收藏加载失败" onRetry={() => void query.refetch()} /></div>
-        ) : null}
-        {query.data && query.data.list.length === 0 ? (
-          <div className="mt-8"><EmptyState title="还没有收藏" hint="在影片详情页点收藏，就会出现在这里" /></div>
-        ) : null}
-
-        {query.data && query.data.list.length > 0 ? (
-          <>
-            <div className="mt-7 grid grid-cols-2 gap-gutter sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
-              {query.data.list.map((item) => (
-                <FavoriteCard key={item.vod_id} item={item} onRemove={() => remove.mutate([item.vod_id])} />
-              ))}
-            </div>
-            {totalPages > 1 ? (
-              <nav className="mt-10 flex items-center justify-center gap-3" aria-label="分页">
-                <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 disabled:opacity-40">上一页</button>
-                <span className="text-kicker text-ink-300">{page} / {totalPages}</span>
-                <button type="button" disabled={page >= totalPages} onClick={() => setPage(page + 1)} className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 disabled:opacity-40">下一页</button>
-              </nav>
+          <div className="mt-10">
+            {query.isError ? (
+              <ErrorState message="收藏加载失败" onRetry={() => void query.refetch()} />
             ) : null}
-          </>
-        ) : null}
+            {query.isLoading ? <PosterGridSkeleton /> : null}
+            {query.data && query.data.list.length === 0 ? (
+              <EmptyState title="还没有收藏" hint="在影片详情页点收藏，就会出现在这里" />
+            ) : null}
+            {query.data && query.data.list.length > 0 ? (
+              <>
+                <div className="grid grid-cols-2 gap-x-gutter gap-y-9 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
+                  {query.data.list.map((item) => (
+                    <FavoriteCard key={item.vod_id} item={item} onRemove={() => remove.mutate([item.vod_id])} />
+                  ))}
+                </div>
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+              </>
+            ) : null}
+          </div>
+        </div>
       </main>
     </AuthGate>
   );

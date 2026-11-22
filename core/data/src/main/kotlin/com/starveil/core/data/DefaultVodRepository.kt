@@ -79,22 +79,27 @@ class DefaultVodRepository(
         }
     }
 
-    override suspend fun blocks(): AppResult<List<HomeBlock>> {
+    override suspend fun blocks(): AppResult<List<HomeBlock>> = blocksByType(0)
+
+    override suspend fun blocksByType(typeId: Int): AppResult<List<HomeBlock>> {
         val client = homeApi ?: return AppResult.Success(emptyList())
-        return apiCall { client.blocks() }.flatMap { envelope ->
+        return apiCall { client.blocks(typeId = typeId) }.flatMap { envelope ->
             envelope.data?.let { data ->
-                snapshot?.saveBlocks(data.list)
+                // 只有首页/全局配置能进首帧快照：分类配置覆盖了它，冷启动返回「推荐」时会串台。
+                if (typeId == 0) snapshot?.saveBlocks(data.list)
                 AppResult.Success(data.list.map { dto -> dto.toDomain() })
             }
                 ?: businessFailure(envelope.code, envelope.msg)
         }
     }
 
-    override suspend fun links(): AppResult<List<HomeLink>> {
+    override suspend fun links(): AppResult<List<HomeLink>> = linksByType(0)
+
+    override suspend fun linksByType(typeId: Int): AppResult<List<HomeLink>> {
         val client = homeApi ?: return AppResult.Success(emptyList())
-        return apiCall { client.links() }.flatMap { envelope ->
+        return apiCall { client.links(typeId = typeId) }.flatMap { envelope ->
             envelope.data?.let { data ->
-                snapshot?.saveLinks(data.list)
+                if (typeId == 0) snapshot?.saveLinks(data.list)
                 AppResult.Success(data.list.map { dto -> dto.toDomain() })
             }
                 ?: businessFailure(envelope.code, envelope.msg)

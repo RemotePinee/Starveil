@@ -15,12 +15,13 @@ import (
 
 // fakeHome 记录调用参数并返回固定数据。
 type fakeHome struct {
-	lastSlot     home.Slot
-	lastCategory int
-	blocks       []home.Block
-	banners      []home.Banner
-	links        []home.Link
-	settings     map[string]string
+	lastSlot         home.Slot
+	lastCategory     int
+	lastLinkCategory int
+	blocks           []home.Block
+	banners          []home.Banner
+	links            []home.Link
+	settings         map[string]string
 }
 
 func (f *fakeHome) Banners(_ context.Context, categoryID int) ([]home.Banner, error) {
@@ -28,12 +29,16 @@ func (f *fakeHome) Banners(_ context.Context, categoryID int) ([]home.Banner, er
 	return f.banners, nil
 }
 
-func (f *fakeHome) Blocks(_ context.Context, slot home.Slot, _ int, _ int) ([]home.Block, error) {
+func (f *fakeHome) Blocks(_ context.Context, slot home.Slot, categoryID, _ int) ([]home.Block, error) {
 	f.lastSlot = slot
+	f.lastCategory = categoryID
 	return f.blocks, nil
 }
 
-func (f *fakeHome) Links(context.Context) ([]home.Link, error) { return f.links, nil }
+func (f *fakeHome) Links(_ context.Context, categoryID int) ([]home.Link, error) {
+	f.lastLinkCategory = categoryID
+	return f.links, nil
+}
 
 func (f *fakeHome) Settings(context.Context) (map[string]string, error) { return f.settings, nil }
 
@@ -108,6 +113,34 @@ func TestCategoryReturnsBlocksWithVods(t *testing.T) {
 	vods, _ := block["vods"].([]any)
 	if len(vods) != 1 {
 		t.Fatalf("专区应带 1 部影片，实际 %d", len(vods))
+	}
+}
+
+func TestSpotlightPassesCategoryFilter(t *testing.T) {
+	f := &fakeHome{blocks: []home.Block{
+		{Title: "全局精选", CategoryID: 0},
+		{Title: "分类精选", CategoryID: 7},
+	}}
+	h := newHomeServer(f)
+
+	_, data := homeRequest(t, h, "/api/v1.main/featured?type_id=7")
+	if data["title"] != "分类精选" {
+		t.Fatalf("分类 Tab 应优先用分类自己的卡片位: %#v", data)
+	}
+	if f.lastCategory != 7 {
+		t.Fatalf("featured 的 type_id 未透传到专区查询，实际 %d", f.lastCategory)
+	}
+}
+
+func TestLinksPassesCategoryFilter(t *testing.T) {
+	f := &fakeHome{}
+	h := newHomeServer(f)
+
+	if code, _ := homeRequest(t, h, "/api/v1.main/links?type_id=7"); code != 200 {
+		t.Fatalf("code 应为 200，实际 %d", code)
+	}
+	if f.lastLinkCategory != 7 {
+		t.Fatalf("links 的 type_id 未透传，实际 %d", f.lastLinkCategory)
 	}
 }
 

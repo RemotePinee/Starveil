@@ -19,16 +19,15 @@ func (h *Account) AccountIDFrom(r *http.Request) (int64, bool) {
 
 // clearSessionCookies 清掉三个登录态 cookie。
 //
-// 属性与 setSessionCookies 一一对应（同 Path、同 Secure、同 SameSite），
+// 属性与 setSessionCookies 一一对应（同 Path、同 Secure、同 HttpOnly、同 SameSite），
 // 否则浏览器会留下一个同名但不同作用域的旧值，登出看起来"没生效"。
 func clearSessionCookies(w http.ResponseWriter, r *http.Request) {
 	secure := isHTTPS(r)
 	names := []string{account.CookieUserCheck, account.CookieUserName, account.CookieUserID}
 	for _, name := range names {
-		//nolint:gosec // 与下发时一致：user_check 由客户端读取，校验权在服务端
 		http.SetCookie(w, &http.Cookie{
 			Name: name, Value: "", Path: "/", MaxAge: -1,
-			Secure: secure, SameSite: http.SameSiteLaxMode,
+			Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		})
 	}
 }

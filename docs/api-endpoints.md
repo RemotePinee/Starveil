@@ -27,8 +27,8 @@
 | GET | `v1.main/startup` | – | `StartupDto` | 服务端（分类树来自 `category` 表） |
 | GET | `v1.main/site` | – | `SiteDto` | Web/分享页：站点名、URL、Logo、备案、SEO |
 | GET | `v1.main/banner` | `type_id` | `HomeBannerListDto` | `banner` |
-| GET | `v1.main/category` | `need_vod` | `HomeBlockListDto` | `home_block` + `vod` |
-| GET | `v1.main/links` | – | `HomeLinkListDto` | `home_link` + `vod` |
+| GET | `v1.main/category` | `type_id`、`need_vod` | `HomeBlockListDto` | `home_block` + `vod` |
+| GET | `v1.main/links` | `type_id` | `HomeLinkListDto` | `home_link` + `vod` |
 | GET | `v1.main/featured` | `type_id` | `HomeSpotlightDto`（单对象） | `card` + `vod` |
 | GET | `v1.main/hot` | `type_id` | `HomeSpotlightDto` | 同上 |
 | GET | `v1.main/guess` | `type_id` | `HomeSpotlightDto` | 同上 |
@@ -151,7 +151,7 @@
 7. 收藏删除的 `ids` 是影片 id 串，不是 `ulog_id`。
 8. `viewSeconds` 是增量秒数；旧数据里有双倍虚增，迁移时按历史值原样保留，不做回溯修正。
 9. 弹幕接口在另一套路径、另一套成功码（`code==1`），不要合并进 `{code,msg,data}` 中间件。
-10. 所有 `type_id=0` 表示"全部/全局"，不是"未分类"。
+10. 所有 `type_id=0` 表示"全部/全局"，不是"未分类"。首页运营位（banner/category/links/featured/hot/guess）的 0 只取 `category_id=0` 的首页配置；分类 N 额外叠加 N 自己的配置，不会把其它分类串进来。
 
 ---
 

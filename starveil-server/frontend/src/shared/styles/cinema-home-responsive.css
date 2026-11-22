@@ -1,0 +1,188 @@
+@media (max-width: 1329px) {
+  .sf-head {
+    padding: 0 40px;
+  }
+
+  .sf-nav {
+    margin-left: 34px;
+  }
+
+  .sf-nav a {
+    margin-right: 26px;
+  }
+
+  .sf-hero-arrow.is-prev {
+    left: 40px;
+  }
+
+  .sf-hero-arrow.is-next {
+    right: 40px;
+  }
+}
+
+@media (max-width: 991px) {
+  .sf-head {
+    height: 68px;
+    padding: 0 24px;
+  }
+
+  .sf-head-inner {
+    height: 68px;
+  }
+
+  .sf-nav {
+    display: none;
+  }
+
+  .sf-head-actions {
+    gap: 16px;
+  }
+
+  .sf-mobile-menu {
+    display: inline-grid;
+  }
+
+  .sf-hero {
+    aspect-ratio: 1.92 / 1;
+  }
+
+  .sf-hero-arrow {
+    display: none;
+  }
+
+  .sf-grid > .sf-card {
+    width: 25%;
+  }
+}
+
+@media (max-width: 767px) {
+  .sf-head {
+    height: 64px;
+    padding: 0 16px;
+  }
+
+  .sf-head-inner {
+    height: 64px;
+  }
+
+  .sf-head-actions {
+    gap: 10px;
+  }
+
+  .sf-theme-btn,
+  .sf-user-btn {
+    display: none;
+  }
+
+  .sf-logo {
+    gap: 8px;
+    font-size: 17px;
+  }
+
+  .sf-logo-mark {
+    width: 30px;
+    height: 30px;
+  }
+
+  .sf-logo-mark img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .sf-hero {
+    aspect-ratio: unset;
+    height: 68vh;
+    min-height: 480px;
+  }
+
+  .sf-hero::before {
+    height: 100%;
+    border-radius: 0;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--color-cinema) 94%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 58%, transparent) 42%,
+      transparent 78%
+    );
+    backdrop-filter: none;
+  }
+
+  .sf-hero-bottom {
+    bottom: 18px;
+    padding: 0;
+  }
+
+  .sf-hero-copy {
+    max-width: 100%;
+  }
+
+  .sf-hero-title {
+    margin-bottom: 8px;
+    font-size: clamp(22px, 6.5vw, 36px);
+    line-height: 1.15;
+    letter-spacing: 0.2px;
+    -webkit-line-clamp: 2;
+  }
+
+  .sf-hero-desc {
+    margin-bottom: 10px;
+    font-size: 13px;
+    line-height: 1.6;
+    -webkit-line-clamp: 2;
+  }
+
+  .sf-hero-tags {
+    margin-bottom: 8px;
+  }
+
+  .sf-hero-actions {
+    gap: 6px;
+  }
+
+  .sf-hero-btn {
+    height: 34px;
+    padding: 0 16px;
+    font-size: 13px;
+  }
+
+  .sf-hero-btn.is-round {
+    width: 34px;
+  }
+
+  .sf-hero-dots {
+    bottom: 6px;
+  }
+
+  .sf-section {
+    margin-top: 24px;
+  }
+
+  .sf-section-head {
+    align-items: center;
+  }
+
+  .sf-section-title {
+    font-size: 16px;
+    line-height: 26px;
+  }
+
+  .sf-section-sub {
+    font-size: 12px;
+  }
+
+  .sf-grid > .sf-card {
+    width: 50%;
+    margin: 12px 0 18px;
+    padding-right: 12px;
+  }
+
+  .sf-card-title {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 22px;
+  }
+
+  .sf-grid {
+    margin-right: -12px;
+  }
+}

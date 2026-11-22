@@ -59,6 +59,7 @@ type LinkRow struct {
 	TargetType string `json:"target_type"`
 	TargetID   int    `json:"target_id"`
 	URL        string `json:"url"`
+	CategoryID int    `json:"category_id"`
 	Sort       int    `json:"sort"`
 	Status     string `json:"status"`
 }
@@ -277,9 +278,9 @@ func (r *AdminHomeRepo) attachBlockVods(ctx context.Context, blocks []BlockRow, 
 func (r *AdminHomeRepo) UpsertLink(ctx context.Context, l LinkRow) (int, error) {
 	if l.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx, `INSERT INTO home_link
- (title, subtitle, bg, icon, target_type, target_id, url, sort, status)
- VALUES (?,?,?,?,?,?,?,?,?)`,
-			l.Title, l.Subtitle, l.Bg, l.Icon, l.TargetType, l.TargetID, l.URL, l.Sort, l.Status)
+ (title, subtitle, bg, icon, target_type, target_id, url, category_id, sort, status)
+ VALUES (?,?,?,?,?,?,?,?,?,?)`,
+			l.Title, l.Subtitle, l.Bg, l.Icon, l.TargetType, l.TargetID, l.URL, l.CategoryID, l.Sort, l.Status)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增入口失败: %w", err)
 		}
@@ -287,9 +288,9 @@ func (r *AdminHomeRepo) UpsertLink(ctx context.Context, l LinkRow) (int, error) 
 		return int(id), nil
 	}
 	if _, err := r.db.db.ExecContext(ctx, `UPDATE home_link SET
- title=?, subtitle=?, bg=?, icon=?, target_type=?, target_id=?, url=?, sort=?, status=?
+ title=?, subtitle=?, bg=?, icon=?, target_type=?, target_id=?, url=?, category_id=?, sort=?, status=?
  WHERE id=?`,
-		l.Title, l.Subtitle, l.Bg, l.Icon, l.TargetType, l.TargetID, l.URL, l.Sort, l.Status, l.ID); err != nil {
+		l.Title, l.Subtitle, l.Bg, l.Icon, l.TargetType, l.TargetID, l.URL, l.CategoryID, l.Sort, l.Status, l.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新入口失败: %w", err)
 	}
 	return l.ID, nil
@@ -314,7 +315,7 @@ func (r *AdminHomeRepo) ListLinks(ctx context.Context) ([]LinkRow, error) {
 //
 //nolint:dupl // 见 ListBannersLimit 的说明：列不同，共用扫描器反而更难读
 func (r *AdminHomeRepo) ListLinksLimit(ctx context.Context, limit int) ([]LinkRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, title, subtitle, bg, icon, target_type, target_id, url, sort, status
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, title, subtitle, bg, icon, target_type, target_id, url, category_id, sort, status
 FROM home_link ORDER BY sort, id LIMIT ?`, adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询入口失败: %w", err)
@@ -325,7 +326,7 @@ FROM home_link ORDER BY sort, id LIMIT ?`, adminListLimit(limit))
 	for rows.Next() {
 		var l LinkRow
 		if err := rows.Scan(&l.ID, &l.Title, &l.Subtitle, &l.Bg, &l.Icon, &l.TargetType,
-			&l.TargetID, &l.URL, &l.Sort, &l.Status); err != nil {
+			&l.TargetID, &l.URL, &l.CategoryID, &l.Sort, &l.Status); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描入口失败: %w", err)
 		}
 		out = append(out, l)

@@ -1,4 +1,14 @@
-export const HOME_MODULES = ['banner', 'links', 'blocks', 'featured', 'hot', 'guess'] as const;
+export const HOME_MODULES = [
+  'banner',
+  'featured',
+  'links',
+  'blocks',
+  'continue',
+  'topic',
+  'live',
+  'hot',
+  'guess',
+] as const;
 export type HomeModule = (typeof HOME_MODULES)[number];
 
 const KNOWN = new Set<string>(HOME_MODULES);

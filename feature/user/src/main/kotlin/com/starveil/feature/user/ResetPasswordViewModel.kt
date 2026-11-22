@@ -191,7 +191,7 @@ private fun validateResetConfirm(password: String, confirm: String): String? = w
     else -> null
 }
 
-private const val RESET_MIN_PASSWORD_LENGTH = 6
+private const val RESET_MIN_PASSWORD_LENGTH = 8
 private const val RESET_MAX_PASSWORD_LENGTH = 32
 private const val RESET_CODE_COUNTDOWN_SECONDS = 60
 private const val RESET_COUNTDOWN_TICK_MILLIS = 1_000L

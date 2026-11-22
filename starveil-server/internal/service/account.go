@@ -25,11 +25,11 @@ var (
 	ErrWeakInput = errors.New("service: 用户名或口令不合规")
 )
 
-// 账号规则：与旧客户端注册表单的下限保持一致。
+// 账号规则：新注册/重置密码下限 8 位；登录不查长度，兼容历史 6 位账号。
 const (
 	minUsernameLen = 3
 	maxUsernameLen = 32
-	minPasswordLen = 6
+	minPasswordLen = 8
 	maxPasswordLen = 64
 )
 

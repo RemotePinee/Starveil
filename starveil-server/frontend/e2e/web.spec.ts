@@ -11,9 +11,11 @@ test('首页按 home_modules 渲染头图与推荐位', async ({ page }) => {
   await expect(page.getByText('深海测试片').first()).toBeVisible();
 });
 
-test('搜索页按关键字出结果', async ({ page }) => {
-  await page.goto('/search?wd=%E6%B7%B1%E6%B5%B7');
-  await expect(page.getByText('深海测试片').first()).toBeVisible();
+test('顶栏搜索按关键字出结果', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '打开搜索' }).click();
+  await page.getByLabel('搜索关键词').fill('深海');
+  await expect(page.locator('.header-search-panel').getByText('深海测试片')).toBeVisible();
 });
 
 test('游客在锁定集看到解锁面板与登录入口', async ({ page }) => {

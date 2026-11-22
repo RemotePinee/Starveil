@@ -1,0 +1,319 @@
+/*
+ * 参考 weishitv.xyz 的影视站视觉：
+ * - 76px 透明顶栏，滚动后毛玻璃；
+ * - 2:1 全幅 Hero，底部左侧信息层；
+ * - 22px 区块标题 + 16:9 五列卡片；
+ * - 卡片 6px 圆角、指向性光斑、3D 阻尼倾斜。
+ * 颜色全部走 tokens.css 的语义变量，不写字面量。
+ */
+
+.sf-head {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 999;
+  height: 76px;
+  padding: 0 60px;
+}
+
+.sf-head::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: "";
+  background: transparent;
+  backdrop-filter: blur(0) saturate(100%);
+  transition:
+    background-color 0.3s ease,
+    backdrop-filter 0.3s ease;
+  pointer-events: none;
+}
+
+.sf-head.is-route-changing::before {
+  /* 换页时 solid 状态瞬时切换，不能再叠 0.3s 渐变；滚动仍保留渐变。 */
+  transition: none;
+}
+
+.sf-head.is-scrolled::before {
+  background: color-mix(in srgb, var(--color-cinema) 58%, transparent);
+  backdrop-filter: blur(15px) saturate(120%);
+}
+
+.sf-head-inner {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 76px;
+}
+
+.sf-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-onimage);
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.sf-logo-mark {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-cinema) 82%, transparent);
+}
+
+.sf-logo-mark img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  /* global.css 给所有 img 设了 raised 底色；透明品牌图必须显式清掉。 */
+  background: transparent;
+}
+
+.sf-logo-word {
+  line-height: 1;
+  color: var(--color-onimage);
+}
+
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .sf-logo-word {
+    background-image: linear-gradient(
+      105deg,
+      var(--color-onimage) 0%,
+      color-mix(in srgb, var(--color-onimage) 55%, var(--color-gold)) 55%,
+      var(--color-gold) 100%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  :root[data-theme='light'] .sf-head.is-scrolled .sf-logo-word {
+    background-image: linear-gradient(
+      105deg,
+      var(--color-primary) 0%,
+      color-mix(in srgb, var(--color-primary) 55%, var(--color-gold)) 55%,
+      var(--color-gold) 100%
+    );
+  }
+}
+
+.sf-nav {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  margin-left: 54px;
+}
+
+.sf-nav a {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  margin-right: 32px;
+  color: color-mix(in srgb, var(--color-onimage) 92%, transparent);
+  font-size: 16px;
+  font-weight: 600;
+  transition:
+    color 0.25s ease,
+    font-weight 0.25s ease;
+}
+
+.sf-nav a:hover {
+  color: var(--color-onimage);
+}
+
+.sf-nav a[data-status='active'] {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.sf-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  margin-left: auto;
+  color: color-mix(in srgb, var(--color-onimage) 87%, transparent);
+}
+
+.sf-icon-btn {
+  display: grid;
+  width: 24px;
+  height: 44px;
+  place-items: center;
+  color: inherit;
+  transition:
+    color 0.25s ease,
+    transform 0.2s ease;
+}
+
+.sf-icon-btn:hover {
+  /* 只做透明度/缩放，不把继承色改成固定白色，否则浅色顶栏会融色。 */
+  opacity: 0.72;
+  transform: scale(1.08);
+}
+
+.sf-mobile-menu {
+  display: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-cinema) 48%, transparent);
+  color: var(--color-onimage);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-cinema) 18%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.sf-mobile-menu:hover {
+  background: color-mix(in srgb, var(--color-cinema) 68%, transparent);
+}
+
+.mobile-drawer {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  display: flex;
+  width: min(88vw, 380px);
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 22px 24px 28px;
+  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+  color: var(--color-primary);
+  box-shadow: var(--sf-shadow-soft);
+  backdrop-filter: blur(24px);
+  animation: mobile-drawer-in 0.32s var(--ease-out-quint) both;
+}
+
+.mobile-drawer-close {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-raised);
+  color: var(--color-secondary);
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.mobile-drawer-close:hover {
+  background: var(--color-overlay);
+  color: var(--color-primary);
+}
+
+.mobile-drawer-label {
+  margin: 34px 0 0;
+  color: var(--color-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.mobile-drawer-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 0;
+  color: var(--color-secondary);
+  font-size: 16px;
+  font-weight: 600;
+  transition:
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.mobile-drawer-link:hover {
+  color: var(--color-primary);
+  transform: translateX(4px);
+}
+
+.mobile-drawer-link[data-status='active'] {
+  color: var(--color-primary);
+}
+
+.mobile-drawer-link-label {
+  position: relative;
+}
+
+.mobile-drawer-link[data-status='active'] .mobile-drawer-link-label::before {
+  position: absolute;
+  top: 50%;
+  left: -12px;
+  width: 3px;
+  height: 15px;
+  border-radius: 999px;
+  content: "";
+  background: var(--color-accent);
+  transform: translateY(-50%);
+}
+
+.mobile-drawer-index {
+  color: var(--color-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.mobile-drawer-link[data-status='active'] .mobile-drawer-index {
+  color: var(--color-accent);
+}
+
+.mobile-drawer-theme,
+.mobile-drawer-login {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.mobile-drawer-theme {
+  flex: 1;
+  background: var(--color-raised);
+  color: var(--color-secondary);
+}
+
+.mobile-drawer-theme:hover {
+  background: var(--color-overlay);
+  color: var(--color-primary);
+}
+
+.mobile-drawer-login {
+  min-width: 132px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.mobile-drawer-login:hover {
+  filter: brightness(1.08);
+}
+
+@keyframes mobile-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-drawer {
+    animation: none;
+  }
+}

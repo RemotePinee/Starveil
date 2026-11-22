@@ -8,7 +8,7 @@ export const MODULE_LABELS: Record<string, string> = {
   banner: '轮播',
   featured: '编辑精选',
   links: '快捷入口',
-  blocks: '专区',
+  blocks: '首页栏目',
   continue: '继续观看',
   topic: '专题',
   live: '直播',

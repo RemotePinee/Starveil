@@ -24,6 +24,9 @@ type Page struct {
 	VodID       int
 	VodName     string
 	EpisodeName string
+	// Skin 是后台 app_theme_ui 归一后的 0-5；模板只用它挂预定义的 CSS 类，
+	// 避免把配置原样写进 style 属性（播放页 CSP 不允许内联样式）。
+	Skin string
 	// Lines 是线路切换（sid 1 起，与 App 的 sid 一致）。
 	Lines []Line
 	// Episodes 是当前线路的选集。

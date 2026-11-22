@@ -46,8 +46,8 @@
 | `v1.main/startup` | G | – | 30 个顶层字段启动配置（§3） | `handlers/startup_dto.go` | 必须 |
 | `v1.main/site` | G | – | `{name,url,logo,icp,keywords,description}` | `handlers/home.go:65` | 必须（Web 页头/SEO） |
 | `v1.main/banner` | G | `type_id` | `{list:[{id,title,subtitle,pic,vod_id,url,style}]}` | `client_content.go` | 必须 |
-| `v1.main/category` | G | `need_vod` | `{list:[{id,title,subtitle,layout,vods[]}]}` | 同上 | 必须 |
-| `v1.main/links` | G | – | `{list:[{title,subtitle,bg,target_type,target_id,url}]}` | 同上 | 必须 |
+| `v1.main/category` | G | `type_id`、`need_vod` | `{list:[{id,title,subtitle,layout,vods[]}]}` | 同上 | 必须 |
+| `v1.main/links` | G | `type_id` | `{list:[{title,subtitle,bg,target_type,target_id,url}]}` | 同上 | 必须 |
 | `v1.main/featured` | G | `type_id` | `{title,subtitle,vods[]}` | 同上 | 必须 |
 | `v1.main/hot` | G | `type_id` | 同上 | 同上 | 必须 |
 | `v1.main/guess` | G | `type_id` | 同上 | 同上 | 必须 |
@@ -198,10 +198,12 @@
 
 ### 4.1 首页内容
 
-- 轮播/专区/快捷入口都按 `status='published'` + `sort` 过滤（`internal/repo/mysql/home.go`）。
-- 专区按 `slot` 区分：`home` 走 `v1.main/category`；`featured/hot/guess` 各取该 slot **sort 最小**的一组，组空则回默认标题 + 空数组（`internal/service/home.go:56`）。
-- 快捷入口 `target_type`：`vod`/`url`/分类；客户端自行路由（`app/.../HomeEntryRouting.kt`）。
+- 轮播/首页栏目/快捷入口都按 `status='published'` + `sort` 过滤（`internal/repo/mysql/home.go`）。
+- 首页运营位分类口径一致：`type_id=0` 只取 `category_id=0`（首页/全局）；`type_id=N` 叠加 N 自己的配置。Web 首页不传 `type_id`，因此只看全局配置。
+- `home_block` 是首页内容组，按 `slot` 区分用途：`home` 是首页栏目，走 `v1.main/category`；`featured/hot/guess` 是三个固定推荐位，优先取该 slot + 当前分类自己的组，没有才回落到全局组，组空则回默认标题 + 空数组（`internal/service/home.go`）。专题页不在这张表里，见 `topic` / `topic_vod`。
+- 快捷入口 `target_type`：`vod`/`url`/分类；客户端自行路由（`app/.../HomeEntryRouting.kt`）。后台保存后 `home_link.category_id` 与 banner / home_block 同口径。
 - `home_modules` 九个合法值：`banner/featured/links/blocks/hot/continue/topic/live/guess`（`core/model/.../HomeContent.kt:51`）；未知值客户端跳过。
+- 专题是独立内容实体（`topic` + `topic_vod`，`v1.topic/topicList` / `topicDetail`，Web `/topic`、`/topic/:id`），不是 `home_block`；首页的 `blocks` 模块直接展示影片，`topic` 模块展示专题入口。
 
 ### 4.2 列表与筛选
 

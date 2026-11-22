@@ -1,17 +1,24 @@
 /*
- * 播放页样式：与 App 同一套深色底（canvas/near-black + 金色点缀），
+ * 播放页样式：与 SPA 共用暖黑中性阶梯；强调色由服务端从 app_theme_ui 注入。
  * 不引外部字体与框架——这个页面要能被 CDN 缓存、在弱网下首屏就出。
  */
 :root {
-  --bg: #0e1013;
-  --card: #171a1f;
-  --tile: #22262d;
-  --line: #2c3139;
-  --fg: #f2f4f7;
-  --fg2: #b7bdc7;
-  --fg3: #8a9099;
-  --gold: #e8c063;
+  --bg: #08080a;
+  --surface: #121216;
+  --raised: #19191f;
+  --overlay: #202027;
+  --fg: #f4f0e8;
+  --fg2: #a9a49b;
+  --fg3: #77726a;
+  --gold: #d8b26a;
+  --accent: #25cee8;
 }
+
+body.skin-1 { --accent: #b4b4b4; }
+body.skin-2 { --accent: #ffb020; }
+body.skin-3 { --accent: #ff679a; }
+body.skin-4 { --accent: #7c5cff; }
+body.skin-5 { --accent: #03a9f4; }
 
 * { box-sizing: border-box; }
 
@@ -20,25 +27,73 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--fg);
-  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+  font: 15px/1.6 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 76% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 52%),
+    var(--bg);
+}
+
+a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.sf-head {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 999;
+  height: 76px;
+  padding: 0 60px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(15px) saturate(120%);
+}
+
+.sf-head-inner { display: flex; align-items: center; width: 100%; height: 76px; }
+.sf-logo { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+.sf-logo-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.sf-nav { display: flex; align-items: center; height: 100%; margin-left: 54px; }
+.sf-nav a { display: flex; align-items: center; height: 100%; margin-right: 36px; color: color-mix(in srgb, var(--fg) 87%, transparent); font-size: 14px; transition: color 0.25s; }
+.sf-nav a:hover { color: var(--fg); }
+.sf-actions { display: flex; align-items: center; gap: 26px; margin-left: auto; color: color-mix(in srgb, var(--fg) 87%, transparent); }
+.sf-icon { display: grid; width: 24px; height: 44px; place-items: center; }
+.sf-icon:hover { color: var(--fg); }
+.sf-mobile { display: none; position: relative; margin-right: 10px; }
+.sf-mobile summary { display: grid; width: 32px; height: 40px; place-items: center; list-style: none; cursor: pointer; color: var(--fg); }
+.sf-mobile summary::-webkit-details-marker { display: none; }
+.sf-mobile-panel { position: fixed; top: 64px; left: 0; right: 0; display: flex; flex-direction: column; gap: 2px; padding: 14px 16px 20px; background: color-mix(in srgb, var(--bg) 98%, transparent); backdrop-filter: blur(18px); box-shadow: 0 20px 40px rgba(0,0,0,.45); }
+.sf-mobile-panel a { padding: 12px 4px; color: var(--fg); font-size: 16px; }
+
 .page {
-  max-width: 1080px;
+  max-width: 1320px;
   margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: 100px 0 56px;
+  width: calc(100% - 120px);
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--accent);
+  font: 500 11px/1 "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
 }
 
 .head .title {
-  margin: 0;
-  font-size: 20px;
+  margin: 12px 0 0;
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: clamp(30px, 4.4vw, 52px);
   font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
 }
 
 .head .subtitle {
-  margin: 4px 0 0;
-  color: var(--fg3);
+  margin: 8px 0 0;
+  color: var(--fg2);
   font-size: 13px;
 }
 
@@ -51,12 +106,13 @@ html, body {
 .notice { color: var(--gold); }
 
 .stage {
-  margin-top: 16px;
+  margin-top: 20px;
   background: #000;
-  border-radius: 14px;
+  border-radius: 22px;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   position: relative;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
 }
 
 .player {
@@ -79,57 +135,80 @@ html, body {
 .row {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 16px;
   flex-wrap: wrap;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
-  height: 36px;
-  padding: 0 16px;
+  justify-content: center;
+  height: 42px;
+  padding: 0 20px;
   border-radius: 10px;
-  background: var(--gold);
-  color: #1a1a1a;
-  font-size: 14px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13px;
   font-weight: 600;
-  text-decoration: none;
+  transition: filter 0.2s;
 }
 
+.btn:hover { filter: brightness(1.08); }
+
 .btn.ghost {
-  background: var(--tile);
+  background: var(--raised);
   color: var(--fg2);
 }
+
+.btn.ghost:hover { background: var(--overlay); color: var(--fg); }
 
 .lines, .episodes {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 20px;
+  margin-top: 24px;
 }
 
 .chip {
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: var(--tile);
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: var(--raised);
   color: var(--fg2);
-  font-size: 13px;
-  text-decoration: none;
-  border: 1px solid transparent;
+  font-size: 12px;
+  transition: background 0.2s, color 0.2s;
 }
+
+.chip:hover { background: var(--overlay); color: var(--fg); }
 
 .chip.active {
-  background: rgba(232, 192, 99, 0.16);
-  border-color: var(--gold);
-  color: var(--gold);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
 }
 
-.chip.locked {
-  color: var(--fg3);
-  border-color: var(--line);
-}
+.chip.locked { color: var(--gold); }
 
 @media (max-width: 520px) {
-  .page { padding: 16px 12px 40px; }
-  .head .title { font-size: 17px; }
+  .head .title { font-size: 28px; }
+  .row { flex-direction: column; }
+  .row .btn { width: 100%; flex: none; }
+}
+
+@media (max-width: 991px) {
+  .sf-head { padding: 0 24px; height: 68px; }
+  .sf-head-inner { height: 68px; }
+  .sf-nav { display: none; }
+  .sf-mobile { display: block; }
+  .sf-mobile-panel { top: 68px; }
+}
+
+@media (max-width: 767px) {
+  .sf-head { padding: 0 16px; height: 64px; }
+  .sf-mobile-panel { top: 64px; }
+  .sf-head-inner { height: 64px; }
+  .sf-logo { font-size: 18px; }
+  .sf-actions { gap: 14px; }
+  .page { width: calc(100% - 32px); padding-top: 88px; }
 }

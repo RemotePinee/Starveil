@@ -1,0 +1,17 @@
+@media (prefers-reduced-motion: reduce) {
+  .sf-card,
+  .sf-card-inner,
+  .sf-card-img,
+  .sf-hero-media {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .sf-hero-track,
+  .sf-hero-slide .sf-hero-tags,
+  .sf-hero-slide .sf-hero-title,
+  .sf-hero-slide .sf-hero-desc,
+  .sf-hero-slide .sf-hero-actions {
+    transition: none !important;
+  }
+}

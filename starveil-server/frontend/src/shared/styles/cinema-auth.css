@@ -1,0 +1,244 @@
+/* ---- 登录 / 注册 / 找回密码：深色留白 + 居中表单 ---- */
+.auth-page {
+  position: relative;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-primary);
+}
+
+.auth-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(50% 62% at 12% 88%, var(--color-accent-soft), transparent 68%),
+    radial-gradient(42% 48% at 92% 10%, var(--color-surface), transparent 72%);
+}
+
+.auth-ambient::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  opacity: 0.14;
+  background-image: radial-gradient(color-mix(in srgb, var(--color-onimage) 26%, transparent) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+  mix-blend-mode: overlay;
+}
+
+.auth-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: calc(100% - 96px);
+  max-width: 1480px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 auto;
+  padding: 32px 0;
+}
+
+.auth-top .sf-logo {
+  color: var(--color-primary);
+}
+
+/* 登录页没有首页的深色头图，浅色主题下复用同一 logo 时必须换成深色字标。 */
+:root[data-theme='light'] .auth-top .sf-logo-word {
+  background-image: linear-gradient(
+    105deg,
+    var(--color-primary) 0%,
+    color-mix(in srgb, var(--color-primary) 55%, var(--color-gold)) 55%,
+    var(--color-gold) 100%
+  );
+}
+
+.auth-back {
+  display: inline-flex;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
+  padding: 0 14px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.auth-back:hover {
+  background: color-mix(in srgb, var(--color-primary) 12%, var(--color-surface));
+  color: var(--color-primary);
+  transform: translateX(-2px);
+}
+
+.auth-center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px 72px;
+}
+
+.auth-form-wrap {
+  width: 100%;
+  max-width: 420px;
+  animation: auth-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.auth-eyebrow {
+  margin: 0;
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.auth-display {
+  margin: 16px 0 0;
+  color: var(--color-primary);
+  font-size: 52px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.auth-intro-lead {
+  max-width: 420px;
+  margin: 18px 0 0;
+  color: var(--color-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.auth-panel-form {
+  margin-top: 26px;
+}
+
+.auth-panel-form label + label {
+  margin-top: 16px;
+}
+
+.auth-panel-footer {
+  margin-top: 14px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.auth-panel-footer a,
+.auth-panel-footer button {
+  color: var(--color-primary);
+  transition: opacity 0.2s ease;
+}
+
+.auth-panel-footer a:hover,
+.auth-panel-footer button:hover {
+  opacity: 0.62;
+}
+
+.auth-submit {
+  display: flex;
+  width: 100%;
+  height: 50px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 24px;
+  border-radius: 8px;
+  background: var(--color-primary);
+  color: var(--color-canvas);
+  font-size: 14px;
+  font-weight: 700;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.auth-submit:hover {
+  opacity: 0.9;
+}
+
+.auth-submit:active {
+  transform: scale(0.99);
+}
+
+.auth-submit:disabled {
+  opacity: 0.5;
+}
+
+.auth-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: calc(100% - 96px);
+  max-width: 1480px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 auto;
+  padding: 22px 0 28px;
+  color: var(--color-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+@keyframes auth-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 991px) {
+  .auth-top,
+  .auth-foot {
+    width: calc(100% - 48px);
+  }
+
+  .auth-center {
+    padding: 24px 24px 56px;
+  }
+
+  .auth-display {
+    font-size: 44px;
+  }
+}
+
+@media (max-width: 767px) {
+  .auth-top {
+    padding: 22px 0;
+  }
+
+  .auth-center {
+    align-items: flex-start;
+    padding: 20px 20px 48px;
+  }
+
+  .auth-display {
+    font-size: 38px;
+  }
+
+  .auth-foot {
+    padding-bottom: 20px;
+  }
+
+  .auth-foot span:last-child {
+    display: none;
+  }
+}

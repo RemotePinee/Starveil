@@ -24,13 +24,9 @@ export const login = (userName: string, password: string) =>
   api.post<UserInfo>('v1.auth/login', { user_name: userName, user_pwd: password });
 
 /**
- * 登出是纯客户端动作：清掉可读会话 Cookie + 全部查询缓存。
- * 不调用服务端 logout，避免把同一账号在其它设备上的会话一起作废。
+ * 登出必须走服务端：会话 Cookie 已是 HttpOnly，浏览器脚本无法自行删除。
+ *
+ * 服务端会轮换会话盐并清 Cookie；代价是同一账号在其它设备上的旧 Cookie
+ * 一起失效——这正是把被复制的会话真正吊销掉的方式。
  */
-export function clearSession(): void {
-  for (const name of ["user_check", "user_name", "user_id"]) {
-    // Cookie Store API 在 Firefox/Safari 覆盖不足；这里只是过期本站可读 Cookie，不读值。
-    // oxlint-disable-next-line unicorn/no-document-cookie
-    document.cookie = `${name}=; Max-Age=0; Path=/`;
-  }
-}
+export const logout = () => api.post<null>('v1.auth/logout');

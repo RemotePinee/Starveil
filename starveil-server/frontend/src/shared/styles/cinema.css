@@ -1,0 +1,17 @@
+/*
+ * 影院视觉层入口。
+ * 按职责拆分；import 顺序就是原 cinema.css 的级联顺序，不能随意调整。
+ */
+@import "./cinema-header.css";
+@import "./cinema-home.css";
+@import "./cinema-card.css";
+@import "./cinema-home-responsive.css";
+@import "./cinema-card-motion.css";
+@import "./cinema-filter.css";
+@import "./cinema-auth.css";
+@import "./cinema-home-rails.css";
+@import "./cinema-detail.css";
+@import "./cinema-search.css";
+@import "./cinema-auth-forms.css";
+@import "./cinema-watch.css";
+@import "./cinema-footer.css";

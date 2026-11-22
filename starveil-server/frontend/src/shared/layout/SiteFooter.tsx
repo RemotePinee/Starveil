@@ -1,39 +1,119 @@
+import { Fragment, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
+import {
+  Broadcast,
+  Clock,
+  Crown,
+  DeviceMobile,
+  FilmSlate,
+  Heart,
+  Sparkle,
+  Star,
+  UserCircle,
+} from '@phosphor-icons/react';
 import { useSite } from '@/shared/api/config';
+import footerArt from '@/assets/footer-art.svg';
+
+const CATEGORY_LINKS = [
+  { to: '/filter', label: '片库', icon: FilmSlate },
+  { to: '/rank', label: '榜单', icon: Star },
+  { to: '/shortplay', label: '短剧', icon: DeviceMobile },
+  { to: '/topic', label: '专题', icon: Sparkle },
+  { to: '/live', label: '直播', icon: Broadcast },
+] as const;
+
+const RECOMMEND_LINKS = [
+  { to: '/filter', label: '最新上映', icon: Clock, search: undefined },
+  { to: '/filter', label: '热门推荐', icon: Sparkle, search: { by: 'hits' } },
+  { to: '/filter', label: '评分最高', icon: Star, search: { by: 'score' } },
+  { to: '/rank', label: '总榜', icon: Crown, search: { tab: 'list' } },
+] as const;
+
+const USER_LINKS = [
+  { to: '/me/favs', label: '我的收藏', icon: Heart },
+  { to: '/me/history', label: '观看历史', icon: Clock },
+  { to: '/me', label: '个人中心', icon: UserCircle },
+  { to: '/me/vip', label: '会员中心', icon: Crown },
+] as const;
+
+const HELP_LINKS = [
+  { to: '/about', label: '帮助中心' },
+  { to: '/terms', label: '用户协议' },
+  { to: '/me/feedback', label: '意见反馈' },
+  { to: '/terms', label: '隐私政策' },
+] as const;
+
+function FooterColumn({
+  title,
+  five = false,
+  children,
+}: {
+  title: string;
+  five?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <section className="sf-footer-column">
+      <h2 className="sf-footer-title">{title}</h2>
+      <div className={`sf-footer-card${five ? ' is-five' : ''}`}>{children}</div>
+    </section>
+  );
+}
 
 export function SiteFooter() {
   const site = useSite();
   const year = new Date().getFullYear();
+  const name = site.data?.name || 'Starveil';
 
   return (
-    <footer className="border-t border-ink-700/60 bg-ink-950/40">
-      <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-page py-10 md:flex-row md:items-end md:justify-between">
-        <div>
-          <p className="text-kicker font-semibold tracking-[0.18em] text-ink-50">
-            {(site.data?.name || 'STARVEIL').toUpperCase()}
-          </p>
-          <p className="mt-2 max-w-md text-micro leading-5 text-ink-300">
-            {site.data?.description || '影视、短剧与直播，留一点时间给好内容。'}
-          </p>
-          <p className="mt-3 text-micro text-ink-500">
-            © {year} {site.data?.name || 'Starveil'}
-            {site.data?.icp ? ` · ${site.data.icp}` : ''}
-          </p>
+    <footer className="sf-site-footer">
+      <img src={footerArt} alt="" aria-hidden className="sf-footer-art" />
+      <div className="page-shell">
+        <div className="sf-footer-quick">
+          <FooterColumn title="影视分类" five>
+            {CATEGORY_LINKS.map((item) => (
+              <Link key={item.label} to={item.to} className="sf-footer-item">
+                <item.icon className="sf-footer-icon" weight="duotone" aria-hidden />
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </FooterColumn>
+
+          <FooterColumn title="内容推荐">
+            {RECOMMEND_LINKS.map((item) => (
+              <Link key={item.label} to={item.to} search={item.search} className="sf-footer-item">
+                <item.icon className="sf-footer-icon" weight="duotone" aria-hidden />
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </FooterColumn>
+
+          <FooterColumn title="用户中心">
+            {USER_LINKS.map((item) => (
+              <Link key={item.label} to={item.to} className="sf-footer-item">
+                <item.icon className="sf-footer-icon" weight="duotone" aria-hidden />
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </FooterColumn>
         </div>
 
-        <nav className="flex flex-wrap gap-4 text-micro text-ink-300" aria-label="页脚导航">
-          <Link to="/shortplay" className="transition hover:text-aqua">短剧</Link>
-          <Link to="/topic" className="transition hover:text-aqua">专题</Link>
-          <Link to="/live" className="transition hover:text-aqua">直播</Link>
-          <Link to="/rank" className="transition hover:text-aqua">榜单</Link>
-          <Link to="/terms" className="transition hover:text-aqua">条款</Link>
-          <Link to="/about" className="transition hover:text-aqua">关于</Link>
-          {site.data?.url ? (
-            <a href={site.data.url} className="transition hover:text-aqua" rel="noopener noreferrer">
-              站点首页
-            </a>
-          ) : null}
-        </nav>
+        <div className="sf-footer-bottom">
+          <nav className="sf-footer-help" aria-label="帮助链接">
+            {HELP_LINKS.map((item, index) => (
+              <Fragment key={`${item.label}-${index}`}>
+                {index > 0 ? <span className="sf-footer-separator" aria-hidden>|</span> : null}
+                <Link to={item.to} className="sf-footer-help-link">
+                  {item.label}
+                </Link>
+              </Fragment>
+            ))}
+          </nav>
+
+          <p className="sf-footer-copy">
+            © {year} {name} · {site.data?.icp || 'All rights reserved.'}
+          </p>
+        </div>
       </div>
     </footer>
   );

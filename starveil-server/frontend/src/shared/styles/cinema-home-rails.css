@@ -1,0 +1,205 @@
+/* ---- 滚动进场（参考站 wow fadeInUp） ---- */
+.sf-reveal {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  transition:
+    opacity 0.68s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.sf-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+.sf-grid.is-six > .sf-card {
+  width: 16.6667%;
+}
+
+.sf-rail {
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* 左右留出 hover 放大/倾斜的余量，否则首尾卡片会被 overflow-x 裁掉。 */
+  padding: 24px 16px 6px;
+  margin: -6px -16px 0;
+}
+
+.sf-rail::-webkit-scrollbar {
+  display: none;
+}
+
+/* 横卡片固定两行：列宽按断点取，超出两行的内容横向翻，而不是按数量裁掉。 */
+.sf-rail-two-rows {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-columns: calc((100% - 80px) / 5);
+  align-content: start;
+}
+
+.sf-rail-two-rows > .sf-card {
+  width: auto;
+  margin: 0;
+  padding-right: 0;
+}
+
+@media (max-width: 991px) {
+  .sf-rail-two-rows {
+    grid-auto-columns: calc((100% - 36px) / 4);
+  }
+}
+
+@media (max-width: 767px) {
+  .sf-rail-two-rows {
+    grid-auto-columns: calc((100% - 12px) / 2);
+  }
+}
+
+.rail-scroll {
+  position: relative;
+}
+
+.rail-arrow {
+  position: absolute;
+  top: 48%;
+  z-index: 20;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-elevated) 88%, transparent);
+  color: var(--color-primary);
+  opacity: 0;
+  box-shadow:
+    var(--sf-shadow-card),
+    0 0 0 1px color-mix(in srgb, var(--color-primary) 12%, transparent);
+  transform: translateY(-50%) scale(0.92);
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease,
+    background-color 0.18s ease;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+}
+
+.rail-arrow:hover {
+  background: var(--color-elevated);
+}
+
+.rail-arrow-left {
+  left: 2px;
+}
+
+.rail-arrow-right {
+  right: 2px;
+}
+
+.rail-scroll:hover .rail-arrow.is-visible,
+.rail-arrow.is-visible:focus-visible {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .rail-arrow {
+    display: none;
+  }
+}
+
+.sf-rail > .sf-card {
+  flex: 0 0 calc((100% - 120px) / 7);
+  margin: 0;
+  padding-right: 0;
+}
+
+@media (max-width: 1329px) {
+  .sf-rail > .sf-card {
+    flex-basis: calc((100% - 80px) / 5);
+  }
+}
+
+@media (max-width: 991px) {
+  .sf-rail {
+    gap: 12px;
+  }
+
+  .sf-rail > .sf-card {
+    flex-basis: calc((100% - 36px) / 4);
+  }
+}
+
+@media (max-width: 767px) {
+  .sf-rail {
+    margin-top: -16px;
+  }
+
+  .sf-rail > .sf-card {
+    flex-basis: calc((100% - 12px) / 2);
+  }
+}
+
+.sf-page-title {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+@media (max-width: 767px) {
+  .sf-page-title {
+    font-size: 22px;
+  }
+}
+
+/* 浅色模式：滚动后顶栏跟随页面，而不是留一条深色横条 */
+:root[data-theme='light'] .sf-head.is-scrolled::before {
+  background: color-mix(in srgb, var(--color-canvas) 92%, transparent);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .sf-logo,
+:root[data-theme='light'] .sf-head.is-scrolled .sf-nav a,
+:root[data-theme='light'] .sf-head.is-scrolled .sf-head-actions {
+  color: var(--color-primary);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .sf-nav a:hover,
+:root[data-theme='light'] .sf-head.is-scrolled .sf-nav a[data-status='active'] {
+  color: var(--color-accent);
+}
+
+/* 浅色首页轮播：把画面和暗色遮罩一起遮到透明，露出 hero 自身的 canvas。 */
+:root[data-theme='light'] .sf-hero {
+  background: var(--color-canvas);
+}
+
+:root[data-theme='light'] .sf-hero-slide::after,
+:root[data-theme='light'] .sf-hero-fallback::after,
+:root[data-theme='light'] .sf-hero-media,
+:root[data-theme='light'] .sf-hero-fallback {
+  -webkit-mask-image: linear-gradient(to top, transparent 0%, var(--color-onimage) 14%);
+  mask-image: linear-gradient(to top, transparent 0%, var(--color-onimage) 14%);
+}
+
+:root[data-theme='light'] .sf-hero-dot {
+  background: color-mix(in srgb, var(--color-primary) 28%, transparent);
+}
+
+:root[data-theme='light'] .sf-hero-dot.is-active {
+  background: var(--color-primary);
+}

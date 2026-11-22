@@ -96,6 +96,10 @@ func (d *Dispatcher) Lookup(verb, domain, action string) (Handler, bool) {
 
 // ServeHTTP 实现 http.Handler。
 func (d *Dispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if browserCrossSiteWrite(r) {
+		FailMsg(w, apierr.Forbidden, "跨站请求已被拒绝")
+		return
+	}
 	route, err := ParseRoute(r.Method, r.URL.Path)
 	if err != nil {
 		Fail(w, apierr.ActionInvalid)

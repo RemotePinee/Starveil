@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GithubLogo } from '@phosphor-icons/react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ApiError, login } from '@/lib/api';
+import { safeNextPath } from '@/lib/safe-next';
 import { useToast } from '@/components/ui/Toast';
 import { MeshBackdrop } from '@/components/ui/mesh-backdrop';
 // 品牌图与客户端首页左上角是同一张（feature/home 的 feature_home_logo.png）
@@ -59,9 +60,8 @@ export function LoginPage() {
       await login(username.trim(), password, totp);
       localStorage.setItem('sf_last_user', username.trim());
       // 回跳地址只接受站内路径，且不能回登录页自己（否则登录成功后原地打转）
-      const raw = search.next ?? '';
-      const next = raw.startsWith('/') && !raw.startsWith('/login') ? raw : '/';
-      await navigate({ to: next });
+      const next = safeNextPath(search.next ?? '');
+      await navigate({ to: next === '/' || next.startsWith('/login') ? '/' : next });
     } catch (err) {
       /*
        * 登录走的是不套 401 守卫的通道（api.login 里 probeSession=false），

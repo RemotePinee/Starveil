@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { ArrowsClockwise } from '@phosphor-icons/react';
+import { buttonClass } from '@/shared/ui/Button';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/shared/api/client';
 import { sessionKeys } from '@/shared/api/auth';
@@ -88,32 +89,34 @@ export function QrLoginPanel({ redirect }: { redirect?: string }) {
   }, [state, left]);
 
   return (
-    <div className="mt-7">
-      <div className="grid place-items-center rounded-card border border-ink-700 bg-ink-850 p-5">
+    <div className="qr-login">
+      <div className="qr-frame">
         {image ? (
-          <img src={image} alt="扫码登录二维码" className="size-56 rounded-control bg-ink-50" />
+          <img src={image} alt="扫码登录二维码" className="qr-image" />
         ) : (
-          <div className="grid size-56 place-items-center rounded-control bg-ink-800">
-            <span className="text-micro text-ink-300">{state === 'error' ? '生成失败' : '生成中…'}</span>
+          <div className="qr-placeholder">
+            <span>{state === 'error' ? '生成失败' : '生成中…'}</span>
           </div>
         )}
+        {state === 'pending' ? <span aria-hidden className="qr-scan" /> : null}
       </div>
-      <p className="mt-3 text-center text-kicker text-ink-300">
-        {state === 'pending' ? `打开 Starveil App →「我的」右上角扫码，${left} 秒内有效` : message || '正在生成二维码…'}
+
+      <p className="qr-status" aria-live="polite">
+        {state === 'pending'
+          ? `打开 Starveil App →「我的」右上角扫码，${left} 秒内有效`
+          : message || '正在生成二维码…'}
       </p>
+
       {state === 'expired' || state === 'error' ? (
-        <button
-          type="button"
-          onClick={() => void create()}
-          className="mx-auto mt-4 flex items-center gap-1.5 rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 transition hover:border-aqua"
-        >
-          <ArrowsClockwise className="size-3.5" aria-hidden />
-          刷新二维码
-        </button>
+        <div className="qr-actions">
+          <button type="button" onClick={() => void create()} className={buttonClass('secondary', 'sm')}>
+            <ArrowsClockwise className="size-3.5" aria-hidden />
+            刷新二维码
+          </button>
+        </div>
       ) : null}
-      <p className="mt-4 text-center text-micro leading-5 text-ink-500">
-        扫码后请在 App 里确认；网页不会显示或保存你的密码。
-      </p>
+
+      <p className="qr-hint">扫码后请在 App 里确认；网页不会显示或保存你的密码。</p>
     </div>
   );
 }

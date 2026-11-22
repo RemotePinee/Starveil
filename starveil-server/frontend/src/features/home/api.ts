@@ -11,7 +11,7 @@ export const fetchSpotlight = (slot: SpotlightSlot) => api.get<Spotlight>(`v1.ma
 
 /**
  * 首页兜底列表：运营没配卡片位时，按 App 的口径从主列表切片。
- * 12 条足够覆盖「热度榜 drop(3)」与「猜你喜欢 drop(6)」，不多打一次列表接口。
+ * 取 20 条，给「热度榜两行」和「猜你喜欢多切一点」留足素材；只多打一次列表接口。
  */
-export const fetchHomeFallback = () => fetchVodPage({ page: 1, limit: 12 });
+export const fetchHomeFallback = () => fetchVodPage({ page: 1, limit: 20 });
 

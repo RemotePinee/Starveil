@@ -71,7 +71,7 @@ func TestSEOVodPageHasMetaAndEpisodes(t *testing.T) {
 		`rel="canonical" href="https://example.com/vod/7"`,
 		`property="og:image" content="https://cdn.example.com/7.jpg"`,
 		"一段简介",
-		"/play/7/0/1",
+		"/watch/7/0/1",
 		"第1集",
 	} {
 		if !strings.Contains(body, want) {

@@ -84,8 +84,19 @@ interface VodRepository {
     /** 首页专区（含影片）。 */
     suspend fun blocks(): AppResult<List<HomeBlock>> = AppResult.Success(emptyList())
 
+    /**
+     * 分类 Tab 的首页专区：0 = 首页/全局，>0 额外叠加该分类。
+     *
+     * 独立方法而不是给 [blocks] 加参数：其它 feature 的测试 fake 只实现无参版本，
+     * 加参数会让它们编译失败。默认实现退回全局配置。
+     */
+    suspend fun blocksByType(typeId: Int): AppResult<List<HomeBlock>> = blocks()
+
     /** 首页快捷入口。 */
     suspend fun links(): AppResult<List<HomeLink>> = AppResult.Success(emptyList())
+
+    /** 分类 Tab 的快捷入口，口径同 [blocksByType]。 */
+    suspend fun linksByType(typeId: Int): AppResult<List<HomeLink>> = links()
 
     /**
      * 首页「编辑精选」。默认实现返回空配置（不回退内容），这样其它 feature 的

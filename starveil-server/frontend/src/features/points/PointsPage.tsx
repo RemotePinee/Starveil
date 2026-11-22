@@ -6,6 +6,8 @@ import { AuthGate } from '@/shared/auth/AuthGate';
 import { sessionKeys } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
 import { ErrorState } from '@/shared/ui/States';
+import { PageHeader } from '@/shared/ui/PageHeader';
+import { buttonClass } from '@/shared/ui/Button';
 import { claimShare, claimTask, fetchShareInfo, fetchSignState, fetchTasks, signToday } from './api';
 
 export function PointsPage() {
@@ -52,98 +54,138 @@ export function PointsPage() {
 
   return (
     <AuthGate title="登录后查看积分" hint="签到、任务与分享奖励都跟账号绑定。">
-      <main className="mx-auto w-full max-w-4xl px-page pb-20 pt-28">
-        <Link to="/me" className="inline-flex items-center gap-1 text-micro text-ink-300 transition hover:text-aqua">
-          <ArrowLeft className="size-3.5" aria-hidden />
-          个人中心
-        </Link>
-        <p className="mt-3 text-kicker tracking-[0.18em] text-aqua">POINTS</p>
-        <h1 className="mt-2 text-3xl font-semibold text-ink-50">积分</h1>
-
-        <section className="mt-7 flex flex-wrap items-center justify-between gap-4 rounded-card border border-ink-700 bg-gradient-to-br from-ink-800 to-ink-900/40 p-6">
-          <div>
-            <p className="text-kicker text-ink-300">当前积分</p>
-            <p className="mt-1 text-4xl font-semibold text-ink-50">{sign.data?.points ?? '—'}</p>
-            <p className="mt-1 text-micro text-ink-500">
-              {sign.data?.signed ? `今日已签到，签到奖励 ${sign.data.sign_points} 积分` : `签到可得 ${sign.data?.sign_points ?? 0} 积分`}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={signMutation.isPending || Boolean(sign.data?.signed)}
-            onClick={() => { setError(''); signMutation.mutate(); }}
-            className="inline-flex items-center gap-2 rounded-pill bg-aqua px-5 py-2.5 text-kicker font-semibold text-void disabled:opacity-50"
+      <main className="screen-pad">
+        <div className="page-shell-narrow">
+          <Link
+            to="/me"
+            className="mb-8 inline-flex items-center gap-1.5 text-micro text-secondary transition-colors hover:text-primary"
           >
-            <CalendarCheck className="size-4" aria-hidden />
-            {sign.data?.signed ? '已签到' : signMutation.isPending ? '签到中…' : '每日签到'}
-          </button>
-        </section>
+            <ArrowLeft className="size-3.5" aria-hidden />
+            个人中心
+          </Link>
+          <PageHeader index="Earn" eyebrow="Points" title="积分" lead="签到、任务与分享，积分可以用来解锁单集或兑换会员。" />
 
-        {error ? <p className="mt-4 rounded-control bg-coral/10 px-3 py-2 text-kicker text-coral">{error}</p> : null}
-        {notice ? <p className="mt-4 rounded-control bg-aqua/10 px-3 py-2 text-kicker text-aqua-soft">{notice}</p> : null}
-
-        <section className="mt-8">
-          <h2 className="flex items-center gap-2 text-title font-semibold text-ink-50">
-            <Gift className="size-5 text-gold" aria-hidden />
-            今日任务
-          </h2>
-          {tasks.isError ? <div className="mt-4"><ErrorState message="任务加载失败" onRetry={() => void tasks.refetch()} /></div> : null}
-          <div className="mt-4 flex flex-col gap-2">
-            {(tasks.data?.list ?? []).map((task) => {
-              const claimable = task.done === 1 && task.claimed === 0;
-              return (
-                <article key={task.key} className="flex flex-wrap items-center gap-4 rounded-card border border-ink-700 bg-ink-900/40 p-4">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-body font-medium text-ink-50">{task.title}</p>
-                    <p className="mt-1 text-micro text-ink-300">
-                      {task.progress} / {task.target || '—'} · 奖励 {task.points} 积分
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!claimable || taskMutation.isPending}
-                    onClick={() => { setError(''); taskMutation.mutate(task.key); }}
-                    className="rounded-pill border border-ink-600 px-4 py-2 text-kicker text-ink-100 disabled:opacity-40"
-                  >
-                    {task.claimed ? '已领取' : claimable ? '领取' : '未完成'}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="mt-8 rounded-card border border-ink-700 bg-ink-900/40 p-5">
-          <h2 className="flex items-center gap-2 text-title font-semibold text-ink-50">
-            <ShareNetwork className="size-5 text-aqua" aria-hidden />
-            分享奖励
-          </h2>
-          <p className="mt-2 text-kicker text-ink-300">
-            {share.data?.share_title || '把站点分享给朋友'}，每天首次分享可得积分。
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={shareMutation.isPending}
-              onClick={() => { setError(''); shareMutation.mutate(); }}
-              className="rounded-pill bg-aqua px-5 py-2.5 text-kicker font-semibold text-void disabled:opacity-50"
-            >
-              {shareMutation.isPending ? '领取中…' : '领取分享奖励'}
-            </button>
-            {share.data?.share_url ? (
+          <section className="relative isolate mt-10 overflow-hidden rounded-panel bg-surface p-7 md:p-9">
+            <div
+              aria-hidden
+              className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_82%_10%,var(--color-accent-soft),transparent_54%)]"
+            />
+            <div className="flex flex-wrap items-end justify-between gap-6">
+              <div>
+                <p className="eyebrow">Balance</p>
+                <p className="mt-4 font-display text-[clamp(52px,8vw,88px)] leading-none text-primary">
+                  {sign.data?.points ?? '—'}
+                </p>
+                <p className="mt-3 text-micro text-secondary">
+                  {sign.data?.signed
+                    ? `今日已签到，签到奖励 ${sign.data.sign_points} 积分`
+                    : `签到可得 ${sign.data?.sign_points ?? 0} 积分`}
+                </p>
+              </div>
               <button
                 type="button"
+                disabled={signMutation.isPending || Boolean(sign.data?.signed)}
                 onClick={() => {
-                  void navigator.clipboard.writeText(share.data?.share_url ?? '');
-                  setNotice('分享链接已复制');
+                  setError('');
+                  signMutation.mutate();
                 }}
-                className="rounded-pill border border-ink-600 px-5 py-2.5 text-kicker text-ink-100"
+                className={buttonClass('primary', 'lg')}
               >
-                复制分享链接
+                <CalendarCheck className="size-4" aria-hidden />
+                {sign.data?.signed ? '已签到' : signMutation.isPending ? '签到中…' : '每日签到'}
               </button>
+            </div>
+          </section>
+
+          {error ? <p className="mt-5 rounded-control bg-danger/10 px-3.5 py-2.5 text-kicker text-danger">{error}</p> : null}
+          {notice ? <p className="mt-5 rounded-control bg-accent-soft px-3.5 py-2.5 text-kicker text-accent">{notice}</p> : null}
+
+          <section className="mt-12">
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="display-title flex items-center gap-2.5 text-heading text-primary">
+                <Gift className="size-5 text-gold" aria-hidden />
+                今日任务
+              </h2>
+              <span className="font-mono text-micro text-tertiary">{tasks.data?.list.length ?? 0} TASKS</span>
+            </div>
+            {tasks.isError ? (
+              <div className="mt-5">
+                <ErrorState message="任务加载失败" onRetry={() => void tasks.refetch()} />
+              </div>
             ) : null}
-          </div>
-        </section>
+            <div className="mt-5 flex flex-col gap-2.5">
+              {(tasks.data?.list ?? []).map((task) => {
+                const claimable = task.done === 1 && task.claimed === 0;
+                return (
+                  <article key={task.key} className="rounded-card bg-surface p-5">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-body font-medium text-primary">{task.title}</p>
+                        <p className="mt-1 text-micro text-tertiary">
+                          {task.progress} / {task.target || '—'} · 奖励 {task.points} 积分
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!claimable || taskMutation.isPending}
+                        onClick={() => {
+                          setError('');
+                          taskMutation.mutate(task.key);
+                        }}
+                        className={buttonClass(claimable ? 'primary' : 'secondary', 'sm')}
+                      >
+                        {task.claimed ? '已领取' : claimable ? '领取' : '未完成'}
+                      </button>
+                    </div>
+                    <div className="mt-4 h-1 overflow-hidden rounded-pill bg-raised">
+                      <div
+                        className="h-full rounded-pill bg-accent transition-[width] duration-500"
+                        style={{
+                          width: `${Math.min(100, task.target > 0 ? Math.round((task.progress / task.target) * 100) : 0)}%`,
+                        }}
+                      />
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="mt-10 rounded-panel bg-surface p-6 md:p-7">
+            <h2 className="display-title flex items-center gap-2.5 text-title text-primary">
+              <ShareNetwork className="size-5 text-accent" aria-hidden />
+              分享奖励
+            </h2>
+            <p className="mt-3 text-body leading-6 text-secondary">
+              {share.data?.share_title || '把站点分享给朋友'}，每天首次分享可得积分。
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                disabled={shareMutation.isPending}
+                onClick={() => {
+                  setError('');
+                  shareMutation.mutate();
+                }}
+                className={buttonClass('primary', 'md')}
+              >
+                {shareMutation.isPending ? '领取中…' : '领取分享奖励'}
+              </button>
+              {share.data?.share_url ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(share.data?.share_url ?? '');
+                    setNotice('分享链接已复制');
+                  }}
+                  className={buttonClass('secondary', 'md')}
+                >
+                  复制分享链接
+                </button>
+              ) : null}
+            </div>
+          </section>
+        </div>
       </main>
     </AuthGate>
   );

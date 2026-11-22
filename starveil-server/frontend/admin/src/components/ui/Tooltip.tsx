@@ -13,7 +13,7 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
 
   return (
     <span
-      className="relative inline-flex max-w-full"
+      className="relative inline-flex min-w-0 max-w-full"
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}

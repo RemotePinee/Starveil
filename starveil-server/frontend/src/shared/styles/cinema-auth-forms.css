@@ -1,0 +1,163 @@
+/* ---- 登录方式切换与扫码面板 ---- */
+.auth-mode-switch {
+  display: flex;
+  gap: 3px;
+  margin-bottom: 20px;
+  border-radius: 9px;
+  background: var(--color-surface);
+  padding: 3px;
+}
+
+.auth-mode-switch button {
+  height: 36px;
+  flex: 1;
+  border-radius: 7px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+
+.auth-mode-switch button:hover {
+  color: var(--color-primary);
+}
+
+.auth-mode-switch button.is-active {
+  background: var(--color-primary);
+  color: var(--color-canvas);
+}
+
+.auth-mode-stage {
+  min-height: 288px;
+  animation: auth-mode-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes auth-mode-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0);
+  }
+}
+
+.qr-login {
+  display: flex;
+  min-height: 288px;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.qr-frame {
+  position: relative;
+  width: 204px;
+  height: 204px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-onimage);
+  padding: 8px;
+}
+
+.qr-image {
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+
+.qr-placeholder {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border-radius: 6px;
+  background: var(--color-raised);
+  color: var(--color-tertiary);
+  font-size: 12px;
+}
+
+.qr-scan {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-accent);
+  box-shadow: 0 0 14px var(--color-accent);
+  animation: qr-scan 2.6s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes qr-scan {
+  0% {
+    top: 8px;
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    top: 194px;
+    opacity: 0;
+  }
+}
+
+.qr-status {
+  min-height: 36px;
+  margin: 10px 0 0;
+  color: var(--color-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.qr-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.qr-hint {
+  margin: 8px 0 0;
+  color: var(--color-tertiary);
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .auth-mode-stage,
+  .qr-login {
+    min-height: 320px;
+  }
+
+  .qr-frame {
+    width: 184px;
+    height: 184px;
+  }
+
+  @keyframes qr-scan {
+    0% {
+      top: 8px;
+      opacity: 0;
+    }
+    14% {
+      opacity: 1;
+    }
+    86% {
+      opacity: 1;
+    }
+    100% {
+      top: 174px;
+      opacity: 0;
+    }
+  }
+}

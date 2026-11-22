@@ -1,0 +1,172 @@
+/* ---- 顶栏搜索：图标原地展开为输入框 ---- */
+.header-search {
+  position: relative;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  border-radius: 999px;
+  color: inherit;
+  transition:
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.25s ease;
+}
+
+.header-search.is-open {
+  width: 300px;
+  background: color-mix(in srgb, var(--color-cinema) 72%, transparent);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-cinema) 18%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.header-search-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  color: inherit;
+}
+
+.header-search-input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--color-onimage);
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0;
+  outline: none;
+  transition:
+    opacity 0.22s ease,
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.header-search-input::placeholder {
+  color: var(--color-secondary);
+}
+
+.header-search.is-open .header-search-input {
+  width: 100%;
+  opacity: 1;
+}
+
+.header-search-close {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: color-mix(in srgb, var(--color-onimage) 80%, transparent);
+  transition: color 0.2s ease;
+}
+
+.header-search-close:hover {
+  color: var(--color-onimage);
+}
+
+.header-search-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 1300;
+  width: 420px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--sf-shadow-soft);
+  color: var(--color-primary);
+  animation: header-search-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.header-search-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  transition: background-color 0.2s ease;
+}
+
+.header-search-result:hover {
+  background: var(--color-raised);
+}
+
+.header-search-thumb {
+  display: grid;
+  width: 64px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-raised);
+  color: var(--color-tertiary);
+  font-size: 16px;
+}
+
+.header-search-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@keyframes header-search-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .header-search.is-open {
+  background: var(--color-raised);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .header-search-icon,
+:root[data-theme='light'] .sf-head.is-scrolled .header-search-input,
+:root[data-theme='light'] .sf-head.is-scrolled .header-search-close {
+  color: var(--color-primary);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .header-search-input::placeholder {
+  color: var(--color-tertiary);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .header-search-close:hover {
+  color: var(--color-primary);
+  opacity: 0.72;
+}
+
+@media (max-width: 767px) {
+  .header-search.is-open {
+    position: fixed;
+    top: 10px;
+    right: 12px;
+    left: 12px;
+    z-index: 1400;
+    width: auto;
+    background: var(--color-surface);
+    color: var(--color-primary);
+  }
+
+  .header-search.is-open .header-search-input {
+    color: var(--color-primary);
+  }
+
+  .header-search.is-open .header-search-input::placeholder {
+    color: var(--color-tertiary);
+  }
+
+  .header-search-panel {
+    right: 0;
+    left: 0;
+    width: auto;
+  }
+}
+

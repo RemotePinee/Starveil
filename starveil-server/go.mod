@@ -2,6 +2,9 @@ module github.com/RemotePinee/starveil-server
 
 go 1.26
 
+// 标准库漏洞修复在 1.26.11；固定 toolchain，避免本机旧补丁直接产出线上二进制。
+toolchain go1.26.11
+
 require (
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/lionsoul2014/ip2region/binding/golang v0.0.0-20261112022628-200f4cc7a645

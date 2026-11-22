@@ -9,7 +9,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
-import { Toast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -187,7 +186,6 @@ export function BindPanel({
           <h3 className="text-sm font-bold tracking-tight text-fg">分类绑定</h3>
         </div>
         <span className="flex-1" />
-        <Toast text={notice} />
         <Select
           className="w-48"
           value={sourceID}

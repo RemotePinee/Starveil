@@ -20,9 +20,9 @@ func (h *Account) RegisterAuthExtra(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.auth", "findpasssms", h.findpassSms)
 	d.Handle(http.MethodGet, "v1.auth", "findpass", h.findpass)
 	d.Handle(http.MethodPost, "v1.auth", "findpass", h.findpass)
-	// 客户端 ApiPaths 里还没有 logout（旧插件是 main/postLogout），这里按同一契约
-	// 先挂上：客户端尚未接入，为后续发版预留。登出必须由服务端轮换会话盐，
-	// 客户端自己删 cookie 不算吊销——被复制走的 cookie 照样能用。
+	// Web 端已经接入这个路径；App 的 ApiPaths 里还没有 logout（旧插件是 main/postLogout），
+	// 后续发版再接。登出必须由服务端轮换会话盐，客户端自己删 cookie 不算吊销——
+	// 被复制走的 cookie 照样能用；Cookie 已设 HttpOnly，Web 也无法只靠 JS 清理。
 	d.Handle(http.MethodPost, "v1.auth", "logout", h.logout)
 }
 
