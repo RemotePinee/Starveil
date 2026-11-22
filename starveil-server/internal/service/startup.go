@@ -220,6 +220,8 @@ func startupFlags(get func(string, string) string, num func(string, int) int) ma
 		"device_recovery":         get("device_recovery", "1"),
 		"agreement_url":           get("agreement_url", ""),
 		"privacy_url":             get("privacy_url", ""),
+		"agreement_content":       get("agreement_content", ""),
+		"privacy_content":         get("privacy_content", ""),
 		"bottom_tab_icons":        num("bottom_tab_icons", 1),
 		"shortplay_types":         []any{},
 		"shortplay_tabs":          []any{},

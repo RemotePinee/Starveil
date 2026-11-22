@@ -2,9 +2,12 @@ package com.starveil.app.navigation
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.starveil.app.AppContainer
+import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.DetailSections
 import com.starveil.core.model.LoginMethod
@@ -15,9 +18,8 @@ import kotlinx.coroutines.delay
 /**
  * 等启动配置的上限。
  *
- * 冷启动第一次请求要建 TLS 连接，2 秒经常不够——超时后按"没有配置"处理，
- * 强制登录就会漏判（用户看到的是直接进首页）。8 秒是占位页可接受的等待上限，
- * 有缓存/已建连的情况下通常 1 秒内就回来了。
+ * 冷启动第一次请求要建 TLS 连接，2 秒经常不够。超时不再回落到默认底栏，
+ * 而是进入可重试的启动失败页；8 秒是占位页可接受的等待上限。
  */
 private const val STARTUP_TIMEOUT_MS = 8_000L
 
@@ -30,29 +32,65 @@ private const val STARTUP_TIMEOUT_MS = 8_000L
  */
 private const val WARM_PLAYER_DELAY_MS = 800L
 
-/**
- * 启动配置加载过程。抽离以满足单个文件 400 行硬约束。
- */
-@Composable
-internal fun rememberStartupLoad(container: AppContainer): StartupLoad {
-    // 上次已经拿到过配置就同步进 Ready：冷启动不经过占位页，首帧就是最终布局。
-    // 进程内缓存由开屏页填好，这里通常直接命中，连一次网络往返都省了。
-    val cached = remember(container) {
-        container.startupRepository.cached()?.let { StartupLoad.Ready(it) }
-    }
-    val state by produceState<StartupLoad>(initialValue = cached ?: StartupLoad.Loading, container) {
-        container.restoreSessionCookies()
-        val config = cached?.config ?: fetchStartup(container)
-        value = StartupLoad.Ready(config)
-        afterStartupLoaded(container, config)
-    }
-    return state
+/** 启动配置加载状态：加载中 / 成功 / 可重试失败。 */
+internal sealed interface StartupLoad {
+    data object Loading : StartupLoad
+    data class Ready(val config: StartupConfig) : StartupLoad
+    data class Failed(val message: String) : StartupLoad
 }
 
-/** 拉一次配置；超时按"没有配置"处理，不让启动被网络按住。 */
-private suspend fun fetchStartup(container: AppContainer): StartupConfig? {
-    val result = withTimeoutOrNull(STARTUP_TIMEOUT_MS) { container.startupRepository.load() }
-    return (result as? AppResult.Success)?.value
+/** 启动门的当前状态与重试入口。 */
+internal data class StartupLoadState(
+    val load: StartupLoad,
+    val retry: () -> Unit,
+)
+
+/**
+ * 启动配置加载过程。
+ *
+ * 进程内缓存命中时直接 Ready，不经过启动门；没有缓存时必须等一次真实结果。
+ * 失败不再伪装成 Ready(null)——否则 bottomTabSpecs 会退回默认五栏，用户会在断网时
+ * 看到一套并不属于这个站的默认 dock。失败态由 NavHost 画成整页错误提示。
+ */
+@Composable
+internal fun rememberStartupLoad(container: AppContainer): StartupLoadState {
+    val cached = remember(container) { container.startupRepository.cached() }
+    var attempt by remember(container) { mutableIntStateOf(0) }
+    val state by produceState<StartupLoad>(
+        initialValue = cached?.let { StartupLoad.Ready(it) } ?: StartupLoad.Loading,
+        container,
+        attempt,
+    ) {
+        container.restoreSessionCookies()
+        val hit = cached
+        if (hit != null) {
+            value = StartupLoad.Ready(hit)
+            afterStartupLoaded(container, hit)
+            return@produceState
+        }
+        value = StartupLoad.Loading
+        when (val result = fetchStartup(container)) {
+            is AppResult.Success -> {
+                value = StartupLoad.Ready(result.value)
+                afterStartupLoaded(container, result.value)
+            }
+            is AppResult.Failure -> value = StartupLoad.Failed(result.error.startupMessage())
+        }
+    }
+    return StartupLoadState(state) { attempt++ }
+}
+
+/** 拉一次配置；失败保留分类，启动门据此给出不同提示。 */
+private suspend fun fetchStartup(container: AppContainer): AppResult<StartupConfig> =
+    withTimeoutOrNull(STARTUP_TIMEOUT_MS) { container.startupRepository.load() }
+        ?: AppResult.Failure(AppError.Network(null))
+
+private fun AppError.startupMessage(): String = when (this) {
+    is AppError.Network -> "无法连接服务器，请检查网络后重试"
+    is AppError.Http -> "服务器暂时不可用（$code），请稍后重试"
+    is AppError.Business -> message.ifBlank { "启动配置加载失败，请稍后重试" }
+    is AppError.Serialization -> "服务器返回的数据无法读取，请稍后重试"
+    is AppError.Unknown -> "启动配置加载失败，请稍后重试"
 }
 
 /**

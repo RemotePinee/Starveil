@@ -31,7 +31,8 @@ frontend/
                           # membership messages orders points rank search
                           # shortplay topic watch withdraw
     shared/
-      api/                # fetch 封装、auth、queryKeys、telemetry
+      ads/                # 开屏/信息流/横幅/暂停/激励视频组件与判定
+      api/                # fetch 封装、auth、ads、queryKeys、telemetry
       ui/                 # 无业务原子组件
       layout/             # SiteHeader / SiteFooter / WebLayout
       lib/                # 纯函数
@@ -87,6 +88,7 @@ app → routes → features → shared
 ```
 shared/api/client.ts   # fetch、form-urlencoded、{code,msg,data} 解包、401 跳登录
 shared/api/auth.ts     # 当前用户/登录态
+shared/api/ads.ts      # 激励视频 session → progress → complete
 shared/api/queryKeys.ts# 全局 key 工厂
 shared/api/telemetry.ts# 错误与 Web Vitals，未配置 VITE_TELEMETRY_URL 时静默
 ```

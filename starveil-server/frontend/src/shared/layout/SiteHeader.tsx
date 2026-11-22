@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { Moon, SidebarSimple, Sun, UserCircle, X } from '@phosphor-icons/react';
+import { Moon, SidebarSimple, Sun, UserCircle, X, Bell } from '@phosphor-icons/react';
+import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/shared/api/auth';
 import { useSite } from '@/shared/api/config';
+import { fetchPushCount } from '@/features/messages/api';
 import { useTheme } from '@/shared/theme/ThemeProvider';
 import { cn } from '@/shared/lib/cn';
+import { safeExternalHref } from '@/shared/lib/format';
 import brandLogo from '@/assets/starveil-mark-transparent.png';
 import { HeaderSearch } from './HeaderSearch';
 
@@ -14,7 +17,6 @@ const NAV = [
   { to: '/rank', label: '榜单' },
   { to: '/shortplay', label: '短剧' },
   { to: '/topic', label: '专题' },
-  { to: '/live', label: '直播' },
 ] as const;
 
 const DRAWER_NAV = [
@@ -34,7 +36,18 @@ export function SiteHeader() {
   const [routeChanging, setRouteChanging] = useState(false);
   const previousPath = useRef(location.pathname);
   const name = site.data?.name || 'STARVEIL';
+  const configuredLogo = safeExternalHref(site.data?.logo || '');
+  const logoSrc = configuredLogo || brandLogo;
   const user = session.data;
+  const push = useQuery({
+    queryKey: ['messages', 'push'],
+    queryFn: fetchPushCount,
+    enabled: Boolean(user),
+    staleTime: 30 * 1000,
+    refetchInterval: 60 * 1000,
+    retry: 1,
+  });
+  const unread = push.data?.count ?? 0;
   const solid = location.pathname !== '/' || scrolled;
 
   /*
@@ -82,10 +95,16 @@ export function SiteHeader() {
           </button>
 
           <Link to="/" className="sf-logo" aria-label={`${name} 首页`}>
-            <span className="sf-logo-mark">
-              <img src={brandLogo} alt="" aria-hidden />
-            </span>
-            <span className="sf-logo-word">STARVEIL</span>
+            {configuredLogo ? (
+              <img src={logoSrc} alt={name} className="sf-site-logo" />
+            ) : (
+              <>
+                <span className="sf-logo-mark">
+                  <img src={brandLogo} alt="" aria-hidden />
+                </span>
+                <span className="sf-logo-word">STARVEIL</span>
+              </>
+            )}
           </Link>
 
           <nav className="sf-nav" aria-label="主导航">
@@ -113,11 +132,21 @@ export function SiteHeader() {
             </button>
 
             {user ? (
-              <Link to="/me" aria-label="个人中心" className="sf-icon-btn sf-user-btn">
-                <span className="grid size-6 place-items-center rounded-full bg-accent text-micro font-semibold text-on-accent">
-                  {(user.user_nick_name || user.user_name).slice(0, 1)}
-                </span>
-              </Link>
+              <>
+                <Link to="/me/messages" aria-label="消息" className="sf-icon-btn sf-message-btn relative">
+                  <Bell className="size-5" aria-hidden />
+                  {unread > 0 ? (
+                    <span className="absolute right-0 top-1.5 grid h-4 min-w-4 place-items-center rounded-pill bg-accent px-1 text-[9px] font-semibold leading-none text-on-accent">
+                      {unread > 99 ? '99+' : unread}
+                    </span>
+                  ) : null}
+                </Link>
+                <Link to="/me" aria-label="个人中心" className="sf-icon-btn sf-user-btn">
+                  <span className="grid size-6 place-items-center rounded-full bg-accent text-micro font-semibold text-on-accent">
+                    {(user.user_nick_name || user.user_name).slice(0, 1)}
+                  </span>
+                </Link>
+              </>
             ) : session.isLoading ? (
               <span className="size-6 rounded-full bg-overlay/70" aria-hidden />
             ) : (
@@ -146,10 +175,16 @@ export function SiteHeader() {
           <div className="mobile-drawer">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center overflow-hidden rounded-pill bg-cinema">
-                  <img src={brandLogo} alt="" aria-hidden className="size-6 bg-transparent object-contain" />
-                </span>
-                <span className="font-display text-sm font-bold tracking-[0.18em] text-primary">STARVEIL</span>
+                {configuredLogo ? (
+                  <img src={logoSrc} alt={name} className="sf-site-logo is-drawer" />
+                ) : (
+                  <>
+                    <span className="grid size-8 place-items-center overflow-hidden rounded-pill bg-cinema">
+                      <img src={brandLogo} alt="" aria-hidden className="size-6 bg-transparent object-contain" />
+                    </span>
+                    <span className="font-display text-sm font-bold tracking-[0.18em] text-primary">STARVEIL</span>
+                  </>
+                )}
               </span>
               <button
                 type="button"
@@ -161,7 +196,7 @@ export function SiteHeader() {
               </button>
             </div>
 
-            <p className="mobile-drawer-label">Navigation</p>
+            <p className="mobile-drawer-label">导航</p>
             <nav className="mt-2 flex flex-col" aria-label="移动导航">
               {DRAWER_NAV.map((item, index) => (
                 <Link

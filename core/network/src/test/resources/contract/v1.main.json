@@ -295,6 +295,8 @@
     "device_recovery": "1",
     "agreement_url": "https://example.com/agreement",
     "privacy_url": "https://example.com/privacy",
+    "agreement_content": "用户协议正文",
+    "privacy_content": "隐私政策正文",
     "search_hot": [
       "先婚后爱",
       "重生",

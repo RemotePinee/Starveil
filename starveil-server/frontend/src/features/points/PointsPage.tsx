@@ -63,7 +63,7 @@ export function PointsPage() {
             <ArrowLeft className="size-3.5" aria-hidden />
             个人中心
           </Link>
-          <PageHeader index="Earn" eyebrow="Points" title="积分" lead="签到、任务与分享，积分可以用来解锁单集或兑换会员。" />
+          <PageHeader title="积分" lead="签到、任务与分享，积分可以用来解锁单集或兑换会员。" />
 
           <section className="relative isolate mt-10 overflow-hidden rounded-panel bg-surface p-7 md:p-9">
             <div
@@ -72,7 +72,7 @@ export function PointsPage() {
             />
             <div className="flex flex-wrap items-end justify-between gap-6">
               <div>
-                <p className="eyebrow">Balance</p>
+                <p className="text-body font-semibold text-primary">积分余额</p>
                 <p className="mt-4 font-display text-[clamp(52px,8vw,88px)] leading-none text-primary">
                   {sign.data?.points ?? '—'}
                 </p>
@@ -106,7 +106,7 @@ export function PointsPage() {
                 <Gift className="size-5 text-gold" aria-hidden />
                 今日任务
               </h2>
-              <span className="font-mono text-micro text-tertiary">{tasks.data?.list.length ?? 0} TASKS</span>
+              <span className="text-micro text-tertiary">{tasks.data?.list.length ?? 0} 个任务</span>
             </div>
             {tasks.isError ? (
               <div className="mt-5">

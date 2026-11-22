@@ -4,6 +4,7 @@ import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { useUnsavedGuard } from '@/lib/use-unsaved-guard';
+import { Info } from '@phosphor-icons/react';
 import { Switch } from '@/components/ui/Switch';
 import { Select } from '@/components/ui/Select';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -195,8 +196,19 @@ export function SettingsPage() {
                 id={`g-${group.title}`}
                 className="scroll-mt-4 rounded-tile bg-tile p-4"
               >
-                <div className="flex items-baseline gap-2">
+                <div className="flex items-center gap-2">
                   <h3 className="text-sm font-bold tracking-tight text-fg">{group.title}</h3>
+                  {group.note ? (
+                    <Tooltip text={group.note}>
+                      <button
+                        type="button"
+                        aria-label={`${group.title}说明`}
+                        className="grid size-4 place-items-center rounded-full text-fg3 transition-colors hover:text-fg"
+                      >
+                        <Info className="size-3.5" aria-hidden />
+                      </button>
+                    </Tooltip>
+                  ) : null}
                   <span className="font-mono text-kicker text-fg3">{group.fields.length}</span>
                 </div>
                 <div className="mt-3 flex flex-col gap-3.5">
@@ -287,17 +299,21 @@ function Field({
         disabled ? 'pointer-events-none opacity-40' : ''
       }`}
     >
-      {/* Tooltip 必须包在裁剪容器外层：span 上的 truncate 会 overflow:hidden，
-          气泡画在里面会被直接裁掉（这就是"悬浮没反应"的原因） */}
-      <Tooltip text={tooltipOf(field)}>
-        <span
-          className={`w-40 shrink-0 truncate text-xs text-fg3 ${
-            tooltipOf(field) ? 'cursor-help border-b border-dotted border-b-fg3/40' : ''
-          }`}
-        >
-          {field.label}
-        </span>
-      </Tooltip>
+      {/* 标题只留文字，说明统一挂在标题后的信息图标上；Tooltip 用全局组件。 */}
+      <div className="flex w-40 shrink-0 items-center gap-1.5">
+        <span className="min-w-0 truncate text-xs text-fg3">{field.label}</span>
+        {tooltipOf(field) ? (
+          <Tooltip text={tooltipOf(field)}>
+            <button
+              type="button"
+              aria-label={`${field.label}说明`}
+              className="grid size-3.5 shrink-0 place-items-center rounded-full text-fg3 transition-colors hover:text-fg"
+            >
+              <Info className="size-3" aria-hidden />
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
 
       {type === 'switch' ? (
         <Switch
@@ -325,9 +341,8 @@ function Field({
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          rows={2}
-          placeholder={field.hint ?? ''}
-          className="min-h-8 flex-1 rounded-control bg-tile2 px-2 py-1 text-sm text-fg outline-none"
+          rows={field.rows ?? 2}
+          className="min-h-8 flex-1 resize-y rounded-control bg-tile2 px-2 py-1 text-sm text-fg outline-none"
         />
       ) : (
         <input

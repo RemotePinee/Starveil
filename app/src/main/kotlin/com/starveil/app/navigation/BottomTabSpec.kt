@@ -56,25 +56,38 @@ internal data class BottomTabSpec(
  * `bottom_tabs` 为空或启动配置加载失败时用默认五栏（保持旧行为）。
  * 只决定"显示什么"，隐藏项对应的路由仍由 `AppDestinations` 全量注册。
  */
-internal fun bottomTabSpecs(config: StartupConfig?): List<BottomTabSpec> {
+internal fun bottomTabSpecs(config: StartupConfig?): List<BottomTabSpec> =
     if (config == null || config.bottomTabs.isEmpty()) {
-        // 老后端没有 member_enabled 时按开启处理；明确关闭时才过滤默认五栏里的会员
-        return defaultBottomTabSpecs(config?.secondTab ?: SecondTab.TOPIC)
-            .filter { config?.memberEnabled != false || it.id != MEMBER_TAB }
+        defaultBottomTabSpecsFor(config)
+    } else {
+        configuredBottomTabSpecs(config)
     }
+
+private fun defaultBottomTabSpecsFor(config: StartupConfig?): List<BottomTabSpec> =
+    defaultBottomTabSpecs(config?.secondTab ?: SecondTab.TOPIC)
+        .filter { config?.memberEnabled != false || it.id != MEMBER_TAB }
+
+private fun configuredBottomTabSpecs(config: StartupConfig): List<BottomTabSpec> {
     val memberEnabled = config.memberEnabled
-    val visible = config.bottomTabs
+    val configured = config.bottomTabs
         // 服务端已在 startup 里过滤会员；这里再兜一次，防旧缓存/后端把入口带回来。
         // 按 id 和 mode 双判：新增的自定义按钮也可能指向会员中心（mode = vip）。
         .filter { it.visible && (memberEnabled || (it.id != MEMBER_TAB && it.mode != "vip")) }
         .sortedBy { it.order }
         .mapNotNull { it.toSpec() }
-        // 底栏最多 5 个：上限本来由后台勾选控制，这里兜一层"脏数据也不撑破底栏"
-        .take(MAX_BOTTOM_TABS)
     // 服务端把所有项都关掉时至少留下首页与我的，否则用户没有任何导航入口。
-    return visible.ifEmpty {
-        defaultBottomTabSpecs(config.secondTab).filter { it.id == HOME_TAB || it.id == MINE_TAB }
+    if (configured.isEmpty()) {
+        return defaultBottomTabSpecs(config.secondTab).filter { it.id == HOME_TAB || it.id == MINE_TAB }
     }
+    // 首页是应用根，不能因为后台底栏漏配 home 就让首页没有 dock。
+    // 补在最前面；已有首页路由时保持后台给的顺序。
+    val withHome = if (configured.any { it.selectedRoute == HOME_ROUTE }) {
+        configured
+    } else {
+        listOf(defaultBottomTabSpecs(config.secondTab).first()) + configured
+    }
+    // 底栏最多 5 个：上限本来由后台勾选控制，这里兜一层"脏数据也不撑破底栏"
+    return withHome.take(MAX_BOTTOM_TABS)
 }
 
 private fun defaultBottomTabSpecs(secondTab: SecondTab): List<BottomTabSpec> = listOf(

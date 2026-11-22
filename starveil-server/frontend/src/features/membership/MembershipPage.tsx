@@ -5,7 +5,10 @@ import { ArrowLeft, Check, Crown, Sparkle } from '@phosphor-icons/react';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { sessionKeys, useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
+import { useStartup } from '@/shared/api/config';
 import { cn } from '@/shared/lib/cn';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { safeExternalHref } from '@/shared/lib/format';
 import type { MemberPlan, OrderCreate } from '@/shared/api/types';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Chip } from '@/shared/ui/Chip';
@@ -61,11 +64,15 @@ function PlanCard({ plan, selected, onSelect }: { plan: MemberPlan; selected: bo
 
 export function MembershipPage() {
   const session = useSession();
+  const startup = useStartup();
   const queryClient = useQueryClient();
-  const enabled = Boolean(session.data);
+  const memberOn = startup.data?.member_enabled !== '0';
+  const enabled = Boolean(session.data) && memberOn;
   const catalog = useQuery({ queryKey: ['member', 'catalog'], queryFn: fetchMemberCatalog, enabled, staleTime: 5 * 60 * 1000, retry: 1 });
   const channels = useQuery({ queryKey: ['member', 'channels'], queryFn: fetchPayChannels, enabled, staleTime: 5 * 60 * 1000, retry: 1 });
   const tip = useQuery({ queryKey: ['member', 'tip'], queryFn: fetchPayTip, enabled, staleTime: 10 * 60 * 1000, retry: 1 });
+  const showCatalogLoading = useDelayedLoading(catalog.isLoading);
+  const showChannelsLoading = useDelayedLoading(channels.isLoading);
   const plans = vipPlans(catalog.data);
   const channelList = channels.data?.list ?? [];
   const [planId, setPlanId] = useState(0);
@@ -83,6 +90,7 @@ export function MembershipPage() {
   }, [channel, channelList]);
 
   const selectedPlan = plans.find((plan) => plan.plan_id === planId) ?? null;
+  const tipUrl = safeExternalHref(tip.data?.url ?? '');
   const refreshAccount = () => {
     void queryClient.invalidateQueries({ queryKey: sessionKeys.me() });
     void queryClient.invalidateQueries({ queryKey: ['member', 'catalog'] });
@@ -124,6 +132,31 @@ export function MembershipPage() {
     onError: (err) => setError(err instanceof ApiError ? err.message : '积分兑换失败'),
   });
 
+  if (!memberOn) {
+    return (
+      <AuthGate title="登录后开通会员" hint="会员权益与订单跟账号绑定。">
+        <main className="screen-pad">
+          <div className="page-shell-narrow">
+            <Link
+              to="/me"
+              className="mb-8 inline-flex items-center gap-1.5 text-micro text-secondary transition-colors hover:text-primary"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden />
+              个人中心
+            </Link>
+            <PageHeader
+              title="会员中心"
+              lead="会员体系已在后台关闭，当前不可开通或续费。"
+            />
+            <p className="mt-10 rounded-panel bg-surface p-6 text-body leading-7 text-secondary">
+              已开通的会员权益不受影响；如需重新开放购买，请让运营在后台「会员体系」中启用。
+            </p>
+          </div>
+        </main>
+      </AuthGate>
+    );
+  }
+
   return (
     <AuthGate title="登录后开通会员" hint="会员权益与订单跟账号绑定。">
       <main className="screen-pad">
@@ -136,8 +169,6 @@ export function MembershipPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Membership"
-            eyebrow="Privilege"
             title="会员中心"
             lead={
               session.data?.is_vip
@@ -154,9 +185,9 @@ export function MembershipPage() {
           <section className="mt-[var(--spacing-section)]">
             <div className="flex items-baseline justify-between gap-4">
               <h2 className="display-title text-heading text-primary">选择套餐</h2>
-              <span className="font-mono text-micro text-tertiary">{plans.length} OPTIONS</span>
+              {catalog.data ? <span className="text-micro text-tertiary">共 {plans.length} 个套餐</span> : null}
             </div>
-            {catalog.isLoading ? <div className="mt-5 h-40 animate-pulse rounded-panel bg-raised" /> : null}
+            {showCatalogLoading ? <div className="mt-5 h-40 animate-pulse rounded-panel bg-raised" /> : null}
             {catalog.isError ? (
               <p className="mt-5 text-kicker text-danger">
                 价目表加载失败。
@@ -186,7 +217,9 @@ export function MembershipPage() {
               {channelList.length === 0 ? (
                 <p className="mt-3 text-kicker text-secondary">
                   {channels.isLoading
-                    ? '加载中…'
+                    ? showChannelsLoading
+                      ? '加载中…'
+                      : ''
                     : channels.isError
                       ? '支付渠道加载失败，请刷新后重试。'
                       : '在线支付暂未开放，可使用卡密开通。'}
@@ -200,7 +233,21 @@ export function MembershipPage() {
                   ))}
                 </div>
               )}
-              {tip.data?.hint ? <p className="mt-5 text-micro leading-5 text-tertiary">{tip.data.hint}</p> : null}
+              {tip.data?.hint || tipUrl ? (
+                <div className="mt-5 flex flex-col gap-1.5 text-micro leading-5 text-tertiary">
+                  {tip.data?.hint ? <p className="whitespace-pre-wrap break-words">{tip.data.hint}</p> : null}
+                  {tipUrl ? (
+                    <a
+                      href={tipUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="max-w-full break-all text-accent underline underline-offset-4 transition-colors hover:text-primary"
+                    >
+                      查看链接
+                    </a>
+                  ) : null}
+                </div>
+              ) : null}
               <p className="mt-5 flex items-center gap-2 text-micro text-tertiary">
                 <Crown className="size-3.5 text-gold" aria-hidden />
                 支付与积分兑换由服务端结算；页面不缓存余额。
@@ -208,7 +255,7 @@ export function MembershipPage() {
             </div>
 
             <div className="rounded-panel bg-surface p-6 md:p-7">
-              <p className="eyebrow">Checkout</p>
+              <p className="text-title font-semibold text-primary">结算</p>
               <p className="mt-4 font-display text-display leading-none text-primary">
                 {selectedPlan ? displayPrice(selectedPlan) : '—'}
               </p>

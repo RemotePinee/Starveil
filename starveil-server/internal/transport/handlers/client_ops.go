@@ -59,8 +59,10 @@ func (h *ClientContent) adSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
+	seconds := h.adRewardSeconds(r.Context())
 	token, _, err := h.svc.AdSession(r.Context(), id,
-		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("episode_number")), r.PostFormValue("slot"))
+		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("episode_number")),
+		r.PostFormValue("slot"), seconds)
 	if err != nil {
 		transport.Fail(w, apierr.ParamInvalid)
 		return
@@ -69,7 +71,7 @@ func (h *ClientContent) adSession(w http.ResponseWriter, r *http.Request) {
 	// 客户端回落到自有广告素材，会话照签——挡在这里等于"没配广告就永远解不了锁"。
 	transport.OK(w, dto.AdSessionResp{
 		Token:    token,
-		Seconds:  h.adRewardSeconds(r.Context()),
+		Seconds:  seconds,
 		VideoURL: h.adRewardVideo(r.Context()),
 	})
 }
@@ -121,12 +123,19 @@ func (h *ClientContent) settingString(ctx context.Context, key string) string {
 	return v
 }
 
-// adProgress 记录观看进度（客户端播放广告时上报，服务端只做心跳，不改状态）。
+// adProgress 记录观看进度（客户端播放广告时上报）。
 //
 // `data` 必须是 `{"ok":1}`：客户端声明 AdProgressDto 并走 requireData，
 // 出 null 会被判成业务失败，播放器会以为进度没记上。
 func (h *ClientContent) adProgress(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.accounts.currentAccount(w, r); !ok {
+	id, ok := h.accounts.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	if err := h.svc.AdProgress(r.Context(), r.PostFormValue("token"), id,
+		atoi(r.PostFormValue("position"))); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "广告会话无效或已过期")
 		return
 	}
 	transport.OK(w, dto.AdProgressResp{OK: 1})
@@ -140,6 +149,10 @@ func (h *ClientContent) adComplete(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	if err := h.svc.AdComplete(r.Context(), r.PostFormValue("token"), id); err != nil {
+		if errors.Is(err, service.ErrAdIncomplete) {
+			transport.FailMsg(w, apierr.ParamInvalid, "广告未看完，无法解锁")
+			return
+		}
 		transport.Fail(w, apierr.ParamInvalid)
 		return
 	}

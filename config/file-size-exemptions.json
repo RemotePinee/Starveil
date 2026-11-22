@@ -6,6 +6,20 @@
       "reason": "cobe 地球：几何投影 + 拖拽 + 锚点标签 + 主题监听同属一个渲染单元，拆开要在两个文件间来回跳",
       "owner": "admin",
       "reviewBy": "2027-03-31"
+    },
+    {
+      "path": "starveil-server/frontend/src/shared/styles/cinema-ads.css",
+      "maxLines": 650,
+      "reason": "开屏/横幅/信息流/暂停/激励五类广告共享素材比例、遮罩与断点；拆开后每加一个广告位要同时改两个文件",
+      "owner": "web",
+      "reviewBy": "2027-06-30"
+    },
+    {
+      "path": "feature/user/src/main/kotlin/com/starveil/feature/user/UserCenterScreen.kt",
+      "maxLines": 500,
+      "reason": "个人中心三套外观变体共用一个入口，卡片状态与回调集中在一处；拆开会让同一组状态散到多个文件",
+      "owner": "android",
+      "reviewBy": "2027-05-31"
     }
   ]
 }

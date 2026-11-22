@@ -16,6 +16,36 @@ export type Site = {
 
 export type ShortPlayType = { type_id: number; type_name: string };
 
+/** 后台广告位：status=1 且至少有一份素材时 Web 才展示。 */
+export type AdSlot = {
+  status: number;
+  description: string;
+  image: string;
+  url: string;
+  title: string;
+  subtitle: string;
+  seconds: number;
+  interval: number;
+};
+
+export type Ads = {
+  sdk_startup?: AdSlot | null;
+  sdk_banner?: AdSlot | null;
+  sdk_informationflow?: AdSlot | null;
+  player_pause?: AdSlot | null;
+  sdk_excitation?: AdSlot | null;
+  ad_platform?: string;
+  ad_consent_text?: string;
+  ad_reward_video?: string;
+  tradplus?: Record<string, string>;
+};
+
+export type DetailSections = {
+  recommend: number;
+  score: number;
+  comment: number;
+};
+
 export type Startup = {
   name: string;
   home_modules: string[];
@@ -24,6 +54,15 @@ export type Startup = {
   force_login: string;
   /** 后台「皮肤（1-5）」；空/未知走默认青。 */
   app_theme_ui?: string;
+  login_modes?: string[];
+  register_modes?: string[];
+  login_default?: string;
+  agreement_url?: string;
+  privacy_url?: string;
+  agreement_content?: string;
+  privacy_content?: string;
+  detail_sections?: DetailSections;
+  ads?: Ads | null;
   shortplay_type_id: number;
   shortplay_types: ShortPlayType[];
   shortplay_tabs: ShortPlayType[];

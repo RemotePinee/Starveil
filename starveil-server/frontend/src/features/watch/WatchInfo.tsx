@@ -8,10 +8,11 @@ type InfoProps = {
   data: VodDetail;
   source?: PlaySource;
   episodeName?: string;
+  showScore?: boolean;
 };
 
 /** 播放页下方信息：参考站是“标题/元信息/简介”的纵向结构。 */
-export function WatchInfo({ vodId, data, source, episodeName }: InfoProps) {
+export function WatchInfo({ vodId, data, source, episodeName, showScore = true }: InfoProps) {
   return (
     <header className="mt-8">
       <div className="flex flex-wrap items-baseline gap-3">
@@ -21,7 +22,7 @@ export function WatchInfo({ vodId, data, source, episodeName }: InfoProps) {
         {episodeName ? <h2 className="text-lg text-secondary">{episodeName}</h2> : null}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3 text-body text-secondary">
-        {Number(data.vod_score) > 0 ? <span className="text-gold">★ {data.vod_score}</span> : null}
+        {showScore && Number(data.vod_score) > 0 ? <span className="text-gold">★ {data.vod_score}</span> : null}
         {[data.vod_year, data.vod_area, data.vod_remarks, source?.show || source?.from]
           .filter(Boolean)
           .map((item) => <span key={item}>{item}</span>)}

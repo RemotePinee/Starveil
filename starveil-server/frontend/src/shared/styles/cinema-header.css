@@ -56,6 +56,19 @@
   letter-spacing: -0.02em;
 }
 
+.sf-site-logo {
+  display: block;
+  width: auto;
+  max-width: min(180px, 42vw);
+  height: 32px;
+  object-fit: contain;
+}
+
+.sf-site-logo.is-drawer {
+  max-width: 168px;
+  height: 28px;
+}
+
 .sf-logo-mark {
   display: grid;
   width: 36px;

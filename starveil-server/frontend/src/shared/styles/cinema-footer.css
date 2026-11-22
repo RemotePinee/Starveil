@@ -10,12 +10,15 @@
 
 .sf-footer-art {
   position: absolute;
-  right: 3%;
-  bottom: -16%;
+  top: 0;
+  left: 50%;
   z-index: 0;
-  width: min(38vw, 520px);
+  width: min(74vw, 1060px);
+  height: auto;
   opacity: 0.1;
   filter: grayscale(1);
+  background: transparent;
+  transform: translateX(-50%);
   pointer-events: none;
   user-select: none;
 }
@@ -29,7 +32,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 50px;
-  padding: 60px 0;
+  padding: clamp(120px, 13vw, 200px) 0 60px;
   border-bottom: 1px solid var(--color-divider);
   font-weight: 500;
 }
@@ -48,33 +51,31 @@
 }
 
 .sf-footer-card {
+  position: relative;
   display: flex;
   min-height: 145px;
   flex-wrap: wrap;
   align-content: center;
   padding: 24px 26px;
+  border: 0;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+  background: linear-gradient(
+    to bottom right,
+    color-mix(in srgb, var(--color-onimage) 3%, transparent),
+    color-mix(in srgb, var(--color-surface) 12%, transparent)
+  );
+  box-shadow: 0 12px 28px -16px color-mix(in srgb, var(--color-cinema) 34%, transparent);
+  backdrop-filter: blur(10px) saturate(110%);
+  -webkit-backdrop-filter: blur(10px) saturate(110%);
   row-gap: 28px;
 }
 
-/* 第一列 5 个入口：上排 2 个、下排 3 个，和参考站一致。 */
-.sf-footer-card.is-five {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  row-gap: 28px;
-}
-
-.sf-footer-card.is-five .sf-footer-item {
-  width: auto;
-}
-
-.sf-footer-card.is-five .sf-footer-item:nth-child(-n + 2) {
-  grid-column: span 3;
-}
-
-.sf-footer-card.is-five .sf-footer-item:nth-child(n + 3) {
-  grid-column: span 2;
+:root[data-theme='light'] .sf-footer-card {
+  background: linear-gradient(
+    to bottom right,
+    color-mix(in srgb, var(--color-primary) 2%, transparent),
+    color-mix(in srgb, var(--color-surface) 16%, transparent)
+  );
 }
 
 .sf-footer-item {

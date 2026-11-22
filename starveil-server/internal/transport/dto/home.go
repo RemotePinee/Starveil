@@ -41,6 +41,8 @@ type StartupResp struct {
 	DeviceRecovery        string                  `json:"device_recovery"`
 	AgreementURL          string                  `json:"agreement_url"`
 	PrivacyURL            string                  `json:"privacy_url"`
+	AgreementContent      string                  `json:"agreement_content"`
+	PrivacyContent        string                  `json:"privacy_content"`
 	SearchHot             []string                `json:"search_hot"`
 	HomeModules           []string                `json:"home_modules"`
 	ShortplayTypeID       int                     `json:"shortplay_type_id"`

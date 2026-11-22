@@ -7,6 +7,7 @@ import { api, ApiError } from '@/shared/api/client';
 import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { buttonClass } from '@/shared/ui/Button';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 
 type Gbook = {
   gbook_id: number;
@@ -23,6 +24,7 @@ export function FeedbackPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const list = useQuery({ queryKey: ['gbook'], queryFn: fetchGbook, staleTime: 60 * 1000, retry: 1 });
+  const showListLoading = useDelayedLoading(list.isLoading);
   const submit = useMutation({
     mutationFn: () => api.post<string>('v1.gbook', { content: content.trim() }),
     onSuccess: () => {
@@ -49,8 +51,6 @@ export function FeedbackPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Feedback"
-            eyebrow="Talk to us"
             title="留言反馈"
             lead="遇到播放、账号或支付问题，写在这里。"
           />
@@ -93,7 +93,7 @@ export function FeedbackPage() {
                 <ErrorState message="留言加载失败" onRetry={() => void list.refetch()} />
               </div>
             ) : null}
-            {list.isLoading ? (
+            {showListLoading ? (
               <div className="mt-5">
                 <RailSkeleton count={2} />
               </div>

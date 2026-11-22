@@ -22,9 +22,17 @@ type fakeRedeemRepo struct {
 	balance float64
 	err     error
 
-	calls   int
-	gotAcct int64
-	gotPlan mysql.PlanPrice
+	calls    int
+	gotAcct  int64
+	gotPlan  mysql.PlanPrice
+	settings map[string]int
+}
+
+func (f *fakeRedeemRepo) SettingInt(_ context.Context, key string, def int) (int, error) {
+	if v, ok := f.settings[key]; ok {
+		return v, nil
+	}
+	return def, nil
 }
 
 func (f *fakeRedeemRepo) PlanByID(context.Context, int) (mysql.PlanPrice, error) {
@@ -72,6 +80,22 @@ func TestRedeemPlanUsesServerPlan(t *testing.T) {
 	}
 	if repo.gotPlan.PointsPrice != 500 || repo.gotPlan.Days != 30 || repo.gotPlan.GroupID != 3 {
 		t.Fatalf("交给仓库的套餐必须与库里一致: %+v", repo.gotPlan)
+	}
+}
+
+// TestRedeemPlanRejectsMemberDisabled 防止后台关闭会员体系后仍能拿积分兑换会员。
+func TestRedeemPlanRejectsMemberDisabled(t *testing.T) {
+	repo := &fakeRedeemRepo{
+		plan:     redeemable(),
+		balance:  1500,
+		settings: map[string]int{"member_enabled": 0},
+	}
+	_, err := newRedeemSvc(repo).RedeemPlan(context.Background(), 10086, 7)
+	if !errors.Is(err, ErrMemberDisabled) {
+		t.Fatalf("会员体系关闭时应拒绝兑换，实际 %v", err)
+	}
+	if repo.calls != 0 {
+		t.Fatalf("拒绝后不应调用仓库兑换，实际 %d 次", repo.calls)
 	}
 }
 

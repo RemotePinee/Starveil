@@ -110,8 +110,8 @@
 | 方法 | 路径 | 参数 | 响应 |
 |---|---|---|---|
 | POST | `v1.ad/session` | `vod_id`,`episode_number`,`slot` | `AdSessionDto`（`token/seconds/video_url`）；`slot` 缺省落 `sdk_excitation` |
-| POST | `v1.ad/progress` | `token`,`position` | `AdProgressDto` |
-| POST | `v1.ad/complete` | `token` | `AdCompleteDto`（`unlocked=1` 才算解锁） |
+| POST | `v1.ad/progress` | `token`,`position` | `AdProgressDto` | 记录服务端进度心跳；complete 要求进度与真实时长达到门槛 |
+| POST | `v1.ad/complete` | `token` | `AdCompleteDto`（`unlocked=1` 才算解锁） | 未看完返回“广告未看完” |
 | GET/POST | `v1.ad/ssv` | 广告平台服务端回调 | 纯文本 `ok` |
 
 ## 7. 运营内容（10）

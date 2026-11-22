@@ -1,31 +1,49 @@
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Crown, LockKey, Sparkle } from '@phosphor-icons/react';
+import { RewardAdDialog } from '@/shared/ads/RewardAdDialog';
+import { activeAd } from '@/shared/ads/ad';
+import { useStartup } from '@/shared/api/config';
 import { buttonClass } from '@/shared/ui/Button';
 
 type Props = {
+  vodId: number;
+  nid: number;
   pointsPrice: number;
   points: number;
   loggedIn: boolean;
   canPoints: boolean;
   canVip: boolean;
+  canAd: boolean;
   busy: boolean;
   notice: string;
   redirect: string;
   onUnlock: () => void;
+  onAdUnlocked: () => void;
 };
 
 /** 付费墙面板：按服务端能力位画按钮，缺哪个能力就不画。 */
 export function UnlockPanel({
+  vodId,
+  nid,
   pointsPrice,
   points,
   loggedIn,
   canPoints,
   canVip,
+  canAd,
   busy,
   notice,
   redirect,
   onUnlock,
+  onAdUnlocked,
 }: Props) {
+  const [adOpen, setAdOpen] = useState(false);
+  const startup = useStartup();
+  const rewardSlot = startup.data?.ads?.sdk_excitation;
+  const rewardVideo = (startup.data?.ads?.ad_reward_video || '').trim();
+  const adReady = Boolean(activeAd(rewardSlot)) || Boolean(rewardSlot?.status === 1 && rewardVideo);
+
   return (
     <div className="absolute inset-0 grid place-items-center bg-scrim px-4 backdrop-blur-md">
       <div className="surface-panel w-full max-w-md p-7 text-center">
@@ -52,6 +70,12 @@ export function UnlockPanel({
             </button>
           ) : null}
 
+          {loggedIn && canAd && adReady ? (
+            <button type="button" onClick={() => setAdOpen(true)} className={buttonClass('primary', 'md')}>
+              看广告解锁本集
+            </button>
+          ) : null}
+
           {loggedIn && canVip ? (
             <Link to="/me/vip" className={buttonClass('secondary', 'md', 'bg-gold/12 text-gold hover:bg-gold/20')}>
               <Crown className="size-4" aria-hidden />
@@ -67,6 +91,14 @@ export function UnlockPanel({
         {notice ? <p className="mt-4 text-micro text-danger">{notice}</p> : null}
         <p className="mt-5 text-micro text-tertiary">试看结束不等于播放失败，解锁后从当前进度继续。</p>
       </div>
+
+      <RewardAdDialog
+        open={adOpen}
+        vodId={vodId}
+        nid={nid}
+        onClose={() => setAdOpen(false)}
+        onUnlocked={onAdUnlocked}
+      />
     </div>
   );
 }

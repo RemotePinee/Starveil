@@ -89,12 +89,26 @@ internal fun WithdrawQrcodeSection(
     val launchPicker = {
         picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(
-            text = "收款码（选填）",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
+            Text(
+                text = "收款码（选填）",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = "上传支付宝 / 微信收款码截图，审核时核对收款人",
+                style = MaterialTheme.typography.bodySmall,
+                color = starveilExtraColors.textMuted,
+            )
+        }
         if (qrcodePath.isBlank()) {
             QrcodePickButton(uploading = uploading, onPick = launchPicker)
         } else {
@@ -105,11 +119,6 @@ internal fun WithdrawQrcodeSection(
                 onRemove = actions.onRemove,
             )
         }
-        Text(
-            text = "上传支付宝 / 微信收款码截图，审核时核对收款人",
-            style = MaterialTheme.typography.bodySmall,
-            color = starveilExtraColors.textMuted,
-        )
     }
 }
 
@@ -142,7 +151,6 @@ private fun QrcodeUploadedRow(
     onRemove: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {

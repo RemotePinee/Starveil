@@ -1,7 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
-  Broadcast,
   Clock,
   Crown,
   DeviceMobile,
@@ -11,15 +10,15 @@ import {
   Star,
   UserCircle,
 } from '@phosphor-icons/react';
-import { useSite } from '@/shared/api/config';
-import footerArt from '@/assets/footer-art.svg';
+import { useSite, useStartup } from '@/shared/api/config';
+import { safeExternalHref } from '@/shared/lib/format';
+import footerArt from '@/assets/footer-art.webp';
 
 const CATEGORY_LINKS = [
   { to: '/filter', label: '片库', icon: FilmSlate },
   { to: '/rank', label: '榜单', icon: Star },
   { to: '/shortplay', label: '短剧', icon: DeviceMobile },
   { to: '/topic', label: '专题', icon: Sparkle },
-  { to: '/live', label: '直播', icon: Broadcast },
 ] as const;
 
 const RECOMMEND_LINKS = [
@@ -38,30 +37,29 @@ const USER_LINKS = [
 
 const HELP_LINKS = [
   { to: '/about', label: '帮助中心' },
-  { to: '/terms', label: '用户协议' },
+  { to: '/terms', label: '用户协议', search: { doc: 'terms' }, configured: 'agreement_url' },
   { to: '/me/feedback', label: '意见反馈' },
-  { to: '/terms', label: '隐私政策' },
+  { to: '/terms', label: '隐私政策', search: { doc: 'privacy' }, configured: 'privacy_url' },
 ] as const;
 
 function FooterColumn({
   title,
-  five = false,
   children,
 }: {
   title: string;
-  five?: boolean;
   children: ReactNode;
 }) {
   return (
     <section className="sf-footer-column">
       <h2 className="sf-footer-title">{title}</h2>
-      <div className={`sf-footer-card${five ? ' is-five' : ''}`}>{children}</div>
+      <div className="sf-footer-card">{children}</div>
     </section>
   );
 }
 
 export function SiteFooter() {
   const site = useSite();
+  const startup = useStartup();
   const year = new Date().getFullYear();
   const name = site.data?.name || 'Starveil';
 
@@ -70,7 +68,7 @@ export function SiteFooter() {
       <img src={footerArt} alt="" aria-hidden className="sf-footer-art" />
       <div className="page-shell">
         <div className="sf-footer-quick">
-          <FooterColumn title="影视分类" five>
+          <FooterColumn title="影视分类">
             {CATEGORY_LINKS.map((item) => (
               <Link key={item.label} to={item.to} className="sf-footer-item">
                 <item.icon className="sf-footer-icon" weight="duotone" aria-hidden />
@@ -100,14 +98,25 @@ export function SiteFooter() {
 
         <div className="sf-footer-bottom">
           <nav className="sf-footer-help" aria-label="帮助链接">
-            {HELP_LINKS.map((item, index) => (
-              <Fragment key={`${item.label}-${index}`}>
-                {index > 0 ? <span className="sf-footer-separator" aria-hidden>|</span> : null}
-                <Link to={item.to} className="sf-footer-help-link">
-                  {item.label}
-                </Link>
-              </Fragment>
-            ))}
+            {HELP_LINKS.map((item, index) => {
+              const configured = 'configured' in item ? startup.data?.[item.configured] ?? '' : '';
+              const href = safeExternalHref(configured);
+              const search = 'search' in item ? item.search : undefined;
+              return (
+                <Fragment key={`${item.label}-${index}`}>
+                  {index > 0 ? <span className="sf-footer-separator" aria-hidden>|</span> : null}
+                  {href ? (
+                    <a href={href} className="sf-footer-help-link" target="_blank" rel="noopener noreferrer">
+                      {item.label}
+                    </a>
+                  ) : (
+                    <Link to={item.to} search={search} className="sf-footer-help-link">
+                      {item.label}
+                    </Link>
+                  )}
+                </Fragment>
+              );
+            })}
           </nav>
 
           <p className="sf-footer-copy">

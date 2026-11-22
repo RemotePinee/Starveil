@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Play } from '@phosphor-icons/react';
+import { useStartup } from '@/shared/api/config';
 import { fetchVodDetail, watchKeys } from '@/shared/api/play';
 import { fetchVodPage } from '@/shared/api/vod';
 import { PosterCard } from '@/shared/ui/PosterCard';
@@ -26,6 +27,8 @@ function firstPlayable(source: PlaySource | undefined) {
  */
 export function DetailPage() {
   const { vodId } = useParams({ from: '/detail/$vodId' });
+  const startup = useStartup();
+  const sections = startup.data?.detail_sections;
   const id = toId(vodId);
   const query = useQuery({
     queryKey: watchKeys.detail(id),
@@ -40,7 +43,7 @@ export function DetailPage() {
   const related = useQuery({
     queryKey: ['detail', 'related', data?.type_id],
     queryFn: () => fetchVodPage({ type: data?.type_id, page: 1, limit: 7 }),
-    enabled: Boolean(data?.type_id),
+    enabled: Boolean(data?.type_id) && sections?.recommend !== 0,
     staleTime: 5 * 60 * 1000,
     retry: 1,
   });
@@ -84,7 +87,9 @@ export function DetailPage() {
               {meta.map((item) => (
                 <li key={item}>{item}</li>
               ))}
-              {data.vod_score && Number(data.vod_score) > 0 ? <li className="is-score">{data.vod_score}</li> : null}
+              {data.vod_score && Number(data.vod_score) > 0 && sections?.score !== 0 ? (
+                <li className="is-score">{data.vod_score}</li>
+              ) : null}
             </ul>
             <p className="detail-desc">{data.vod_blurb || '暂无简介。'}</p>
             <div className="detail-actions">
@@ -122,7 +127,7 @@ export function DetailPage() {
           </div>
         ) : null}
 
-        {related.data && related.data.list.length > 0 ? (
+        {related.data && related.data.list.length > 0 && sections?.recommend !== 0 ? (
           <section className="detail-section">
             <div className="detail-section-head">
               <h2 className="detail-section-title">相关影片</h2>

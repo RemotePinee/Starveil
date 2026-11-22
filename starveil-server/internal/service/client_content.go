@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -21,7 +22,8 @@ type ClientContentRepo interface {
 	MarkMessageRead(ctx context.Context, accountID int64, messageID int) error
 	LatestVersion(ctx context.Context, platform string) (map[string]any, error)
 
-	CreateAdSession(ctx context.Context, accountID int64, vodID, episodeNo int, slot string, ttl time.Duration) (string, time.Time, error)
+	CreateAdSession(ctx context.Context, accountID int64, vodID, episodeNo int, slot string, requiredSec int, ttl time.Duration) (string, time.Time, error)
+	RecordAdProgress(ctx context.Context, token string, accountID int64, positionSec int) error
 	CompleteAdSession(ctx context.Context, token string, accountID int64) error
 	ListComments(ctx context.Context, vodID, page, limit int, accountID int64) ([]mysql.CommentItem, int, error)
 	AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error)
@@ -164,8 +166,17 @@ func (s *ClientContentService) Version(ctx context.Context, platform string) (ma
 	return v, nil
 }
 
-// 广告会话有效期：5 分钟足够客户端看完一次激励视频。
+// adSessionTTL 是广告会话有效期：5 分钟足够客户端看完一次激励视频。
 const adSessionTTL = 5 * time.Minute
+
+// 服务端认可的观看门槛范围，与 handlers 的 adRewardSeconds 保持同一口径。
+const (
+	adSessionMinSeconds = 1
+	adSessionMaxSeconds = 60
+)
+
+// ErrAdIncomplete 表示广告会话有效，但观看进度/真实时长没有达到解锁门槛。
+var ErrAdIncomplete = errors.New("service: 广告未观看完成")
 
 // defaultAdSlot 是激励视频的默认广告位标识，与启动配置里的 `sdk_excitation` 对齐。
 //
@@ -176,7 +187,7 @@ const defaultAdSlot = "sdk_excitation"
 
 // AdSession 建广告会话并返回 token 与过期时间。
 func (s *ClientContentService) AdSession(
-	ctx context.Context, accountID int64, vodID, episodeNo int, slot string,
+	ctx context.Context, accountID int64, vodID, episodeNo int, slot string, requiredSec int,
 ) (string, time.Time, error) {
 	if vodID <= 0 {
 		return "", time.Time{}, ErrWeakInput
@@ -187,15 +198,35 @@ func (s *ClientContentService) AdSession(
 	if len(slot) > 64 {
 		return "", time.Time{}, ErrWeakInput
 	}
-	return s.repo.CreateAdSession(ctx, accountID, vodID, episodeNo, slot, adSessionTTL)
+	if requiredSec < adSessionMinSeconds {
+		requiredSec = adSessionMinSeconds
+	}
+	if requiredSec > adSessionMaxSeconds {
+		requiredSec = adSessionMaxSeconds
+	}
+	return s.repo.CreateAdSession(ctx, accountID, vodID, episodeNo, slot, requiredSec, adSessionTTL)
 }
 
-// AdComplete 核销广告会话（失败表示令牌无效/过期/已用）。
+// AdProgress 记录观看进度心跳；complete 会按服务端保存的进度与真实时长复核。
+func (s *ClientContentService) AdProgress(ctx context.Context, token string, accountID int64, positionSec int) error {
+	if token == "" || positionSec < 0 {
+		return ErrWeakInput
+	}
+	if err := s.repo.RecordAdProgress(ctx, token, accountID, positionSec); err != nil {
+		return ErrCardInvalid
+	}
+	return nil
+}
+
+// AdComplete 核销广告会话（失败表示令牌无效/过期/已用，或观看未完成）。
 func (s *ClientContentService) AdComplete(ctx context.Context, token string, accountID int64) error {
 	if token == "" {
 		return ErrWeakInput
 	}
 	if err := s.repo.CompleteAdSession(ctx, token, accountID); err != nil {
+		if errors.Is(err, mysql.ErrAdIncomplete) {
+			return ErrAdIncomplete
+		}
 		return ErrCardInvalid // 复用"无效"语义：令牌不可用
 	}
 	return nil

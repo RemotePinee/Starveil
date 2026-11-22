@@ -26,6 +26,8 @@ var (
 	ErrInsufficientPoints = errors.New("service: 积分不足")
 	// ErrPlanUnavailable 套餐不存在/已下架/配置不完整：客户端需刷新价目表后重选。
 	ErrPlanUnavailable = errors.New("service: 套餐不存在或已下架")
+	// ErrMemberDisabled 会员体系已关闭：不再接受新下单或积分兑换。
+	ErrMemberDisabled = errors.New("service: 会员体系已关闭")
 	// ErrPriceChanged 客户端展示价与服务端实价不一致（下单前运营改过价）。
 	ErrPriceChanged = errors.New("service: 套餐价格已变更")
 	// ErrPayChannelInvalid 请求里的支付渠道不存在或未启用。
@@ -72,6 +74,9 @@ func (s *AccountService) CreateOrder(
 	}
 	if accountID <= 0 || planID <= 0 {
 		return mysql.OrderRow{}, ErrWeakInput
+	}
+	if !s.MemberEnabled(ctx) {
+		return mysql.OrderRow{}, ErrMemberDisabled
 	}
 	// 下单必须登录，账号维度恒有值；Cool 的游客兜底（按 IP）在这条链路上用不到。
 	if err := s.cool.Cool(ctx, scopeCooldownOrder, accountID, ""); err != nil {

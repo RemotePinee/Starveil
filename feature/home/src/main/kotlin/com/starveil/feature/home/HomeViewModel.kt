@@ -46,6 +46,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *
  * 加载顺序：先取启动配置（决定皮肤与列数）再取列表；启动配置拿不到就降级成默认皮肤，不阻断首页。
  */
+@Suppress("LargeClass")
 class HomeViewModel(
     private val repository: VodRepository,
     private val startupRepository: StartupRepository,

@@ -121,8 +121,8 @@
 | `v1.user/checkVodTrySee` | G | `id`（兼容 `vod_id`）,`nid` | `{code,msg,trysee_seconds,status,member_enabled,can_vip,can_points,can_ad,points_price}` | 游客可调；能力位显式 0/1 |
 | `v1.shortPlay/unlock` | P | `vod_id,episode_index` | `{url,locked,try_see_seconds,points_price,points_balance,unlocked}` | 会员直通/扣积分 |
 | `v1.ad/session` | P | `vod_id,episode_number,slot` | `{token,seconds,video_url}` | 客户端显式带 `sdk_excitation`；服务端空值兼容 |
-| `v1.ad/progress` | P | `token,position` | `{ok:1}` | 服务端当前只回 ok |
-| `v1.ad/complete` | P | `token` | `{unlocked:1}` | 核销并写解锁记录 |
+| `v1.ad/progress` | P | `token,position` | `{ok:1}` | 记录进度心跳；complete 会复核进度与真实时长 |
+| `v1.ad/complete` | P | `token` | `{unlocked:1}` | 核销并写解锁记录；需 progress/真实时长达到 required_sec |
 
 ### 2.6 内容 / 社区
 
@@ -188,7 +188,7 @@
 | `shortplay_search_type_id` | `shortplay_search_type_id` | `shortplaySearchTypeId` | `0` | 短剧搜索父分类 |
 | `detail_recommend/score/comment` | `detail_sections` | `detailSections` | `1/1/1` | 详情页三区块 |
 | `pay_channel` 表 | `payments` | `payments` | `[]` | 支付渠道（`status=published`） |
-| `ad_*` | `ads` | `ads` | 空位 | 开屏/信息流/暂停/横幅/激励；`status==1 && (description 或 image 非空)` 才展示 |
+| `ad_*` | `ads` | `ads` | 空位 | 开屏/信息流/暂停/横幅/激励；`status==1 && (image 或 title/subtitle 非空)` 才展示；App 按位 id/素材，Web 只按素材 |
 | `ad_enabled` | `ads.*.status` | 各广告位 | `1` | 总开关 |
 | `ad_consent_text` | `ads.ad_consent_text`（映射见 `StartupMapper` 的 ads） | 同意文案 | 内置 | 首启隐私弹窗 |
 
@@ -248,7 +248,7 @@
 
 | 后台动作 | 写入 | 客户端可见效果 |
 |---|---|---|
-| `PUT /admin/api/settings` | `setting` 表（仅已存在键） | 下一次 `startup` 生效（客户端有进程内缓存，见 §8）；`site_*` 走 `v1.main/site` |
+| `PUT /admin/api/settings` | `setting` 表（仅已存在键） | 下一次 `startup` 生效（App 有进程内缓存，见 §8）；`site_*` 走 `v1.main/site`；Web 同时消费 `ad_*`、`detail_*`、`login/register_modes`、`search_hot`、协议地址 |
 | `home/banners` | `banner` | `v1.main/banner` |
 | `home/blocks` | `home_block` + `home_block_vod` | `v1.main/category`、`featured/hot/guess` |
 | `home/links` | `home_link` | `v1.main/links` |

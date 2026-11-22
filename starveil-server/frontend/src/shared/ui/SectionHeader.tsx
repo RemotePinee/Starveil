@@ -6,7 +6,6 @@ type Props = {
   subtitle?: string;
   to?: '/' | '/rank' | '/filter' | '/topic' | '/live' | '/me/history';
   linkLabel?: string;
-  index?: string;
   className?: string;
 };
 

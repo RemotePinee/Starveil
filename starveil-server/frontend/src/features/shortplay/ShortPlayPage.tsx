@@ -73,7 +73,6 @@ export function ShortPlayPage() {
     <main className="screen-pad">
       <div className="page-shell">
         <PageHeader
-          eyebrow="Short play"
           title="短剧"
           lead="竖屏节奏，一集接一集。"
           actions={

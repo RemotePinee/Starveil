@@ -1,19 +1,27 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 /**
- * 公开页面首帧快照：只把 config/home/vod/topics/live 的 Query 数据写进 sessionStorage。
+ * 会话页首帧快照：把公开内容与已登录账户页的 Query 数据写进 sessionStorage。
  *
  * 刷新（F5）时 React Query 内存清空，但 sessionStorage 还在；先铺上一次的内容，
- * 再用 updatedAt=0 标成 stale，让 useQuery 在后台重新验证。用户态、
- * 弹幕、评论、观看进度不在这里，避免把账号数据持久化到浏览器。
+ * 再用 updatedAt=0 标成 stale，让 useQuery 在后台重新验证。sessionStorage 只保留
+ * 当前 tab，登出时由 clearQueryPersistence() 清空，避免下一个账号在同一标签页
+ * 看到上一个人的收藏、订单或消息。
  */
 const STORAGE_KEY = 'starveil.web.' + 'query-cache.v1';
-const PUBLIC_PREFIXES: Record<string, true> = {
+const SNAPSHOT_PREFIXES: Record<string, true> = {
   config: true,
   home: true,
   vod: true,
   topics: true,
   live: true,
+  session: true,
+  account: true,
+  messages: true,
+  points: true,
+  member: true,
+  withdraw: true,
+  gbook: true,
 };
 
 type Snapshot = {
@@ -22,7 +30,17 @@ type Snapshot = {
 };
 
 function isPublicKey(key: QueryKey): boolean {
-  return typeof key[0] === 'string' && PUBLIC_PREFIXES[key[0]] === true;
+  return typeof key[0] === 'string' && SNAPSHOT_PREFIXES[key[0]] === true;
+}
+
+/** 登出或会话失效时清掉整份快照；公开内容下一次进入再重新写。 */
+export function clearQueryPersistence(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // 隐私模式下 sessionStorage 可能不可写；清不掉也不影响内存会话。
+  }
 }
 
 /** 应用启动、创建 QueryClient 后同步恢复；失败只当没有快照。 */

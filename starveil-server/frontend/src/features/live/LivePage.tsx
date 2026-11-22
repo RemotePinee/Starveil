@@ -22,7 +22,6 @@ export function LivePage() {
     <main className="screen-pad">
       <div className="page-shell">
         <PageHeader
-          eyebrow="Live"
           title="直播"
           lead="按频道分类浏览，点击频道在新窗口打开。"
           actions={
@@ -104,7 +103,7 @@ export function LivePage() {
                   <div className="absolute inset-0 bg-canvas/0 transition-colors group-hover:bg-canvas/22" />
                   <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-pill bg-danger px-2.5 py-1 text-micro font-semibold text-onimage">
                     <span className="size-1.5 rounded-pill bg-onimage" aria-hidden />
-                    LIVE
+                    直播中
                   </span>
                   <ArrowUpRight className="absolute right-3 top-3 size-4 text-onimage opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
                 </div>

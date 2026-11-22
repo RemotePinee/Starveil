@@ -1,24 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DeviceMobile, FilmSlate, WarningCircle } from '@phosphor-icons/react';
+import { WarningCircle } from '@phosphor-icons/react';
 import { useSession, sessionKeys } from '@/shared/api/auth';
+import { useStartup } from '@/shared/api/config';
 import { ApiError } from '@/shared/api/client';
 import { addViewSeconds, saveWatchProgress, unlockEpisode, watchKeys } from '@/shared/api/play';
 import { fetchDanmu, sendDanmu, socialKeys } from '@/shared/api/social';
-import { fetchVodPage } from '@/shared/api/vod';
 import type { PlaySource } from '@/shared/api/types';
-import { safeFrameUrl, vodHref } from '@/shared/lib/format';
+import { safeFrameUrl } from '@/shared/lib/format';
 import { ErrorState, PageLoading } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 import { Player, type PlayerController, type PlayerDanmaku } from './Player';
 import { EpisodeRail } from './EpisodeRail';
-import { WatchToolbar } from './WatchToolbar';
 import { DEFAULT_DANMU_CONFIG, type DanmuConfig } from './DanmuControls';
-import { DanmuComposer } from './DanmuComposer';
-import { RelatedRail, WatchInfo } from './WatchInfo';
+import { WatchInfo } from './WatchInfo';
 import { UnlockPanel } from './UnlockPanel';
-import { CommentsPanel } from './CommentsPanel';
+import { WatchActionBar } from './WatchActionBar';
+import { WatchBelow } from './WatchBelow';
+import { NeedsApp, ParseUnavailable } from './WatchFallbacks';
 import { toId, usePlayInfo, useResumePoint, useTrySee, useWatchDetail } from './useWatch';
 
 const REPORT_INTERVAL = 15_000;
@@ -35,15 +35,8 @@ export function WatchPage() {
   const trySee = useTrySee(vodId, nid);
   const resumeAt = useResumePoint(vodId, sid, nid);
   const session = useSession();
+  const startup = useStartup();
   const queryClient = useQueryClient();
-  const related = useQuery({
-    queryKey: ['watch', 'related', detail.data?.type_id],
-    queryFn: () => fetchVodPage({ type: detail.data?.type_id, page: 1, limit: 12 }),
-    enabled: Boolean(detail.data?.type_id),
-    staleTime: 5 * 60 * 1000,
-    retry: 1,
-  });
-
   const timeRef = useRef(0);
   const reportRef = useRef({ wall: 0 });
   const expiredTries = useRef(0);
@@ -257,8 +250,29 @@ export function WatchPage() {
   const points = session.data?.points ?? session.data?.user_points ?? 0;
   const canPoints = (trySee.data?.can_points ?? 0) === 1;
   const canVip = (trySee.data?.can_vip ?? 0) === 1;
+  const canAd = (trySee.data?.can_ad ?? 0) === 1;
+  const sections = startup.data?.detail_sections;
+  const commentsOn = sections?.comment !== 0;
   const redirect = location.pathname;
   const episode = source?.urls.find((item) => item.nid === nid);
+  const danmuBar = {
+    enabled: danmuOn,
+    config: danmuConfig,
+    text: danmuText,
+    loggedIn: Boolean(session.data),
+    redirect,
+    onToggle: () => {
+      setDanmuOn((value) => !value);
+      danmuController.current?.toggleDanmaku();
+    },
+    onChange: updateDanmuConfig,
+    onReset: () => {
+      setDanmuConfig(DEFAULT_DANMU_CONFIG);
+      applyDanmuConfig(DEFAULT_DANMU_CONFIG);
+    },
+    onText: setDanmuText,
+    onSubmit: (mode: 0 | 1 | 2, color: string) => void submitDanmu(mode, color),
+  };
   const parseSrc = (() => {
     if (!isParseLine || !source?.parse_url || !episode?.url) return '';
     const target = source.parse_url + (/[&#]/.test(episode.url) ? encodeURIComponent(episode.url) : episode.url);
@@ -282,31 +296,9 @@ export function WatchPage() {
                   sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-presentation"
                 />
               ) : isParseLine ? (
-                <div className="grid size-full place-items-center px-6 text-center">
-                  <div className="max-w-md">
-                    <span className="mx-auto grid size-14 place-items-center rounded-pill bg-raised text-tertiary">
-                      <FilmSlate className="size-6" aria-hidden />
-                    </span>
-                    <p className="mt-4 text-body text-primary">这条线路缺少解析地址，暂时无法播放。</p>
-                    <a href={vodHref(vodId)} className={buttonClass('secondary', 'md', 'mt-5')}>
-                      返回详情
-                    </a>
-                  </div>
-                </div>
+                <ParseUnavailable vodId={vodId} />
               ) : needsAppDecrypt ? (
-                <div className="grid size-full place-items-center px-6 text-center">
-                  <div className="max-w-md">
-                    <span className="mx-auto grid size-14 place-items-center rounded-pill bg-accent-soft text-accent">
-                      <DeviceMobile className="size-6" aria-hidden />
-                    </span>
-                    <p className="mt-4 text-title font-medium text-primary">这条线路需要 App 播放</p>
-                    <p className="mt-2 text-kicker leading-6 text-secondary">
-                      红果片源在 App 端解密播放，网页播放器不支持。请打开 Starveil App，搜索片名「
-                      {detail.data.vod_name}」继续观看。
-                    </p>
-                    <p className="mt-4 text-micro text-tertiary">同一账号的收藏与进度在 App 上会接着走。</p>
-                  </div>
-                </div>
+                <NeedsApp name={detail.data.vod_name} />
               ) : mediaURL && !session.isLoading ? (
                 <>
                   <Player
@@ -369,42 +361,34 @@ export function WatchPage() {
 
               {paywallOpen ? (
                 <UnlockPanel
+                  vodId={vodId}
+                  nid={nid}
                   pointsPrice={info?.points_price ?? trySee.data?.points_price ?? 0}
                   points={points}
                   loggedIn={Boolean(session.data)}
                   canPoints={canPoints}
                   canVip={canVip}
+                  canAd={canAd}
                   busy={unlock.isPending}
                   notice={unlockNotice}
                   redirect={redirect}
                   onUnlock={() => unlock.mutate()}
+                  onAdUnlocked={() => {
+                    void play.refetch();
+                    void queryClient.invalidateQueries({ queryKey: sessionKeys.me() });
+                    void queryClient.invalidateQueries({ queryKey: watchKeys.trySee(vodId, nid) });
+                  }}
                 />
               ) : null}
             </div>
 
-            <div className="watch-toolbar justify-between gap-4 bg-surface/30">
-              <WatchToolbar vodId={vodId} redirect={location.pathname} loggedIn={Boolean(session.data)} />
-              <DanmuComposer
-                controls={{
-                  enabled: danmuOn,
-                  config: danmuConfig,
-                  onToggle: () => {
-                    setDanmuOn((value) => !value);
-                    danmuController.current?.toggleDanmaku();
-                  },
-                  onChange: updateDanmuConfig,
-                  onReset: () => {
-                    setDanmuConfig(DEFAULT_DANMU_CONFIG);
-                    applyDanmuConfig(DEFAULT_DANMU_CONFIG);
-                  },
-                }}
-                value={danmuText}
-                onChange={setDanmuText}
-                onSubmit={(mode, color) => void submitDanmu(mode, color)}
-                loggedIn={Boolean(session.data)}
-                redirect={location.pathname}
-              />
-            </div>
+            <WatchActionBar
+              vodId={vodId}
+              redirect={redirect}
+              loggedIn={Boolean(session.data)}
+              showComments={commentsOn}
+              danmu={danmuBar}
+            />
           </div>
 
           <aside className="watch-side min-w-0 overflow-hidden">
@@ -424,7 +408,13 @@ export function WatchPage() {
           </p>
         ) : null}
 
-        <WatchInfo vodId={vodId} data={detail.data} source={source} episodeName={episode?.name} />
+        <WatchInfo
+          vodId={vodId}
+          data={detail.data}
+          source={source}
+          episodeName={episode?.name}
+          showScore={sections?.score !== 0}
+        />
 
         <div className="watch-inline mt-6">
           {source ? (
@@ -434,11 +424,12 @@ export function WatchPage() {
           )}
         </div>
 
-        <RelatedRail vodId={vodId} related={related.data?.list ?? []} />
-
-        <section id="comments" className="mt-10">
-          <CommentsPanel vodId={vodId} embedded />
-        </section>
+        <WatchBelow
+          vodId={vodId}
+          typeId={detail.data.type_id}
+          showRelated={sections?.recommend !== 0}
+          showComments={commentsOn}
+        />
 
       </div>
     </main>

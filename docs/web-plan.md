@@ -1,6 +1,6 @@
 # Starveil Web（C 端）实施方案
 
-> 状态：P0–P2 已落地（C 端路由、播放、弹幕/评论、后台迁移完成）
+> 状态：P0–P2 已落地（C 端路由、播放、弹幕/评论、后台迁移、Web 广告位完成）
 > 范围：浏览器端 C 端。除扫码登录的 `v1.auth/qrCreate` / `qrPoll` 外，不新增接口，其余复用 `docs/api-endpoints.md` 的 `/api/` 契约。
 > 对照物：Android 客户端 `feature/*` + 后台 `admin/` 的首页编排。
 
@@ -12,7 +12,8 @@
 - **结构**：一个 package、一个 `package.json`、一个 dist。C 端在根路径；后台是同包内的第二个 Vite 入口，产物落在 `dist/admin/`，由 nginx 挂在 `/admin/`。一次 `npm ci`、一次 `npm run build` 同时产出两边。
 - **技术栈**：React 19 + Vite + TypeScript + Tailwind 4 + TanStack Router/Query（与 `admin/` 同一套，团队只有一种写法）。
 - **公开页 SSR**：`/vod/{id}`、`/sitemap.xml`、`/robots.txt` 已由 Go 提供；SPA 只做交互页。见 §7。
-- **不做**：离线下载、投屏、推送、设备登录、App 内广告 SSV 的前端部分、同步观影（`feature/watchparty` 只剩构建产物，源码不在仓库）。
+- **不做**：离线下载、投屏、推送、设备登录、广告平台 SSV 的前端部分、同步观影（`feature/watchparty` 只剩构建产物，源码不在仓库）。
+- **广告位**：Web 已接后台同一组 `ad_*` 配置：开屏、首页信息流、页脚横幅、播放器暂停贴片、激励视频解锁；激励视频走 `v1.ad/session|progress|complete`，不接 TradPlus SDK。
 
 ### 后台与 C 端的关系
 
@@ -22,11 +23,13 @@
 
 线上是否挂 `/admin/` 由 nginx 决定；`WITH_ADMIN=0` 只删产物目录，不改变构建方式。
 
-### 当前进度（2026-11-20）
+### 当前进度（2026-11-22）
 
 - `starveil-server/frontend/`：Vite + React 19 + TanStack Router/Query + Tailwind 4。
 - 路由：`/`（`home_modules` 顺序）、`/search`、`/filter`、`/type/:id`、`/rank`、`/shortplay`、`/shortplay/:id`、`/topic`、`/topic/:id`、`/live`、`/login`、`/register`、`/findpass`、`/me`、`/me/favs`、`/me/history`、`/me/points`、`/me/vip`、`/me/orders`、`/me/card`、`/me/withdraw`、`/me/messages`、`/me/feedback`、`/terms`、`/about`；`/vod/*` 由 Go SSR（SEO）。
 - 播放：`/watch/:vod/:sid/:nid` 在 SPA 内完成（`playUrl` → hls.js / 原生 video），含试看到点、单集积分解锁、断点续播、15 秒进度回写与 `viewSeconds` 增量上报。`/play/:vod/:sid/:nid` 仍是匿名分享页（解析线路在这里播），页面上有跳 `/watch` 的入口。
+- 广告：开屏、首页信息流、页脚横幅、暂停贴片、激励视频解锁；统一读 `startup.ads`，素材与秒数在后台设置页维护。
+  - 自投激励没有第三方 SSV：服务端按 `required_sec + progress 心跳 + started_at` 复核，能挡住直接调 `complete`，但不能证明用户真的看了画面；要不可伪造必须接广告平台 SSV。
 - 互动：弹幕（轮询、canvas 上屏、发送待审）、评论（分页、发表待审）都在 `/watch` 页内。
 - 观测：`shared/api/telemetry.ts` 上报错误与 LCP/CLS/INP/TTFB；端点由构建期 `VITE_TELEMETRY_URL` 注入，未配置时完全静默。
 - 闸门：typecheck、oxlint、令牌、文件规模、依赖方向、单测；CI 的 `web` job 追加 Playwright E2E（5 条，跑在 dist 上）。
@@ -219,11 +222,12 @@ starveil-server/frontend/      # 唯一前端包
 |---|---|---|
 | 播放内核 | hls.js | App 的 ExoPlayer/自研内核不复用 |
 | 支付 | H5 跳转 + 轮询 | 回调逻辑同一套 |
-| 登录 | 账号密码 / 短信 | 不做设备登录 |
+| 登录 | 账号密码 / 扫码 / 手机号注册 | 后台 `login_modes` 的 device 映射为扫码；`register_modes` 控制账号/手机号注册 |
 | 推送 | 无（首版）；后续可 Web Push | 依赖 Service Worker，另立项 |
-| 更新 / 开屏 | 无 | 后台模块里不存在这两类，无需处理 |
+| 更新 / 开屏 | 开屏广告 | 后台 `sdk_startup` 素材按 session 展示一次 |
 | 深链 | URL 路由 | 分享链接直接指向详情/播放页 |
-| 广告解锁 | 首版不做 | App 的激励视频与 SSV 是移动端链路 |
+| 广告解锁 | 支持 | 后台直投素材；`v1.ad/session` → `progress` → `complete`，不走移动端 SSV |
+| 广告位 | 开屏 / 信息流 / 页脚横幅 / 暂停贴片 / 激励视频 | 全部来自 `startup.ads`；`ad_enabled=0` 时整组隐藏 |
 | 缓存 | HTTP + Query 缓存 | 不承诺离线 |
 
 ---
@@ -304,7 +308,7 @@ starveil-server/frontend/      # 唯一前端包
 
 1. `<ADMIN_BASE>` 的具体值由谁定、多久可能变（决定构建期注入还是运行期注入）。
 2. 是否接受"详情/播放页由 Go 渲染"作为 SEO 方案（否则要提前评估 Next）。
-3. 首版是否真的不做广告解锁与推送（影响会员转化路径）。
+3. 推送是否要做（广告解锁已落地：Web 用后台直投素材 + 服务端三段会话，不走 SSV）。
 
 ---
 
@@ -403,8 +407,8 @@ Netflix 登录后的页面是客户端渲染 + 类名哈希 + 持续 A/B，扒�
 4. **登出用 `POST v1.auth/logout`**：服务端清 cookie 并轮换会话盐；契约文档缺失，但接口可用。
 5. **启动配置是唯一业务开关来源**：皮肤、`home_modules`、`bottom_tabs`、登录方式、短剧分类、支付渠道、广告位、详情页三区块都在 `v1.main/startup`。客户端有进程内缓存，web 应在每次冷启动/登录态变化后重取。
 6. **`v1.vod` 一个路由四种语义**：分类/筛选/搜索/短剧分类，参数错一个会静默返回全量。每个参数都要有契约测试。
-7. **假开关已清理**：`session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid` 已从后台表单移除；广告点击地址/副标题、TradPlus、隐私文案已接线。六个客户端不消费的旧启动字段（`app_cc_fd_jc` 等）已从响应与 `setting` 表删除（迁移 0066）。web 不要再读这些键。
-8. **站点信息**：`GET v1.main/site` 下发 URL/Logo/备案/关键词/描述；站点名同时随 `startup.name` 下发。web 页头与 SEO 直接用这个接口，不要再走构建期配置。
+7. **假开关已清理**：`session_secret`、`register_require_sms`、`device_recovery_salt`、`ad_sdk_appid` 已从后台表单移除；广告点击地址/副标题、TradPlus、隐私文案已接线。六个客户端不消费的旧启动字段（`app_cc_fd_jc` 等）已从响应与 `setting` 表删除（迁移 0066）。web 不再读这些已删除键；`ad_*` 由 Web 广告组件消费，TradPlus 仅 App。
+8. **站点信息**：`GET v1.main/site` 下发 URL/Logo/备案/关键词/描述；站点名同时随 `startup.name` 下发。web 页头、页脚、`<meta>` 与 SEO 直接使用这些字段。
 9. **两处 App 侧契约断裂已修复**：`v1.ad/session` 显式带 `slot`（服务端兼容空值）；`v1.user/buy` 回归单码，`card_no` 即卡密，历史两段卡用分隔符拆分。web 按这个契约实现。
 10. **web 不做 `v1.main/version`**：那是 App 安装包更新接口（`force`/`sha256`/https 下载地址），web 的"版本"是发布 sha。
 
@@ -418,6 +422,7 @@ Netflix 登录后的页面是客户端渲染 + 类名哈希 + 持续 A/B，扒�
 | `ADMIN_BASE` | Go 接口/cookie、admin base、nginx 同源可配 | ✅ 2026-11-20 |
 | 修 `v1.ad/session` 的 `slot` | Android 广告解锁恒 400 | ✅ 2026-11-20 |
 | 修 `v1.user/buy` 的 `card_no` | 单码模型 + 历史两段兼容 | ✅ 2026-11-20 |
+| Web 广告位与设置接线 | 开屏/信息流/横幅/暂停/激励视频；Logo/SEO/详情区块/协议/热搜/登录注册方式 | ✅ 2026-11-22 |
 | `docs/api-endpoints.md` 补 10 个 action | 契约漂移 | ✅ 2026-11-20 |
 
 ### 17.2 web 联调的最小闭环

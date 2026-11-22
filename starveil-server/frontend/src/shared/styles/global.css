@@ -10,11 +10,13 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    /* 原生滚动条隐藏；用 FloatingScrollbar 的透明轨道覆盖页面，避免右侧出现一条
+       不透明槽位，hero / 海报可以一直铺到视口边缘。 */
+    scrollbar-width: none;
     /* 页面刷新/历史回退的滚动恢复必须瞬时完成；全局 smooth 会让
        “顶部 → 上次位置”的长距离恢复逐帧滚动，海报解码时就会卡顿。 */
     scroll-behavior: auto;
-    scrollbar-gutter: stable;
-    overflow-y: scroll;
+    overflow-y: auto;
   }
 
   html[data-theme='light'] {
@@ -55,21 +57,62 @@
   }
 
   ::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .floating-scrollbar {
+    position: fixed;
+    inset-block: 0;
+    right: 0;
+    z-index: 1000;
     width: 10px;
-    height: 10px;
+    background: transparent;
+    pointer-events: none;
   }
 
-  ::-webkit-scrollbar-track {
-    background: var(--color-canvas);
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: var(--color-overlay);
+  .floating-scrollbar__thumb {
+    position: absolute;
+    top: 0;
+    right: 2px;
+    width: 6px;
     border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--color-onimage) 28%, transparent);
+    opacity: 0;
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+    transition:
+      background-color 160ms ease,
+      opacity 160ms ease;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--color-elevated);
+  .floating-scrollbar__thumb:hover {
+    background: color-mix(in srgb, var(--color-onimage) 46%, transparent);
+  }
+
+  .floating-scrollbar__thumb.is-dragging {
+    background: color-mix(in srgb, var(--color-onimage) 58%, transparent);
+    cursor: grabbing;
+  }
+
+  html[data-theme='light'] .floating-scrollbar__thumb {
+    background: color-mix(in srgb, var(--color-secondary) 42%, transparent);
+  }
+
+  html[data-theme='light'] .floating-scrollbar__thumb:hover {
+    background: color-mix(in srgb, var(--color-secondary) 62%, transparent);
+  }
+
+  html[data-theme='light'] .floating-scrollbar__thumb.is-dragging {
+    background: color-mix(in srgb, var(--color-secondary) 76%, transparent);
+  }
+
+  @media (pointer: coarse) {
+    .floating-scrollbar {
+      display: none;
+    }
   }
 }
 

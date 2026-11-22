@@ -10,8 +10,7 @@ export function NotFound() {
           aria-hidden
           className="absolute inset-x-0 top-0 -z-10 h-56 bg-[radial-gradient(ellipse_at_50%_0%,var(--color-accent-soft),transparent_70%)]"
         />
-        <p className="eyebrow text-accent">Error 404</p>
-        <h1 className="display-title mt-4 text-display text-primary">这页没有内容</h1>
+        <h1 className="display-title text-display text-primary">这页没有内容</h1>
         <p className="mt-4 text-body text-secondary">链接可能过期，或者片单被下架了。</p>
         <Link to="/" className={buttonClass('primary', 'lg', 'mt-8')}>
           回首页

@@ -47,8 +47,6 @@ export function CardPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Redeem"
-            eyebrow="Card"
             title="卡密兑换"
             lead="新卡是单码，直接粘贴；历史「卡号-密码」格式也能识别。"
           />

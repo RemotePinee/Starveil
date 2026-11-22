@@ -4,12 +4,12 @@ import { useSession } from '@/shared/api/auth';
 import { useSite, useStartup } from '@/shared/api/config';
 import { homeKeys } from '@/shared/api/queryKeys';
 import type { Spotlight } from '@/shared/api/types';
-import { fetchHistory, fetchLive, fetchTopics } from '@/shared/api/community';
+import { fetchHistory, fetchTopics } from '@/shared/api/community';
 import { EmptyState, ErrorState, PageLoading } from '@/shared/ui/States';
 import { Reveal } from '@/shared/ui/Reveal';
 import { Hero } from './Hero';
 import { BlockRail } from './BlockRail';
-import { ContinueRail, LiveRail, TopicRail } from './DiscoverRails';
+import { ContinueRail, TopicRail } from './DiscoverRails';
 import { QuickLinks } from './QuickLinks';
 import { SpotlightRail } from './SpotlightRail';
 import { moduleOrder, type HomeModule } from './modules';
@@ -40,13 +40,6 @@ export function HomePage() {
     staleTime: 5 * 60 * 1000,
     retry: 1,
   });
-  const live = useQuery({
-    queryKey: ['live', ''],
-    queryFn: () => fetchLive(''),
-    enabled: modules.includes('live'),
-    staleTime: 60 * 1000,
-    retry: 1,
-  });
   // 继续观看依赖登录态；未登录不发请求，也不在首页占位。
   const history = useQuery({
     queryKey: ['account', 'history'],
@@ -61,7 +54,6 @@ export function HomePage() {
   const linkList = links.data?.list ?? [];
   const fallbackVods = fallback.data?.list ?? [];
   const topicList = topics.data?.list ?? [];
-  const liveList = live.data?.list ?? [];
   const historyList = history.data?.list ?? [];
   const spotlights = { featured: featured.data, hot: hot.data, guess: guess.data };
 
@@ -91,7 +83,6 @@ export function HomePage() {
     hot.isLoading ||
     guess.isLoading ||
     topics.isLoading ||
-    live.isLoading ||
     history.isLoading;
   const failed =
     banners.isError && blocks.isError && links.isError && featured.isError && hot.isError && guess.isError;
@@ -100,7 +91,6 @@ export function HomePage() {
     blockList.length > 0 ||
     linkList.length > 0 ||
     topicList.length > 0 ||
-    liveList.length > 0 ||
     historyList.length > 0 ||
     fallbackVods.length > 0 ||
     Object.values(spotlights).some((value) => (value?.vods.length ?? 0) > 0);
@@ -108,7 +98,6 @@ export function HomePage() {
   const retry = () => {
     void queryClient.invalidateQueries({ queryKey: homeKeys.all });
     void queryClient.invalidateQueries({ queryKey: ['topics'] });
-    void queryClient.invalidateQueries({ queryKey: ['live'] });
     void queryClient.invalidateQueries({ queryKey: ['account', 'history'] });
   };
 
@@ -127,8 +116,6 @@ export function HomePage() {
         return <ContinueRail key="continue" items={historyList} />;
       case 'topic':
         return <TopicRail key="topic" topics={topicList} />;
-      case 'live':
-        return <LiveRail key="live" channels={liveList} />;
       case 'featured':
       case 'hot':
       case 'guess': {

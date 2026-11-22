@@ -1,4 +1,8 @@
-import type { Spotlight } from '@/shared/api/types';
+import { Fragment, type ReactNode } from 'react';
+import type { Spotlight, VodItem } from '@/shared/api/types';
+import { useStartup } from '@/shared/api/config';
+import { FeedAdCard } from '@/shared/ads/FeedAdCard';
+import { activeAd, adInterval, shouldInsertFeed } from '@/shared/ads/ad';
 import { MediaCard } from '@/shared/ui/MediaCard';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
@@ -20,8 +24,17 @@ const FALLBACK_SUBTITLE: Record<SpotlightSlot, string> = {
 
 /** 后端 spotlight 模块：热度榜/编辑精选横向两行，猜你喜欢竖版横滑。 */
 export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotlight }) {
+  const feedAd = activeAd(useStartup().data?.ads?.sdk_informationflow);
+  const feedEvery = feedAd ? adInterval(feedAd) : 0;
   if (data.vods.length === 0) return null;
   const portrait = slot === 'guess';
+  const withSlots = (card: (vod: VodItem, index: number) => ReactNode, variant: 'poster' | 'landscape') =>
+    data.vods.map((vod, index) => (
+      <Fragment key={`${vod.vod_id}-${index}`}>
+        {card(vod, index)}
+        {feedAd && shouldInsertFeed(index, feedEvery) ? <FeedAdCard ad={feedAd} variant={variant} /> : null}
+      </Fragment>
+    ));
 
   return (
     <section className="sf-section page-shell">
@@ -32,15 +45,15 @@ export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotl
       />
       {portrait ? (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}横向列表`}>
-          {data.vods.map((vod, index) => (
+          {withSlots((vod, index) => (
             <PosterCard key={vod.vod_id} vod={vod} ratio="card" priority={index < 7} />
-          ))}
+          ), 'poster')}
         </ScrollRail>
       ) : (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}横向两行列表`} layout="two-row">
-          {data.vods.map((vod, index) => (
+          {withSlots((vod, index) => (
             <MediaCard key={vod.vod_id} vod={vod} priority={index < 6} />
-          ))}
+          ), 'landscape')}
         </ScrollRail>
       )}
     </section>

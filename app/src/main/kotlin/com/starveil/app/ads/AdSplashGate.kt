@@ -105,6 +105,21 @@ internal object AdSplashGate {
     fun markBrandLayerGone() = brandLayerGone.set(true)
 
     fun brandLayerGone(): Boolean = brandLayerGone.get()
+
+    /**
+     * 每次从 launcher 冷启动时重置这一次的启动闸门。
+     *
+     * 三个 AtomicBoolean 是进程级状态，不能跨 Activity/二次打开复用：
+     * - homeReady 残留 true 会让第二次启动直接跳过品牌开屏；
+     * - splashArtReady 残留 true 会让新一次开屏不等素材；
+     * - brandLayerGone 残留 true 会让开屏倒计时/隐私弹层提前放行。
+     */
+    fun resetForLaunch() {
+        homeReady.set(false)
+        splashArtReady.set(false)
+        brandLayerGone.set(false)
+    }
+
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

@@ -1,21 +1,76 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Bank, UploadSimple } from '@phosphor-icons/react';
+import { ArrowLeft, CaretDown, Check, UploadSimple, Wallet } from '@phosphor-icons/react';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { sessionKeys, useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
+import { cn } from '@/shared/lib/cn';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { FormField } from '@/shared/ui/FormField';
-import { Chip } from '@/shared/ui/Chip';
 import { buttonClass } from '@/shared/ui/Button';
 import { applyWithdraw, fetchGoldTip, uploadWithdrawQr } from './api';
 
 const METHODS = [
   { code: 'alipay', label: '支付宝', placeholder: '支付宝账号' },
   { code: 'wxpay', label: '微信', placeholder: '微信号' },
-  { code: 'bank', label: '银行卡', placeholder: '开户行 + 卡号' },
 ] as const;
+
+type MethodCode = (typeof METHODS)[number]['code'];
+
+function MethodSelect({ value, onChange }: { value: MethodCode; onChange: (next: MethodCode) => void }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const current = METHODS.find((item) => item.code === value) ?? METHODS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (event: MouseEvent) => {
+      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [open]);
+
+  return (
+    <div ref={root} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="收款方式"
+        onClick={() => setOpen((next) => !next)}
+        className="flex h-12 w-full items-center justify-between rounded-control bg-raised px-3.5 text-body text-primary outline-none transition-colors hover:bg-overlay"
+      >
+        <span>{current.label}</span>
+        <CaretDown
+          className={cn('size-4 text-tertiary transition-transform duration-200', open && 'rotate-180')}
+          aria-hidden
+        />
+      </button>
+      {open ? (
+        <div role="listbox" aria-label="收款方式" className="absolute inset-x-0 z-20 mt-1.5 rounded-control bg-overlay p-1 shadow-xl">
+          {METHODS.map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              role="option"
+              aria-selected={item.code === value}
+              onClick={() => {
+                onChange(item.code);
+                setOpen(false);
+              }}
+              className="flex w-full items-center justify-between rounded-control px-3 py-2.5 text-left text-body text-primary transition-colors hover:bg-raised"
+            >
+              {item.label}
+              {item.code === value ? <Check className="size-4 text-accent" aria-hidden /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function WithdrawPage() {
   const session = useSession();
@@ -28,7 +83,7 @@ export function WithdrawPage() {
     retry: 1,
   });
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState<string>('alipay');
+  const [method, setMethod] = useState<MethodCode>('alipay');
   const [accountInfo, setAccountInfo] = useState('');
   const [realname, setRealname] = useState('');
   const [qrcode, setQrcode] = useState('');
@@ -93,8 +148,6 @@ export function WithdrawPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Cash out"
-            eyebrow="Withdraw"
             title="提现"
             lead={tip.data?.msg || '提交申请后由人工审核，审核结果不在本次响应里。'}
           />
@@ -102,71 +155,53 @@ export function WithdrawPage() {
 
           <section className="surface-panel mt-10 p-6 md:p-8">
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField
-                label="提现金额（元）"
-                type="number"
-                min="0"
-                step="0.01"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                aria-label="提现金额"
-                placeholder="0.00"
-              />
-              <label className="block">
-                <span className="mb-2 block text-micro text-secondary">收款方式</span>
-                <select
-                  value={method}
-                  onChange={(event) => setMethod(event.target.value)}
-                  aria-label="收款方式"
-                  className="h-12 w-full rounded-control bg-canvas px-3.5 text-body text-primary outline-none"
-                >
-                  {METHODS.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="mt-4">
-              <FormField
-                label="收款账号"
-                value={accountInfo}
-                onChange={(event) => setAccountInfo(event.target.value)}
-                aria-label="收款账号"
-                placeholder={current.placeholder}
-              />
-            </div>
-            <div className="mt-4">
-              <FormField
-                label="真实姓名"
-                value={realname}
-                onChange={(event) => setRealname(event.target.value)}
-                aria-label="真实姓名"
-                placeholder="与收款账号一致"
-              />
-            </div>
-
-            <div className="mt-5">
-              <span className="mb-2 block text-micro text-secondary">收款码（可选，2MB 以内）</span>
-              <div className="flex items-center gap-2">
-                {METHODS.map((item) => (
-                  <Chip key={item.code} active={method === item.code} onClick={() => setMethod(item.code)} className="h-8 px-3 text-micro">
-                    {item.label}
-                  </Chip>
-                ))}
-              </div>
-              <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-control bg-canvas px-3.5 py-3.5 text-kicker text-secondary transition-colors hover:bg-sunken">
-                <UploadSimple className="size-4" aria-hidden />
-                {upload.isPending ? '上传中…' : qrcode ? `已上传：${fileName || '收款码'}` : '选择图片'}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="sr-only"
-                  onChange={(event) => pickFile(event.target.files?.[0])}
+              <div className="flex flex-col gap-4">
+                <FormField
+                  label="提现金额（元）"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  aria-label="提现金额"
+                  placeholder="0.00"
                 />
-              </label>
+                <FormField
+                  label="收款账号"
+                  value={accountInfo}
+                  onChange={(event) => setAccountInfo(event.target.value)}
+                  aria-label="收款账号"
+                  placeholder={current.placeholder}
+                />
+                <FormField
+                  label="真实姓名"
+                  value={realname}
+                  onChange={(event) => setRealname(event.target.value)}
+                  aria-label="真实姓名"
+                  placeholder="与收款账号一致"
+                />
+              </div>
+
+              <div className="flex flex-col gap-4">
+                <div>
+                  <span className="mb-2 block text-body text-secondary">收款方式</span>
+                  <MethodSelect value={method} onChange={setMethod} />
+                </div>
+                <div className="flex flex-1 flex-col">
+                  <span className="mb-2 block text-body text-secondary">收款码（可选，2MB 以内）</span>
+                  <label className="flex min-h-28 flex-1 cursor-pointer flex-col items-center justify-center gap-2 rounded-control bg-raised px-4 py-5 text-center text-kicker text-secondary transition-colors hover:bg-overlay">
+                    <UploadSimple className="size-5 text-tertiary" aria-hidden />
+                    <span>{upload.isPending ? '上传中…' : qrcode ? `已上传：${fileName || '收款码'}` : '选择图片'}</span>
+                    <span className="text-micro text-tertiary">点击上传收款码</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      onChange={(event) => pickFile(event.target.files?.[0])}
+                    />
+                  </label>
+                </div>
+              </div>
             </div>
 
             <button
@@ -178,7 +213,7 @@ export function WithdrawPage() {
               }}
               className={buttonClass('primary', 'lg', 'mt-6 w-full')}
             >
-              <Bank className="size-4" aria-hidden />
+              <Wallet className="size-4" aria-hidden />
               {submit.isPending ? '提交中…' : '提交提现申请'}
             </button>
 

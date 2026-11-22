@@ -23,6 +23,14 @@ type fakeOrderRepo struct {
 	planErr  error
 	channels []map[string]string
 	created  []mysql.OrderRow
+	settings map[string]int
+}
+
+func (f *fakeOrderRepo) SettingInt(_ context.Context, key string, def int) (int, error) {
+	if v, ok := f.settings[key]; ok {
+		return v, nil
+	}
+	return def, nil
 }
 
 func (f *fakeOrderRepo) PlanByID(context.Context, int) (mysql.PlanPrice, error) {
@@ -48,6 +56,22 @@ func newCommerceSvc(repo *fakeOrderRepo) *AccountService {
 		repo: repo,
 		cool: NewContentGuard(nil), // 不接库：冷却一律放行
 		now:  func() time.Time { return time.Unix(1763318400, 0) },
+	}
+}
+
+// TestCreateOrderRejectsMemberDisabled 防止后台关闭会员体系后仍能通过直连 API 建单。
+func TestCreateOrderRejectsMemberDisabled(t *testing.T) {
+	repo := &fakeOrderRepo{
+		plan:     paidPlan(),
+		channels: oneChannel(),
+		settings: map[string]int{"member_enabled": 0},
+	}
+	_, err := newCommerceSvc(repo).CreateOrder(context.Background(), 10086, 7, "wxpay", "")
+	if !errors.Is(err, ErrMemberDisabled) {
+		t.Fatalf("会员体系关闭时应拒绝下单，实际 %v", err)
+	}
+	if len(repo.created) != 0 {
+		t.Fatalf("拒绝后不应落单，实际 %d 条", len(repo.created))
 	}
 }
 

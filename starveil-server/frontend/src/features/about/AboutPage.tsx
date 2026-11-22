@@ -38,8 +38,7 @@ export function AboutPage() {
           >
             S
           </span>
-          <p className="eyebrow text-accent">About Starveil</p>
-          <h1 className="display-title mt-6 max-w-4xl text-display text-primary">
+          <h1 className="display-title max-w-4xl text-display text-primary">
             一个把片单、剧集和播放放在同一张桌面上的影视站。
           </h1>
           <p className="mt-7 max-w-2xl text-body leading-7 text-secondary">

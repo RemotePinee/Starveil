@@ -104,8 +104,7 @@ export function ShortPlayDetailPage() {
               </div>
 
               <div className="min-w-0">
-                <p className="eyebrow text-accent">Short play</p>
-                <h1 className="display-title mt-4 text-display text-primary">{data.vod_name}</h1>
+                <h1 className="display-title text-display text-primary">{data.vod_name}</h1>
                 <p className="mt-4 text-body text-secondary">
                   {[data.vod_year, data.vod_area, data.vod_remarks].filter(Boolean).join(' · ')}
                 </p>

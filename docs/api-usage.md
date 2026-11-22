@@ -87,7 +87,7 @@
 | `v1.user/viewSeconds` | POST | `StarveilApi` | 观看时长上报 |
 | `v1.user/checkVodTrySee` | GET | `StarveilApi` | 试看闸门，**唯一的放行判定** |
 | `v1.ad/session` | POST | `AdApi` | 直投激励视频领会话；表单 `vod_id` / `episode_number` / `slot` |
-| `v1.ad/progress` | POST | `StarveilApi` | 播放中上报位置，只记进度不解锁 |
+| `v1.ad/progress` | POST | `AdApi` | 播放中上报位置；服务端记录最大进度，complete 按时长/进度复核 |
 | `v1.ad/complete` | POST | `StarveilApi` | 播完才调，服务端校验后写解锁 |
 
 ### 1.6 专题、直播、社区

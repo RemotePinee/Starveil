@@ -15,6 +15,11 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },
   },
+  optimizeDeps: {
+    // web-vitals 是入口的静态依赖，但 Vite 6 的扫描缓存偶尔会漏掉它，
+    // 浏览器随后拿到 504 Outdated Optimize Dep，入口脚本直接不执行（白屏）。
+    include: ['web-vitals'],
+  },
   server: {
     port: 5173,
     // 除 JSON 接口外，把 Go 渲染的详情/播放/SEO 入口也代理过去，

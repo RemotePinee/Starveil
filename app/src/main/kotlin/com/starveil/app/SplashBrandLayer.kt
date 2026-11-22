@@ -48,8 +48,8 @@ import kotlinx.coroutines.delay
 // /** logo 呼吸一次（透明度来回）的时长。 */
 // private const val BREATHE_MS = 1_400
 
-/** 第二屏最短停留：首页来得太快也让动画走完一轮，否则看着像抽搐。 */
-private const val BRAND_MIN_MS = 900L
+/** 第二屏最短停留：Lottie 素材约 2.7 秒，不能被首页先到的信号切掉。 */
+private const val BRAND_MIN_MS = 2_800L
 
 /** 第二屏最多等多久（含图与首页）：超时就退场，不能把用户永久挡在这里。 */
 private const val BRAND_MAX_MS = 5_000L

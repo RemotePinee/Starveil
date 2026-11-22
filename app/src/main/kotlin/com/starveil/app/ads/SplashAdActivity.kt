@@ -52,6 +52,9 @@ class SplashAdActivity : ComponentActivity() {
     private val navigated = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 新的 launcher 启动：先清掉上一次进程内残留的启动闸门，
+        // 否则二次打开会因为 homeReady 仍为 true 而直接跳过开屏。
+        AdSplashGate.resetForLaunch()
         // 由 core-splashscreen 接管系统启动画面：必须在 super.onCreate 之前安装，
         // 这样窗口底色一铺开就是皮肤色，不会先闪一下系统白/黑底。
         installSplashScreen()

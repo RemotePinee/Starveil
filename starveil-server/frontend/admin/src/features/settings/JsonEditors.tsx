@@ -7,6 +7,8 @@
  * 落库仍然是原来的 JSON 字符串，服务端不用改。
  */
 import { Select } from '@/components/ui/Select';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { Info } from '@phosphor-icons/react';
 
 /** 解析数组，脏数据回落空数组。 */
 function parseArray(raw: string): string[] {
@@ -150,8 +152,16 @@ export function PlayerInfoEditor({ value, onChange }: { value: string; onChange:
                 <label htmlFor={id} className="text-xs font-medium text-fg2">
                   {item.label}
                 </label>
+                <Tooltip text={item.hint}>
+                  <button
+                    type="button"
+                    aria-label={`${item.label}说明`}
+                    className="grid size-3.5 place-items-center rounded-full text-fg3 transition-colors hover:text-fg"
+                  >
+                    <Info className="size-3" aria-hidden />
+                  </button>
+                </Tooltip>
               </div>
-              <p className="mt-0.5 text-kicker leading-relaxed text-fg3">{item.hint}</p>
               {item.switch ? (
                 <Select
                   id={id}

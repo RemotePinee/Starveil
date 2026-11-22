@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import XgPlayer, { Danmu } from 'xgplayer';
 import HlsPlugin from 'xgplayer-hls';
+import { PauseAd } from '@/shared/ads/PauseAd';
 import 'xgplayer/dist/index.min.css';
 import 'xgplayer/es/plugins/danmu/index.css';
 
@@ -33,6 +34,7 @@ type PlayerProps = {
   onController?: (controller: PlayerController) => void;
   onTime: (seconds: number) => void;
   onPause: (seconds: number) => void;
+  onPlay?: () => void;
   onLimit: () => void;
   /** 签名地址过期（403/网络错误）：外部重取一次 playUrl。 */
   onExpired: () => void;
@@ -87,18 +89,20 @@ export function Player({
   onController,
   onTime,
   onPause,
+  onPlay,
   onLimit,
   onExpired,
 }: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<XgPlayer | null>(null);
-  const callbacks = useRef({ onTime, onPause, onLimit, onExpired, onController });
+  const callbacks = useRef({ onTime, onPause, onPlay, onLimit, onExpired, onController });
   const limitRef = useRef(limitSec);
   const appliedStart = useRef(false);
   const restoreRef = useRef(0);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    callbacks.current = { onTime, onPause, onLimit, onExpired, onController };
+    callbacks.current = { onTime, onPause, onPlay, onLimit, onExpired, onController };
   });
   useEffect(() => {
     limitRef.current = limitSec;
@@ -151,7 +155,17 @@ export function Player({
       }
       callbacks.current.onTime(current);
     });
-    player.on('pause', () => callbacks.current.onPause(player.currentTime));
+    player.on('pause', () => {
+      const current = player.currentTime;
+      callbacks.current.onPause(current);
+      // 试看到点也会触发 pause，但此时父层要拉起付费墙，不能再叠一个暂停广告。
+      if (limitRef.current > 0 && current >= limitRef.current) return;
+      setPaused(true);
+    });
+    player.on('play', () => {
+      setPaused(false);
+      callbacks.current.onPlay?.();
+    });
     player.on('seeking', () => {
       const limit = limitRef.current;
       if (limit > 0 && player.currentTime > limit) player.currentTime = Math.max(0, limit - 0.3);
@@ -207,5 +221,10 @@ export function Player({
     };
   }, [src, poster, title, startAt]);
 
-  return <div ref={containerRef} className="watch-player size-full" aria-label={title} />;
+  return (
+    <div className="relative size-full">
+      <div ref={containerRef} className="watch-player size-full" aria-label={title} />
+      {paused ? <PauseAd onClose={() => setPaused(false)} /> : null}
+    </div>
+  );
 }

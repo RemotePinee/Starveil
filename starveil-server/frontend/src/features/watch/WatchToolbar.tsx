@@ -7,10 +7,11 @@ type Props = {
   vodId: number;
   redirect: string;
   loggedIn: boolean;
+  showComments?: boolean;
 };
 
 /** 播放器下沿只保留 Web 端真实可用的动作：评论、收藏、反馈、分享。 */
-export function WatchToolbar({ vodId, redirect, loggedIn }: Props) {
+export function WatchToolbar({ vodId, redirect, loggedIn, showComments = true }: Props) {
   const favorite = useMutation({
     mutationFn: () => api.post<null>('v1.user/ulog', { id: vodId }),
   });
@@ -26,14 +27,16 @@ export function WatchToolbar({ vodId, redirect, loggedIn }: Props) {
 
   return (
     <div className="flex shrink-0 items-center gap-7 text-sm text-secondary">
-      <button
-        type="button"
-        onClick={() => document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth' })}
-        className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
-      >
-        <ChatCircle className="size-4" aria-hidden />
-        评论
-      </button>
+      {showComments ? (
+        <button
+          type="button"
+          onClick={() => document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth' })}
+          className="inline-flex items-center gap-1.5 transition-colors hover:text-primary"
+        >
+          <ChatCircle className="size-4" aria-hidden />
+          评论
+        </button>
+      ) : null}
       {loggedIn ? (
         <button
           type="button"

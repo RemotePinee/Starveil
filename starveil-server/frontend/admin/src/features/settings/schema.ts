@@ -34,6 +34,8 @@ export type SettingField = {
   label: string;
   type?: FieldType;
   hint?: string;
+  /** type=textarea 的行数；协议全文这类长文本要更大的编辑区 */
+  rows?: number;
   /** type=multi 的可选值：不填就没有胶囊，只能当普通文本改 */
   options?: FieldOption[];
   /** 卡片内的小标题：同一 section 的字段渲染在一起（广告的分位置就靠它） */
@@ -42,6 +44,8 @@ export type SettingField = {
 
 export type SettingGroup = {
   title: string;
+  /** 分组级说明：写清生效端与跨端语义，字段 hint 只讲单个键。 */
+  note?: string;
   fields: SettingField[];
 };
 
@@ -50,31 +54,31 @@ const SWITCH = 'switch' as const;
 export const SETTING_GROUPS: SettingGroup[] = [
   {
     /*
-     * 站点信息：这些是苹果 CMS 时代 Web 站（C 端网页）的字段，
-     * App 一个都不读（客户端标题/logo 都在 App 包内）。
-     * 现在 Web 站还没做，字段先保留并把归属写清楚，
-     * 免得把「站点名称」当成 App 名字去改。
+     * 站点信息：Web 端的标题、Logo、备案与 SEO 都从这里读。
+     * App 的标题/logo 仍在 App 包内，不读这一组。
      */
     title: '站点信息（Web）',
+    note: '只影响 C 端 Web；App 不读这一组。',
     fields: [
-      { key: 'site_name', label: '站点名称', hint: 'Web 站标题；App 不读' },
-      { key: 'site_url', label: '站点地址', hint: 'Web 站域名，带 https:// 且不带尾斜杠' },
-      { key: 'site_logo', label: '站点 Logo', type: 'image', hint: 'Web 站头部 logo；App 用自己的启动图' },
-      { key: 'site_icp', label: '备案号', hint: 'Web 站页脚' },
-      { key: 'site_keywords', label: '关键词', hint: 'Web 站 SEO' },
-      { key: 'site_description', label: '站点描述', type: 'textarea', hint: 'Web 站 SEO 描述' },
+      { key: 'site_name', label: '站点名称', hint: 'Web 标题、页脚与页面标题；App 不读' },
+      { key: 'site_url', label: '站点地址', hint: '只给 Go 的 canonical / robots / sitemap 使用，不显示在页面' },
+      { key: 'site_logo', label: '站点 Logo', type: 'image', hint: '替换 Web 页头和登录页的整个 Logo；App 用自己的启动图' },
+      { key: 'site_icp', label: '备案号', hint: 'Web 页脚' },
+      { key: 'site_keywords', label: '关键词', hint: 'Web 页面的 meta keywords' },
+      { key: 'site_description', label: '站点描述', type: 'textarea', hint: 'Web 页面的 meta description' },
     ],
   },
   {
     title: '基础',
+    note: '短剧分类与皮肤 App/Web 共用；app_*、ui_* 只作用 App。',
     fields: [
       { key: 'shortplay_type_id', label: '短剧分类 id', hint: '多个用逗号分隔' },
       { key: 'shortplay_search_type_id', label: '短剧搜索分类 id' },
       { key: 'shortplay_tab_type_ids', label: '短剧顶部 tab 分类 id', hint: '3–6 个，逗号分隔' },
       { key: 'app_theme_ui', label: '皮肤（1-5）', type: 'number' },
-      { key: 'ui_home_data', label: '首页列数（2 或 3）', type: 'number' },
-      { key: 'app_force_login', label: '强制登录', type: SWITCH },
-      { key: 'app_detail_autoplay', label: '进详情页自动播放', type: SWITCH },
+      { key: 'ui_home_data', label: '首页列数（2 或 3）', type: 'number', hint: '仅 App；Web 使用响应式栅格' },
+      { key: 'app_force_login', label: '强制登录', type: SWITCH, hint: '仅 App；Web 只在账户页要求登录' },
+      { key: 'app_detail_autoplay', label: '进详情页自动播放', type: SWITCH, hint: '仅 App；Web 详情页不自动起播' },
     ],
   },
   {
@@ -88,8 +92,9 @@ export const SETTING_GROUPS: SettingGroup[] = [
      * 填的是售价（×0.1 元）。这里的两项 JSON 是历史遗留，见各自注释。
      */
     title: '会员体系',
+    note: '关闭后 App/Web 停止新购与积分兑换；已开通的会员权益保留。',
     fields: [
-      { key: 'member_enabled', label: '会员体系', type: SWITCH },
+      { key: 'member_enabled', label: '会员体系', type: SWITCH, hint: '关闭后 App/Web 不再出现购买入口，播放页隐藏会员解锁' },
       {
         key: 'vip_group_id',
         label: '会员组 id（购买会员后归入此组）',
@@ -109,6 +114,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
      *   付费墙关 → 全部免费，下面这些字段一律不生效
      */
     title: '付费墙与试看',
+    note: 'App 与 Web 共用；Web 播放页的锁、试看和积分解锁读同一组值。',
     fields: [
       { key: 'paywall_enabled', label: '付费墙', type: SWITCH, hint: '关掉 = 全部免费，试看与积分都不参与' },
       {
@@ -144,6 +150,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
      * 客户端拉流 403（onAuthExpired）会回来重新取地址。
      */
     title: 'CDN 签名',
+    note: 'App/Web 播放地址共用服务端签名；Web 拉流同样受有效期约束。',
     fields: [
       { key: 'cdn_enabled', label: '启用 CDN', type: SWITCH, hint: '关掉则播放地址原样下发，不签名' },
       { key: 'cdn_sign_type', label: '签名模式', hint: 'tencent = 腾讯云；self = 自建 md5' },
@@ -159,14 +166,16 @@ export const SETTING_GROUPS: SettingGroup[] = [
      * 每条线路自己的解析方式在「内容 → 播放器」里配，这里只放全局兜底参数。
      */
     title: '播放与解析',
+    note: '全局参数 App/Web 共用；单条线路的解析方式在「内容 → 播放器」维护。',
     fields: [
       { key: 'player_info', label: '播放器参数', type: 'player' },
     ],
   },
   {
     title: '登录与注册',
+    note: 'Web 的 device 映射为扫码；register_modes 同时约束 Web 与服务端注册接口；device_recovery 仅 App。',
     fields: [
-      { key: 'login_default', label: '默认登录方式（device/password）' },
+      { key: 'login_default', label: '默认登录方式（device/password）', hint: 'Web 的 device 对应扫码登录' },
       {
         key: 'login_modes',
         label: '登录方式',
@@ -195,16 +204,39 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: '分享与文案',
+    note: '协议、隐私、热搜与详情页三开关 Web 也读；支付提示与分享地址 App/Web 共用。',
     fields: [
       { key: 'share_url', label: '分享地址' },
-      { key: 'pay_tip_msg', label: '支付提示文案', type: 'textarea' },
-      { key: 'pay_tip_url', label: '支付提示链接' },
-      { key: 'agreement_url', label: '用户协议' },
-      { key: 'privacy_url', label: '隐私政策' },
-      { key: 'detail_comment', label: '详情页评论入口', type: SWITCH },
-      { key: 'detail_recommend', label: '详情页相关推荐', type: SWITCH },
-      { key: 'detail_score', label: '详情页评分', type: SWITCH },
-      { key: 'search_hot', label: '热搜词', type: 'textarea', hint: 'JSON 数组' },
+      { key: 'pay_tip_msg', label: '支付提示文案', type: 'textarea', rows: 3 },
+      { key: 'pay_tip_url', label: '支付提示链接', hint: 'Web 会员中心显示为可点击链接' },
+      {
+        key: 'agreement_url',
+        label: '用户协议链接',
+        hint: 'App / 外部跳转地址；Web 页脚优先打开它',
+      },
+      {
+        key: 'privacy_url',
+        label: '隐私政策链接',
+        hint: 'App / 外部跳转地址；Web 页脚优先打开它',
+      },
+      {
+        key: 'agreement_content',
+        label: '用户协议正文（Web）',
+        type: 'textarea',
+        rows: 8,
+        hint: 'Web 站内协议页显示；App 只读上面的链接',
+      },
+      {
+        key: 'privacy_content',
+        label: '隐私政策正文（Web）',
+        type: 'textarea',
+        rows: 8,
+        hint: 'Web 站内协议页显示；App 只读上面的链接',
+      },
+      { key: 'detail_comment', label: '详情页评论入口', type: SWITCH, hint: 'App 详情页与 Web 播放页共用' },
+      { key: 'detail_recommend', label: '详情页相关推荐', type: SWITCH, hint: 'App 详情页与 Web 详情/播放页共用' },
+      { key: 'detail_score', label: '详情页评分', type: SWITCH, hint: 'App 详情页与 Web 详情/播放页共用' },
+      { key: 'search_hot', label: '热搜词', type: 'textarea', hint: 'JSON 数组；Web 顶栏搜索展示' },
     ],
   },
   {
@@ -213,9 +245,10 @@ export const SETTING_GROUPS: SettingGroup[] = [
      * （投放设置 / 开屏 / 信息流 / 暂停贴片 / 激励视频 / 横幅），
      * 拆成七个卡片会把一页拉得很长，也不好对照。
      */
-    title: '广告',
+    title: '广告（App + Web）',
+    note: 'App 用广告位 id 与平台 SDK；Web 只用图片/标题/跳转/秒数直投，激励视频由服务端会话校验进度。',
     fields: [
-      { key: 'ad_enabled', label: '广告总开关', type: 'switch', section: '投放设置' },
+      { key: 'ad_enabled', label: '广告总开关', type: 'switch', section: '投放设置', hint: '关闭后 App 与 Web 的所有广告位都不展示' },
       {
         key: 'ad_platform',
         label: '广告平台',
@@ -223,45 +256,48 @@ export const SETTING_GROUPS: SettingGroup[] = [
         section: '投放设置',
         options: [
           { value: 'noop', label: 'noop（自建素材，不接 SDK）' },
-          { value: 'tradplus', label: 'TradPlus' },
+          { value: 'tradplus', label: 'TradPlus（仅 App）' },
         ],
       },
-      { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置', hint: '首启隐私弹窗正文；留空用客户端内置默认文案' },
-      { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret', section: '投放设置' },
+      { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置', hint: '仅 App 首启隐私弹窗；Web 不展示' },
+      { key: 'ad_ssv_secret', label: 'SSV 回调密钥', type: 'secret', section: '投放设置', hint: '仅 App 激励视频服务端回调使用' },
 
-      { key: 'ad_slot_splash', label: '广告位 id', section: '开屏' },
+      { key: 'ad_slot_splash', label: '广告位 id', section: '开屏', hint: 'Web 用下面的素材渲染开屏，位 id 只用于 App 广告平台' },
       { key: 'ad_splash_image', label: '开屏图', type: 'image', section: '开屏' },
       { key: 'ad_splash_title', label: '标题', section: '开屏' },
       { key: 'ad_splash_url', label: '跳转地址', section: '开屏' },
-      { key: 'ad_splash_seconds', label: '展示秒数', type: 'number', section: '开屏' },
+      { key: 'ad_splash_seconds', label: '展示秒数', type: 'number', section: '开屏', hint: 'Web 关闭按钮的倒计时；0 按 3 秒处理' },
 
-      { key: 'ad_slot_feed', label: '广告位 id', section: '信息流' },
+      { key: 'ad_slot_feed', label: '广告位 id', section: '信息流', hint: 'Web 插入首页内容流；位 id 只用于 App 广告平台' },
       { key: 'ad_feed_image', label: '配图', type: 'image', section: '信息流' },
       { key: 'ad_feed_title', label: '标题', section: '信息流' },
       { key: 'ad_feed_subtitle', label: '副标题', section: '信息流' },
       { key: 'ad_feed_url', label: '跳转地址', section: '信息流' },
-      { key: 'ad_feed_seconds', label: '展示秒数', type: 'number', section: '信息流' },
-      { key: 'ad_feed_interval', label: '插入间隔（条）', type: 'number', section: '信息流' },
+      { key: 'ad_feed_seconds', label: '展示秒数', type: 'number', section: '信息流', hint: '仅 App；Web 信息流卡片常驻，不按秒消失' },
+      { key: 'ad_feed_interval', label: '插入间隔（条）', type: 'number', section: '信息流', hint: '每 N 条内容插一条；0 = Web 不插入' },
 
-      { key: 'ad_slot_pause', label: '广告位 id', section: '暂停贴片' },
+      { key: 'ad_slot_pause', label: '广告位 id', section: '暂停贴片', hint: 'Web 在播放器暂停时展示；位 id 只用于 App' },
       { key: 'ad_pause_image', label: '贴片图', type: 'image', section: '暂停贴片' },
       { key: 'ad_pause_title', label: '标题', section: '暂停贴片' },
       { key: 'ad_pause_url', label: '跳转地址', section: '暂停贴片' },
-      { key: 'ad_pause_seconds', label: '最短展示秒数', type: 'number', section: '暂停贴片' },
+      { key: 'ad_pause_seconds', label: '最短展示秒数', type: 'number', section: '暂停贴片', hint: 'Web 关闭按钮的倒计时；0 按 3 秒处理' },
 
-      { key: 'ad_slot_reward', label: '广告位 id', section: '激励视频' },
-      { key: 'ad_reward_video', label: '视频地址', section: '激励视频' },
+      { key: 'ad_slot_reward', label: '广告位 id', section: '激励视频', hint: 'Web 用视频/封面图走激励解锁；位 id 只用于 App' },
+      { key: 'ad_reward_video', label: '视频地址', section: '激励视频', hint: 'Web 优先播放该视频；留空时用封面图倒计时' },
       { key: 'ad_reward_image', label: '封面图', type: 'image', section: '激励视频' },
+      { key: 'ad_reward_title', label: '标题', section: '激励视频' },
       { key: 'ad_reward_url', label: '跳转地址', section: '激励视频' },
-      { key: 'ad_reward_seconds', label: '观看秒数', type: 'number', section: '激励视频' },
+      { key: 'ad_reward_seconds', label: '观看秒数', type: 'number', section: '激励视频', hint: '服务端按此校验；Web 也按它倒计时' },
 
-      { key: 'ad_slot_banner', label: '广告位 id', section: '横幅' },
+      { key: 'ad_slot_banner', label: '广告位 id', section: '横幅', hint: 'Web 展示在页脚上方；位 id 只用于 App' },
       { key: 'ad_banner_image', label: '横幅图', type: 'image', section: '横幅' },
+      { key: 'ad_banner_title', label: '标题', section: '横幅' },
       { key: 'ad_banner_url', label: '跳转地址', section: '横幅' },
     ],
   },
   {
-    title: '广告平台（TradPlus）',
+    title: '广告平台（TradPlus，仅 App）',
+    note: '仅 App 聚合 SDK；Web 不加载 TradPlus。',
     fields: [
       { key: 'tradplus_app_id', label: 'App ID' },
       { key: 'tradplus_splash', label: '开屏位 id' },
@@ -273,6 +309,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: '采集',
+    note: '后台采集任务专用，不影响 App/Web 前台展示。',
     fields: [
       /*
        * 采集节奏不在这里配：它属于「定时任务」页的一条 cron 记录，

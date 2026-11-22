@@ -278,7 +278,10 @@ func (s *AccountService) SessionByID(ctx context.Context, id int64) (Session, er
 }
 
 // Register 注册并直接下发登录态（与旧客户端行为一致：注册后即是登录）。
-func (s *AccountService) Register(ctx context.Context, username, password, ip string) (Session, error) {
+//
+// `code` 只在手机号注册时使用：先消费 register 验证码，再落库。
+// 账号注册（非手机号）不要求验证码，保持老客户端 `code=""` 的调用兼容。
+func (s *AccountService) Register(ctx context.Context, username, password, code, ip string) (Session, error) {
 	name := strings.TrimSpace(username)
 	if err := validateCredentials(name, password); err != nil {
 		return Session{}, err
@@ -288,6 +291,25 @@ func (s *AccountService) Register(ctx context.Context, username, password, ip st
 	rules := RegisterRules(ip)
 	if err := s.checkThrottle(ctx, rules); err != nil {
 		return Session{}, err
+	}
+	modes, _ := s.repo.SettingString(ctx, "register_modes", `["account"]`)
+	phoneOn := strings.Contains(modes, `"phone"`)
+	accountOn := strings.Contains(modes, `"account"`) || !phoneOn
+	isPhone := phonePattern.MatchString(name)
+	if !accountOn && !isPhone {
+		return Session{}, ErrWeakInput
+	}
+	if isPhone && phoneOn {
+		ok, err := s.repo.VerifySmsCodeGuarded(ctx, name, "register", strings.TrimSpace(code))
+		if errors.Is(err, mysql.ErrSmsBlocked) {
+			return Session{}, ErrSmsBlocked
+		}
+		if err != nil {
+			return Session{}, fmt.Errorf("service: 校验注册验证码失败: %w", err)
+		}
+		if !ok {
+			return Session{}, ErrBadSmsCode
+		}
 	}
 	s.guard.Count(ctx, rules...)
 	return s.createAccount(ctx, name, password, ip)

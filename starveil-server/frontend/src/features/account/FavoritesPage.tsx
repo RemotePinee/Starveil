@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Pagination } from '@/shared/ui/Pagination';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { fetchFavorites, removeFavorites } from './api';
 
 const PAGE_SIZE = 24;
@@ -67,6 +68,7 @@ export function FavoritesPage() {
   });
 
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / PAGE_SIZE));
+  const showLoading = useDelayedLoading(query.isLoading);
 
   return (
     <AuthGate title="登录后查看收藏" hint="收藏跟账号绑定，换设备也能找到。">
@@ -80,14 +82,12 @@ export function FavoritesPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Saved"
-            eyebrow="Collection"
             title="我的收藏"
             lead="想再看一遍的片，都留在这里。"
             actions={
               query.data ? (
                 <span className="rounded-pill bg-surface px-4 py-2.5 font-mono text-micro text-secondary">
-                  {query.data.total} FILMS
+                  {query.data.total} 部影片
                 </span>
               ) : null
             }
@@ -97,7 +97,7 @@ export function FavoritesPage() {
             {query.isError ? (
               <ErrorState message="收藏加载失败" onRetry={() => void query.refetch()} />
             ) : null}
-            {query.isLoading ? <PosterGridSkeleton /> : null}
+            {showLoading ? <PosterGridSkeleton /> : null}
             {query.data && query.data.list.length === 0 ? (
               <EmptyState title="还没有收藏" hint="在影片详情页点收藏，就会出现在这里" />
             ) : null}

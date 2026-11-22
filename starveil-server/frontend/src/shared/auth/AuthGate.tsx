@@ -1,15 +1,23 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { AuthError } from '@/shared/api/client';
+import { clearQueryPersistence } from '@/app/queryPersistence';
 import { useSession } from '@/shared/api/auth';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { ErrorState } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 
 export function AuthGate({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
   const session = useSession();
   const location = useLocation();
+  const showSkeleton = useDelayedLoading(session.isLoading);
+
+  useEffect(() => {
+    if (session.error instanceof AuthError) clearQueryPersistence();
+  }, [session.error]);
 
   if (session.isLoading) {
+    if (!showSkeleton) return null;
     return (
       <main className="screen-pad">
         <div className="page-shell-narrow">
@@ -37,8 +45,7 @@ export function AuthGate({ title, hint, children }: { title: string; hint: strin
             aria-hidden
             className="absolute inset-x-0 top-0 -z-10 h-56 bg-[radial-gradient(ellipse_at_50%_0%,var(--color-accent-soft),transparent_70%)]"
           />
-          <p className="eyebrow text-accent">Account</p>
-          <h1 className="display-title mt-4 text-heading text-primary">{title}</h1>
+          <h1 className="display-title text-heading text-primary">{title}</h1>
           <p className="mt-3 text-body text-secondary">{hint}</p>
           <Link
             to="/login"

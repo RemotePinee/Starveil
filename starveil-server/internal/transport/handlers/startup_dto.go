@@ -124,6 +124,8 @@ func startupDisplay(m map[string]any) dto.StartupResp {
 		AppDetailAutoplay:  anyString(m["app_detail_autoplay"]),
 		AgreementURL:       anyString(m["agreement_url"]),
 		PrivacyURL:         anyString(m["privacy_url"]),
+		AgreementContent:   anyString(m["agreement_content"]),
+		PrivacyContent:     anyString(m["privacy_content"]),
 		LoginDefault:       anyString(m["login_default"]),
 		BottomTabIcons:     anyString(m["bottom_tab_icons"]),
 	}

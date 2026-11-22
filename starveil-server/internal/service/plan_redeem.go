@@ -30,6 +30,9 @@ func (s *AccountService) RedeemPlan(ctx context.Context, accountID int64, planID
 	if accountID <= 0 || planID <= 0 {
 		return 0, ErrWeakInput
 	}
+	if !s.MemberEnabled(ctx) {
+		return 0, ErrMemberDisabled
+	}
 	// 频控排在查库之前：兑换会写流水与改到期时间，脚本连点既能刷脏数据，
 	// 也会让同一笔兑换在客户端重试时被重复扣分。
 	if err := s.cool.Cool(ctx, scopeCooldownOrder, accountID, ""); err != nil {

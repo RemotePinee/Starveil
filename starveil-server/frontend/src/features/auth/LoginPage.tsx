@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearch } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/shared/api/client';
+import { useStartup } from '@/shared/api/config';
 import { login, sessionKeys } from '@/shared/api/auth';
 import type { UserInfo } from '@/shared/api/types';
 import { FormField } from '@/shared/ui/FormField';
@@ -11,10 +12,25 @@ import { AuthShell } from './AuthShell';
 export function LoginPage() {
   const { redirect } = useSearch({ from: '/login' });
   const queryClient = useQueryClient();
+  const startup = useStartup();
+  const modes = startup.data?.login_modes ?? ['device', 'password'];
+  const hasKnownMode = modes.includes('device') || modes.includes('password');
+  const passwordOn = !hasKnownMode || modes.includes('password');
+  const qrOn = !hasKnownMode || modes.includes('device');
   const [mode, setMode] = useState<'password' | 'qr'>('password');
+  const activeMode = !qrOn ? 'password' : !passwordOn ? 'qr' : mode;
   const [userName, setUserName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!startup.isSuccess) return;
+    if (startup.data?.login_default === 'password' && passwordOn) {
+      setMode('password');
+      return;
+    }
+    if (qrOn) setMode('qr');
+  }, [startup.isSuccess, startup.data?.login_default, passwordOn, qrOn]);
 
   const mutation = useMutation({
     mutationFn: () => login(userName.trim(), password),
@@ -43,31 +59,33 @@ export function LoginPage() {
         </>
       }
     >
-      <div className="auth-mode-switch" role="tablist" aria-label="登录方式">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'password'}
-          className={mode === 'password' ? 'is-active' : ''}
-          onClick={() => setMode('password')}
-        >
-          密码登录
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'qr'}
-          className={mode === 'qr' ? 'is-active' : ''}
-          onClick={() => setMode('qr')}
-        >
-          扫码登录
-        </button>
-      </div>
+      {passwordOn && qrOn ? (
+        <div className="auth-mode-switch" role="tablist" aria-label="登录方式">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMode === 'password'}
+            className={activeMode === 'password' ? 'is-active' : ''}
+            onClick={() => setMode('password')}
+          >
+            密码登录
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeMode === 'qr'}
+            className={activeMode === 'qr' ? 'is-active' : ''}
+            onClick={() => setMode('qr')}
+          >
+            扫码登录
+          </button>
+        </div>
+      ) : null}
 
-      <div className="auth-mode-stage" key={mode}>
-        {mode === 'qr' ? <QrLoginPanel redirect={redirect} /> : null}
+      <div className="auth-mode-stage" key={activeMode}>
+        {activeMode === 'qr' ? <QrLoginPanel redirect={redirect} /> : null}
 
-        {mode === 'password' ? (
+        {activeMode === 'password' ? (
           <form
             onSubmit={(event) => {
               event.preventDefault();

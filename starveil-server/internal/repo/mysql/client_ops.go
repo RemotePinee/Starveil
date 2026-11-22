@@ -5,11 +5,16 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 )
 
 // 客户端互动类：广告解锁、评论、留言、弹幕、试看。
+
+// ErrAdIncomplete 表示会话有效但观看进度/真实时长没到解锁门槛。
+// 与“令牌无效/过期”分开，接口才能回一句用户看得懂的“广告未看完”。
+var ErrAdIncomplete = errors.New("mysql: 广告未观看完成")
 
 // NewAdToken 生成一次性广告会话令牌。
 func NewAdToken() string {
@@ -22,7 +27,8 @@ func NewAdToken() string {
 
 // CreateAdSession 建广告会话，返回 token。
 func (r *AdminOpsRepo) CreateAdSession(
-	ctx context.Context, accountID int64, vodID, episodeNo int, slot string, ttl time.Duration,
+	ctx context.Context, accountID int64, vodID, episodeNo int, slot string,
+	requiredSec int, ttl time.Duration,
 ) (string, time.Time, error) {
 	token := NewAdToken()
 	if token == "" {
@@ -30,15 +36,63 @@ func (r *AdminOpsRepo) CreateAdSession(
 	}
 	expires := time.Now().Add(ttl)
 	if _, err := r.db.db.ExecContext(ctx, `INSERT INTO ad_session
- (token, account_id, vod_id, episode_no, slot, expires_at) VALUES (?,?,?,?,?,?)`,
-		token, accountID, vodID, episodeNo, slot, expires); err != nil {
+ (token, account_id, vod_id, episode_no, slot, required_sec, expires_at) VALUES (?,?,?,?,?,?,?)`,
+		token, accountID, vodID, episodeNo, slot, requiredSec, expires); err != nil {
 		return "", time.Time{}, fmt.Errorf("mysql: 建广告会话失败: %w", err)
 	}
 	return token, expires, nil
 }
 
-// CompleteAdSession 核销广告会话；已过期或已用返回错误。
+// RecordAdProgress 记录观看进度心跳。位置由客户端上报，服务端保存最大值，
+// 但会按会话已流逝时间封顶：不能第一秒就报满 30 秒进度。
+// 真正的“看没看完”在 CompleteAdSession 里按进度 + 真实经过时间一起判定。
+func (r *AdminOpsRepo) RecordAdProgress(ctx context.Context, token string, accountID int64, positionSec int) error {
+	res, err := r.db.db.ExecContext(ctx, `UPDATE ad_session
+ SET started_at = COALESCE(started_at, NOW(3)),
+     progress_sec = GREATEST(progress_sec, LEAST(?,
+       required_sec,
+       TIMESTAMPDIFF(SECOND, COALESCE(started_at, NOW(3)), NOW(3)) + 2)),
+     progress_at = NOW(3)
+ WHERE token = ? AND account_id = ? AND unlocked = 0 AND expires_at > NOW(3)`,
+		positionSec, token, accountID)
+	if err != nil {
+		return fmt.Errorf("mysql: 记录广告进度失败: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// CompleteAdSession 核销广告会话；令牌无效/过期/已用或观看未完成都返回错误。
 func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, accountID int64) error {
+	var (
+		required, progress    int
+		startedAt, progressAt sql.NullTime
+		elapsedSec, heartbeat sql.NullInt64
+	)
+	err := r.db.db.QueryRowContext(ctx, `SELECT required_sec, progress_sec, started_at, progress_at,
+ TIMESTAMPDIFF(SECOND, started_at, NOW(3)), TIMESTAMPDIFF(SECOND, progress_at, NOW(3))
+ FROM ad_session WHERE token = ? AND account_id = ? AND unlocked = 0 AND expires_at > NOW(3)`,
+		token, accountID).Scan(&required, &progress, &startedAt, &progressAt, &elapsedSec, &heartbeat)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sql.ErrNoRows
+	}
+	if err != nil {
+		return fmt.Errorf("mysql: 读取广告会话失败: %w", err)
+	}
+	if required > 0 {
+		if !startedAt.Valid || !progressAt.Valid || progress < required {
+			return ErrAdIncomplete
+		}
+		// 给中间件/网络往返留 1 秒余量；心跳超过 60 秒说明不是刚看完。
+		if !elapsedSec.Valid || elapsedSec.Int64 < int64(required)-1 {
+			return ErrAdIncomplete
+		}
+		if !heartbeat.Valid || heartbeat.Int64 > 60 {
+			return ErrAdIncomplete
+		}
+	}
 	res, err := r.db.db.ExecContext(ctx, `UPDATE ad_session SET unlocked = 1
  WHERE token = ? AND account_id = ? AND unlocked = 0 AND expires_at > NOW(3)`, token, accountID)
 	if err != nil {

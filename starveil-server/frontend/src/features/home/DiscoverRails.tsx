@@ -1,15 +1,14 @@
 import { Link } from '@tanstack/react-router';
-import type { LiveChannel, Progress, Topic } from '@/shared/api/types';
-import { safeExternalHref } from '@/shared/lib/format';
+import type { Progress, Topic } from '@/shared/api/types';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { CoverFallback } from '@/shared/ui/CoverFallback';
 import { ScrollRail } from './ScrollRail';
 
 /**
- * Web 首页的三个发现模块：专题、直播、继续观看。
+ * Web 首页的两个发现模块：专题、继续观看。
  *
- * 与 App 首页的 topic/live/continue 对应；专题/直播是公开数据，
- * 继续观看只对已登录用户请求。三块都使用与热度榜相同的 sf-rail，
+ * 与 App 首页的 topic/continue 对应；专题是公开数据，
+ * 继续观看只对已登录用户请求。两块都使用与热度榜相同的 sf-rail，
  * 首页卡片尺寸保持一致。
  */
 
@@ -39,44 +38,6 @@ export function TopicRail({ topics }: { topics: Topic[] }) {
             <span className="sf-card-title">{topic.topic_name}</span>
           </Link>
         ))}
-      </ScrollRail>
-    </section>
-  );
-}
-
-export function LiveRail({ channels }: { channels: LiveChannel[] }) {
-  if (channels.length === 0) return null;
-  return (
-    <section className="sf-section page-shell">
-      <SectionHeader title="直播" to="/live" linkLabel="全部直播" />
-      <ScrollRail label="直播横向列表">
-        {channels.map((channel) => {
-          const href = safeExternalHref(channel.url);
-          return (
-          <a
-            key={channel.id}
-            href={href || '#'}
-            target={href ? '_blank' : undefined}
-            rel="noopener noreferrer"
-            className="sf-card"
-          >
-            <div className="sf-card-inner">
-              <div className="relative aspect-video overflow-hidden rounded-poster bg-raised">
-                {channel.img ? (
-                  <img src={channel.img} alt="" loading="lazy" className="size-full object-cover" />
-                ) : (
-                  <CoverFallback />
-                )}
-                <span className="sf-card-shade" aria-hidden />
-                <span className="absolute left-2 top-2 rounded-pill bg-danger px-2 py-0.5 text-micro font-semibold text-onimage">
-                  LIVE
-                </span>
-              </div>
-            </div>
-            <span className="sf-card-title">{channel.name}</span>
-          </a>
-          );
-        })}
       </ScrollRail>
     </section>
   );

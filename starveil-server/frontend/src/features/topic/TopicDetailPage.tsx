@@ -47,19 +47,18 @@ export function TopicDetailPage() {
             <ArrowLeft className="size-3.5" aria-hidden />
             全部专题
           </Link>
-          <p className="eyebrow text-accent">Topic · curated</p>
-          <h1 className="display-title mt-4 max-w-4xl text-display text-onimage">{data?.topic_name || '专题'}</h1>
+          <h1 className="display-title max-w-4xl text-display text-onimage">{data?.topic_name || '专题'}</h1>
           <p className="mt-4 max-w-2xl text-body leading-7 text-onimage-soft">
             {data?.topic_blurb || data?.topic_content}
           </p>
           <p className="mt-6 font-mono text-micro text-onimage-faint">
-            {String(data?.vod_list.length ?? 0).padStart(2, '0')} FILMS
+            {String(data?.vod_list.length ?? 0).padStart(2, '0')} 部影片
           </p>
         </div>
       </section>
 
       <section className="page-shell pt-[var(--spacing-section)]">
-        <SectionHeader index="Selection" title="片单" subtitle="这个专题里收录的影片。" />
+        <SectionHeader title="片单" subtitle="这个专题里收录的影片。" />
         {query.isLoading ? <PosterGridSkeleton /> : null}
         {data && data.vod_list.length === 0 ? (
           <EmptyState title="专题里还没有影片" hint="运营正在补充片单" />

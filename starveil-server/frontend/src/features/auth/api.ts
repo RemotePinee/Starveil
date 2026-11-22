@@ -1,8 +1,8 @@
 import { api } from '@/shared/api/client';
 import type { UserInfo } from '@/shared/api/types';
 
-export const register = (userName: string, password: string) =>
-  api.post<UserInfo>('v1.auth/register', { user_name: userName, user_pwd: password });
+export const register = (userName: string, password: string, code = '') =>
+  api.post<UserInfo>('v1.auth/register', { user_name: userName, user_pwd: password, code });
 
 export const sendSms = (purpose: 'register' | 'findpass', phone: string) =>
   api.get<string>(purpose === 'register' ? 'v1.auth/registerSms' : 'v1.auth/findpasssms', {

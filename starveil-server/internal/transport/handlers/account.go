@@ -66,7 +66,7 @@ func (h *Account) login(w http.ResponseWriter, r *http.Request) {
 
 func (h *Account) register(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	sess, err := h.svc.Register(r.Context(), r.PostFormValue("user_name"), r.PostFormValue("user_pwd"), clientIP(r))
+	sess, err := h.svc.Register(r.Context(), r.PostFormValue("user_name"), r.PostFormValue("user_pwd"), r.PostFormValue("code"), clientIP(r))
 	if err != nil {
 		failMapped(w, r, accountErrCode(err), "注册失败", err)
 		return
@@ -211,6 +211,8 @@ func accountErrCode(err error) apierr.Code {
 		return apierr.Conflict
 	case errors.Is(err, service.ErrUsernameTaken),
 		errors.Is(err, service.ErrWeakInput),
+		errors.Is(err, service.ErrBadSmsCode),
+		errors.Is(err, service.ErrMemberDisabled),
 		errors.Is(err, service.ErrCardInvalid),
 		errors.Is(err, service.ErrWithdrawTooSmall),
 		errors.Is(err, service.ErrInsufficientPoints),
@@ -221,6 +223,8 @@ func accountErrCode(err error) apierr.Code {
 		errors.Is(err, service.ErrPlanNotRedeemable),
 		errors.Is(err, service.ErrPayChannelInvalid):
 		return apierr.ParamInvalid
+	case errors.Is(err, service.ErrSmsBlocked), errors.Is(err, service.ErrSmsTooOften):
+		return apierr.TooManyRequests
 	default:
 		return apierr.Internal
 	}

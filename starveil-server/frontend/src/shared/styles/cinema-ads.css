@@ -1,0 +1,648 @@
+/* Web 广告位：开屏、横幅、信息流、暂停贴片、激励视频。 */
+.sf-ad-badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--color-scrim-soft);
+  color: var(--color-onimage);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(6px);
+}
+
+.sf-ad-fallback {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 80px;
+  place-items: center;
+  background: linear-gradient(135deg, var(--color-cinema), var(--color-cinema-overlay));
+  color: color-mix(in srgb, var(--color-onimage) 45%, transparent);
+  font-family: var(--font-display, inherit);
+  font-size: 12px;
+  letter-spacing: 0.28em;
+}
+
+.sf-ad-cta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.2s ease;
+}
+
+.sf-ad-cta:hover {
+  background: color-mix(in srgb, var(--color-accent) 28%, transparent);
+}
+
+/* 开屏 */
+.sf-ad-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 4vw, 32px);
+  background: var(--color-scrim);
+  backdrop-filter: blur(10px);
+}
+
+.sf-ad-splash-card {
+  position: relative;
+  display: flex;
+  width: min(92vw, 460px);
+  max-height: 90dvh;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  box-shadow: var(--sf-shadow-soft);
+  animation: sf-ad-enter 0.28s ease-out;
+}
+
+.sf-ad-splash-media {
+  position: relative;
+  max-height: 58dvh;
+  aspect-ratio: 4 / 5;
+  background: var(--color-cinema);
+}
+
+.sf-ad-splash-media > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sf-ad-splash-copy {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 18px 8px;
+}
+
+.sf-ad-splash-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-primary);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-splash-sub {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-splash-close {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 18px 16px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  color: var(--color-tertiary);
+  font-size: 11px;
+  transition: color 0.2s ease;
+}
+
+.sf-ad-splash-close:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.sf-ad-splash-close:not(:disabled):hover {
+  color: var(--color-primary);
+}
+
+/* 横幅 */
+.sf-ad-banner-wrap {
+  padding-bottom: 12px;
+}
+
+.sf-ad-banner {
+  position: relative;
+  display: flex;
+  min-height: 84px;
+  align-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface));
+}
+
+.sf-ad-banner-link {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 18px;
+  padding: 12px 52px 12px 12px;
+  color: inherit;
+}
+
+.sf-ad-banner-img {
+  width: clamp(120px, 18vw, 220px);
+  height: 72px;
+  flex: none;
+  border-radius: var(--radius-card);
+  object-fit: cover;
+}
+
+.sf-ad-banner-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sf-ad-banner-kicker {
+  color: var(--color-tertiary);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.sf-ad-banner-title {
+  overflow: hidden;
+  color: var(--color-primary);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-banner-sub {
+  overflow: hidden;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-banner-cta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.sf-ad-banner-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-raised);
+  color: var(--color-secondary);
+  transition: color 0.2s ease;
+}
+
+.sf-ad-banner-close:hover {
+  color: var(--color-primary);
+}
+
+/* 信息流卡片 */
+.sf-ad-card .sf-card-link {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+}
+
+.sf-ad-card-media {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-poster);
+  background: var(--color-raised);
+  box-shadow: var(--sf-card-shadow);
+}
+
+.sf-ad-card.is-landscape .sf-ad-card-media {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-card);
+}
+
+.sf-ad-card-media > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.sf-ad-card:hover .sf-ad-card-media > img {
+  transform: scale(1.03);
+}
+
+.sf-ad-card-title {
+  display: block;
+  overflow: hidden;
+  margin-top: 8px;
+  color: var(--color-primary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-card-sub {
+  display: block;
+  overflow: hidden;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-card-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 2px;
+  color: var(--color-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 暂停贴片：占满播放器画面，不做居中横条 */
+.sf-ad-pause {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  background: var(--color-cinema);
+}
+
+.sf-ad-pause-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  animation: sf-ad-fade 0.24s ease-out;
+}
+
+.sf-ad-pause-card::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(to top, var(--color-scrim) 0%, transparent 62%);
+  pointer-events: none;
+}
+
+.sf-ad-pause-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sf-ad-pause-card > .sf-ad-fallback {
+  position: absolute;
+  inset: 0;
+}
+
+.sf-ad-pause-copy {
+  position: absolute;
+  right: clamp(20px, 4vw, 48px);
+  bottom: clamp(20px, 4vw, 42px);
+  left: clamp(20px, 4vw, 48px);
+  z-index: 2;
+  max-width: 680px;
+}
+
+.sf-ad-pause-title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-onimage);
+  font-size: clamp(20px, 2.6vw, 34px);
+  font-weight: 700;
+  line-height: 1.18;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-pause-sub {
+  margin: 8px 0 14px;
+  overflow: hidden;
+  max-width: 560px;
+  color: var(--color-onimage-soft);
+  font-size: clamp(12px, 1.1vw, 15px);
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-pause-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-scrim-soft);
+  color: var(--color-onimage);
+  font-size: 11px;
+  backdrop-filter: blur(6px);
+}
+
+.sf-ad-pause-close:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* 激励视频：占满播放器画面，不打开居中弹窗 */
+.sf-ad-reward {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: var(--color-cinema);
+  color: var(--color-onimage);
+}
+
+.sf-ad-reward-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  animation: sf-ad-fade 0.24s ease-out;
+}
+
+.sf-ad-reward-media {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-cinema);
+  object-fit: cover;
+}
+
+video.sf-ad-reward-media {
+  object-fit: contain;
+}
+
+.sf-ad-reward-card > .sf-ad-fallback {
+  position: absolute;
+  inset: 0;
+}
+
+.sf-ad-reward-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(to bottom, var(--color-scrim-soft) 0%, transparent 24%, transparent 48%, var(--color-scrim) 100%);
+  pointer-events: none;
+}
+
+.sf-ad-reward-head {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+}
+
+.sf-ad-reward-head .sf-ad-badge {
+  position: static;
+  backdrop-filter: none;
+}
+
+.sf-ad-reward-close {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-scrim-soft);
+  color: var(--color-onimage);
+  backdrop-filter: blur(6px);
+}
+
+.sf-ad-reward-start {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--color-scrim-soft);
+  color: var(--color-onimage);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.sf-ad-reward-start-hint {
+  color: var(--color-onimage-soft);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.sf-ad-reward-copy {
+  position: absolute;
+  right: clamp(16px, 4vw, 40px);
+  bottom: clamp(52px, 8%, 84px);
+  left: clamp(16px, 4vw, 40px);
+  z-index: 3;
+  max-width: min(70%, 720px);
+}
+
+.sf-ad-reward-title {
+  margin: 0;
+  color: var(--color-onimage);
+  font-size: clamp(17px, 1.8vw, 26px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.sf-ad-reward-sub {
+  margin: 5px 0 0;
+  overflow: hidden;
+  color: var(--color-onimage-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sf-ad-reward-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.sf-ad-reward-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-onimage-soft);
+  font-size: 12px;
+}
+
+.sf-ad-reward-state.is-done {
+  color: var(--color-success);
+}
+
+.sf-ad-reward-state.is-error {
+  color: var(--color-danger);
+}
+
+.sf-ad-reward-progress {
+  display: block;
+  width: 100%;
+  height: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-glass);
+}
+
+.sf-ad-reward-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width 1s linear;
+}
+
+.sf-ad-reward-finish {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@keyframes sf-ad-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sf-ad-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-ad-splash-card,
+  .sf-ad-pause-card,
+  .sf-ad-reward-card {
+    animation: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .sf-ad-splash-card {
+    width: min(94vw, 420px);
+  }
+
+  .sf-ad-banner-link {
+    gap: 12px;
+    padding-right: 36px;
+  }
+
+  .sf-ad-banner-img {
+    width: 96px;
+    height: 58px;
+  }
+
+  .sf-ad-banner-sub,
+  .sf-ad-banner-cta {
+    display: none;
+  }
+
+  .sf-ad-banner {
+    min-height: 68px;
+  }
+
+  .sf-ad-pause-copy {
+    right: 16px;
+    bottom: 16px;
+    left: 16px;
+  }
+
+  .sf-ad-pause-title {
+    font-size: 18px;
+  }
+
+  .sf-ad-pause-sub {
+    margin: 5px 0 9px;
+    font-size: 11px;
+  }
+
+  .sf-ad-reward-copy {
+    right: 14px;
+    bottom: 50px;
+    left: 14px;
+    max-width: none;
+  }
+
+  .sf-ad-reward-title {
+    font-size: 17px;
+  }
+
+  .sf-ad-reward-sub {
+    font-size: 11px;
+  }
+
+  .sf-ad-reward-start {
+    font-size: 13px;
+  }
+}

@@ -40,7 +40,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.starveil.app.AppContainer
-import com.starveil.app.SplashSkinStore
 import com.starveil.app.ads.AdHost
 import com.starveil.app.ads.AdRuntime
 import com.starveil.app.ads.AdConsentGateWhenReady
@@ -100,17 +99,6 @@ import com.starveil.core.designsystem.interaction.HapticKind
  */
 internal const val HOME_ROUTE = "home"
 
-/**
- * 启动配置的加载状态。
- *
- * 用三态而不是 `StartupConfig?`：`null` 同时表示"还没回来"和"拉取失败"，
- * 强制登录会因此晚一拍生效——首页先出来一帧，再被锁屏盖住。
- */
-internal sealed interface StartupLoad {
-    data object Loading : StartupLoad
-    data class Ready(val config: StartupConfig?) : StartupLoad
-}
-
 /** 强制登录锁屏的副标题：说清楚登录换到什么，而不是干巴巴一句"请登录"。 */
 private const val FORCE_LOGIN_SUBTITLE = "登录后开始观看"
 
@@ -132,20 +120,22 @@ fun StarveilNavHost(container: AppContainer) {
     val currentRoute = backStackEntry?.destination?.route
     val context = LocalContext.current
 
-    // 启动配置只读一次（三态：加载中 / 有配置 / 拉取失败）
+    // 启动配置只读一次（三态：加载中 / 有配置 / 可重试失败）。
+    // 没拿到配置时不进 AppShell：否则 bottomTabSpecs(null) 会先画出一套默认底栏。
     val startupState = rememberStartupLoad(container)
-    val startup = (startupState as? StartupLoad.Ready)?.config
-    // 配置到手就存一份同步快照：下次冷启动在它回来之前，锁屏、登录方式、窗口底色
-    // 全按这份快照先排好，不再出现"先默认、再跳成后台配置"的闪动
-    LaunchedEffect(startup) {
-        if (startup != null) SplashSkinStore.writeStartup(context, startup)
+    when (val load = startupState.load) {
+        is StartupLoad.Loading, is StartupLoad.Failed -> {
+            StartupGateScreen(load = load, onRetry = startupState.retry)
+            return
+        }
+        is StartupLoad.Ready -> Unit
     }
+    val startup = (startupState.load as StartupLoad.Ready).config
     // 首屏预取：冷启动配置一到就把剧场第一页写进快照。用户点短剧 tab 时
     LaunchedEffect(startup) { prefetchShortPlay(container, startup) }
     val session by container.session.collectAsStateWithLifecycle()
-    // 配置还没回来时先用上次的快照决定锁不锁屏：直接渲染内容不等于放弃强制登录，
-    // 否则先闪一帧游客首页再盖锁屏，比等一层纯色底更难看。
-    val forceLogin = startup?.forceLogin ?: SplashSkinStore.readForceLogin(context)
+    // 启动门只会在 Ready 后放行，因此这里可以直接使用服务端值，不再从同步快照兜底。
+    val forceLogin = startup.forceLogin
     // 用 isLoggedIn 而不是 `session == null`：jar 为空时 Session.fromCookies 仍会返回一个
     // 未登录对象（userId 为空），`session == null` 永远为 false，强制登录就永远不锁
     val loggedIn = session?.isLoggedIn == true
@@ -159,10 +149,8 @@ fun StarveilNavHost(container: AppContainer) {
     val loginViewModel: LoginViewModel = viewModel(
         factory = LoginViewModel.factory(container.authRepository),
     )
-    // 登录方式完全由后端决定：勾了哪些就渲染哪些，默认哪种就把它放上面
-    // 配置没回来时用上次的快照排布：不然先按默认排一遍（密码优先），
-    // 配置一到设备登录就跳到上面去，看起来就是"按钮后冒出来"。
-    val loginChoices = rememberLoginChoices(startup, context)
+    // 登录方式完全由后端决定：启动门保证拿到的是一份完整配置。
+    val loginChoices = rememberLoginChoices(startup)
     // 锁屏与弹层共用同一个"设备登录中"状态，避免两处各自转圈
     var deviceBusy by remember { mutableStateOf(false) }
     val loginScope = rememberCoroutineScope()
@@ -194,7 +182,7 @@ fun StarveilNavHost(container: AppContainer) {
     // "下次冷启动要不要为 SDK 开屏停一下"只按真实配置记：兜底 ads 里的平台配置是空的，
     // 拿它写会把 SDK 开屏标记误清成 false。
     LaunchedEffect(startup) {
-        if (startup != null) AdSplashGate.record(context, startup.ads)
+        AdSplashGate.record(context, startup.ads)
     }
 
     val fullscreen = rememberFullscreenController()
@@ -355,8 +343,7 @@ fun StarveilNavHost(container: AppContainer) {
  * 预热的分类与进页默认分类同源（[defaultShortPlayTypeId]），否则快照对不上、首帧还得转圈。
  * 失败静默，页面自己会重试。
  */
-private suspend fun prefetchShortPlay(container: AppContainer, startup: StartupConfig?) {
-    if (startup == null) return
+private suspend fun prefetchShortPlay(container: AppContainer, startup: StartupConfig) {
     val typeId = defaultShortPlayTypeId(startup.shortplayTabs, startup.shortplayTypes)
     // 顶部每个分类都预热第一页：切分类时直接铺快照，不会先露一层占位底色。
     startup.shortplayTabs.forEach { tab -> container.shortPlayRepository.feed(tab.id.takeIf { it > 0 }) }
@@ -364,10 +351,8 @@ private suspend fun prefetchShortPlay(container: AppContainer, startup: StartupC
     feed.value.firstOrNull()?.let { play -> container.vodRepository.detail(play.id) }
 }
 @Composable
-private fun rememberLoginChoices(startup: StartupConfig?, context: Context): LoginChoices =
-    remember(startup) {
-        startup?.let { LoginChoices.from(it) } ?: SplashSkinStore.readLoginChoices(context)
-    }
+private fun rememberLoginChoices(startup: StartupConfig): LoginChoices =
+    remember(startup) { LoginChoices.from(startup) }
 
 /** 锁屏退场的淡出时长：登录成功时有收尾感，又不让人等。 */
 private const val LOCK_SCREEN_EXIT_MS = 200

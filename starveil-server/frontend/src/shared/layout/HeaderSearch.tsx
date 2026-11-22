@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, MagnifyingGlass, X } from '@phosphor-icons/react';
+import { useStartup } from '@/shared/api/config';
 import { api } from '@/shared/api/client';
 import type { Page, VodItem } from '@/shared/api/types';
 import { vodHref } from '@/shared/lib/format';
@@ -14,6 +15,8 @@ async function searchVods(term: string) {
  * 不做独立搜索页，也不全屏遮挡当前内容。
  */
 export function HeaderSearch() {
+  const startup = useStartup();
+  const hotWords = startup.data?.search_hot ?? [];
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [term, setTerm] = useState('');
@@ -74,6 +77,27 @@ export function HeaderSearch() {
         <button type="button" aria-label="关闭搜索" className="header-search-close" onClick={() => setOpen(false)}>
           <X className="size-4" aria-hidden />
         </button>
+      ) : null}
+
+      {open && !term && hotWords.length > 0 ? (
+        <div className="header-search-panel">
+          <p className="px-3 pb-2 pt-1 text-micro text-secondary">热门搜索</p>
+          <div className="flex flex-wrap gap-2 px-3 pb-3">
+            {hotWords.map((word) => (
+              <button
+                key={word}
+                type="button"
+                className="rounded-pill bg-raised px-3 py-1.5 text-micro text-secondary transition-colors hover:bg-overlay hover:text-primary"
+                onClick={() => {
+                  setDraft(word);
+                  setTerm(word);
+                }}
+              >
+                {word}
+              </button>
+            ))}
+          </div>
+        </div>
       ) : null}
 
       {open && term ? (

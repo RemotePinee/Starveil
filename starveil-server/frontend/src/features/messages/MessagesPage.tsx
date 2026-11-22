@@ -7,6 +7,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { buttonClass } from '@/shared/ui/Button';
 import { fetchMessages, markMessagesRead } from './api';
 import { safeInternalPath } from '@/shared/lib/format';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 
 function actionHref(type: string, value: string): string | null {
   if (type === 'vod' && /^\d+$/.test(value)) return `/detail/${value}`;
@@ -22,6 +23,7 @@ function when(ts: number): string {
 export function MessagesPage() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ['messages'], queryFn: fetchMessages, staleTime: 60 * 1000, retry: 1 });
+  const showLoading = useDelayedLoading(query.isLoading);
   const mark = useMutation({
     mutationFn: (ids: number[]) => markMessagesRead(ids),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['messages'] }),
@@ -40,8 +42,6 @@ export function MessagesPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Inbox"
-            eyebrow="Messages"
             title="消息"
             lead={query.data ? `${query.data.unread} 条未读，公告与系统通知都在这里。` : '公告与系统通知都在这里。'}
             actions={
@@ -61,7 +61,7 @@ export function MessagesPage() {
 
           <div className="mt-10">
             {query.isError ? <ErrorState message="消息加载失败" onRetry={() => void query.refetch()} /> : null}
-            {query.isLoading ? <RailSkeleton count={3} /> : null}
+            {showLoading ? <RailSkeleton count={3} /> : null}
             {query.data && query.data.list.length === 0 ? (
               <EmptyState title="没有消息" hint="有公告或系统通知时会出现在这里" />
             ) : null}

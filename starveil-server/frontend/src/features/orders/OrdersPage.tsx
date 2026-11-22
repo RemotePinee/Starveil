@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Pagination } from '@/shared/ui/Pagination';
 import { buttonClass } from '@/shared/ui/Button';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { fetchOrders } from './api';
 
 const PAGE_SIZE = 20;
@@ -31,6 +32,7 @@ export function OrdersPage() {
     retry: 1,
   });
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / PAGE_SIZE));
+  const showLoading = useDelayedLoading(query.isLoading);
 
   return (
     <AuthGate title="登录后查看订单" hint="充值订单与支付状态都跟账号绑定。">
@@ -44,8 +46,6 @@ export function OrdersPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Records"
-            eyebrow="Orders"
             title="我的订单"
             lead="充值、会员与支付状态，都留在这里。"
             actions={
@@ -57,7 +57,7 @@ export function OrdersPage() {
 
           <div className="mt-10">
             {query.isError ? <ErrorState message="订单加载失败" onRetry={() => void query.refetch()} /> : null}
-            {query.isLoading ? <RailSkeleton count={3} /> : null}
+            {showLoading ? <RailSkeleton count={3} /> : null}
             {query.data && query.data.list.length === 0 ? (
               <EmptyState title="还没有订单" hint="购买会员后，订单会出现在这里" />
             ) : null}

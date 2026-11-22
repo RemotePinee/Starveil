@@ -41,7 +41,7 @@ export function PosterCard({ vod, className, rank, priority = false, ratio = 'po
               <CoverFallback />
             )}
             <span className="sf-card-shade" aria-hidden />
-            {rank ? <span className="sf-card-score is-rank">NO.{rank}</span> : null}
+            {rank ? <span className="sf-card-score is-rank">第{rank}</span> : null}
             {score ? <span className="sf-card-score">{score}</span> : null}
             {vod.vod_remarks ? <span className="sf-card-remarks">{vod.vod_remarks}</span> : null}
           </div>

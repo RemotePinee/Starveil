@@ -6,6 +6,7 @@ import type { Progress } from '@/shared/api/types';
 import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { fetchHistory } from '@/shared/api/community';
 
 function watched(seconds: number): string {
@@ -60,6 +61,7 @@ export function HistoryPage() {
     staleTime: 30 * 1000,
     retry: 1,
   });
+  const showLoading = useDelayedLoading(query.isLoading);
 
   return (
     <AuthGate title="登录后查看历史" hint="最近看过的 10 部影片会出现在这里。">
@@ -73,14 +75,12 @@ export function HistoryPage() {
             个人中心
           </Link>
           <PageHeader
-            index="Recent"
-            eyebrow="History"
             title="观看历史"
             lead="从上次停下的地方继续。"
             actions={
               query.data ? (
                 <span className="rounded-pill bg-surface px-4 py-2.5 font-mono text-micro text-secondary">
-                  {query.data.list.length} RECORDS
+                  {query.data.list.length} 条记录
                 </span>
               ) : null
             }
@@ -88,7 +88,7 @@ export function HistoryPage() {
 
           <div className="mt-10">
             {query.isError ? <ErrorState message="历史加载失败" onRetry={() => void query.refetch()} /> : null}
-            {query.isLoading ? <RailSkeleton count={4} /> : null}
+            {showLoading ? <RailSkeleton count={4} /> : null}
             {query.data && query.data.list.length === 0 ? (
               <EmptyState title="还没有观看记录" hint="看过一集后，这里会自动留下进度" />
             ) : null}

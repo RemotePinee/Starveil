@@ -29,6 +29,8 @@ func homeCases() []contractCase {
 				DeviceRecovery:        "1",
 				AgreementURL:          "https://example.com/agreement",
 				PrivacyURL:            "https://example.com/privacy",
+				AgreementContent:      "用户协议正文",
+				PrivacyContent:        "隐私政策正文",
 				SearchHot:             []string{"先婚后爱", "重生", "逆袭"},
 				HomeModules:           []string{"banner", "featured", "hot", "guess"},
 				ShortplayTypeID:       25,

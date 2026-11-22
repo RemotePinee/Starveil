@@ -34,8 +34,7 @@ export function RankPage() {
     <main className="screen-pad">
       <div className="page-shell">
         <header>
-          <p className="eyebrow text-accent">Starveil Ranking</p>
-          <h1 className="sf-page-title mt-3">榜单</h1>
+          <h1 className="sf-page-title">榜单</h1>
           <p className="mt-2 text-body text-secondary">热度来自真实播放，不按编辑口味排序。</p>
           <div className="mt-5 flex flex-wrap gap-2">
             {TABS.map((item) => (

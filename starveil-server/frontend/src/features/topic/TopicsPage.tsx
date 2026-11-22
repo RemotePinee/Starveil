@@ -14,7 +14,6 @@ export function TopicsPage() {
     <main className="screen-pad">
       <div className="page-shell">
         <PageHeader
-          eyebrow="Topics"
           title="专题"
           lead="按主题整理的片单，比算法更有人味。"
           actions={query.data ? <span className="text-kicker text-tertiary">{topics.length} 个片单</span> : undefined}

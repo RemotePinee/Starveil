@@ -1,5 +1,6 @@
 package com.starveil.app.navigation
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
@@ -34,6 +35,7 @@ import com.starveil.feature.user.UserNavigation
 import com.starveil.feature.user.ScanLoginDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 
 /** 用户中心的皮肤变体：本地选择优先，服务端 `app_theme_ui` 只当默认值。 */
 @Composable
@@ -73,18 +75,7 @@ private fun UserCenterRoute(nav: NavHostController, container: AppContainer) {
     var pendingTicket by remember { mutableStateOf<String?>(null) }
     // 扫码登录：CaptureActivity 自带相机权限申请；确认成功后网页轮询即拿到会话。
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val ticket = result.contents?.let(::parseQrTicket)
-        if (ticket == null) {
-            if (!result.contents.isNullOrBlank()) {
-                Toast.makeText(context, "这不是登录二维码", Toast.LENGTH_SHORT).show()
-            }
-            return@rememberLauncherForActivityResult
-        }
-        // 等页面从扫码 Activity 回来、系统栏动画落定后再弹，避免"整页先跳一下"。
-        scope.launch {
-            delay(180)
-            pendingTicket = ticket
-        }
+        handleScannedContents(result.contents, context, scope) { ticket -> pendingTicket = ticket }
     }
 
     val userCenterViewModel = tabViewModel<UserCenterViewModel>(
@@ -164,6 +155,29 @@ private fun UserCenterRoute(nav: NavHostController, container: AppContainer) {
 }
 
 
+
+/**
+ * 扫码结果统一在这里处理：非本站二维码只提示，不把随机串当登录票据；
+ * 合法票据等 Activity 回来、系统栏动画落定后再弹确认框。
+ */
+private fun handleScannedContents(
+    contents: String?,
+    context: Context,
+    scope: CoroutineScope,
+    onTicket: (String) -> Unit,
+) {
+    val ticket = contents?.let(::parseQrTicket)
+    if (ticket == null) {
+        if (!contents.isNullOrBlank()) {
+            Toast.makeText(context, "这不是登录二维码", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+    scope.launch {
+        delay(180)
+        onTicket(ticket)
+    }
+}
 
 /**
  * 「我的」页的登录入口：已登录进「个人资料」，未登录弹登录层。

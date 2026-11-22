@@ -48,6 +48,9 @@ export function ModulePanel({
   // 拖拽排序：dragFrom 是被拖的行，dragOver 是当前悬停的目标行
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
+  // 底栏单独一套拖拽状态：模块与 dock 的数组互不影响
+  const [dockFrom, setDockFrom] = useState<number | null>(null);
+  const [dockOver, setDockOver] = useState<number | null>(null);
 
   const enabled = modules.filter((m) => m.on);
   const visibleDock = dock.filter((t) => !(memberOff && t.id === 'member'));
@@ -55,6 +58,16 @@ export function ModulePanel({
   /** patchDock 改某一栏后用新数组整体上抛（保存由上层串行化）。 */
   const patchDock = (index: number, patch: Partial<DockTab>) => {
     onDockChange(dock.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+  };
+
+  /** 把 from 栏移到 to 位置；顺序即写入 bottom_tabs 的 order。 */
+  const moveDock = (from: number, to: number) => {
+    if (from === to) return;
+    const next = [...dock];
+    const [row] = next.splice(from, 1);
+    if (!row) return;
+    next.splice(to, 0, row);
+    onDockChange(next);
   };
 
   return (
@@ -171,13 +184,48 @@ export function ModulePanel({
         {dock.map((t, i) => {
           // 会员体系关闭时，会员行整行锁定（跟插件一样：改名称/图标/去向都不生效）
           const locked = memberOff && t.id === 'member';
+          const canDrag = !locked && !saving && openDock !== t.id;
           return (
-            <div key={t.id} className={`rounded-control ${locked ? 'opacity-40' : ''}`}>
+            <div
+              key={t.id}
+              data-dock-row={t.id}
+              draggable={canDrag}
+              onDragStart={(e) => {
+                setDockFrom(i);
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragOver={(e) => {
+                if (!canDrag) return;
+                e.preventDefault();
+                setDockOver(i);
+              }}
+              onDragEnd={() => {
+                setDockFrom(null);
+                setDockOver(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dockFrom !== null && dockFrom !== i) moveDock(dockFrom, i);
+                setDockFrom(null);
+                setDockOver(null);
+              }}
+              className={`rounded-control transition-colors ${
+                locked ? 'opacity-40' : ''
+              } ${dockFrom === i ? 'opacity-50' : ''} ${dockOver === i ? 'bg-tile2' : ''}`}
+            >
               <div
                 className={`flex items-center gap-2 rounded-control px-1.5 py-1.5 transition-colors ${
                   locked ? '' : 'hover:bg-tile2'
                 } ${openDock === t.id && !locked ? 'bg-tile2' : ''}`}
               >
+                <span
+                  aria-hidden
+                  className={`w-3 shrink-0 text-center text-kicker text-fg3 ${
+                    canDrag ? 'cursor-grab' : 'opacity-30'
+                  }`}
+                >
+                  ⠿
+                </span>
                 <span
                   className={`grid h-4 w-4 shrink-0 place-items-center rounded-tiny ${
                     t.visible && !locked ? 'bg-lime text-ink' : 'bg-tile2 text-fg3'
