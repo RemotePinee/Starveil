@@ -34,6 +34,7 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.Camera
 import com.starveil.core.designsystem.AppearancePickerSheet
 import com.starveil.core.designsystem.LocalAppearanceSelection
+import com.starveil.core.designsystem.component.StarveilDefaultAvatar
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
@@ -140,11 +141,7 @@ private fun Avatar(state: ProfileUiState, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = state.displayName.take(1),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            StarveilDefaultAvatar()
             if (state.avatarUrl != null) {
                 AsyncImage(
                     model = state.avatarUrl,

@@ -16,6 +16,36 @@ export type ComposeConfig = { modules: Module[]; dock: DockTab[]; icons: boolean
 
 export const ALL_MODULES = Object.keys(MODULE_LABELS);
 
+/**
+ * 只对 Web 生效的模块。
+ *
+ * 「新片预告」客户端没有对应组件：`home_modules` 里的 trailer 会在 Android 的
+ * HomeModule 映射层被丢弃，不是「还没做」，是产品上不给 App 这个入口。
+ * 编排页据此标「仅 Web」，手机预览也跳过它——画出来等于告诉运营「App 有」。
+ */
+export const WEB_ONLY_MODULES: ReadonlySet<string> = new Set(['trailer']);
+
+/** 卡片形态：横卡吃横图，竖卡吃竖图。 */
+export type CardShape = 'landscape' | 'portrait';
+
+/**
+ * 取卡片封面。
+ *
+ * 横卡优先横版海报（vod_pic_slide），没有横图时退回竖图：
+ * object-fit cover 会裁中间，比空着强。竖卡只用竖图，横图塞进竖画框会切脸。
+ *
+ * 这个形态判断必须和两端真实卡片一致：Web 见 SpotlightRail / BlockRail，
+ * App 见 HomeSections / HomeBlockSection。不一致的模块要出两个图位，
+ * 见 FeaturedPage 的 position 分支。
+ */
+export function coverOf(
+  vod: { vod_pic?: string; vod_pic_slide?: string },
+  shape: CardShape,
+): string {
+  if (shape === 'landscape') return vod.vod_pic_slide || vod.vod_pic || '';
+  return vod.vod_pic || '';
+}
+
 export const DEFAULT_DOCK: DockTab[] = [
   { id: 'home', label: '首页', icon: 'home', mode: 'home', visible: true },
   { id: 'second', label: '短剧', icon: 'shortplay', mode: 'shortplay', visible: true },

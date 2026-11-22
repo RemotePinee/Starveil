@@ -1,15 +1,27 @@
 import { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 import { ArrowUpRight } from '@phosphor-icons/react';
 import type { HomeLink } from '@/shared/api/types';
 import { linkHref } from '@/shared/lib/format';
 
 function QuickLinkCard({ link }: { link: HomeLink }) {
   const [broken, setBroken] = useState(false);
+  const navigate = useNavigate();
   const showImage = Boolean(link.bg) && !broken;
+  const href = linkHref(link);
+  const internal = href.startsWith('/');
 
   return (
     <a
-      href={linkHref(link)}
+      href={href}
+      onClick={
+        internal
+          ? (event) => {
+              event.preventDefault();
+              void navigate({ href });
+            }
+          : undefined
+      }
       className="group relative isolate flex aspect-video min-w-0 flex-col justify-end overflow-hidden rounded-poster bg-cinema p-4 text-onimage transition-transform duration-300 hover:-translate-y-1"
     >
       {showImage ? (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { sessionKeys } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
@@ -12,6 +12,7 @@ type Mode = 'account' | 'phone';
 
 export function RegisterPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const startup = useStartup();
   const modes = startup.data?.register_modes ?? ['account'];
   const accountOn = modes.includes('account') || modes.length === 0;
@@ -46,7 +47,7 @@ export function RegisterPage() {
         : register(userName.trim(), password),
     onSuccess: (data) => {
       queryClient.setQueryData(sessionKeys.me(), data);
-      window.location.assign('/me');
+      void navigate({ href: '/me' });
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : '注册失败，请稍后重试'),
   });

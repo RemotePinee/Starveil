@@ -15,6 +15,8 @@ data class VodDto(
     @SerialName("vod_id") val id: Int = 0,
     @SerialName("vod_name") val name: String = "",
     @SerialName("vod_pic") val poster: String? = null,
+    /** 横版海报。详情页 16:9 顶部图与继续观看的横卡优先用它，空则退回 poster。 */
+    @SerialName("vod_pic_slide") val backdrop: String? = null,
     @SerialName("vod_remarks") val remarks: String? = null,
     @SerialName("vod_year") val year: String? = null,
     @SerialName("vod_area") val area: String? = null,

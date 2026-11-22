@@ -114,7 +114,7 @@ func (r *HomeRepo) scanBlockVods(
 			blockID int
 			it      vod.Item
 		)
-		if err := rows.Scan(&blockID, &it.ID, &it.Name, &it.Poster, &it.Remarks,
+		if err := rows.Scan(&blockID, &it.ID, &it.Name, &it.Poster, &it.Backdrop, &it.Remarks,
 			&it.Year, &it.Area, &it.Score, &it.Blurb, &it.CategoryID,
 			&it.Category, &it.ParentName); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描专区影片失败: %w", err)

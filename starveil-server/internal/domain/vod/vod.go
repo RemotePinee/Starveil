@@ -43,6 +43,7 @@ type Item struct {
 	ID         int
 	Name       string
 	Poster     string
+	Backdrop   string
 	Remarks    string
 	Year       string
 	Area       string
@@ -160,14 +161,20 @@ type Filter struct {
 	CategoryID int
 	// TypeIDs 是"多个父分类的并集"（客户端分类页一级选「全部」时下发）。
 	TypeIDs []int
-	Keyword string
-	Area    string
-	Year    string
-	Lang    string
-	Class   string
-	Order   Order
-	Page    int
-	Limit   int
+	// ExcludeCategoryIDs 是「这些分类的影片一律不返回」。
+	//
+	// 存在的唯一理由是新片预告：预告片采集进来也只是给首页模块用的素材，
+	// 不该出现在片库列表、搜索和筛选结果里。调用方要显式看预告分类时
+	// 不传它（见 handlers/vod.go 的 list），两者同时传会得到空结果。
+	ExcludeCategoryIDs []int
+	Keyword            string
+	Area               string
+	Year               string
+	Lang               string
+	Class              string
+	Order              Order
+	Page               int
+	Limit              int
 }
 
 // Normalized 修正越界值并裁掉非法字符。
@@ -196,6 +203,7 @@ func (f Filter) Normalized() Filter {
 
 	// 去重并丢掉非正数，避免 `IN ()` 或负数噪音。
 	out.TypeIDs = positiveUnique(f.TypeIDs)
+	out.ExcludeCategoryIDs = positiveUnique(f.ExcludeCategoryIDs)
 	return out
 }
 

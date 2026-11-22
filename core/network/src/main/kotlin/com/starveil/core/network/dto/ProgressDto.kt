@@ -20,6 +20,8 @@ data class VideoProgressDto(
     @SerialName("vod_id") val vodId: Int = 0,
     @SerialName("vod_name") val vodName: String = "",
     @SerialName("vod_pic") val vodPic: String? = null,
+    /** 横版海报。继续观看的卡片是 1.6 横卡，客户端优先用它，空就退回 vodPic。 */
+    @SerialName("vod_pic_slide") val vodPicSlide: String? = null,
     /** 类型名（`mac_type.type_name`）：客户端据此判断是不是短剧。 */
     @SerialName("type_name") val typeName: String? = null,
     /** 分类串（`mac_vod.vod_class`），type_name 缺失时的兜底。 */

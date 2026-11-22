@@ -10,6 +10,11 @@ data class Vod(
     val id: Int,
     val name: String,
     val poster: String?,
+    /**
+     * 横版海报（后端 vod_pic_slide）。详情页顶部是 16:9 横图、继续观看是 1.6 横卡，
+     * 用竖图会被裁掉人脸。null 表示源站没给横图，调用方退回 [poster]。
+     */
+    val backdrop: String? = null,
     val remarks: String?,
     val year: String?,
     val area: String?,

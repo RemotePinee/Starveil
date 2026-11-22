@@ -14,6 +14,8 @@ import { QuickLinks } from './QuickLinks';
 import { SpotlightRail } from './SpotlightRail';
 import { moduleOrder, type HomeModule } from './modules';
 import { useBanners, useBlocks, useFallbackVods, useLinks, useSpotlight } from './useHomeData';
+import { TrailerRail } from './TrailerRail';
+import { fetchTrailers } from './api';
 
 export function HomePage() {
   const site = useSite();
@@ -32,6 +34,16 @@ export function HomePage() {
   }, [site.data?.name]);
 
   const modules = moduleOrder(startup.data?.home_modules);
+
+  // 新片预告：只有后台配了过滤分类才请求。那些分类被服务端从片库列表、搜索和
+  // 筛选分类树里排除了，首页这一行是它们唯一的出口；失败不计入整页 failed，
+  // 它只是一个可选模块，不能因为预告拉不到就让整页进错误态。
+  const filterTypeIds = startup.data?.filter_type_ids ?? [];
+  const trailers = useQuery({
+    queryKey: ['home', 'trailer', filterTypeIds],
+    queryFn: () => fetchTrailers(filterTypeIds),
+    enabled: filterTypeIds.length > 0 && modules.includes('trailer'),
+  });
   const session = useSession();
   const topics = useQuery({
     queryKey: ['topics'],
@@ -116,6 +128,8 @@ export function HomePage() {
         return <ContinueRail key="continue" items={historyList} />;
       case 'topic':
         return <TopicRail key="topic" topics={topicList} />;
+      case 'trailer':
+        return trailers.data?.list?.length ? <TrailerRail items={trailers.data.list} /> : null;
       case 'featured':
       case 'hot':
       case 'guess': {

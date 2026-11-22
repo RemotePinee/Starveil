@@ -16,9 +16,10 @@ import {
 } from '@phosphor-icons/react';
 import { logout as requestLogout, useSession } from '@/shared/api/auth';
 import { AuthError } from '@/shared/api/client';
-import { clearQueryPersistence } from '@/app/queryPersistence';
+import { clearQueryPersistence } from '@/shared/lib/queryPersistence';
 import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { ErrorState } from '@/shared/ui/States';
+import { UserAvatar } from '@/shared/ui/UserAvatar';
 
 function watchTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0 分钟';
@@ -26,18 +27,6 @@ function watchTime(seconds: number): string {
   const minutes = Math.floor((seconds % 3600) / 60);
   if (hours > 0) return `${hours} 小时 ${minutes} 分`;
   return `${Math.max(1, minutes)} 分钟`;
-}
-
-function Avatar({ name, src }: { name: string; src: string }) {
-  const [broken, setBroken] = useState(false);
-  return (
-    <span className="relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-full bg-raised text-heading font-semibold text-primary">
-      {name.slice(0, 1)}
-      {src && !broken ? (
-        <img src={src} alt="" onError={() => setBroken(true)} className="absolute inset-0 size-full object-cover" />
-      ) : null}
-    </span>
-  );
 }
 
 const ENTRY_GROUPS = [
@@ -166,7 +155,7 @@ export function MePage() {
         <header className="rounded-panel bg-surface px-6 py-6 md:px-8 md:py-7">
           <div className="flex flex-wrap items-center justify-between gap-8">
             <div className="flex min-w-0 items-center gap-5">
-              <Avatar name={name} src={user.user_portrait_thumb || user.user_portrait} />
+              <UserAvatar src={user.user_portrait_thumb || user.user_portrait} className="size-20" />
               <div className="min-w-0">
                 <h2 className="truncate text-heading font-semibold tracking-tight text-primary">{name}</h2>
                 <p className="mt-1.5 flex flex-wrap items-center gap-2 text-micro text-tertiary">

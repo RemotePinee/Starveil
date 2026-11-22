@@ -1,5 +1,5 @@
 SELECT bv.block_id,
-       v.id, v.name, v.poster, v.remarks, v.year, v.area,
+       v.id, v.name, v.poster, v.backdrop, v.remarks, v.year, v.area,
        v.score, v.blurb, v.category_id,
        COALESCE(c.name, '') AS category_name,
        COALESCE(p.name, '') AS parent_name

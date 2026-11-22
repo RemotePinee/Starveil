@@ -13,7 +13,7 @@ import { TabIcon } from './TabIcon';
 import { MODULE_LABELS } from './preview-labels';
 import { EmptyBanner, EmptyLinks, EmptySection, SectionTitle } from './preview-empty';
 
-export type PreviewVod = { id: number; name: string; pic?: string };
+export type PreviewVod = { id: number; name: string; pic?: string; slide?: string };
 export type PreviewBanner = { id: number; title: string; subtitle?: string; pic: string };
 export type PreviewLink = { title: string; subtitle?: string; pic?: string };
 export type PreviewBlock = { id: number; title: string; layout: string; vods: PreviewVod[] };
@@ -167,6 +167,12 @@ function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
      */
     case 'continue':
       return <ContinueRow vods={props.continueWatching} />;
+    /*
+     * 新片预告只做 Web：客户端没有对应组件，`home_modules` 里的 trailer
+     * 会在 Android 的 HomeModule 映射层被丢弃。这里故意不画——
+     * 画出来等于告诉运营「App 上也有」，而那一条谁都做不到。
+     * 判定见 compose/model.ts 的 WEB_ONLY_MODULES。
+     */
     default:
       return null;
   }

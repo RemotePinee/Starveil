@@ -16,7 +16,11 @@ const PAGE_SIZE = 24;
 function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void }) {
   return (
     <div className="group relative min-w-0">
-      <a href={`/detail/${item.vod_id}`} className="block">
+      <Link
+        to="/detail/$vodId"
+        params={{ vodId: String(item.vod_id) }}
+        className="block"
+      >
         <div className="relative aspect-2/3 overflow-hidden rounded-poster bg-raised">
           {item.poster ? (
             <img
@@ -32,7 +36,7 @@ function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void
           )}
           <div className="absolute inset-0 bg-canvas/0 transition-colors group-hover:bg-canvas/18" />
         </div>
-      </a>
+      </Link>
       <button
         type="button"
         onClick={onRemove}
@@ -41,12 +45,16 @@ function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void
       >
         <Trash className="size-3.5" aria-hidden />
       </button>
-      <a href={`/detail/${item.vod_id}`} className="mt-3 block">
+      <Link
+        to="/detail/$vodId"
+        params={{ vodId: String(item.vod_id) }}
+        className="mt-3 block"
+      >
         <p className="line-clamp-1 text-body font-medium text-primary transition-colors group-hover:text-accent">
           {item.title}
         </p>
         <p className="mt-1 line-clamp-1 text-micro text-tertiary">已收藏</p>
-      </a>
+      </Link>
     </div>
   );
 }

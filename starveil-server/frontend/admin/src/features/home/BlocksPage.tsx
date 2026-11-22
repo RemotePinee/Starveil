@@ -10,6 +10,8 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { VodPicker } from '@/components/ui/VodPicker';
+import { BlockVodList } from './BlockVodList';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Select } from '@/components/ui/Select';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -63,6 +65,9 @@ export function BlocksPage() {
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [rows, setRows] = useState<Block[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
+  // 当前正在编辑的栏目（右侧表单对应的那条）。影片列表要用它的 layout 定横竖。
+  // 必须写在 form 之后：const 有 TDZ，提前引用会直接 ReferenceError。
+  const editingBlock = rows.find((b) => b.id === form.id);
   const [adds, setAdds] = useState<Record<number, string>>({});
   const [confirmID, setConfirmID] = useState(0);
   const [error, setError] = useState('');
@@ -72,7 +77,10 @@ export function BlocksPage() {
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
+  // 首屏加载态：rows 初始 [] 会先渲染成空态，数据回来再突然填满——那一下闪烁。
+  const [loading, setLoading] = useState(true);
+  // 正在给哪个栏目选片；null 表示弹层关着。选片面板替代手填 vod_id 的流程。
+  const [picking, setPicking] = useState<Block | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -150,11 +158,10 @@ export function BlocksPage() {
     }
   }
 
-  /** 行内加片：解析输入框，与已有 vod_ids 合并去重后整块回写。 */
-  async function addVods(b: Block) {
-    const extra = parseIDs(adds[b.id] ?? '');
+  /** 把一批 id 并进栏目并回写。输入框与选片面板共用这一段，避免两条路径行为不一致。 */
+  async function commitIds(b: Block, extra: number[]) {
     if (extra.length === 0) {
-      setError('请填逗号分隔的 vod_id');
+      setError('请填逗号分隔的 vod_id，或点「选片」挑');
       return;
     }
     const current = b.vod_ids ?? [];
@@ -177,6 +184,11 @@ export function BlocksPage() {
     }
   }
 
+  /** 行内加片：解析输入框，与已有 vod_ids 合并去重后整块回写。 */
+  async function addVods(b: Block) {
+    await commitIds(b, parseIDs(adds[b.id] ?? ''));
+  }
+
 
   return (
     <div className="workbench with-side">
@@ -194,8 +206,12 @@ export function BlocksPage() {
         <div className="pane-body">
           <div className="flex flex-col gap-1 p-2">
             {rows.map((b) => (
-              <div key={b.id} className={`rounded-control px-2.5 py-2 transition-colors hover:bg-tile2 ${
-                form.id === b.id ? 'bg-tile2' : ''}`}>
+              <div
+                key={b.id}
+                className={`rounded-control bg-tile2 px-2.5 py-2 transition-colors ${
+                  form.id === b.id ? 'shadow-[inset_2px_0_0_var(--sf-lime)]' : ''
+                }`}
+              >
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-mini font-semibold text-fg">{b.title || '未命名栏目'}</span>
@@ -212,13 +228,14 @@ export function BlocksPage() {
                     : <button type="button" className="row-act row-act-danger" onClick={() => setConfirmID(b.id)}>删除</button>}
                 </div>
                 <div className="mt-1.5 flex items-center gap-1.5">
-                  <input className="ctl h-6 max-w-72" placeholder="加片：逗号分隔的 vod_ids" value={adds[b.id] ?? ''}
+                  <input className="ctl h-6 max-w-72" style={{ background: 'var(--sf-tile)' }} placeholder="加片：逗号分隔的 vod_ids" value={adds[b.id] ?? ''}
                     onChange={(e) => setAdds((prev) => ({ ...prev, [b.id]: e.target.value }))} />
-                  <button type="button" className="row-act" disabled={busy} onClick={() => void addVods(b)}>加入</button>
+                  <button type="button" className="row-act inline-flex items-center" style={{ background: 'var(--sf-tile)', height: 'var(--sf-control-height)' }} disabled={busy} onClick={() => void addVods(b)}>加入</button>
+                  <button type="button" className="row-act inline-flex items-center" style={{ background: 'var(--sf-tile)', height: 'var(--sf-control-height)' }} disabled={busy} onClick={() => setPicking(b)}>选片</button>
                 </div>
               </div>
             ))}
-            {rows.length === 0 ? <p className="empty">还没有首页栏目</p> : null}
+            {rows.length === 0 ? <p className="empty">{loading ? '加载中…' : '还没有首页栏目'}</p> : null}
           </div>
         </div>
       </section>
@@ -255,6 +272,19 @@ export function BlocksPage() {
               <input className="ctl" value={form.vod_ids} onChange={(e) => edit('vod_ids', e.target.value)} />
             </Field>
           </div>
+
+          {/* 已配影片：封面可点换图，顺序即客户端展示顺序 */}
+          {editingBlock ? (
+            <div className="border-t border-soft">
+              <div className="px-4 py-2 text-kicker uppercase tracking-[0.2em] text-fg3">已配影片</div>
+              <BlockVodList
+                block={editingBlock}
+                onChanged={() => void load()}
+                onError={setError}
+                onNotice={setNotice}
+              />
+            </div>
+          ) : null}
         </div>
 
         <div className="pane-foot">
@@ -266,6 +296,18 @@ export function BlocksPage() {
             : <button type="button" className="row-act row-act-danger" onClick={() => setConfirmID(form.id)}>删除</button>)}
         </div>
       </section>
+
+      {/* 选片面板：点中即加入，替代「先去片库查 id 再回来贴」的流程 */}
+      <VodPicker
+        open={picking !== null}
+        onClose={() => setPicking(null)}
+        picked={picking?.vod_ids ?? []}
+        onPick={(v) => {
+          const target = picking;
+          setPicking(null);
+          if (target) void commitIds(target, [v.vod_id]);
+        }}
+      />
 
     </div>
   );

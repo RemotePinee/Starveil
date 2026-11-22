@@ -53,6 +53,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	// 播放器全局配置（解析接口 / 直链正则 / 红果解密开关）与首页共用 setting 表。
 	// 漏挂的表现是详情页 player_info 全空，App 的红果模块永远不触发。
 	vodHandler.SetPlayerInfo(homeSvc)
+	// 新片预告分类：采集进来的预告片只在首页模块露面，片库列表/搜索/分类树都排除。
+	// 与 SetPlayerInfo 同源（都读 setting），漏注的表现是预告片重新混进片库「全部」。
+	vodHandler.SetFilterType(homeSvc)
 	// 分享播放页的强调色也必须跟随后台皮肤；漏挂只表现为分享页固定青色。
 	vodHandler.SetTheme(homeSvc)
 	vodHandler.Register(d)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CaretLeft, CaretRight, Play } from '@phosphor-icons/react';
+import { CaretLeft, CaretRight, Heart, Play } from '@phosphor-icons/react';
 import { api } from '@/shared/api/client';
 import { useSession } from '@/shared/api/auth';
 import type { Banner } from '@/shared/api/types';
@@ -61,10 +61,21 @@ function HeroSlide({
             <h1 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h1>
             <p className="sf-hero-desc">{banner.subtitle || '一部好片，留给今晚。'}</p>
             <div className="sf-hero-actions">
-              <a href={target} className="sf-hero-btn is-primary">
-                <Play weight="fill" className="size-4" aria-hidden />
-                播放
-              </a>
+              {banner.vod_id > 0 ? (
+                <Link
+                  to="/detail/$vodId"
+                  params={{ vodId: String(banner.vod_id) }}
+                  className="sf-hero-btn is-primary"
+                >
+                  <Play weight="fill" className="size-4" aria-hidden />
+                  播放
+                </Link>
+              ) : (
+                <a href={target} className="sf-hero-btn is-primary">
+                  <Play weight="fill" className="size-4" aria-hidden />
+                  播放
+                </a>
+              )}
               <Link to="/rank" className="sf-hero-btn is-secondary">
                 前往榜单 ↗
               </Link>
@@ -77,9 +88,10 @@ function HeroSlide({
                     disabled={favoriteBusy}
                     aria-label={favorited ? `取消收藏 ${banner.title}` : `收藏 ${banner.title}`}
                     aria-pressed={favorited}
+                    aria-busy={favoriteBusy}
                     title={favorited ? '取消收藏' : '收藏'}
                   >
-                    ✱
+                    <Heart weight={favorited ? 'fill' : 'bold'} className="size-4" aria-hidden />
                   </button>
                 ) : (
                   <Link
@@ -89,7 +101,7 @@ function HeroSlide({
                     aria-label="登录后收藏"
                     title="登录后收藏"
                   >
-                    ✱
+                    <Heart weight="bold" className="size-4" aria-hidden />
                   </Link>
                 )
               ) : null}
@@ -116,26 +128,41 @@ export function Hero({ banners }: Props) {
   const [brokenIds, setBrokenIds] = useState<number[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [favoriteBusy, setFavoriteBusy] = useState<number | null>(null);
+  const [favoriteNotice, setFavoriteNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const noticeTimer = useRef<number | null>(null);
   const dragRef = useRef<{ startX: number; pointerId: number } | null>(null);
   const session = useSession();
   const queryClient = useQueryClient();
+
+  const showFavoriteNotice = (text: string, error = false) => {
+    setFavoriteNotice({ text, error });
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setFavoriteNotice(null), 1800);
+  };
+
+  useEffect(() => () => {
+    if (noticeTimer.current) window.clearTimeout(noticeTimer.current);
+  }, []);
 
   const toggleFavorite = async (banner: Banner) => {
     if (!session.data || banner.vod_id <= 0 || favoriteBusy === banner.vod_id) return;
     const id = banner.vod_id;
     const already = favoriteIds.includes(id);
+    const previous = favoriteIds;
     setFavoriteBusy(id);
+    // 先给按钮反馈，再等接口；失败时回滚，不让用户以为已经收藏成功。
+    setFavoriteIds(already ? favoriteIds.filter((value) => value !== id) : [...favoriteIds, id]);
     try {
       if (already) {
         await api.del<null>('v1.user/ulog', { ids: String(id), type: 2 });
-        setFavoriteIds((ids) => ids.filter((value) => value !== id));
       } else {
         await api.post<null>('v1.user/ulog', { id });
-        setFavoriteIds((ids) => [...ids, id]);
       }
       void queryClient.invalidateQueries({ queryKey: ['account', 'favorites'] });
+      showFavoriteNotice(already ? '已取消收藏' : '已收藏');
     } catch {
-      // 未登录/网络失败：按钮保持未收藏，不阻断轮播。
+      setFavoriteIds(previous);
+      showFavoriteNotice('收藏失败，请稍后重试', true);
     } finally {
       setFavoriteBusy(null);
     }
@@ -299,6 +326,17 @@ export function Hero({ banners }: Props) {
           />
         ))}
       </div>
+
+      {favoriteNotice ? (
+        <div
+          className={`sf-hero-toast${favoriteNotice.error ? ' is-error' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          <Heart weight="fill" className="size-3.5" aria-hidden />
+          {favoriteNotice.text}
+        </div>
+      ) : null}
     </section>
   );
 }

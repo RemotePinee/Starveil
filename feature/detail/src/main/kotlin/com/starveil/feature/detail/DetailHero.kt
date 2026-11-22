@@ -9,9 +9,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import coil3.compose.AsyncImage
+import com.starveil.core.designsystem.component.PosterImage
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.model.Vod
 
@@ -34,11 +35,19 @@ internal fun DetailHero(vod: Vod, onHeight: (Int) -> Unit) {
             .onSizeChanged { onHeight(it.height) }
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        AsyncImage(
-            model = vod.poster,
+        /*
+         * 三段兜底：横图 → 竖图 → 品牌占位。
+         *
+         * 用 PosterImage 而不是裸 AsyncImage：后者在两张图都缺时什么也不画，
+         * 只剩一层 surfaceVariant 色块。头图是内容封面（不是装饰性背景），
+         * 空着应该显示「这张卡片在等它的图」。
+         */
+        PosterImage(
+            url = vod.backdrop ?: vod.poster,
             contentDescription = vod.name,
-            contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
+            shape = RectangleShape,
+            contentScale = ContentScale.Crop,
         )
         Box(
             modifier = Modifier

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
 import { ApiError } from '@/shared/api/client';
 import { FormField } from '@/shared/ui/FormField';
@@ -7,6 +7,7 @@ import { AuthShell } from './AuthShell';
 import { resetPassword, sendSms } from './api';
 
 export function FindPassPage() {
+  const navigate = useNavigate();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
@@ -20,7 +21,7 @@ export function FindPassPage() {
   const reset = useMutation({
     mutationFn: () => resetPassword(phone.trim(), password, code.trim()),
     onSuccess: () => {
-      window.location.assign('/me');
+      void navigate({ href: '/me' });
     },
     onError: (err) => setError(err instanceof ApiError ? err.message : '重置失败，请稍后重试'),
   });

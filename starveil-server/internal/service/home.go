@@ -114,6 +114,25 @@ func (s *HomeService) Startup(ctx context.Context) (home.Startup, error) {
 	return home.Startup{Settings: settings}, nil
 }
 
+// FilterTypeIDs 返回「过滤分类」id 列表（setting.filter_type_id，逗号分隔），
+// 空切片表示不过滤。
+//
+// 这些分类的片子从片库视图里整体消失：列表、搜索、筛选分类树都拿不到，
+// 只有显式按分类取（首页某个模块带 type/type_ids）才看得见。
+//
+// 名字刻意不叫 trailer：预告只是当前唯一的使用者。以后要藏「测试片」「内部片」
+// 也是同一个开关，不该为每种用途各加一个键。写多个用逗号分隔，与
+// shortplay_type_id 的存法一致。
+//
+// 读不到或整串都是垃圾值一律当空——配置写错不该让整个片库退化成「什么都看不到」。
+func (s *HomeService) FilterTypeIDs(ctx context.Context) ([]int, error) {
+	settings, err := s.repo.Settings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 过滤分类读取失败: %w", err)
+	}
+	return splitIDs(settings["filter_type_id"]), nil
+}
+
 func maxInt(a, b int) int {
 	if a > b {
 		return a

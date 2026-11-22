@@ -23,6 +23,13 @@ export type Column<T> = {
   /** 列头是否可点排序；默认 true，明确不该排的列写 false */
   sortable?: boolean;
   render?: (row: T) => React.ReactNode;
+  /**
+   * 自定义列头节点（只对不可排序的列生效）。
+   *
+   * 封面类列要在表头挂悬浮说明（「Web 取横图 / App 取竖图」），而 label 是裸字符串。
+   * 可排序列仍走 SortHeader，那里只认 label。
+   */
+  labelNode?: React.ReactNode;
 };
 
 type SortDir = 'asc' | 'desc';
@@ -237,7 +244,7 @@ export function DataTable<T extends Record<string, unknown>>({
                   className={c.numeric ? 'num' : undefined}
                   aria-sort={ariaSortOf(sort, c)}
                 >
-                  {c.sortable === false ? c.label : <SortHeader column={c} sort={sort} onSort={toggleSort} />}
+                  {c.sortable === false ? (c.labelNode ?? c.label) : <SortHeader column={c} sort={sort} onSort={toggleSort} />}
                 </th>
               ))}
               {actions ? <th scope="col" className="actions">操作</th> : null}

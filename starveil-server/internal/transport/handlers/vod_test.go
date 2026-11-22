@@ -143,3 +143,71 @@ func TestTypesReturnsList(t *testing.T) {
 		t.Fatalf("分类响应不符:\n got=%s\nwant=%s", data, want)
 	}
 }
+
+// fakeFilterType 固定回一组过滤分类 id，用来验证排除逻辑。
+type fakeFilterType struct{ ids []int }
+
+func (f fakeFilterType) FilterTypeIDs(context.Context) ([]int, error) { return f.ids, nil }
+
+// newFilterServer 与 newTestServer 相同，只是额外注入过滤分类。
+func newFilterServer(t *testing.T, reader *fakeReader, ids []int) http.Handler {
+	t.Helper()
+	d := transport.NewDispatcher()
+	h := NewVod(nil, service.NewVodService(reader), nil)
+	h.SetFilterType(fakeFilterType{ids: ids})
+	h.Register(d)
+	return d
+}
+
+// 过滤分类不能出现在分类树里：顶部分类、筛选页、Web 分类列表都读这一个接口。
+//
+// 顺带覆盖「父分类连带子分类」：fake 里 4 是 3 的子分类，传 3 时两级都不下发——
+// 运营把过滤分类配成父分类时，子分类的片子同样不可见。
+func TestTypesHidesFilterCategories(t *testing.T) {
+	cases := []struct {
+		ids  []int
+		want string
+	}{
+		{[]int{4}, `{"list":[{"extend":null,"type_id":3,"type_name":"短剧","type_pid":0}]}`},
+		{[]int{3}, `{"list":[]}`},
+		// 多个过滤分类：逗号分隔的那条配置要整组生效。
+		{[]int{3, 4}, `{"list":[]}`},
+	}
+	for _, tc := range cases {
+		srv := newFilterServer(t, &fakeReader{}, tc.ids)
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/types", nil))
+
+		data, _ := json.Marshal(decode(t, rec).Data)
+		if string(data) != tc.want {
+			t.Fatalf("过滤分类 %v 的分类树不符:\n got=%s\nwant=%s", tc.ids, data, tc.want)
+		}
+	}
+}
+
+// 片库列表默认排除过滤分类；显式点名其中某个时不排除它——首页预告模块靠这条拿数据。
+//
+// 「点名」包括 type 与 type_ids 两种写法：客户端分类页一级选父分类时下发的是
+// type_ids，漏掉它会让预告模块在那种入口下永远空列表。
+//
+// 多分类时只放行被点名的那个：点一个不等于整个过滤集合都放行。
+func TestListExcludesFilterCategories(t *testing.T) {
+	reader := &fakeReader{}
+	srv := newFilterServer(t, reader, []int{3, 4})
+
+	fetch := func(query string) []int {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod"+query, nil))
+		return reader.listFilter.ExcludeCategoryIDs
+	}
+
+	if got := fetch(""); len(got) != 2 || got[0] != 3 || got[1] != 4 {
+		t.Fatalf("默认列表应排除 3 和 4，实际 %+v", got)
+	}
+	if got := fetch("?type=4"); len(got) != 1 || got[0] != 3 {
+		t.Fatalf("点名 4 时只该排除 3，实际 %+v", got)
+	}
+	if got := fetch("?type_ids=3,4"); len(got) != 0 {
+		t.Fatalf("type_ids 点名两个分类时都不该排除，实际 %+v", got)
+	}
+}

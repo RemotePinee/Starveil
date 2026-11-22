@@ -6,11 +6,11 @@
 --
 -- `/*+filter*/` 是给可选分类条件留的位置（repo 会替换成空串或一段 AND 条件）：
 -- 条件必须落在子查询内部，放在外层会先算完窗口再过滤，一行都省不掉。
-SELECT block_id, id, name, poster, remarks, year, area,
+SELECT block_id, id, name, poster, backdrop, remarks, year, area,
        score, blurb, category_id, category_name, parent_name
 FROM (
   SELECT bv.block_id,
-         v.id, v.name, v.poster, v.remarks, v.year, v.area,
+         v.id, v.name, v.poster, v.backdrop, v.remarks, v.year, v.area,
          v.score, v.blurb, v.category_id,
          COALESCE(c.name, '') AS category_name,
          COALESCE(p.name, '') AS parent_name,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
+import { Link } from '@tanstack/react-router';
 import type { VodItem } from '@/shared/api/types';
-import { vodHref } from '@/shared/lib/format';
 import { cn } from '@/shared/lib/cn';
 import { useCardTilt } from '@/shared/lib/useCardTilt';
 import { useCardPress } from '@/shared/lib/useCardPress';
@@ -25,7 +25,13 @@ export function PosterCard({ vod, className, rank, priority = false, ratio = 'po
 
   return (
     <div ref={cardRef} {...pressProps} className={cn('sf-card min-w-0', className)}>
-      <a href={vodHref(vod.vod_id)} className="sf-card-link" aria-label={vod.vod_name} {...tiltProps}>
+      <Link
+        to="/detail/$vodId"
+        params={{ vodId: String(vod.vod_id) }}
+        className="sf-card-link"
+        aria-label={vod.vod_name}
+        {...tiltProps}
+      >
         <div ref={innerRef} className="sf-card-inner">
           <div className={cn('relative overflow-hidden rounded-poster bg-raised', ratio === 'card' ? 'aspect-3/4' : 'aspect-2/3')}>
             {showImage ? (
@@ -47,7 +53,7 @@ export function PosterCard({ vod, className, rank, priority = false, ratio = 'po
           </div>
         </div>
         <span className="sf-card-title">{vod.vod_name}</span>
-      </a>
+      </Link>
     </div>
   );
 }

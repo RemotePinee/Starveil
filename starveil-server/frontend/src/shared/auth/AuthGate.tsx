@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import { AuthError } from '@/shared/api/client';
-import { clearQueryPersistence } from '@/app/queryPersistence';
+import { clearQueryPersistence } from '@/shared/lib/queryPersistence';
 import { useSession } from '@/shared/api/auth';
 import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
 import { ErrorState } from '@/shared/ui/States';

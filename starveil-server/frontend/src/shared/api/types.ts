@@ -64,6 +64,8 @@ export type Startup = {
   detail_sections?: DetailSections;
   ads?: Ads | null;
   shortplay_type_id: number;
+  /** 过滤分类 id 列表：这些分类的片子不进片库列表/搜索/筛选，只能按分类直接取。 */
+  filter_type_ids?: number[];
   shortplay_types: ShortPlayType[];
   shortplay_tabs: ShortPlayType[];
   /** 两级分类树；旧后端没有这个字段，缺省按空处理。 */
@@ -99,6 +101,8 @@ export type VodItem = {
   vod_id: number;
   vod_name: string;
   vod_pic: string;
+  /** 横版海报（vod_pic_slide）。空串表示源站没给，用 vod_pic 降级。 */
+  vod_pic_slide?: string;
   vod_remarks: string;
   vod_year: string;
   vod_area: string;

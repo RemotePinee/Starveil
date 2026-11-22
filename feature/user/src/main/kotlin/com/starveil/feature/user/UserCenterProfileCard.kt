@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,12 +22,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
-import com.adamglin.PhosphorIcons
-import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.regular.User
+import com.starveil.core.designsystem.component.StarveilDefaultAvatar
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
-import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 
 /**
@@ -137,12 +133,7 @@ private fun ProfileAvatar(avatarUrl: String?, contentDescription: String) {
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = AVATAR_ALPHA)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = PhosphorIcons.Regular.User,
-            contentDescription = contentDescription,
-            tint = starveilExtraColors.textMuted,
-            modifier = Modifier.size(IconSize.lg),
-        )
+        StarveilDefaultAvatar(contentDescription = contentDescription)
         if (avatarUrl != null) {
             AsyncImage(
                 model = avatarUrl,

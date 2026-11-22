@@ -23,12 +23,18 @@ const (
 	SlotHot Slot = "hot"
 	// SlotGuess 猜你喜欢（v1.main/guess）。
 	SlotGuess Slot = "guess"
+	// SlotTrailer 新片预告（v1.main/trailer）。
+	//
+	// 只有 Web 用：客户端没有这个模块，home_modules 里的 trailer 会在
+	// Kotlin 的 HomeModule 映射层被丢弃。这个 slot 只存标题/副标题/状态，
+	// 影片由 setting.trailer_type_id 指向的分类决定，不落 vod_ids。
+	SlotTrailer Slot = "trailer"
 )
 
 // Valid 判断是否为已知卡片位。
 func (s Slot) Valid() bool {
 	switch s {
-	case SlotHome, SlotFeatured, SlotHot, SlotGuess:
+	case SlotHome, SlotFeatured, SlotHot, SlotGuess, SlotTrailer:
 		return true
 	default:
 		return false
@@ -44,6 +50,8 @@ func (s Slot) DefaultTitle() string {
 		return "热度榜"
 	case SlotGuess:
 		return "猜你喜欢"
+	case SlotTrailer:
+		return "新片预告"
 	case SlotHome:
 		return "推荐"
 	default:

@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { Progress, Topic } from '@/shared/api/types';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { CoverFallback } from '@/shared/ui/CoverFallback';
@@ -44,27 +44,39 @@ export function TopicRail({ topics }: { topics: Topic[] }) {
 }
 
 export function ContinueRail({ items }: { items: Progress[] }) {
+  const navigate = useNavigate();
   if (items.length === 0) return null;
   return (
     <section className="sf-section page-shell">
       <SectionHeader title="继续观看" to="/me/history" linkLabel="全部记录" />
       <ScrollRail label="继续观看横向列表">
-        {items.map((item) => (
-          <a key={item.vod_id} href={watchHref(item)} className="sf-card">
-            <div className="sf-card-inner">
-              <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-raised">
-                {item.vod_pic ? (
-                  <img src={item.vod_pic} alt="" loading="lazy" className="size-full object-cover" />
-                ) : (
-                  <CoverFallback />
-                )}
-                <span className="sf-card-shade" aria-hidden />
+        {items.map((item) => {
+          const href = watchHref(item);
+          return (
+            <a
+              key={item.vod_id}
+              href={href}
+              onClick={(event) => {
+                event.preventDefault();
+                void navigate({ href });
+              }}
+              className="sf-card"
+            >
+              <div className="sf-card-inner">
+                <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-raised">
+                  {item.vod_pic ? (
+                    <img src={item.vod_pic} alt="" loading="lazy" className="size-full object-cover" />
+                  ) : (
+                    <CoverFallback />
+                  )}
+                  <span className="sf-card-shade" aria-hidden />
+                </div>
               </div>
-            </div>
-            <span className="sf-card-title">{item.vod_name}</span>
-            <span className="mt-1 block truncate text-micro text-tertiary">{progressLabel(item.progress_sec)}</span>
-          </a>
-        ))}
+              <span className="sf-card-title">{item.vod_name}</span>
+              <span className="mt-1 block truncate text-micro text-tertiary">{progressLabel(item.progress_sec)}</span>
+            </a>
+          );
+        })}
       </ScrollRail>
     </section>
   );

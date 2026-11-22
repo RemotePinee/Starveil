@@ -8,13 +8,14 @@ package dto
 // 客户端 VodDto 的 `vod_score` 声明为 String?，而仓库里是 float64：
 // 这里按字符串出（"8.5"），转成数字会让客户端拿到 null。
 type VodItem struct {
-	ID      int    `json:"vod_id"`
-	Name    string `json:"vod_name"`
-	Poster  string `json:"vod_pic"`
-	Remarks string `json:"vod_remarks"`
-	Year    string `json:"vod_year"`
-	Area    string `json:"vod_area"`
-	Score   string `json:"vod_score"`
+	ID          int    `json:"vod_id"`
+	Name        string `json:"vod_name"`
+	Poster      string `json:"vod_pic"`
+	VodPicSlide string `json:"vod_pic_slide,omitempty"`
+	Remarks     string `json:"vod_remarks"`
+	Year        string `json:"vod_year"`
+	Area        string `json:"vod_area"`
+	Score       string `json:"vod_score"`
 	// Hits 是该条目在当前查询口径下的播放次数：榜单接口里是**时间窗内**的热度，
 	// 列表/详情里是全量累计值。客户端榜单行据此显示真实热度。
 	Hits           int          `json:"vod_hits"`
@@ -145,6 +146,7 @@ type VideoProgressResp struct {
 	VodID        int    `json:"vod_id"`
 	VodName      string `json:"vod_name"`
 	VodPic       string `json:"vod_pic"`
+	VodPicSlide  string `json:"vod_pic_slide,omitempty"`
 	TypeName     string `json:"type_name"`
 	VodClass     string `json:"vod_class"`
 	SourceIndex  int    `json:"source_index"`

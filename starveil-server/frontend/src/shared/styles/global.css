@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
 @import "./cinema.css";
+@import "./top-progress.css";
 
 @layer base {
   html {

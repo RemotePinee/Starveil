@@ -14,6 +14,7 @@ import {
   MODES,
   TAB_IDS,
   TAB_ID_LABELS,
+  WEB_ONLY_MODULES,
   type DockTab,
   type Module,
 } from './model';
@@ -117,6 +118,9 @@ export function ModulePanel({
             <span className="w-3.5 font-mono text-kicker text-fg3">{String(i + 1).padStart(2, '0')}</span>
             <button type="button" onClick={() => onPick(m.key)} className="min-w-0 flex-1 text-left">
               <span className="truncate text-mini font-semibold text-fg">{MODULE_LABELS[m.key]}</span>
+              {WEB_ONLY_MODULES.has(m.key) ? (
+                <span className="shrink-0 rounded-pill bg-tile px-1 text-kicker text-fg3">仅 Web</span>
+              ) : null}
             </button>
             <button
               type="button"

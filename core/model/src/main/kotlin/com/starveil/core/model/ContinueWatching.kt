@@ -11,6 +11,11 @@ data class ContinueWatching(
     val vodId: Int,
     val vodName: String,
     val vodPic: String?,
+    /**
+     * 横版海报。继续观看的卡片是 1.6 横卡，用它才不会被裁掉人脸。
+     * 后端没给（老版本或源站没横图）时为 null，卡片退回 [vodPic]。
+     */
+    val vodPicSlide: String? = null,
     val sourceIndex: Int,
     val episodeIndex: Int,
     /** 已看秒数。后端存的是播放位置，不是累计观看时长。 */

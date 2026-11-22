@@ -19,6 +19,7 @@ fun VodDto.toDomain(): Vod = Vod(
     id = id,
     name = name,
     poster = poster,
+    backdrop = backdrop,
     remarks = remarks,
     year = year,
     area = area,

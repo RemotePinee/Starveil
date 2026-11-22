@@ -80,7 +80,8 @@ private fun ContinueWatchingCard(
                 .clip(AppShape.small),
         ) {
             PosterImage(
-                url = item.vodPic,
+                // 1.6 横卡：横图优先，没有横图才退回竖图（会被裁，但不至于空着）。
+                url = item.vodPicSlide ?: item.vodPic,
                 contentDescription = item.vodName,
                 modifier = Modifier.fillMaxSize(),
                 shape = AppShape.small,

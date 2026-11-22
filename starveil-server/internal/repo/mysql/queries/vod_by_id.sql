@@ -1,6 +1,7 @@
 SELECT v.id,
        v.name,
        v.poster,
+       v.backdrop,
        v.remarks,
        v.year,
        v.area,

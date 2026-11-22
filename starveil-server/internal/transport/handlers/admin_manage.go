@@ -175,11 +175,14 @@ func (h *AdminManage) UpdateVod(w http.ResponseWriter, r *http.Request) {
 		ID         int    `json:"id"`
 		CategoryID int    `json:"category_id"`
 		Status     string `json:"status"`
+		// 两张海报图：留空表示这次不改。首页装修只换封面时只传其中一个。
+		Poster   string `json:"poster"`
+		Backdrop string `json:"backdrop"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.svc.UpdateVod(r.Context(), in.ID, in.CategoryID, in.Status); err != nil {
+	if err := h.svc.UpdateVod(r.Context(), in.ID, in.CategoryID, in.Status, in.Poster, in.Backdrop); err != nil {
 		failValidateOrInternal(w, r, "更新影片失败", err)
 		return
 	}

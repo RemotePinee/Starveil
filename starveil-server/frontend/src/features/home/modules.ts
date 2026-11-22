@@ -1,5 +1,6 @@
 export const HOME_MODULES = [
   'banner',
+  'trailer',
   'featured',
   'links',
   'blocks',

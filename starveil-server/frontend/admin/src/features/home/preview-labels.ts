@@ -14,4 +14,5 @@ export const MODULE_LABELS: Record<string, string> = {
   live: '直播',
   hot: '热度榜',
   guess: '猜你喜欢',
+  trailer: '新片预告',
 };

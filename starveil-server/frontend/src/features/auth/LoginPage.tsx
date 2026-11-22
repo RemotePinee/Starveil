@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/shared/api/client';
 import { useStartup } from '@/shared/api/config';
@@ -11,6 +11,7 @@ import { AuthShell } from './AuthShell';
 
 export function LoginPage() {
   const { redirect } = useSearch({ from: '/login' });
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const startup = useStartup();
   const modes = startup.data?.login_modes ?? ['device', 'password'];
@@ -36,7 +37,7 @@ export function LoginPage() {
     mutationFn: () => login(userName.trim(), password),
     onSuccess: (data: UserInfo) => {
       queryClient.setQueryData(sessionKeys.me(), data);
-      window.location.assign(redirect || '/');
+      void navigate({ href: redirect || '/' });
     },
     onError: (err: unknown) => {
       setError(err instanceof ApiError ? err.message : '登录失败，请稍后重试');

@@ -300,102 +300,6 @@ func (r *VodRepo) related(ctx context.Context, categoryID, excludeID, limit int)
 	return scanItems(rows)
 }
 
-// expandFilter 把分类过滤展开成「自己 + 所有后代」。
-//
-// 分类是树：采集绑到子分类，父分类必须能看到这些片子。
-// 查一次分类表（几十行）换掉逐层递归，比在 SQL 里写闭包查询清楚得多。
-// 查询失败时退回原值——宁可只看到当前分类，也不要整页报错。
-func (r *VodRepo) expandFilter(ctx context.Context, f vod.Filter) vod.Filter {
-	if f.CategoryID <= 0 && len(f.TypeIDs) == 0 {
-		return f
-	}
-	all, err := r.Categories(ctx)
-	if err != nil || len(all) == 0 {
-		return f
-	}
-	// CategoryID 与 TypeIDs 合并成一次 IN，避免两段条件互相削弱
-	ids := make([]int, 0, 8)
-	seen := map[int]bool{}
-	add := func(list []int) {
-		for _, id := range list {
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
-			}
-		}
-	}
-	if f.CategoryID > 0 {
-		if sub := vod.ExpandCategories(all, f.CategoryID); len(sub) > 0 {
-			add(sub)
-		} else {
-			add([]int{f.CategoryID})
-		}
-	}
-	for _, id := range f.TypeIDs {
-		if sub := vod.ExpandCategories(all, id); len(sub) > 0 {
-			add(sub)
-		} else {
-			add([]int{id})
-		}
-	}
-	f.CategoryID = 0
-	f.TypeIDs = ids
-	return f
-}
-
-// vodWhere 把过滤条件翻译成 SQL 片段与参数。
-//
-// **只拼常量**：列名与操作符都写死，值走占位符；排序方向来自 domain 的白名单。
-func vodWhere(f vod.Filter) (string, []any) {
-	var sb strings.Builder
-	args := make([]any, 0, 8)
-
-	if f.CategoryID > 0 {
-		sb.WriteString(" AND v.category_id = ?")
-		args = append(args, f.CategoryID)
-	}
-	if len(f.TypeIDs) > 0 {
-		sb.WriteString(" AND v.category_id IN (" + placeholders(len(f.TypeIDs)) + ")")
-		for _, id := range f.TypeIDs {
-			args = append(args, id)
-		}
-	}
-	if f.Keyword != "" {
-		sb.WriteString(" AND v.name LIKE ?")
-		args = append(args, "%"+escapeLike(f.Keyword)+"%")
-	}
-	appendValueFilter(&sb, &args, "v.area_list", f.Area)
-	appendValueFilter(&sb, &args, "v.year_list", f.Year)
-	appendValueFilter(&sb, &args, "v.lang_list", f.Lang)
-	appendValueFilter(&sb, &args, "v.class_list", f.Class)
-	return sb.String(), args
-}
-
-// appendValueFilter 在运行时追加一个多值字段的成员判断。
-//
-// vod.area 这类列存的是源站原文（`中国大陆,美国`），选「美国」时用 = 永远匹配不到
-// 合拍片；匹配的是写入时生成的规范化副本 area_list（JSON 数组），
-// 成员判断走 JSON_CONTAINS。
-//
-// 两个兜底层都不能省：
-//   - COALESCE/IF 处理「还没回填的历史行」（NULL）与「写坏成空串的行」——
-//     JSON_CONTAINS 遇到 NULL 返回 NULL（WHERE 里等于不匹配），遇到非法 JSON 文本
-//     却会直接抛 3141，让整个列表接口 500。用 JSON_VALID 先判一次，脏行当没配。
-//   - 这两列本来就用不上索引（JSON_CONTAINS 不走 B-tree），多一次校验不改变代价。
-func appendValueFilter(sb *strings.Builder, args *[]any, column, value string) {
-	if value == "" {
-		return
-	}
-	sb.WriteString(" AND JSON_CONTAINS(IF(JSON_VALID(" + column + "), " + column + ", JSON_ARRAY()), JSON_QUOTE(?))")
-	*args = append(*args, value)
-}
-
-// escapeLike 转义 LIKE 的通配符，避免用户输入 "%" 变成"匹配全部"。
-func escapeLike(s string) string {
-	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return replacer.Replace(s)
-}
-
 // scanner 兼容 *sql.Row 与 *sql.Rows 的单行读取。
 type scanner interface {
 	Scan(dest ...any) error
@@ -404,7 +308,7 @@ type scanner interface {
 func scanItem(s scanner) (vod.Item, error) {
 	var it vod.Item
 	err := s.Scan(
-		&it.ID, &it.Name, &it.Poster, &it.Remarks, &it.Year, &it.Area,
+		&it.ID, &it.Name, &it.Poster, &it.Backdrop, &it.Remarks, &it.Year, &it.Area,
 		&it.Score, &it.Blurb, &it.CategoryID, &it.Category, &it.ParentName,
 	)
 	if err != nil {

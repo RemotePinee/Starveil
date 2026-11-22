@@ -37,6 +37,9 @@ type Vod struct {
 	// theme 提供 setting.app_theme_ui，让分享播放页也跟随后台皮肤；
 	// 允许为 nil（单测）：nil 时用默认青色。
 	theme ThemeSource
+	// filterType 提供 setting.filter_type_id（过滤分类 id）。
+	// 允许为 nil（单测）：nil 时不过滤任何分类。
+	filterType FilterTypeSource
 }
 
 // ThemeSource 是主题配置的读取抽象（实现见 service.HomeService）。
@@ -50,6 +53,15 @@ type ThemeSource interface {
 // 也让"详情页依赖的是配置读取"这件事在类型上写清楚。
 type PlayerInfoSource interface {
 	PlayerInfo(ctx context.Context) (home.PlayerInfo, error)
+}
+
+// FilterTypeSource 是「过滤分类」的读取抽象（实现见 service.HomeService）。
+//
+// 单独一个接口而不是并进 PlayerInfoSource：两者读同一张 setting 表，但语义无关，
+// 合并会让「只要播放器配置」的调用点被迫依赖过滤分类。
+type FilterTypeSource interface {
+	// FilterTypeIDs 返回要隐藏的分类 id；空切片表示不过滤。
+	FilterTypeIDs(ctx context.Context) ([]int, error)
 }
 
 // PlayGate 是付费墙判定的抽象，实现见 service.AccountService.DecidePlay。
@@ -81,6 +93,11 @@ func (h *Vod) SetPlayerInfo(source PlayerInfoSource) { h.playerInfo = source }
 // SetTheme 注入主题配置读取器；失败或未注入时页面用默认强调色。
 func (h *Vod) SetTheme(source ThemeSource) { h.theme = source }
 
+// SetFilterType 注入过滤分类读取器（见 cmd/api/wiring.go）。
+//
+// 未注入时 handler 完全不过滤，老部署与单测的行为都与加这个功能之前一致。
+func (h *Vod) SetFilterType(source FilterTypeSource) { h.filterType = source }
+
 // Register 把内容域接口挂到分发器上。
 //
 // 路径与客户端 ApiPaths 一一对应：`v1.vod`（无 action 段）就是列表/搜索。
@@ -103,6 +120,11 @@ func (h *Vod) list(w http.ResponseWriter, r *http.Request) {
 		Order:      orderOf(q.Get("by")),
 		Page:       atoi(q.Get("page")),
 		Limit:      atoi(q.Get("limit")),
+	}
+	// 预告分类默认从片库视图里消失：列表、搜索都拿不到它的片子。
+	// 首页预告模块要它时显式传 type=<预告分类>，这条排除自动让路。
+	if ids := h.filterTypeIDs(r); len(ids) > 0 {
+		f.ExcludeCategoryIDs = unmarked(f, ids)
 	}
 
 	page, err := h.svc.List(r.Context(), f)
@@ -270,7 +292,17 @@ func (h *Vod) types(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]dto.VodType, 0, len(cats))
+	// 过滤分类不进分类树：它们不该出现在 App 顶部分类、筛选页、Web 分类列表里。
+	// 要它们出内容的只有 **Web 首页**的预告模块，走的是 list 的显式 type/type_ids。
+	// 客户端没有对应模块，这些分类对它来说永远不存在。
+	skip := h.filterTypeIDs(r)
 	for _, c := range cats {
+		// 父分类连带子分类：运营把过滤分类配成父分类时，子分类的片子同样不可见。
+		// 空列表必须整段跳过——一级分类的 type_pid 正好是 0，而 containsID 对空切片
+		// 恒为 false，所以只有 len(skip) 判断能防住"把所有顶级分类一起过滤掉"。
+		if len(skip) > 0 && (containsID(skip, c.ID) || containsID(skip, c.ParentID)) {
+			continue
+		}
 		// type_pid 客户端用来拼父分类名。extend 四维全空必须出 null：
 		// 客户端对 null / {} 都降级成空列表，但 null 让"这个分类没配筛选"一眼可见，
 		// 契约快照里就有这种用例。
@@ -293,4 +325,60 @@ func atoi(raw string) int {
 		return 0
 	}
 	return v
+}
+
+// filterTypeIDs 读要隐藏的分类 id；没注入、读失败、没配置都返回空。
+//
+// 读失败按"不过滤"处理并记日志：配置读不出来时宁可让被过滤的片子短暂出现在
+// 片库里，也不该让整个列表接口 500——但日志必须留，否则「为什么它们又冒出来」
+// 只能靠翻代码。
+func (h *Vod) filterTypeIDs(r *http.Request) []int {
+	if h.filterType == nil {
+		return nil
+	}
+	ids, err := h.filterType.FilterTypeIDs(r.Context())
+	if err != nil {
+		applog.From(r.Context()).Error("过滤分类读取失败", "err", err.Error())
+		return nil
+	}
+	return ids
+}
+
+// unmarked 返回过滤列表里「这次请求没点名」的那些。
+//
+// 点名的（首页预告模块带 type / type_ids 来取）不排除，其余一律排除。
+// 多个过滤分类时逐个判断：点了一个不等于整个过滤集合都放行。
+func unmarked(f vod.Filter, ids []int) []int {
+	out := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if !targetsCategory(f, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// targetsCategory 报告这次请求是不是点名要这个分类。
+//
+// 点名了就不排除——首页预告模块靠这条拿到数据；没点名的列表与搜索一律排除。
+func targetsCategory(f vod.Filter, id int) bool {
+	if f.CategoryID == id {
+		return true
+	}
+	for _, v := range f.TypeIDs {
+		if v == id {
+			return true
+		}
+	}
+	return false
+}
+
+// containsID 判断 id 是否在列表里；空列表恒为 false。
+func containsID(ids []int, id int) bool {
+	for _, v := range ids {
+		if v == id {
+			return true
+		}
+	}
+	return false
 }

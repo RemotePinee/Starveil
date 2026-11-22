@@ -7,9 +7,11 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { VodPicker } from '@/components/ui/VodPicker';
 import { Select } from '@/components/ui/Select';
 import { ImageField } from '@/features/settings/ImageField';
 import { CategorySelect } from './CategorySelect';
+import { coverOf } from './compose/model';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -76,6 +78,8 @@ export function LinksPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
+  // 选片面板：跳转类型是「影片」时用来挑 target_id
+  const [picking, setPicking] = useState(false);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
 
@@ -111,14 +115,14 @@ export function LinksPage() {
    * fillFromVod 当跳转类型是 vod 时，按目标 id 回填背景图与标题。
    * 与插件一致：「填了影片 id，名称/海报自动取」，已填的内容不覆盖。
    */
-  async function fillFromVod() {
+  async function fillFromVod(explicitID?: number) {
     if (form.target_type !== 'vod') return;
-    const id = intOf(form.target_id);
+    const id = explicitID ?? intOf(form.target_id);
     if (!id) return;
     try {
-      const res = await api.get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
-        `vods?ids=${id}&limit=1`,
-      );
+      const res = await api.get<{
+        list: { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string }[];
+      }>(`vods?ids=${id}&limit=1`);
       const vod = (res.list ?? [])[0];
       if (!vod) {
         setError(`片库里没有 id=${id} 的影片`);
@@ -126,7 +130,8 @@ export function LinksPage() {
       }
       setForm((prev) => ({
         ...prev,
-        bg: prev.bg.trim() || (vod.vod_pic ?? ''),
+        // 快捷入口卡是 16:9（Web aspect-video / App LINK_RATIO），走横图。
+        bg: prev.bg.trim() || coverOf(vod, 'landscape'),
         title: prev.title.trim() || vod.vod_name,
       }));
       setNotice(`已按影片 #${id} 填入背景图`);
@@ -278,6 +283,12 @@ export function LinksPage() {
                 <button type="button" className="row-act shrink-0" onClick={() => void fillFromVod()}>
                   取海报
                 </button>
+                {/* 只有目标类型是影片时才有得选；专题/直播的 id 靠对应页面查 */}
+                {form.target_type === 'vod' ? (
+                  <button type="button" className="row-act shrink-0 whitespace-nowrap" onClick={() => setPicking(true)}>
+                    选片
+                  </button>
+                ) : null}
               </div>
             </Field>
             <Field label="分类" hint="0 = 首页/全局；分类位只对 App 对应 Tab 生效">
@@ -309,6 +320,16 @@ export function LinksPage() {
           <span className="flex-1" />
           <span className="text-kicker text-fg3">只有 url 用地址，其余都用目标 id</span>
         </div>
+
+      <VodPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        onPick={(v) => {
+          setPicking(false);
+          edit('target_id', String(v.vod_id));
+          void fillFromVod(v.vod_id);
+        }}
+      />
       </section>
 
     </div>

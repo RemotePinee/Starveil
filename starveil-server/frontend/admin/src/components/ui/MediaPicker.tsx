@@ -36,6 +36,8 @@ export function MediaPicker({
   const toast = useToast();
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [error, setError] = useState('');
+  // 直链输入：图库里没有、又不想上传时直接用外链（运营常从别处复制图床地址）
+  const [link, setLink] = useState('');
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   const [busy, setBusy] = useState(false);
@@ -185,6 +187,34 @@ export function MediaPicker({
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
             关闭
+          </button>
+        </div>
+
+        {/* 直链优先：图库没有的图（外站图床、CDN 地址）不该逼着先下载再上传 */}
+        <div className="flex items-center gap-2 border-b border-soft px-3 py-2">
+          <input
+            className="ctl h-8 min-w-0 flex-1"
+            placeholder="图片直链，回车确认"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => {
+              const url = link.trim();
+              if (e.key === 'Enter' && url) {
+                onPick(url);
+                onClose();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="row-act shrink-0 whitespace-nowrap"
+            disabled={!link.trim()}
+            onClick={() => {
+              onPick(link.trim());
+              onClose();
+            }}
+          >
+            使用直链
           </button>
         </div>
 

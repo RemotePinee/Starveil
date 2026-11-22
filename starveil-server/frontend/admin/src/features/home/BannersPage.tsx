@@ -7,8 +7,10 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useToast } from '@/components/ui/Toast';
+import { VodPicker } from '@/components/ui/VodPicker';
 import { Select } from '@/components/ui/Select';
 import { ImageField } from '@/features/settings/ImageField';
+import { coverOf } from './compose/model';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -77,6 +79,8 @@ export function BannersPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
+  // 选片面板：不用先记 vod_id 再回来贴
+  const [picking, setPicking] = useState(false);
   /* 首屏加载态：列表初始 [] 会先渲染成空工作台，数据回来再突然填满 */
   const [, setLoading] = useState(true);
 
@@ -137,12 +141,12 @@ export function BannersPage() {
    * 海报、标题、副标题留空时自动补，已经填过的不覆盖，免得冲掉运营手填内容。
    * 简介原文完整入库，前台 hero 副标题做单行省略，和 App 的 maxLines=1 一致。
    */
-  async function fillFromVod() {
-    const id = intOf(form.vod_id);
+  async function fillFromVod(explicitID?: number) {
+    const id = explicitID ?? intOf(form.vod_id);
     if (!id) return;
     try {
       const res = await api.get<{
-        list: { vod_id: number; vod_name: string; vod_pic?: string; vod_blurb?: string }[];
+        list: { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string; vod_blurb?: string }[];
       }>(`vods?ids=${id}&limit=1`);
       const vod = (res.list ?? [])[0];
       if (!vod) {
@@ -151,7 +155,8 @@ export function BannersPage() {
       }
       setForm((prev) => ({
         ...prev,
-        pic: prev.pic.trim() || (vod.vod_pic ?? ''),
+        // 轮播是横幅：横图优先，没有横图退回竖图（cover 裁中间）。
+        pic: prev.pic.trim() || coverOf(vod, 'landscape'),
         title: prev.title.trim() || vod.vod_name,
         subtitle: prev.subtitle.trim() || subtitleFromBlurb(vod.vod_blurb ?? ''),
       }));
@@ -311,6 +316,13 @@ export function BannersPage() {
                 >
                   取海报
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost h-(--sf-control-height) shrink-0 px-3 text-mini"
+                  onClick={() => setPicking(true)}
+                >
+                  选片
+                </button>
               </div>
             </Field>
             <Field label="跳转地址" hint="url">
@@ -342,6 +354,17 @@ export function BannersPage() {
           <span className="flex-1" />
           <span className="text-kicker text-fg3">vod_id 填了优先跳详情，否则跳 url</span>
         </div>
+
+      <VodPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        onPick={(v) => {
+          setPicking(false);
+          edit('vod_id', String(v.vod_id));
+          // 选完顺手把海报/标题/简介补上，省一次点「取海报」
+          void fillFromVod(v.vod_id);
+        }}
+      />
       </section>
 
     </div>

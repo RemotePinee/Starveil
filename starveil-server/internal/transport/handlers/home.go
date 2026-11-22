@@ -32,6 +32,10 @@ func (h *Home) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.main", "featured", h.spotlight(home.SlotFeatured))
 	d.Handle(http.MethodGet, "v1.main", "hot", h.spotlight(home.SlotHot))
 	d.Handle(http.MethodGet, "v1.main", "guess", h.spotlight(home.SlotGuess))
+	// 新片预告：只有 Web 用，客户端没有这个模块（HomeModule 映射层会丢弃 trailer）。
+	// 标题/副标题来自 home_block 的 trailer 槽位，影片由 setting.filter_type_id
+	// 指向的分类决定，通过 v1.vod 的显式 type 参数取——这个接口只出文案。
+	d.Handle(http.MethodGet, "v1.main", "trailer", h.spotlight(home.SlotTrailer))
 }
 
 func (h *Home) startup(w http.ResponseWriter, r *http.Request) {

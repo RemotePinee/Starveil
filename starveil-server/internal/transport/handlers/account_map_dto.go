@@ -34,7 +34,7 @@ func toFavoriteDTOs(rows []mysql.FavoriteItem) []dto.FavoriteResp {
 // 缺了这两列，"继续观看"就是一排没有名字的卡片。
 func toProgressDTO(p mysql.Progress) dto.VideoProgressResp {
 	return dto.VideoProgressResp{
-		VodID: p.VodID, VodName: p.VodName, VodPic: p.VodPic,
+		VodID: p.VodID, VodName: p.VodName, VodPic: p.VodPic, VodPicSlide: p.VodPicSlide,
 		SourceIndex: p.SourceIndex, EpisodeIndex: p.EpisodeNo,
 		ProgressSec: p.Position, UpdatedAt: dto.UnixSecondsOf(p.UpdatedAt),
 	}

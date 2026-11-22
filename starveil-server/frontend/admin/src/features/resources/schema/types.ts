@@ -5,12 +5,13 @@
  * 表单控件三处共用——放在 schema.ts 里会让那份登记表越长越难读。
  */
 
-export type FieldType = 'text' | 'number' | 'select' | 'textarea' | 'switch';
+export type FieldType = 'text' | 'number' | 'select' | 'textarea' | 'switch' | 'image';
 
 export type Field = {
   key: string;
   label: string;
   type?: FieldType;
+  /** 字段说明：非空时标签后面挂一个 `!` 图标，悬浮显示。 */
   /**
    * switch 字段提交给后端的形态，默认 `int`（1/0）。
    *

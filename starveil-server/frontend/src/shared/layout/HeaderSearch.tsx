@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { ArrowUpRight, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { useStartup } from '@/shared/api/config';
 import { api } from '@/shared/api/client';
 import type { Page, VodItem } from '@/shared/api/types';
-import { vodHref } from '@/shared/lib/format';
 
 async function searchVods(term: string) {
   return api.get<Page<VodItem>>('v1.vod', { wd: term, page: 1, limit: 12 });
@@ -112,9 +112,10 @@ export function HeaderSearch() {
           ) : null}
           <div className="max-h-96 overflow-y-auto">
             {(results.data?.list ?? []).map((vod) => (
-              <a
+              <Link
                 key={vod.vod_id}
-                href={vodHref(vod.vod_id)}
+                to="/detail/$vodId"
+                params={{ vodId: String(vod.vod_id) }}
                 className="header-search-result"
                 onClick={() => setOpen(false)}
               >
@@ -128,7 +129,7 @@ export function HeaderSearch() {
                   </span>
                 </span>
                 <ArrowUpRight className="size-3.5 shrink-0 text-tertiary" aria-hidden />
-              </a>
+              </Link>
             ))}
           </div>
         </div>

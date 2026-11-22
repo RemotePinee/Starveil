@@ -21,6 +21,10 @@ type SiteResp struct {
 // 客户端 StartupDto 是**扁平对象**（配置项直接在 data 顶层），不是 `{list:[...]}`。
 // 开关类字段在客户端声明成 JsonPrimitive，数字与字符串都收；这里统一出 "1"/"0"，
 // 与旧后台 settings 的存法一致，也免得 UI 侧为两种类型各写一次判断。
+//
+// 其中 trailer_type_id 是 Web 专用：客户端不实现「新片预告」模块，
+// home_modules 里的 trailer 会在 Kotlin 的 HomeModule 映射层被丢弃。
+// 字段仍然下发，是为了让 Web 与后台共用同一个 startup 响应。
 type StartupResp struct {
 	// Name 是后台「站点信息（Web）」里的站点名。App 不读，Web 与分享页用它做标题。
 	Name                  string                  `json:"name"`
@@ -46,6 +50,7 @@ type StartupResp struct {
 	SearchHot             []string                `json:"search_hot"`
 	HomeModules           []string                `json:"home_modules"`
 	ShortplayTypeID       int                     `json:"shortplay_type_id"`
+	FilterTypeIDs         []int                   `json:"filter_type_ids,omitempty"`
 	ShortplaySearchTypeID int                     `json:"shortplay_search_type_id"`
 	ShortplayTypes        []ShortPlayTypeResp     `json:"shortplay_types"`
 	ShortplayTabs         []ShortPlayTypeResp     `json:"shortplay_tabs"`

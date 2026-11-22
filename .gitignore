@@ -63,3 +63,6 @@ starveil-server/data/ip2region.xdb
 
 # 后台上传的图片是运行期数据（图库/封面/广告素材），不进仓库
 starveil-server/data/uploads/
+
+# 微视相关的临时落地页与素材（本机调试用，不是仓库内容）
+.tmp-weishi/

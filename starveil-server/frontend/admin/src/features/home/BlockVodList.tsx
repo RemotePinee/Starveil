@@ -1,0 +1,216 @@
+/**
+ * 栏目内影片列表：封面可点换图、可拖排、可移除。
+ *
+ * 从 BlocksPage 拆出来是因为那个文件已经贴着 450 行上限，而这块是完整的
+ * 一张表 + 两个写接口，职责独立。
+ *
+ * 取图规则与全站一致：`layout` 是横排（land/hori/wide）就走横图，其余走竖图。
+ * 点封面直接开全局的 MediaPicker，选中即写回影片本身。
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { DataTable } from '@/components/ui/DataTable';
+import { MediaPicker } from '@/components/ui/MediaPicker';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { coverOf, type CardShape } from './compose/model';
+import { api } from '@/lib/api';
+import { errorText } from '@/lib/errors';
+
+type BlockRef = {
+  id: number;
+  title: string;
+  subtitle: string;
+  layout: string;
+  slot: string;
+  category_id: number;
+  sort: number;
+  status: string;
+  vod_ids: number[] | null;
+};
+
+type PickVod = { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string };
+type Row = Record<string, unknown>;
+
+/** 与 BlockRail 同一个判定：这三种 layout 是横卡，其余都是竖卡。 */
+function shapeOf(layout: string): CardShape {
+  return /land|hori|wide/i.test(layout) ? 'landscape' : 'portrait';
+}
+
+export function BlockVodList({
+  block,
+  onChanged,
+  onError,
+  onNotice,
+}: {
+  block: BlockRef;
+  /** 写成功后通知外层重新拉栏目列表（计数会变）。 */
+  onChanged: () => void;
+  onError: (msg: string) => void;
+  onNotice: (msg: string) => void;
+}) {
+  const ids = useMemo(() => block.vod_ids ?? [], [block.vod_ids]);
+  const [vods, setVods] = useState<Record<number, PickVod>>({});
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<{ vodID: number; field: 'poster' | 'backdrop' } | null>(null);
+  const shape = shapeOf(block.layout);
+
+  // 每次 ids 变化就整批重取：省掉「判断哪些还没缓存」那层逻辑，
+  // 也就没有「依赖 vods 又改 vods」的自循环。一个栏目最多几十部，成本可忽略。
+  useEffect(() => {
+    if (ids.length === 0) {
+      setVods({});
+      return;
+    }
+    let alive = true;
+    void api
+      .get<{ list: PickVod[] }>(`vods?ids=${ids.join(',')}&limit=60`)
+      .then((res) => {
+        if (!alive) return;
+        const map: Record<number, PickVod> = {};
+        for (const v of res.list ?? []) map[v.vod_id] = v;
+        setVods(map);
+      })
+      // 取名/取图失败只影响这一列文字，不该把整张表打断
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [ids]);
+
+  const saveIDs = useCallback(
+    async (next: number[], note: string) => {
+      setBusy(true);
+      try {
+        await api.post<{ id: number }>('home/blocks', { ...block, vod_ids: next });
+        onNotice(note);
+        onChanged();
+      } catch (err) {
+        onError(errorText(err, '更新影片列表失败'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [block, onChanged, onError, onNotice],
+  );
+
+  async function saveCover(url: string) {
+    const target = editing;
+    setEditing(null);
+    const value = url.trim();
+    if (!target || !value) return;
+    try {
+      await api.post('vods/update', target.field === 'backdrop'
+        ? { id: target.vodID, backdrop: value }
+        : { id: target.vodID, poster: value });
+      setVods((prev) => {
+        const cur = prev[target.vodID];
+        if (!cur) return prev;
+        const patch = target.field === 'backdrop' ? { vod_pic_slide: value } : { vod_pic: value };
+        return { ...prev, [target.vodID]: { ...cur, ...patch } };
+      });
+      onNotice('封面已更新');
+    } catch (err) {
+      onError(errorText(err, '换封面失败，请重试'));
+    }
+  }
+
+  function move(vodID: number, delta: number) {
+    const next = [...ids];
+    const from = next.indexOf(vodID);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= next.length) return;
+    next.splice(to, 0, ...next.splice(from, 1));
+    void saveIDs(next, `已${delta < 0 ? '上移' : '下移'}影片 #${vodID}`);
+  }
+
+  const rows: Row[] = ids.map((id, i) => {
+    const vod = vods[id];
+    return {
+      id: String(id),
+      vod_id: id,
+      name: vod?.vod_name || `#${id}`,
+      cover: vod ? coverOf(vod, shape) : '',
+      order: i + 1,
+    };
+  });
+
+  if (ids.length === 0) {
+    return <p className="empty">这个栏目还没有影片，用上面的「加片」或「选片」添加</p>;
+  }
+
+  return (
+    <>
+      <DataTable
+        idKey="id"
+        rows={rows}
+        empty="这个栏目还没有影片"
+        columns={[
+          { key: 'vod_id', label: '影片ID', width: 'w-20', numeric: true },
+          { key: 'name', label: '片名', strong: true },
+          {
+            key: 'cover',
+            label: shape === 'landscape' ? '封面（横）' : '封面（竖）',
+            width: shape === 'landscape' ? 'w-28' : 'w-20',
+            sortable: false,
+            labelNode: (
+              <Tooltip text={shape === 'landscape'
+                ? '栏目是横排：取横版海报，没有横图时退回竖图。点图可换'
+                : '栏目是竖排：只用竖版海报。点图可换'}
+              >
+                {shape === 'landscape' ? '封面（横）' : '封面（竖）'}
+              </Tooltip>
+            ),
+            render: (row: Row) => (
+              <button
+                type="button"
+                title="点击换图"
+                onClick={() => setEditing({
+                  vodID: Number(row.vod_id),
+                  field: shape === 'landscape' ? 'backdrop' : 'poster',
+                })}
+                className="block cursor-pointer"
+              >
+                <MiniCover src={String(row.cover ?? '')} shape={shape} />
+              </button>
+            ),
+          },
+          { key: 'order', label: '排序', width: 'w-14', numeric: true },
+        ]}
+        actions={(row) => {
+          const vodID = Number(row.vod_id);
+          const index = ids.indexOf(vodID);
+          return (
+            <>
+              <button type="button" className="row-act" disabled={busy || index <= 0} onClick={() => move(vodID, -1)}>上移</button>
+              <button type="button" className="row-act" disabled={busy || index >= ids.length - 1} onClick={() => move(vodID, 1)}>下移</button>
+              <button
+                type="button"
+                className="row-act row-act-danger"
+                disabled={busy}
+                onClick={() => void saveIDs(ids.filter((id) => id !== vodID), `已移除影片 #${vodID}`)}
+              >
+                移除
+              </button>
+            </>
+          );
+        }}
+      />
+
+      <MediaPicker
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        onPick={(url) => void saveCover(url)}
+      />
+    </>
+  );
+}
+
+/** 列表里的小封面：横卡 16:9、竖卡 3:4。缺图给「空」。 */
+function MiniCover({ src, shape }: { src: string; shape: CardShape }) {
+  // 两种形态统一 36px 高：竖卡若用 48px，同一行里横竖两个框会一高一低，
+  // 行高也被竖卡撑大，看起来像没对齐。宽度按各自比例给（16:9 / 3:4）。
+  const size = shape === 'landscape' ? 'h-9 w-16' : 'h-9 w-7';
+  if (!src) {
+    return <span className={`block ${size} rounded-card bg-tile text-center text-kicker leading-9 text-fg3`}>空</span>;
+  }
+  return <img src={src} alt="" className={`block ${size} rounded-card object-cover`} />;
+}

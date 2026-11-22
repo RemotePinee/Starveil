@@ -61,13 +61,13 @@ func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, error) 
 	// vod_class / vod_lang 拿到题材与语言，四列都写；源站没给的那个字段落 NULL。
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO vod
  (name, sub_name, category_id, class, lang, year, area, actor, director, blurb,
-  remarks, poster, score, content, hits, is_finished, published_at, source_updated_at,
+  remarks, poster, backdrop, score, content, hits, is_finished, published_at, source_updated_at,
   area_list, year_list, class_list, lang_list,
   status, source_site_id, source_vod_id)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
 		in.Name, in.SubName, in.CategoryID, in.Class, in.Lang,
 		in.Year, in.Area, in.Actor, in.Director, in.Blurb,
-		in.Remarks, in.Poster, in.Score, in.Content, in.Hits, in.IsFinished,
+		in.Remarks, in.Poster, in.Backdrop, in.Score, in.Content, in.Hits, in.IsFinished,
 		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
 		vod.ValueList(in.Area), vod.ValueList(in.Year),
 		vod.ValueList(in.Class), vod.ValueList(in.Lang),
@@ -97,11 +97,15 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 	}
 	// *_list 必须跟着源字段一起刷新：留着旧的规范化副本，筛选结果就会和页面上
 	// 显示的地区 / 题材对不上（同一行的两份数据各说各话）。
+	//
+	// backdrop 用 COALESCE(NULLIF(?, ''), backdrop)：源站这次没给横图时保留上一次的
+	// 好数据。空串覆盖等于每跑一轮采集就把横图擦一次，而多数源站只在详情接口给这个字段。
 	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod SET name=?, sub_name=?, category_id=?,
- class=?, lang=?, poster=?, remarks=?, year=?, area=?, actor=?, director=?, blurb=?,
+ class=?, lang=?, poster=?, backdrop=COALESCE(NULLIF(?, ''), backdrop),
+ remarks=?, year=?, area=?, actor=?, director=?, blurb=?,
  is_finished=?, published_at=?, source_updated_at=?, area_list=?, year_list=?, class_list=?,
  lang_list=?, score=?, content=?, hits=?, status='published', updated_at=NOW(3)
- WHERE id=?`, in.Name, in.SubName, in.CategoryID, in.Class, in.Lang, in.Poster,
+ WHERE id=?`, in.Name, in.SubName, in.CategoryID, in.Class, in.Lang, in.Poster, in.Backdrop,
 		in.Remarks, in.Year, in.Area, in.Actor, in.Director, in.Blurb, in.IsFinished,
 		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
 		vod.ValueList(in.Area), vod.ValueList(in.Year), vod.ValueList(in.Class),
@@ -119,6 +123,7 @@ type VodUpsert struct {
 	Class           string
 	Lang            string
 	Poster          string
+	Backdrop        string
 	Remarks         string
 	Year            string
 	Area            string

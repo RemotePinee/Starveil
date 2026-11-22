@@ -8,6 +8,7 @@ fun VideoProgressDto.toDomain(): ContinueWatching = ContinueWatching(
     vodId = vodId,
     vodName = vodName,
     vodPic = vodPic?.takeIf { it.isNotBlank() },
+    vodPicSlide = vodPicSlide?.takeIf { it.isNotBlank() },
     sourceIndex = sourceIndex,
     episodeIndex = episodeIndex,
     progressSec = progressSec,

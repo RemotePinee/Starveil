@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
+import com.starveil.core.designsystem.component.StarveilDefaultAvatar
 import com.starveil.core.designsystem.component.StarveilLoading
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
@@ -235,11 +236,7 @@ private fun DetailCommentAvatar(comment: Comment) {
             .background(starveilExtraColors.surfaceCard),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = comment.nickName.take(1).ifBlank { AVATAR_FALLBACK },
-            style = MaterialTheme.typography.labelMedium,
-            color = starveilExtraColors.textMuted,
-        )
+        StarveilDefaultAvatar()
     }
 }
 
@@ -318,7 +315,6 @@ private fun commentTimeLabel(
 }
 
 private const val HTTPS_PREFIX = "https://"
-private const val AVATAR_FALLBACK = "评"
 private const val EMPTY_HINT = "还没有评论，来说两句吧"
 private const val MILLIS_PER_SECOND = 1000L
 private const val SECONDS_PER_MINUTE = 60L

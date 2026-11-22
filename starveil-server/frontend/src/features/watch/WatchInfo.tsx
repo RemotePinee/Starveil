@@ -1,6 +1,5 @@
 import { Link } from '@tanstack/react-router';
 import type { PlaySource, VodDetail, VodItem } from '@/shared/api/types';
-import { vodHref } from '@/shared/lib/format';
 import { PosterCard } from '@/shared/ui/PosterCard';
 
 type InfoProps = {
@@ -17,7 +16,9 @@ export function WatchInfo({ vodId, data, source, episodeName, showScore = true }
     <header className="mt-8">
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="text-4xl font-semibold leading-10 text-primary">
-          <a href={vodHref(vodId)}>{data.vod_name}</a>
+          <Link to="/detail/$vodId" params={{ vodId: String(vodId) }}>
+            {data.vod_name}
+          </Link>
         </h1>
         {episodeName ? <h2 className="text-lg text-secondary">{episodeName}</h2> : null}
       </div>

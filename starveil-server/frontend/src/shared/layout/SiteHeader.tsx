@@ -4,10 +4,11 @@ import { Moon, SidebarSimple, Sun, UserCircle, X, Bell } from '@phosphor-icons/r
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/shared/api/auth';
 import { useSite } from '@/shared/api/config';
-import { fetchPushCount } from '@/features/messages/api';
+import { fetchPushCount } from '@/shared/api/push';
 import { useTheme } from '@/shared/theme/ThemeProvider';
 import { cn } from '@/shared/lib/cn';
 import { safeExternalHref } from '@/shared/lib/format';
+import { UserAvatar } from '@/shared/ui/UserAvatar';
 import brandLogo from '@/assets/starveil-mark-transparent.png';
 import { HeaderSearch } from './HeaderSearch';
 
@@ -45,6 +46,7 @@ export function SiteHeader() {
     enabled: Boolean(user),
     staleTime: 30 * 1000,
     refetchInterval: 60 * 1000,
+    meta: { silent: true },
     retry: 1,
   });
   const unread = push.data?.count ?? 0;
@@ -136,15 +138,16 @@ export function SiteHeader() {
                 <Link to="/me/messages" aria-label="消息" className="sf-icon-btn sf-message-btn relative">
                   <Bell className="size-5" aria-hidden />
                   {unread > 0 ? (
-                    <span className="absolute right-0 top-1.5 grid h-4 min-w-4 place-items-center rounded-pill bg-accent px-1 text-[9px] font-semibold leading-none text-on-accent">
+                    <span className="absolute right-0 top-1.5 grid h-4 min-w-4 place-items-center rounded-pill bg-accent px-1 text-[0.5625rem] font-semibold leading-none text-on-accent">
                       {unread > 99 ? '99+' : unread}
                     </span>
                   ) : null}
                 </Link>
                 <Link to="/me" aria-label="个人中心" className="sf-icon-btn sf-user-btn">
-                  <span className="grid size-6 place-items-center rounded-full bg-accent text-micro font-semibold text-on-accent">
-                    {(user.user_nick_name || user.user_name).slice(0, 1)}
-                  </span>
+                  <UserAvatar
+                    src={user.user_portrait_thumb || user.user_portrait}
+                    className="size-6"
+                  />
                 </Link>
               </>
             ) : session.isLoading ? (

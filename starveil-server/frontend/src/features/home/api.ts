@@ -15,3 +15,15 @@ export const fetchSpotlight = (slot: SpotlightSlot) => api.get<Spotlight>(`v1.ma
  */
 export const fetchHomeFallback = () => fetchVodPage({ page: 1, limit: 20 });
 
+/**
+ * 新片预告：按后台配置的过滤分类取一页。
+ *
+ * 这些分类在片库列表、搜索和筛选分类树里都是隐藏的（服务端 handler 层排除），
+ * 只有显式传 type_ids 才拿得到——所以不能走 fetchHomeFallback 那条通用兜底。
+ * 传多个分类是刻意支持的：后台的「过滤分类」是逗号分隔的一串，预告模块展示
+ * 它们合并后的片子，不为每种用途各开一个模块。
+ * 空数组表示运营没配，调用方不该发这个请求。
+ */
+export const fetchTrailers = (typeIds: number[], limit = 8) =>
+  fetchVodPage({ page: 1, limit, type_ids: typeIds.join(',') });
+

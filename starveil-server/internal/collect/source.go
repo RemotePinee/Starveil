@@ -95,6 +95,7 @@ type SourceItem struct {
 	VodDirector    string  `json:"vod_director"`
 	VodBlurb       string  `json:"vod_blurb"`
 	VodPublishTime string  `json:"vod_publish_time"`
+	VodPicSlide    string  `json:"vod_pic_slide"`
 	VodIsEnd       flexInt `json:"vod_isend"`
 }
 
@@ -357,6 +358,7 @@ type ConvertedVod struct {
 	Class           string
 	Lang            string
 	Poster          string
+	Backdrop        string
 	Remarks         string
 	Year            string
 	Area            string
@@ -396,6 +398,7 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 		Class:           strings.TrimSpace(item.VodClass),
 		Lang:            strings.TrimSpace(item.VodLang),
 		Poster:          item.VodPic,
+		Backdrop:        strings.TrimSpace(item.VodPicSlide),
 		Remarks:         item.VodRemarks,
 		Year:            item.VodYear,
 		Area:            item.VodArea,

@@ -48,6 +48,11 @@ func (s *HomeService) StartupPayload(ctx context.Context) (map[string]any, error
 	out["bottom_tabs"] = bottomTabs
 	out["shortplay_type_id"] = firstID(shortplayTypes)
 	out["shortplay_search_type_id"] = num("shortplay_search_type_id", 0)
+	// 新片预告分类：0 表示没配。**只给 Web**——客户端没有对应模块，
+	// home_modules 里的 trailer 会在 Android 的 HomeModule 映射层被丢弃，
+	// 下发的 id 客户端不读，保留它是为了让 Web 与后台共用同一个 startup。
+	// 这个分类在片库里是隐藏的，只有显式带 type 才拿得到（见 handlers/vod.go）。
+	out["filter_type_ids"] = splitIDs(get("filter_type_id", ""))
 	/*
 	 * 短剧三份分类数据。
 	 *

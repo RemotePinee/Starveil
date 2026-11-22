@@ -193,10 +193,17 @@ export function ComposePage() {
     setError('');
     try {
       const q = keyword.trim();
-      const res = await api.get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
-        `vods?wd=${encodeURIComponent(q)}&limit=20`,
+      const res = await api.get<{
+        list: { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string }[];
+      }>(`vods?wd=${encodeURIComponent(q)}&limit=20`);
+      setResults(
+        (res.list ?? []).map((v) => ({
+          id: v.vod_id,
+          name: v.vod_name,
+          pic: v.vod_pic,
+          slide: v.vod_pic_slide,
+        })),
       );
-      setResults((res.list ?? []).map((v) => ({ id: v.vod_id, name: v.vod_name, pic: v.vod_pic })));
     } catch (err) {
       setError(errorText(err, '搜索失败，请重试'));
     }

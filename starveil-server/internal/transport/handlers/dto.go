@@ -19,6 +19,7 @@ func toItemDTO(it vod.Item) dto.VodItem {
 		ID:             it.ID,
 		Name:           it.Name,
 		Poster:         it.Poster,
+		VodPicSlide:    it.Backdrop,
 		Remarks:        it.Remarks,
 		Year:           it.Year,
 		Area:           it.Area,

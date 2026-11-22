@@ -180,9 +180,21 @@ FROM vod v WHERE v.id = ? AND v.deleted_at IS NULL`, id).
 }
 
 // AdminUpdateVod 改影片分类/状态（片库详情抽屉用）。
-func (r *AdminOpsRepo) AdminUpdateVod(ctx context.Context, id, categoryID int, status string) error {
+/*
+ * AdminUpdateVod 只更新显式传了的字段。
+ *
+ * 全部字段都走「空值不覆盖」：首页装修那边只换一张封面时传 poster 就够，
+ * category_id / status 留空不会把影片移出分类或下架。之前是全量 UPDATE，
+ * 任何一次只改一个字段的调用都会把另外两个冲掉。
+ */
+func (r *AdminOpsRepo) AdminUpdateVod(ctx context.Context, id, categoryID int, status, poster, backdrop string) error {
 	if _, err := r.db.db.ExecContext(ctx,
-		"UPDATE vod SET category_id = ?, status = ? WHERE id = ?", categoryID, status, id); err != nil {
+		`UPDATE vod SET
+		   category_id = IF(? > 0, ?, category_id),
+		   status      = COALESCE(NULLIF(?, ''), status),
+		   poster      = COALESCE(NULLIF(?, ''), poster),
+		   backdrop    = COALESCE(NULLIF(?, ''), backdrop)
+		 WHERE id = ?`, categoryID, categoryID, status, poster, backdrop, id); err != nil {
 		return fmt.Errorf("mysql: 更新影片失败: %w", err)
 	}
 	return nil

@@ -20,14 +20,14 @@ export function usePreviewVods(blocks: Row[]) {
     const missing = ids.filter((id) => !cache[id]);
     if (missing.length === 0) return;
     void api
-      .get<{ list: { vod_id: number; vod_name: string; vod_pic?: string }[] }>(
+      .get<{ list: { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string }[] }>(
         `vods?ids=${missing.join(',')}&limit=60`,
       )
       .then((res) => {
         setCache((prev) => {
           const next = { ...prev };
           for (const v of res.list ?? []) {
-            next[v.vod_id] = { id: v.vod_id, name: v.vod_name, pic: v.vod_pic };
+            next[v.vod_id] = { id: v.vod_id, name: v.vod_name, pic: v.vod_pic, slide: v.vod_pic_slide };
           }
           return next;
         });

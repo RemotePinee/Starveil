@@ -85,6 +85,7 @@ type Progress struct {
 	VodID       int    `json:"vod_id"`
 	VodName     string `json:"vod_name"`
 	VodPic      string `json:"vod_pic"`
+	VodPicSlide string `json:"vod_pic_slide"`
 	SourceIndex int    `json:"source_index"`
 	EpisodeNo   int    `json:"episode_index"`
 	Position    int    `json:"progress"`
@@ -135,7 +136,8 @@ WHERE p.account_id = ? AND p.vod_id = ?`, accountID, vodID).Scan(
 // JOIN 用 INNER 且要求影片已发布：软删/下架的记录不该出现在「继续观看」里，
 // 点进去只会是 404。片名与封面随进度一起带出，客户端不用再逐条查详情。
 func (r *AccountRepo) ListProgress(ctx context.Context, accountID int64, limit int) ([]Progress, error) {
-	rows, err := r.db.db.QueryContext(ctx, `SELECT p.vod_id, v.name, v.poster,
+	// 横图（backdrop）一起带出：继续观看的卡片是 1.6 横卡，拿竖图裁会切脸。
+	rows, err := r.db.db.QueryContext(ctx, `SELECT p.vod_id, v.name, v.poster, v.backdrop,
  p.source_index, p.episode_no, p.position_seconds, p.updated_at
 FROM play_log p JOIN vod v ON v.id = p.vod_id AND v.deleted_at IS NULL AND v.status = 'published'
 WHERE p.account_id = ? ORDER BY p.updated_at DESC LIMIT ?`, accountID, limit)
@@ -148,7 +150,7 @@ WHERE p.account_id = ? ORDER BY p.updated_at DESC LIMIT ?`, accountID, limit)
 	for rows.Next() {
 		var p Progress
 		var updated time.Time
-		if err := rows.Scan(&p.VodID, &p.VodName, &p.VodPic, &p.SourceIndex, &p.EpisodeNo,
+		if err := rows.Scan(&p.VodID, &p.VodName, &p.VodPic, &p.VodPicSlide, &p.SourceIndex, &p.EpisodeNo,
 			&p.Position, &updated); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描进度失败: %w", err)
 		}

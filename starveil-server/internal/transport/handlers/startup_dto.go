@@ -142,6 +142,7 @@ func startupAccess(out *dto.StartupResp, m map[string]any) {
 	out.SearchHot = toStrings(m["search_hot"])
 	out.HomeModules = toStrings(m["home_modules"])
 	out.ShortplayTypeID = anyInt(m["shortplay_type_id"])
+	out.FilterTypeIDs = toInts(m["filter_type_ids"])
 	out.ShortplaySearchTypeID = anyInt(m["shortplay_search_type_id"])
 }
 
@@ -150,6 +151,19 @@ func toStrings(v any) []string {
 	list, ok := v.([]string)
 	if !ok {
 		return []string{}
+	}
+	return list
+}
+
+// toInts 把 JSON 解出来的数组转成 []int；缺失或类型不符出空数组。
+//
+// 过滤分类用逗号串存 setting（`"37,38"`），service 已经解析成 []int 下发，
+// 这里只做类型收窄。元素不是数字时跳过，不整条丢弃——一个脏 id 不该让
+// 其余过滤项一起失效。
+func toInts(v any) []int {
+	list, ok := v.([]int)
+	if !ok {
+		return []int{}
 	}
 	return list
 }

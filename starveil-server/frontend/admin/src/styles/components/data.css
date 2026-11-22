@@ -28,7 +28,14 @@
 
 .tbl-head {
   flex: 0 0 auto;
-  overflow: hidden;
+  /*
+   * visible 而不是 hidden：表头里的悬浮说明（封面列的「横/竖取哪张」）要向上弹出，
+   * hidden 会把它整块裁掉，只剩容器边缘一条白线。
+   *
+   * 溢出风险由列宽兜：table-layout: fixed 的列宽是算出来的定值，th 是 nowrap，
+   * 文案本身就是固定几个字（「Web 封面（横）」），不存在长文本撑破的情况。
+   */
+  overflow: visible;
   /* 让位宽度由组件按"表体是否真的出现滚动条"写在 style 上，这里不写死 */
   background: var(--sf-tile3);
 }

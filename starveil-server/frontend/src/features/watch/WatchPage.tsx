@@ -160,6 +160,7 @@ export function WatchPage() {
     queryFn: () => fetchDanmu(vodId, sid, nid),
     enabled: vodId > 0 && nid > 0,
     refetchInterval: 10_000,
+    meta: { silent: true },
     staleTime: 0,
     retry: 1,
   });

@@ -73,6 +73,13 @@ export const SETTING_GROUPS: SettingGroup[] = [
     note: '短剧分类与皮肤 App/Web 共用；app_*、ui_* 只作用 App。',
     fields: [
       { key: 'shortplay_type_id', label: '短剧分类 id', hint: '多个用逗号分隔' },
+      {
+        key: 'filter_type_id',
+        label: '过滤分类 id',
+        // 语义是「从片库视图里藏起来」，不是「预告专用」；多个用逗号分隔。
+        // 运营第一次看到这个字段时，唯一能理解它的方式是一个具体场景，所以 hint 带例子。
+        hint: '这些分类本身和它下面的片子都会从片库隐藏：分类列表、筛选、搜索里都看不到（仍可按分类 id 直接取）。多个用逗号分隔。例：填预告分类 id，片库里既没有这个分类、也搜不到预告片，首页「新片预告」模块照常显示',
+      },
       { key: 'shortplay_search_type_id', label: '短剧搜索分类 id' },
       { key: 'shortplay_tab_type_ids', label: '短剧顶部 tab 分类 id', hint: '3–6 个，逗号分隔' },
       { key: 'app_theme_ui', label: '皮肤（1-5）', type: 'number' },

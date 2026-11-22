@@ -53,7 +53,7 @@ type AdminManageRepo interface {
 	AdminRegions(ctx context.Context) ([]mysql.RegionCount, error)
 	AdminUserDetail(ctx context.Context, id int64) (mysql.UserDetail, error)
 	AdminVodDetail(ctx context.Context, id int) (mysql.VodDetail, error)
-	AdminUpdateVod(ctx context.Context, id, categoryID int, status string) error
+	AdminUpdateVod(ctx context.Context, id, categoryID int, status, poster, backdrop string) error
 }
 
 // AdminManageService 承载后台管理查询与审核。
@@ -242,15 +242,18 @@ func (s *AdminManageService) VodDetail(ctx context.Context, id int) (mysql.VodDe
 	return v, nil
 }
 
-// UpdateVod 改分类与状态。
-func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, status string) error {
+// UpdateVod 改分类、状态与两张海报图；空值表示这次不改。
+func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, status, poster, backdrop string) error {
 	if id <= 0 {
 		return invalidInput("service: 非法影片 id")
 	}
-	if err := validateStatus(status); err != nil {
-		return err
+	// status 留空 = 不改状态。首页装修只换一张封面时不该被迫填状态。
+	if status != "" {
+		if err := validateStatus(status); err != nil {
+			return err
+		}
 	}
-	if err := s.repo.AdminUpdateVod(ctx, id, categoryID, status); err != nil {
+	if err := s.repo.AdminUpdateVod(ctx, id, categoryID, status, poster, backdrop); err != nil {
 		return fmt.Errorf("service: 更新影片失败: %w", err)
 	}
 	return nil

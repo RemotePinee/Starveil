@@ -103,7 +103,12 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     fields: [
       { key: 'title', label: '标题' },
       { key: 'subtitle', label: '副标题' },
-      { key: 'cover', label: '封面' },
+      {
+        key: 'cover',
+        label: '封面',
+        type: 'image',
+        hint: '专题卡片的图（1.4 横图）。点右侧「选图」可以上传或从图库挑。',
+      },
       { key: 'blurb', label: '简介', type: 'textarea' },
       { key: 'sort', label: '排序', type: 'number' },
       STATUS,
@@ -123,7 +128,12 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     fields: [
       { key: 'name', label: '名称' },
       { key: 'group_id', label: '分组 id', type: 'number' },
-      { key: 'cover', label: '封面' },
+      {
+        key: 'cover',
+        label: '封面',
+        type: 'image',
+        hint: '直播频道卡的封面图。留空时客户端画频道名首字，不占位。',
+      },
       { key: 'url', label: '播放地址' },
       { key: 'epg_url', label: '节目单地址' },
       { key: 'sort', label: '排序', type: 'number' },
@@ -272,7 +282,14 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'name', label: '名称' },
       { key: 'parent_id', label: '父级 id（0=顶级）', type: 'number' },
       { key: 'sort', label: '排序', type: 'number' },
-      { key: 'source_type_id', label: '采集分类 id' },
+      /*
+       * 采集分类 id 的输入项已撤掉。
+       *
+       * 原因是它从来没起过作用：采集写库只查 collect_bind（采集 → 分类绑定页），
+       * category.source_type_id 这一列只有分类自身的增删改查会读写。
+       * 两处并存只会让人以为在分类页填了就能采，配错了还查不出来。
+       * 数据库列保留不动（删列是破坏性迁移，不值当）。
+       */
       /*
        * 筛选词：客户端片库筛选页的四行候选（地区 / 年份 / 题材 / 语言）。
        *
@@ -281,10 +298,10 @@ export const RESOURCES: Record<string, ResourceConfig> = {
        * 留空不等于关闭这一行：后端会按库内真实数据（该分类下影片的 region/year 等）
        * 自动生成候选，所以新分类不配也能用。
        */
-      { key: 'extend_area', label: '筛选·地区', hint: '逗号分隔，如：内地,韩国', section: '筛选词' },
-      { key: 'extend_year', label: '筛选·年份', hint: '逗号分隔，如：2025,2026；列表按年份倒序展示', section: '筛选词' },
-      { key: 'extend_class', label: '筛选·题材', hint: '逗号分隔，如：甜宠,虐恋；只在选中一级分类时展示', section: '筛选词' },
-      { key: 'extend_lang', label: '筛选·语言', hint: '逗号分隔，如：国语,粤语', section: '筛选词' },
+      { key: 'extend_area', label: '筛选·地区', hint: '片库筛选页「地区」那一行的候选词。填了就用你给的这几个；不填则按库里实际出现过的地区自动生成。', section: '筛选词' },
+      { key: 'extend_year', label: '筛选·年份', hint: '片库筛选页「年份」那一行的候选词。填了就按你写的顺序展示；不填则按库里实际的年份倒序。', section: '筛选词' },
+      { key: 'extend_class', label: '筛选·题材', hint: '片库筛选页「题材」那一行的候选词，只在选中某个一级分类之后才出现。不填则这一行不显示。', section: '筛选词' },
+      { key: 'extend_lang', label: '筛选·语言', hint: '片库筛选页「语言」那一行的候选词。不填则按库里实际出现过的语言自动生成。', section: '筛选词' },
     ],
   },
   /*

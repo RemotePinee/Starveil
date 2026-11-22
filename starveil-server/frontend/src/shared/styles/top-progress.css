@@ -1,0 +1,45 @@
+/**
+ * 顶部加载进度条（`.sf-top-progress`）。
+ *
+ * 从 global.css 拆出来的：那个文件贴着 450 行上限，而这一块自带 keyframes、
+ * 不与任何其它选择器共享状态，整段搬走是机械操作。
+ * 由 global.css 在 @import 段引入，顺序排在 tokens / cinema 之后。
+ */
+
+.sf-top-progress {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 1001;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.sf-top-progress.is-active {
+  opacity: 1;
+}
+
+.sf-top-progress__bar {
+  width: 0;
+  height: 100%;
+  background: var(--color-primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+
+.sf-top-progress__bar.is-active {
+  animation: sf-top-progress 2s ease-out forwards;
+}
+
+@keyframes sf-top-progress {
+  0% {
+    width: 0;
+  }
+  55% {
+    width: 62%;
+  }
+  100% {
+    width: 92%;
+  }
+}

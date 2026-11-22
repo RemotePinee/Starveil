@@ -249,6 +249,41 @@
   opacity: 0.55;
 }
 
+.sf-hero-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 78px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-cinema) 74%, transparent);
+  padding: 8px 14px;
+  color: var(--color-onimage);
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  transform: translateX(-50%);
+  backdrop-filter: blur(16px) saturate(140%);
+  animation: sf-hero-toast-in 180ms ease-out;
+}
+
+.sf-hero-toast.is-error {
+  color: var(--color-danger);
+}
+
+@keyframes sf-hero-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .sf-hero-dots {
   position: absolute;
   right: 0;

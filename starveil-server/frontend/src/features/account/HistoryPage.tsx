@@ -22,8 +22,9 @@ function updated(ts: number): string {
 
 function HistoryRow({ item }: { item: Progress }) {
   return (
-    <a
-      href={`/detail/${item.vod_id}`}
+    <Link
+      to="/detail/$vodId"
+      params={{ vodId: String(item.vod_id) }}
       className="group flex items-center gap-4 rounded-card p-2.5 transition-colors duration-200 hover:bg-surface sm:gap-5"
     >
       <div className="relative aspect-2/3 w-16 shrink-0 overflow-hidden rounded-card bg-raised sm:w-20">
@@ -48,7 +49,7 @@ function HistoryRow({ item }: { item: Progress }) {
         </p>
       </div>
       <span className="hidden shrink-0 text-micro text-tertiary sm:inline">{updated(item.updated_at)}</span>
-    </a>
+    </Link>
   );
 }
 

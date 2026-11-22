@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChatCircle, NotePencil, ThumbsDown, ThumbsUp, UserCircle } from '@phosphor-icons/react';
+import { ChatCircle, NotePencil, ThumbsDown, ThumbsUp } from '@phosphor-icons/react';
 import { useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
 import { fetchComments, postComment, socialKeys } from '@/shared/api/social';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
+import { UserAvatar } from '@/shared/ui/UserAvatar';
 
 const PAGE_SIZE = 10;
 
@@ -120,13 +121,7 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
         {list.map((item) => (
           <article key={item.comment_id} className="border-b border-primary/10 py-5">
             <div className="flex items-center gap-3">
-              {item.user_portrait ? (
-                <img src={item.user_portrait} alt="" className="size-12 rounded-pill object-cover" loading="lazy" />
-              ) : (
-                <span className="grid size-12 place-items-center rounded-pill bg-raised text-tertiary">
-                  <UserCircle className="size-8" aria-hidden />
-                </span>
-              )}
+              <UserAvatar src={item.user_portrait} className="size-12" />
               <div className="min-w-0">
                 <p className="truncate text-body text-secondary">{item.user_nick_name || '匿名用户'}</p>
                 <p className="mt-0.5 font-mono text-micro text-tertiary">{when(item.created_at)}</p>

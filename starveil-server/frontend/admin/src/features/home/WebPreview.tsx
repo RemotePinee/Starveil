@@ -131,16 +131,24 @@ function WebModule({ module, scale, ...props }: { module: string; scale: Scale }
       );
     case 'featured':
       return <MediaSection title={props.featured.title || '编辑精选'} vods={props.featured.vods} scale={scale} />;
+    /*
+     * 猜你喜欢是竖卡、热度榜是横卡——与 C 端 SpotlightRail 的 portrait 判断一致
+     * （那边只有 guess 走 PosterCard，其余走 MediaCard）。这两个 case 最初写反了，
+     * 预览里竖横对调，运营照着预览调的版式到真站上全是错的。
+     */
     case 'guess':
-      return <MediaSection title={props.guess.title || '猜你喜欢'} vods={props.guess.vods} scale={scale} />;
+      return <PortraitSection title={props.guess.title || '猜你喜欢'} vods={props.guess.vods} scale={scale} />;
     case 'hot':
-      return <PortraitSection title={props.hot.title || '热度榜'} vods={props.hot.vods} scale={scale} />;
+      return <MediaSection title={props.hot.title || '热度榜'} vods={props.hot.vods} scale={scale} />;
     case 'continue':
       return <PlaceholderRail title="继续观看" scale={scale} hint="登录后按观看进度展示" />;
     case 'topic':
       return <PlaceholderRail title="专题" scale={scale} hint="专题入口" />;
     case 'live':
       return <PlaceholderRail title="直播" scale={scale} hint="直播频道" />;
+    case 'trailer':
+      // 预告分类的片子只在 Web 首页这一行出现，规格与「编辑精选」同版式（16:9 横卡）。
+      return <PlaceholderRail title="新片预告" scale={scale} hint="按后台配置的预告分类展示" />;
     default:
       return null;
   }
@@ -287,7 +295,9 @@ function PortraitSection({
   const visible = grid.count * (columns ? 2 : 1);
   return (
     <Section scale={scale}>
-      <SectionHead title={title || '热度榜'} />
+      {/* 默认文案由调用方给（`props.hot.title || '热度榜'` 那种）：写死在这里，
+          「猜你喜欢」用它时标题会变成「热度榜」。 */}
+      <SectionHead title={title} />
       <div className={`grid gap-x-5 gap-y-3 ${grid.className}`}>
         {vods.length > 0
           ? vods.slice(0, visible).map((vod) => <PosterCard key={vod.id} vod={vod} />)
@@ -321,7 +331,8 @@ function MediaCard({ vod }: { vod: PreviewVod }) {
   return (
     <div className="min-w-0">
       <div className="relative aspect-[100/62] overflow-hidden rounded-md bg-tile2">
-        <WebCover src={vod.pic} id={vod.id} />
+        {/* 横卡：横图优先，没有横图时退回竖图（真站也是 cover 裁中间）。 */}
+        <WebCover src={vod.slide || vod.pic} id={vod.id} />
         <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-ink/45 to-transparent" />
       </div>
       <p className="mt-2 truncate text-sm leading-6 text-onimage">{vod.name}</p>

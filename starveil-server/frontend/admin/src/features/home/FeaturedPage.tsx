@@ -8,8 +8,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
+import { MediaPicker } from '@/components/ui/MediaPicker';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { VodPicker } from '@/components/ui/VodPicker';
 import { Select } from '@/components/ui/Select';
 import { CategorySelect } from './CategorySelect';
+import { coverOf, type CardShape } from './compose/model';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -18,11 +22,24 @@ type Block = {
   id: number; title: string; subtitle: string; layout: string; slot: string;
   category_id: number; sort: number; status: string; vod_ids: number[] | null;
 };
-type Vod = { vod_id: number; vod_name: string; vod_pic?: string };
+type Vod = { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string };
 type Form = { title: string; subtitle: string; status: string; category_id: string };
 type Row = Record<string, unknown>;
 
 const POSITION_TEXT: Record<string, string> = { featured: '编辑精选', hot: '热度榜', guess: '猜你喜欢' };
+/**
+ * 两端卡片形态。app 为 null 表示两端一致，只出一个封面位。
+ *
+ * 依据（改这里之前先核对真机与真站）：
+ *   Web  SpotlightRail 只有 guess 走竖卡，featured / hot 都是 16:9 横卡
+ *   App  featured 是 0.72 竖卡、hot 是 0.66 竖卡、guess 竖网格
+ * 所以 featured / hot 两端相反，必须各出一个封面位；guess 两端都竖，合成一个。
+ */
+const SHAPES: Record<'featured' | 'hot' | 'guess', { web: CardShape; app: CardShape | null }> = {
+  featured: { web: 'landscape', app: 'portrait' },
+  hot: { web: 'landscape', app: 'portrait' },
+  guess: { web: 'portrait', app: null },
+};
 const STATUSES = [{ value: 'published', label: '已发布' }, { value: 'draft', label: '草稿' }, { value: 'offline', label: '已下线' }];
 const BLANK: Form = { title: '', subtitle: '', status: 'published', category_id: '0' };
 const NO_IDS: number[] = [];
@@ -47,6 +64,10 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
+  // 选片面板：点中一张就加入，替代「先查 id 再回来粘」的流程
+  const [picking, setPicking] = useState(false);
+  // 正在换哪张封面：点列表里的封面图打开选图弹层
+  const [editing, setEditing] = useState<{ vodID: number; field: 'poster' | 'backdrop' } | null>(null);
   /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
   const [, setLoading] = useState(true);
 
@@ -158,6 +179,50 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
     void postIds(merged, `已加入 ${merged.length - current.length} 部影片`);
   }
 
+  /** 选片面板点中一张：已在列表里就提示，否则追加到末尾（顺序即展示顺序）。 */
+  function addOne(vodID: number) {    setPicking(false);
+    if (!block) {
+      setError('该卡片位还没有内容组，先填标题并保存组信息');
+      return;
+    }
+    const current = block.vod_ids ?? NO_IDS;
+    if (current.includes(vodID)) {
+      setNotice('这部影片已经在列表里了');
+      return;
+    }
+    void postIds([...current, vodID], '已加入 1 部影片');
+  }
+
+  /**
+   * 保存换过的封面。
+   *
+   * 只传要改的那一个字段：后端 `vods/update` 对其余字段是「空值不覆盖」，
+   * 这样换一张竖图不会顺手把横图或分类状态冲掉。
+   */
+  async function saveCover(url: string) {
+    const target = editing;
+    setEditing(null);
+    if (!target || !url.trim()) return;
+    const value = url.trim();
+    try {
+      await api.post('vods/update', target.field === 'backdrop'
+        ? { id: target.vodID, backdrop: value }
+        : { id: target.vodID, poster: value });
+      // 只改本地这一条，不重拉整个片库：换一张图不值得让整张表闪一次
+      setVods((prev) => {
+        const cur = prev[target.vodID];
+        if (!cur) return prev;
+        const patch = target.field === 'backdrop'
+          ? { vod_pic_slide: value }
+          : { vod_pic: value };
+        return { ...prev, [target.vodID]: { ...cur, ...patch } };
+      });
+      setNotice('封面已更新');
+    } catch (err) {
+      setError(errorText(err, '换封面失败，请重试'));
+    }
+  }
+
   function move(vodID: number, delta: number) {
     const next = [...ids];
     const from = next.indexOf(vodID);
@@ -171,12 +236,18 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
     void postIds(ids.filter((id) => id !== vodID), `已移除影片 #${vodID}`);
   }
 
-  const listRows: Row[] = ids.map((id, i) => ({
-    id: String(id),
-    vod_id: id,
-    name: vods[id]?.vod_name || `#${id}`,
-    order: i + 1,
-  }));
+  const shapes = SHAPES[position];
+  const listRows: Row[] = ids.map((id, i) => {
+    const vod = vods[id];
+    return {
+      id: String(id),
+      vod_id: id,
+      name: vod?.vod_name || `#${id}`,
+      order: i + 1,
+      web_cover: vod ? coverOf(vod, shapes.web) : '',
+      app_cover: shapes.app && vod ? coverOf(vod, shapes.app) : '',
+    };
+  });
 
 
   return (
@@ -232,6 +303,9 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={addVods}>
               加入
             </button>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setPicking(true)}>
+              选片
+            </button>
             <span className="flex-1" />
             <span className="text-kicker text-fg3">排序即客户端展示顺序</span>
           </div>
@@ -243,6 +317,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
             columns={[
               { key: 'vod_id', label: '影片ID', width: 'w-20', numeric: true },
               { key: 'name', label: '片名', strong: true },
+              ...coverColumns(shapes, (vodID, field) => setEditing({ vodID, field })),
               { key: 'order', label: '排序', width: 'w-14', numeric: true },
             ]}
             actions={(row) => {
@@ -275,6 +350,81 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
         </div>
       </section>
 
+      <VodPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        picked={ids}
+        onPick={(v) => addOne(v.vod_id)}
+      />
+
+      {/* 换封面：点列表里的封面图打开，选中即写回影片本身 */}
+      <MediaPicker
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        onPick={(url) => void saveCover(url)}
+      />
+
     </div>
   );
+}
+
+/** 封面列的悬浮说明。按端写清「长什么样」，不要写抽象的「横版优先」。 */
+const COVER_TIP = {
+  web: 'Web 端这个模块是 16:9 横卡，取横版海报；源站没有横图时退回竖图裁切',
+  app: 'App 端这个模块是竖卡（编辑精选 0.72、热度榜 0.66），只能用竖版海报',
+  same: '两端都是竖卡：Web 3:4、App 0.66，用竖版海报',
+};
+
+/** 封面列：两端形态一致时一个，不一致时 Web / App 各一个。 */
+function coverColumns(
+  shapes: { web: CardShape; app: CardShape | null },
+  onEdit: (vodID: number, field: 'poster' | 'backdrop') => void,
+) {
+  if (!shapes.app) {
+    return [coverColumn('web_cover', '封面（竖）', shapes.web, COVER_TIP.same, onEdit)];
+  }
+  return [
+    coverColumn('web_cover', 'Web 封面（横）', shapes.web, COVER_TIP.web, onEdit),
+    coverColumn('app_cover', 'App 封面（竖）', shapes.app, COVER_TIP.app, onEdit),
+  ];
+}
+
+function coverColumn(
+  key: string,
+  label: string,
+  shape: CardShape,
+  tip: string,
+  onEdit: (vodID: number, field: 'poster' | 'backdrop') => void,
+) {
+  return {
+    key,
+    label,
+    width: shape === 'landscape' ? 'w-24' : 'w-16',
+    sortable: false,
+    labelNode: <Tooltip text={tip}>{label}</Tooltip>,
+    // 点封面直接换图：横卡改 backdrop、竖卡改 poster，与取图规则同源
+    render: (row: Row) => (
+      <button
+        type="button"
+        title="点击换图"
+        onClick={() => onEdit(Number(row.vod_id), shape === 'landscape' ? 'backdrop' : 'poster')}
+        className="block cursor-pointer"
+      >
+        <MiniCover src={String(row[key] ?? '')} shape={shape} />
+      </button>
+    ),
+  };
+}
+
+/** 列表里的小封面：横卡 16:9、竖卡 3:4。缺图给「空」，不拿另一端凑。 */
+function MiniCover({ src, shape }: { src: string; shape: CardShape }) {
+  // 两种形态统一 36px 高：竖卡若用 48px，同一行里横竖两个框会一高一低，
+  // 行高也被竖卡撑大，看起来像没对齐。宽度按各自比例给（16:9 / 3:4）。
+  const size = shape === 'landscape' ? 'h-9 w-16' : 'h-9 w-7';
+  if (!src) {
+    return (
+      <span className={`block ${size} rounded-card bg-tile text-center text-kicker leading-9 text-fg3`}>空</span>
+    );
+  }
+  return <img src={src} alt="" className={`block ${size} rounded-card object-cover`} />;
 }

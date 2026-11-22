@@ -403,7 +403,7 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) error {
 	 * 第二次采到同一部片直接 1062 Duplicate entry——整批采集因此重试到死信。
 	 */
 	vodID, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
-		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Remarks: v.Remarks,
+		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Backdrop: v.Backdrop, Remarks: v.Remarks,
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
 		SubName: v.SubName, Class: v.Class, Lang: v.Lang, Actor: v.Actor,
 		Director: v.Director, Blurb: v.Blurb, IsFinished: v.IsFinished,

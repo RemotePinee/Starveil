@@ -1,5 +1,22 @@
 import type { Field as FieldDef } from '@/features/resources/schema';
+import { Info } from '@phosphor-icons/react';
+import { ImageField } from '@/features/settings/ImageField';
 import { Select } from './Select';
+import { Tooltip } from './Tooltip';
+
+/** 字段标签：文字 + 可选的说明图标（信息图标，不自己画符号）。 */
+function FieldLabel({ field }: { field: FieldDef }) {
+  return (
+    <span className="flex items-center gap-1 text-xs text-fg3">
+      {field.label}
+      {field.hint ? (
+        <Tooltip text={field.hint}>
+          <Info aria-label="字段说明" className="size-3.5 shrink-0 cursor-help text-fg3" />
+        </Tooltip>
+      ) : null}
+    </span>
+  );
+}
 
 /** 表单字段：标签在上、控件统一高度，与表格页共用一套控件样式。 */
 export function FieldControl({
@@ -20,11 +37,12 @@ export function FieldControl({
    */
   const options = (field.options ?? []).map((o) => ({ value: String(o.value), label: o.label }));
   const pick = (v: string) => field.options?.find((o) => String(o.value) === v)?.value ?? v;
+
   if (type === 'switch') {
     const on = value === true || value === '1' || value === 1;
     return (
       <div className="flex items-center justify-between">
-        <span className="text-xs text-fg2">{field.label}</span>
+        <FieldLabel field={field} />
         <button
           type="button"
           role="switch"
@@ -42,9 +60,23 @@ export function FieldControl({
     );
   }
 
+  /*
+   * 图片字段：外层用 div 而不是 label。
+   * ImageField 里有一个选图按钮，被 label 包住时点按钮会先聚焦那个输入框，
+   * 弹层打开的同时弹出软键盘。
+   */
+  if (type === 'image') {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel field={field} />
+        <ImageField value={text} onChange={(v) => onChange(v)} ariaLabel={field.label} />
+      </div>
+    );
+  }
+
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-xs text-fg3">{field.label}</span>
+      <FieldLabel field={field} />
       {type === 'select' ? (
         <Select
           value={text}

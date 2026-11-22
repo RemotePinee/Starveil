@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { ArrowsClockwise } from '@phosphor-icons/react';
 import { buttonClass } from '@/shared/ui/Button';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { api, ApiError } from '@/shared/api/client';
 import { sessionKeys } from '@/shared/api/auth';
 import type { UserInfo } from '@/shared/api/types';
@@ -18,6 +19,7 @@ type Poll = { status: 'pending' | 'confirmed' | 'expired'; user?: UserInfo };
  */
 export function QrLoginPanel({ redirect }: { redirect?: string }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [image, setImage] = useState('');
   const [state, setState] = useState<'loading' | 'pending' | 'expired' | 'error'>('loading');
@@ -63,7 +65,7 @@ export function QrLoginPanel({ redirect }: { redirect?: string }) {
           stopped = true;
           window.clearInterval(timer);
           queryClient.setQueryData(sessionKeys.me(), result.user);
-          window.location.assign(redirect || '/');
+          void navigate({ href: redirect || '/' });
         }
       } catch (error) {
         if (stopped) return;
@@ -75,7 +77,7 @@ export function QrLoginPanel({ redirect }: { redirect?: string }) {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [ticket, state, redirect, queryClient]);
+  }, [ticket, state, redirect, queryClient, navigate]);
 
   useEffect(() => {
     if (state !== 'pending' || left <= 0) return;
