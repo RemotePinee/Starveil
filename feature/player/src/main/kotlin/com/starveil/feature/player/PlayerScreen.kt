@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -15,10 +16,12 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.model.CastUiStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.Modifier
@@ -113,9 +116,26 @@ fun PlayerRoute(
     // 这里拿到的只是 State 对象本身，什么时候读由下层决定（见 PlayerStage）。
     val position = viewModel.position.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    // 只有没外部传入时才自己建：条件稳定（engine 传进来就不会变），remember 在此安全
-    val ownEngine = if (engine == null) remember(context) { Media3Player(context) } else null
-    val media = engine ?: ownEngine!!
+    /*
+     * 播放器延迟创建。
+     *
+     * ExoPlayer 的构造函数要起播放线程、配音频焦点、建渲染管线，几十到上百毫秒，
+     * 压在进入页面第一帧的转场动画上就是一次可见的掉帧——这正是「别的页面切起来顺、
+     * 只有进播放页卡一下」的来源。推迟半个转场再建，起步和收尾都不受影响。
+     *
+     * 外部传入 engine 的路径不走这里：内嵌播放器在探测地址阶段就建好了。
+     */
+    val ownEngine by produceState<Media3Player?>(initialValue = null, context, engine) {
+        if (engine != null) return@produceState
+        delay(Motion.TabSwitchMs.toLong() / 2)
+        value = Media3Player(context)
+    }
+    val media = engine ?: ownEngine
+    // 引擎还没建好的这半拍只铺底色：此时播放页本来就还没有画面可看
+    if (media == null) {
+        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        return
+    }
     val actions = remember(viewModel, media) { playerActions(viewModel, media) }
     // 前台状态：退后台后播放与弹幕都要停，回来由用户自己点播放
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()

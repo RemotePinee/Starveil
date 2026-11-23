@@ -218,7 +218,7 @@ func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
 			"type_name": it.TypeName,
 			"remarks":   it.VodRemarks,
 			"time":      it.VodTime,
-			"bound":     bound[it.TypeID],
+			"bound":     bound[int(it.TypeID)],
 		})
 	}
 	transport.OK(w, map[string]any{

@@ -278,14 +278,9 @@ fun StarveilNavHost(container: AppContainer) {
                                 dockOnTop = dockOnTopFor(shellState.currentRoute, shellState.settledRoute, tabRoutes),
                                 pages = pages,
                                 dock = {
-                                    DockLayer(
-                                        navController = navController,
-                                        state = shellState,
-                                        // 实时判定：目标页没有 dock 的第一帧就开始退场，
-                                        // 与页面横滑同时发生。用「转场结束才更新」的 settledRoute
-                                        // 会把退场推迟到动画结束之后——那正是"卡一下"的来源。
-                                        visible = shellState.hasDock(),
-                                    )
+                                    // 不传「当前有没有 dock」：二级页铺满整屏会盖住它，
+                                    // 让它自己消失反而会在切换那一帧露出底下的页面。
+                                    DockLayer(navController = navController, state = shellState)
                                 },
                             )
                         }

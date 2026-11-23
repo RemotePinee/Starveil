@@ -99,10 +99,15 @@ fun FilterScreen(
     actions: FilterActions,
     modifier: Modifier = Modifier,
 ) {
-    // 进场先亮加载态，等转场稳定后再渲染海报墙：
-    // 首屏卡片一上屏就是几十个文本节点 + 二十来个图片请求，压在进场动画上要卡 200ms 以上。
-    var stable by remember { mutableStateOf(false) }
+    /*
+     * 进场遮罩：只在「手上还没有内容」时亮，有内容就直接画。
+     *
+     * 目的是别让首屏几十个文本节点 + 二十来个图片请求压在进场动画上（会卡 200ms 以上）。
+     * 但从详情页返回时 items 还在，再遮一次就是白白闪一帧加载态——那正是看到的跳动。
+     */
+    var stable by remember { mutableStateOf(state.items.isNotEmpty()) }
     LaunchedEffect(Unit) {
+        if (stable) return@LaunchedEffect
         delay(Motion.TabSwitchMs.toLong())
         stable = true
     }

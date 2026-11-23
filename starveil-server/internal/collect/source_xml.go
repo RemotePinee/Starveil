@@ -50,9 +50,12 @@ type xmlList struct {
 }
 
 type xmlVideo struct {
-	ID       string `xml:"id"`
-	TID      string `xml:"tid"`
-	Name     string `xml:"name"`
+	ID   string `xml:"id"`
+	TID  string `xml:"tid"`
+	Name string `xml:"name"`
+	// subname 是副标题（别名）：JSON 侧对应 vod_sub，之前 XML 没取，
+	// 两种格式入库的字段覆盖就不一致。苹果CMS 的 XML 出口会带这个节点。
+	SubName  string `xml:"subname"`
 	Type     string `xml:"type"`
 	Pic      string `xml:"pic"`
 	Lang     string `xml:"lang"`
@@ -111,7 +114,7 @@ func parseXML(body []byte) ([]SourceItem, SourcePage, []SourceType, error) {
 
 	types := make([]SourceType, 0, len(doc.Class.TY))
 	for _, ty := range doc.Class.TY {
-		types = append(types, SourceType{ID: strings.TrimSpace(ty.ID), PID: "0", Name: strings.TrimSpace(ty.Name)})
+		types = append(types, SourceType{ID: flexInt(atoiOr0(ty.ID)), Name: strings.TrimSpace(ty.Name)})
 	}
 	return items, pg, normalizeTypes(types), nil
 }
@@ -140,9 +143,10 @@ func xmlVideoToItem(v xmlVideo) SourceItem {
 	 * 这几项留空，不编。state 多为 0/1，也有站写「完结」，交给 endFlagFromState 兜。
 	 */
 	return SourceItem{
-		VodID:       atoiOr0(v.ID),
+		VodID:       flexInt(atoiOr0(v.ID)),
 		VodName:     strings.TrimSpace(v.Name),
-		TypeID:      atoiOr0(v.TID),
+		VodSub:      strings.TrimSpace(v.SubName),
+		TypeID:      flexInt(atoiOr0(v.TID)),
 		TypeName:    strings.TrimSpace(v.Type),
 		VodPic:      strings.TrimSpace(v.Pic),
 		VodRemarks:  strings.TrimSpace(v.Note),

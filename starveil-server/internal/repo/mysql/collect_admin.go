@@ -94,8 +94,8 @@ func (r *AdminOpsRepo) CollectSourceURL(ctx context.Context, id int) (string, er
 
 // CollectSourceBrief 入队时把地址、接口类型、附加参数一次取回。
 //
-// 只取 url 的话，Job 里的 APIType 永远是 0（自动），每次采集都要先试 JSON
-// 再回退 XML——白白多一次请求，慢源上能多等十几秒。
+// 只取 url 的话，Job 里的 APIType 永远是 0（自动），每次采集都要先试 XML
+// 再回退 JSON——白白多一次请求，慢源上能多等十几秒。
 func (r *AdminOpsRepo) CollectSourceBrief(ctx context.Context, id int) (CollectSourceBrief, error) {
 	var out CollectSourceBrief
 	err := r.db.db.QueryRowContext(ctx,

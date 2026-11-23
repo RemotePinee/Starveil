@@ -23,8 +23,9 @@ import (
  *    https://站点/api.php/provide/vod/?key=xxx
  *    代码只往它后面追加 ac/pg/at，**不要拼路径**——拼接会把用户的地址拼成两遍。
  * 2. api_type 三态，对齐 macCMS 的 collect_type：
- *    0 自动（先试 JSON，解析失败回退 XML）/ 1 XML / 2 JSON。
- *    注意苹果CMS 的 1 是 XML、2 是 JSON，与"先 JSON 后 XML"的直觉相反。
+ *    0 自动（先试 XML，解析失败回退 JSON）/ 1 XML / 2 JSON。
+ *    注意苹果CMS 的 1 是 XML、2 是 JSON，与"先 JSON 后 XML"的直觉相反；
+ *    自动模式也按这个顺序来——生态的默认出口就是 XML。
  * 3. ac=list 时返回影片列表**外加** class 分类数组；
  *    ac 非 list 时苹果CMS 自己会把它改写成 videolist，这里照做。
  * 4. 附加参数（collect_param）原样拼在末尾，不参与编码——运营填的就是 &ct=1 这种。
@@ -32,7 +33,7 @@ import (
 
 // APIType 对齐苹果 CMS 的 collect_type。
 const (
-	APITypeAuto = 0 // 先试 JSON，失败回退 XML
+	APITypeAuto = 0 // 先试 XML，失败回退 JSON（苹果CMS 生态的默认出口是 XML）
 	APITypeXML  = 1
 	APITypeJSON = 2
 )
@@ -50,9 +51,11 @@ func NormalizeAPIType(v int) int {
 // SourceType 是源站返回的一个分类。PID 是父分类，0 表示顶级——
 // 苹果CMS 的分类是两级的，绑定页做级联时需要它。
 type SourceType struct {
-	ID   string `json:"type_id"`
-	PID  string `json:"type_pid"`
-	Name string `json:"type_name"`
+	// ID / PID 用 flexInt：源站给数字还是字符串都不该让整份响应解析失败，
+	// 与 SourceItem 的数字字段同一套容错。
+	ID   flexInt `json:"type_id"`
+	PID  flexInt `json:"type_pid"`
+	Name string  `json:"type_name"`
 }
 
 // SourcePage 是分页信息，XML 属性与 JSON 字段统一到这一套。
@@ -73,20 +76,24 @@ type SourcePage struct {
 // 形态问题升级成整条采集任务失败，比丢一个字段糟得多。flexInt 是包内已有的容错数字类型
 // （见 source_json.go 的分页字段），数字与数字字符串都收，认不出来当 0。
 type SourceItem struct {
-	VodID       int    `json:"vod_id"`
-	VodName     string `json:"vod_name"`
-	TypeID      int    `json:"type_id"`
-	TypeName    string `json:"type_name"`
-	VodPic      string `json:"vod_pic"`
-	VodRemarks  string `json:"vod_remarks"`
-	VodYear     string `json:"vod_year"`
-	VodArea     string `json:"vod_area"`
-	VodScore    string `json:"vod_score"`
-	VodContent  string `json:"vod_content"`
-	VodHits     int    `json:"vod_hits"`
-	VodTime     string `json:"vod_time"`
-	VodPlayURL  string `json:"vod_play_url"`
-	VodPlayFrom string `json:"vod_play_from"`
+	// 四个数字字段用 flexInt / flexString 收：同一字段在各家源站上的类型不一致
+	// （1080zyku 的 vod_id 给字符串 "111008"，量子给数字 84646；vod_score 有的给 "0.0"、
+	// 有的给 0.0）。用 int / string 硬接会让整个响应 unmarshal 失败——
+	// 一个字段的形态问题升级成整条采集任务失败，比丢一个字段糟得多。
+	VodID       flexInt    `json:"vod_id"`
+	VodName     string     `json:"vod_name"`
+	TypeID      flexInt    `json:"type_id"`
+	TypeName    string     `json:"type_name"`
+	VodPic      string     `json:"vod_pic"`
+	VodRemarks  string     `json:"vod_remarks"`
+	VodYear     string     `json:"vod_year"`
+	VodArea     string     `json:"vod_area"`
+	VodScore    flexString `json:"vod_score"`
+	VodContent  string     `json:"vod_content"`
+	VodHits     flexInt    `json:"vod_hits"`
+	VodTime     string     `json:"vod_time"`
+	VodPlayURL  string     `json:"vod_play_url"`
+	VodPlayFrom string     `json:"vod_play_from"`
 
 	VodSub         string  `json:"vod_sub"`
 	VodClass       string  `json:"vod_class"`
@@ -275,16 +282,14 @@ func (f *Fetcher) FetchByIDs(ctx context.Context, base string, apiType int, ids 
 		param += "&"
 	}
 	param += "ids=" + strings.Join(parts, ",")
-	items, _, _, err := f.fetchOnce(ctx, base, apiFormat(apiType), "detail", FetchQuery{Page: 1, Extra: param})
+	/*
+	 * 走 fetchAuto 而不是 fetchOnce：自动模式（api_type=0）要能先 JSON、失败再退 XML。
+	 * 之前这里用 apiFormat(apiType) 拼格式，而 apiFormat 在自动模式下恒返回 "json"，
+	 * 等于详情接口被钉死在 JSON 上——同一个 Fetcher 两套行为，分页采集能回退、
+	 * 按 id 采就直接整条失败。
+	 */
+	items, _, _, err := f.fetchAuto(ctx, base, apiType, "detail", FetchQuery{Page: 1, Extra: param})
 	return items, err
-}
-
-// apiFormat 把 api_type 收敛成 fetchOnce 认识的格式串；自动模式按 json 试。
-func apiFormat(apiType int) string {
-	if NormalizeAPIType(apiType) == APITypeXML {
-		return "xml"
-	}
-	return "json"
 }
 
 // FetchTypes 拉分类列表（ac=list）。
@@ -311,21 +316,21 @@ func (f *Fetcher) FetchTypes(ctx context.Context, base string, apiType int, extr
 
 // DetectFormat 探测源站支持的格式，返回 "json" 或 "xml"。
 //
-// 探测方式与苹果CMS 一致：先按 JSON 打一次 ac=list，解析失败再按 XML 打。
+// 先按 XML 打一次 ac=list，解析失败再按 JSON 打——与 [fetchAuto] 的自动模式同序。
 // 测试按钮用它告诉运营"这个源是什么类型"，测出来写回 api_type 就不会再猜。
 func (f *Fetcher) DetectFormat(ctx context.Context, base, extra string) (string, []SourceType, error) {
-	_, _, types, jsonErr := f.fetchOnce(ctx, base, "json", "list", FetchQuery{Page: 1, Extra: extra})
-	if jsonErr == nil {
-		return "json", types, nil
-	}
 	_, _, types, xmlErr := f.fetchOnce(ctx, base, "xml", "list", FetchQuery{Page: 1, Extra: extra})
 	if xmlErr == nil {
 		return "xml", types, nil
 	}
-	return "", nil, fmt.Errorf("collect: JSON 与 XML 都解析失败；json: %v；xml: %v", jsonErr, xmlErr)
+	_, _, types, jsonErr := f.fetchOnce(ctx, base, "json", "list", FetchQuery{Page: 1, Extra: extra})
+	if jsonErr == nil {
+		return "json", types, nil
+	}
+	return "", nil, fmt.Errorf("collect: XML 与 JSON 都解析失败；xml: %v；json: %v", xmlErr, jsonErr)
 }
 
-// fetchAuto 按 apiType 分派；自动模式先 JSON 后 XML。
+// fetchAuto 按 apiType 分派；自动模式先 XML 后 JSON。
 //
 // 两个错误都要带出去：只报一个会让运营猜不到真实原因
 // （常见是"JSON 解析失败"但源站其实回了 403 HTML）。
@@ -336,16 +341,21 @@ func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac st
 	case APITypeJSON:
 		return f.fetchOnce(ctx, base, "json", ac, q)
 	default:
-		items, pg, types, jsonErr := f.fetchOnce(ctx, base, "json", ac, q)
-		if jsonErr == nil {
-			return items, pg, types, nil
-		}
+		/*
+		 * 自动模式先打 XML。苹果CMS 生态的默认出口就是 XML，而 JSON 各家字段残缺
+		 * （实测 1080zyku 只给 9 个键、dyttzy 8 个、量子 19 个），先打一次 JSON
+		 * 在多数站上是白费一次请求。
+		 */
 		items, pg, types, xmlErr := f.fetchOnce(ctx, base, "xml", ac, q)
 		if xmlErr == nil {
 			return items, pg, types, nil
 		}
+		items, pg, types, jsonErr := f.fetchOnce(ctx, base, "json", ac, q)
+		if jsonErr == nil {
+			return items, pg, types, nil
+		}
 		return nil, SourcePage{}, nil, fmt.Errorf(
-			"collect: JSON 与 XML 都解析失败；json: %v；xml: %v", jsonErr, xmlErr)
+			"collect: XML 与 JSON 都解析失败；xml: %v；json: %v", xmlErr, jsonErr)
 	}
 }
 
@@ -385,15 +395,16 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 		return ConvertedVod{}, fmt.Errorf("collect: 影片名为空")
 	}
 	score := 0.0
-	if item.VodScore != "" {
-		score, _ = strconv.ParseFloat(item.VodScore, 64)
+	// flexString 是 string 的具名类型，转回 string 才能交给 ParseFloat
+	if raw := string(item.VodScore); raw != "" {
+		score, _ = strconv.ParseFloat(raw, 64)
 	}
 	// 解析失败不丢数据：影片照样入库，剧集为空，等人工处理
 	sources := vod.ParsePlaySources(item.VodPlayFrom, item.VodPlayURL)
 	return ConvertedVod{
 		Name:            name,
 		SubName:         strings.TrimSpace(item.VodSub),
-		SourceTypeID:    item.TypeID,
+		SourceTypeID:    int(item.TypeID),
 		CategoryName:    strings.TrimSpace(item.TypeName),
 		Class:           strings.TrimSpace(item.VodClass),
 		Lang:            strings.TrimSpace(item.VodLang),
@@ -408,10 +419,10 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 		IsFinished:      item.VodIsEnd != 0,
 		Score:           score,
 		Content:         item.VodContent,
-		Hits:            item.VodHits,
+		Hits:            int(item.VodHits),
 		SourceUpdatedAt: macTime(item.VodTime),
 		PublishedAt:     macTime(item.VodPublishTime),
-		SourceVodID:     item.VodID,
+		SourceVodID:     int(item.VodID),
 		PlaySources:     sources,
 	}, nil
 }

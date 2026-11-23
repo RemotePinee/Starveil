@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
@@ -336,14 +339,17 @@ private fun EpisodeCell(
     }
     Box(
         modifier = Modifier
-            .size(width = CELL_WIDTH, height = CELL_HEIGHT)
+            // 宽度按集号内容走，但有上下限：一位数不会缩成一条，长串也不会无限拉长。
+            // 高度固定，所以同一排永远等高——换行的那几格不会比别人矮一截。
+            .widthIn(min = CELL_WIDTH, max = CELL_MAX_WIDTH)
+            .height(CELL_HEIGHT)
             .clip(AppShape.small)
             .background(background)
             .clickable {
                 haptics(HapticKind.Confirm)
                 onClick()
             }
-            .padding(horizontal = Spacing.xxs),
+            .padding(horizontal = Spacing.xs),
         contentAlignment = Alignment.Center,
     ) {
         if (playing) {
@@ -354,7 +360,10 @@ private fun EpisodeCell(
                 text = label.primary,
                 style = MaterialTheme.typography.labelMedium,
                 color = starveilExtraColors.textMuted,
-                maxLines = 1,
+                // 两行：综艺的「第5期 2026-10-24」这类长标题不会只剩一个「第5…」。
+                // 居中是因为宽度自适应后左右留白不再对称，靠左会更明显。
+                maxLines = 2,
+                textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -362,7 +371,8 @@ private fun EpisodeCell(
 }
 
 private val CELL_WIDTH: Dp = Spacing.xxl + Spacing.lg
-private val CELL_HEIGHT: Dp = Spacing.xxl + Spacing.xs
+private val CELL_MAX_WIDTH: Dp = Spacing.xxl * 2 + Spacing.xxl
+private val CELL_HEIGHT: Dp = Spacing.xxl + Spacing.lg
 
 /** 横条锚定时往上留两格，当前集不会贴在最左边。 */
 private const val STRIP_ANCHOR_OFFSET = 2

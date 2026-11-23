@@ -1,16 +1,11 @@
 package com.starveil.app.navigation
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
-import com.starveil.core.designsystem.token.Motion
 
 /**
  * 页面层与 dock 的叠放顺序。
@@ -38,26 +33,18 @@ internal fun ShellLayers(
 /**
  * dock 层：贴屏幕底，属于 tab 容器。
  *
- * 不做「有就画、没有就 return」的硬切：从 tab 页进二级页时，dock 和 tab 页一起
- * 横向滑出（同长 Motion.TabSwitchMs、同缓动 emphasized），返回时一起滑回。
- * dock 是 tab 容器的一部分，不是钉在屏幕上、等新页面来盖的一层——
- * 后者在页面只滑走一半时会让 dock 孤立地留在原地，视觉上就是一顿。
+ * **始终绘制，不按当前路由显隐。**
+ *
+ * 二级页（详情 / 播放）是铺满整屏的，由它盖住 dock，所以 dock 不需要自己消失。
+ * 一旦按路由硬切，进详情页那一帧会出现「dock 先消失、页面还没盖上来」的空档，
+ * 底下露出页面的一个缝——这就是点卡片时看到的那一下闪。
+ *
+ * 短剧页反过来：视频铺到 dock 之后，dock 压在上面（由 ShellLayers 的叠放顺序决定，
+ * 这里不参与）。
  */
 @Composable
-internal fun DockLayer(navController: NavHostController, state: AppShellState, visible: Boolean) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInHorizontally(
-            animationSpec = tween(durationMillis = Motion.TabSwitchMs, easing = Motion.emphasized),
-            initialOffsetX = { width -> -width },
-        ),
-        exit = slideOutHorizontally(
-            animationSpec = tween(durationMillis = Motion.TabSwitchMs, easing = Motion.emphasized),
-            targetOffsetX = { width -> -width },
-        ),
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            AppBottomBar(navController, state)
-        }
+internal fun DockLayer(navController: NavHostController, state: AppShellState) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        AppBottomBar(navController, state)
     }
 }

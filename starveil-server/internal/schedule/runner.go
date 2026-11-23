@@ -314,7 +314,7 @@ func (r *Runner) runCollect(ctx context.Context, task mysql.CronRow) (string, er
 		/*
 		 * 把接口类型与附加参数一起带进 Job。
 		 *
-		 * 不带的话 Job.APIType 恒为 0（自动），worker 每次都要先试 JSON 再回退 XML，
+		 * 不带的话 Job.APIType 恒为 0（自动），worker 每次都要先试 XML 再回退 JSON，
 		 * 慢源上白等一轮；附加参数（&ct=1 之类）不带则源站可能直接拒绝。
 		 */
 		job := collect.Job{

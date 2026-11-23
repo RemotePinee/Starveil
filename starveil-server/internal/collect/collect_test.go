@@ -113,6 +113,38 @@ func TestVodIsEndTolerance(t *testing.T) {
 	}
 }
 
+// TestSourceItemFlexTypes 锁住字段类型的容错：各家源站对同一个字段给的类型不一样
+// （1080zyku 的 vod_id/type_id 是字符串，量子给数字；vod_score 有的给 "0.0"、有的给 0.0）。
+// 任何一侧硬接，撞上反过来的形态都会让整条响应 unmarshal 失败——
+// 一个字段的形态问题升级成整次采集失败，所以这几种组合都必须能解析。
+func TestSourceItemFlexTypes(t *testing.T) {
+	cases := map[string]struct {
+		vodID, typeID, hits int
+		score               string
+	}{
+		`{"code":1,"list":[{"vod_name":"a","vod_id":"111008","type_id":"6","vod_hits":"32","vod_score":0}]}`: {111008, 6, 32, "0"},
+		`{"code":1,"list":[{"vod_name":"a","vod_id":84646,"type_id":30,"vod_hits":7,"vod_score":"0.0"}]}`:    {84646, 30, 7, "0.0"},
+		`{"code":1,"list":[{"vod_name":"a","vod_id":"","type_id":null,"vod_score":null}]}`:                   {0, 0, 0, ""},
+		`{"code":1,"list":[{"vod_name":"a"}]}`:                                                               {0, 0, 0, ""},
+	}
+	for raw, want := range cases {
+		items, _, _, err := parseJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("%s 解析失败: %v", raw, err)
+		}
+		if len(items) != 1 {
+			t.Fatalf("%s 条数错误: %+v", raw, items)
+		}
+		got := items[0]
+		if int(got.VodID) != want.vodID || int(got.TypeID) != want.typeID || int(got.VodHits) != want.hits {
+			t.Fatalf("%s 数字字段解析错误: got id=%d type=%d hits=%d", raw, got.VodID, got.TypeID, got.VodHits)
+		}
+		if string(got.VodScore) != want.score {
+			t.Fatalf("%s 的 vod_score 解析错误: got %q want %q", raw, got.VodScore, want.score)
+		}
+	}
+}
+
 // TestShouldDeadLetter 锁住重试次数边界：MaxAttempts 之内都要能重试。
 func TestShouldDeadLetter(t *testing.T) {
 	cases := map[int]bool{0: false, 1: false, 2: false, 3: true, 4: true}
@@ -180,4 +212,45 @@ func TestFetchParams(t *testing.T) {
 			t.Errorf("wd 往返后 = %q", v)
 		}
 	})
+}
+
+// TestParseXMLSubname 锁住 XML 出口里 <subname> 的取值：
+// JSON 侧对应 vod_sub，之前 XML 没取，两种格式入库的字段覆盖就不一致。
+func TestParseXMLSubname(t *testing.T) {
+	raw := `<rss><list page="1" pagecount="1" pagesize="1" recordcount="1"><video>
+		<last>2024-01-01</last><id>10</id><tid>1</tid>
+		<name><![CDATA[正片名]]></name><subname><![CDATA[别名]]></subname>
+		<type>电影</type><pic>x</pic><note></note><year>2024</year>
+		<area>中</area><lang>汉</lang><state>0</state>
+		<actor></actor><director></director><des></des>
+		<dl><dd flag="hema">e1</dd></dl>
+		</video></list></rss>`
+	items, _, _, err := parseXML([]byte(raw))
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("条数 = %d, want 1", len(items))
+	}
+	if items[0].VodSub != "别名" {
+		t.Fatalf("subname 解析错误: %q", items[0].VodSub)
+	}
+}
+
+// TestSourceTypeFlexID 锁住分类 id 的类型容错：与 vod_id 同一个原因，
+// 源站给数字还是字符串都不该让整份响应解析失败。
+func TestSourceTypeFlexID(t *testing.T) {
+	cases := map[string]int{
+		`{"code":1,"class":[{"type_id":1,"type_name":"电影"}]}`:   1,
+		`{"code":1,"class":[{"type_id":"6","type_name":"剧集"}]}`: 6,
+	}
+	for raw, want := range cases {
+		_, _, types, err := parseJSON([]byte(raw))
+		if err != nil {
+			t.Fatalf("%s 解析失败: %v", raw, err)
+		}
+		if len(types) != 1 || int(types[0].ID) != want {
+			t.Fatalf("%s 分类解析错误: %+v", raw, types)
+		}
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 /*
@@ -39,6 +40,22 @@ func (f *flexInt) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	*f = flexInt(n)
+	return nil
+}
+
+// flexString 接受 JSON 里的字符串或数字，统一存成字符串。
+//
+// 同一个字段在各家源站上的类型不一样：vod_score 有的给 "0.0"，有的给 0.0。
+// 用 string 接数字、用 float64 接字符串，都会让整个响应解析失败。
+type flexString string
+
+func (f *flexString) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	s = strings.Trim(s, `"`)
+	if s == "null" {
+		s = ""
+	}
+	*f = flexString(s)
 	return nil
 }
 
@@ -78,11 +95,9 @@ func parseJSON(body []byte) ([]SourceItem, SourcePage, []SourceType, error) {
 func normalizeTypes(in []SourceType) []SourceType {
 	out := make([]SourceType, 0, len(in))
 	for _, t := range in {
-		if t.ID == "" || t.Name == "" {
+		// ID 是 flexInt，解析不出来当 0——0 不是合法的分类 id，丢掉
+		if t.ID == 0 || t.Name == "" {
 			continue
-		}
-		if t.PID == "" {
-			t.PID = "0"
 		}
 		out = append(out, t)
 	}
