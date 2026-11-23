@@ -20,6 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,7 +100,13 @@ internal fun ProfileInfoCard(state: ProfileUiState) {
 @Composable
 internal fun ProfileAppCard(versionName: String) {
     val context = LocalContext.current
-    var cacheText by remember { mutableStateOf(imageCacheText(context)) }
+    val scope = rememberCoroutineScope()
+    // 首帧不读盘：imageCacheText 要问 Coil 的磁盘与内存缓存大小，
+    // 在组合期做这件事就是进「我的」页时多一次主线程 IO。
+    var cacheText by remember { mutableStateOf(PLACEHOLDER) }
+    LaunchedEffect(context) {
+        cacheText = withContext(Dispatchers.IO) { imageCacheText(context) }
+    }
     // 外观是本地偏好，与账号无关：未登录也能改，所以不走服务端
     val appearance = LocalAppearanceSelection.current
     var pickingAppearance by remember { mutableStateOf(false) }
@@ -111,8 +122,14 @@ internal fun ProfileAppCard(versionName: String) {
             value = cacheText,
             action = "清理",
             onClick = {
-                clearImageCache(context)
-                cacheText = imageCacheText(context)
+                // 删缓存是文件操作：diskCache.clear() 要遍历目录，缓存攒到几百 MB 时
+                // 在主线程跑就是一次 ANR 风险。大小统计同样读盘，一起挪到 IO。
+                scope.launch {
+                    cacheText = withContext(Dispatchers.IO) {
+                        clearImageCache(context)
+                        imageCacheText(context)
+                    }
+                }
             },
         )
         SettingsRow(label = "当前版本", value = versionName.ifBlank { PLACEHOLDER })

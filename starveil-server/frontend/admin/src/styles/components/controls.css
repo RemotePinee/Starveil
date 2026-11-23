@@ -99,8 +99,15 @@ input.ctl[type='date'] {
   filter: brightness(0.97);
 }
 
+/*
+ * 危险按钮铺一层红调实底，而不是透明背景。
+ *
+ * 之前只有文字是红的、背景完全透明，在深色面板上看着就是一行文字；
+ * 而「开始补图」是亮绿实心，点下去变成无底的红字，视觉上像按钮消失了。
+ * 底色混在 --sf-btn 上（与 ghost 同一档），深色下不会糊进面板。
+ */
 .btn-danger {
-  background: transparent;
+  background: color-mix(in srgb, var(--sf-tomato) 20%, var(--sf-btn));
   color: var(--sf-tomato);
 }
 

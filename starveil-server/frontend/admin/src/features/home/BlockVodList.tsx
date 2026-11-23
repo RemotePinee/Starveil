@@ -30,11 +30,6 @@ type BlockRef = {
 type PickVod = { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string };
 type Row = Record<string, unknown>;
 
-/** 与 BlockRail 同一个判定：这三种 layout 是横卡，其余都是竖卡。 */
-function shapeOf(layout: string): CardShape {
-  return /land|hori|wide/i.test(layout) ? 'landscape' : 'portrait';
-}
-
 export function BlockVodList({
   block,
   onChanged,
@@ -42,8 +37,8 @@ export function BlockVodList({
   onNotice,
 }: {
   block: BlockRef;
-  /** 写成功后通知外层重新拉栏目列表（计数会变）。 */
-  onChanged: () => void;
+  /** 写成功后把新的 id 顺序交出去：外层据此刷新列表并同步右栏表单草稿。 */
+  onChanged: (ids: number[]) => void;
   onError: (msg: string) => void;
   onNotice: (msg: string) => void;
 }) {
@@ -51,7 +46,6 @@ export function BlockVodList({
   const [vods, setVods] = useState<Record<number, PickVod>>({});
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ vodID: number; field: 'poster' | 'backdrop' } | null>(null);
-  const shape = shapeOf(block.layout);
 
   // 每次 ids 变化就整批重取：省掉「判断哪些还没缓存」那层逻辑，
   // 也就没有「依赖 vods 又改 vods」的自循环。一个栏目最多几十部，成本可忽略。
@@ -82,7 +76,8 @@ export function BlockVodList({
       try {
         await api.post<{ id: number }>('home/blocks', { ...block, vod_ids: next });
         onNotice(note);
-        onChanged();
+        // 把新的 id 顺序交出去：右栏表单是独立草稿，不跟着同步会在下次保存时把它覆盖掉
+        onChanged(next);
       } catch (err) {
         onError(errorText(err, '更新影片列表失败'));
       } finally {
@@ -128,7 +123,8 @@ export function BlockVodList({
       id: String(id),
       vod_id: id,
       name: vod?.vod_name || `#${id}`,
-      cover: vod ? coverOf(vod, shape) : '',
+      web_cover: vod ? coverOf(vod, 'landscape') : '',
+      app_cover: vod ? coverOf(vod, 'portrait') : '',
       order: i + 1,
     };
   });
@@ -147,29 +143,50 @@ export function BlockVodList({
           { key: 'vod_id', label: '影片ID', width: 'w-20', numeric: true },
           { key: 'name', label: '片名', strong: true },
           {
-            key: 'cover',
-            label: shape === 'landscape' ? '封面（横）' : '封面（竖）',
-            width: shape === 'landscape' ? 'w-28' : 'w-20',
+            key: 'web_cover',
+            label: 'Web 封面（横）',
+            width: 'w-24',
             sortable: false,
             labelNode: (
-              <Tooltip text={shape === 'landscape'
-                ? '栏目是横排：取横版海报，没有横图时退回竖图。点图可换'
-                : '栏目是竖排：只用竖版海报。点图可换'}
-              >
-                {shape === 'landscape' ? '封面（横）' : '封面（竖）'}
+              <Tooltip text="Web 端是横卡：取横版海报（backdrop/vod_pic_slide），缺横图时退回竖图。点击可换横图">
+                Web 封面（横）
               </Tooltip>
             ),
             render: (row: Row) => (
               <button
                 type="button"
-                title="点击换图"
+                title="点击更换 Web 横版封面"
                 onClick={() => setEditing({
                   vodID: Number(row.vod_id),
-                  field: shape === 'landscape' ? 'backdrop' : 'poster',
+                  field: 'backdrop',
                 })}
                 className="block cursor-pointer"
               >
-                <MiniCover src={String(row.cover ?? '')} shape={shape} />
+                <MiniCover src={String(row.web_cover ?? '')} shape="landscape" />
+              </button>
+            ),
+          },
+          {
+            key: 'app_cover',
+            label: 'App 封面（竖）',
+            width: 'w-20',
+            sortable: false,
+            labelNode: (
+              <Tooltip text="App 端是竖卡：取竖版海报（poster/vod_pic）。点击可换竖图">
+                App 封面（竖）
+              </Tooltip>
+            ),
+            render: (row: Row) => (
+              <button
+                type="button"
+                title="点击更换 App 竖版封面"
+                onClick={() => setEditing({
+                  vodID: Number(row.vod_id),
+                  field: 'poster',
+                })}
+                className="block cursor-pointer"
+              >
+                <MiniCover src={String(row.app_cover ?? '')} shape="portrait" />
               </button>
             ),
           },

@@ -131,14 +131,17 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 			slog.String("username", cfg.AdminUsername))
 	}
 	opsRepo := mysql.NewAdminOpsRepo(a.db)
-	router := handlers.NewAdminRouter(auth, logger, adminDeps(a, opsRepo, authStore, runner, auth, paySvc), cfg.AdminBase)
+	backdrop := startBackdropWorker(ctx, logger, a)
+	router := handlers.NewAdminRouter(auth, logger,
+		adminDeps(a, opsRepo, authStore, runner, auth, paySvc, backdrop), cfg.AdminBase)
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
 	return router, nil
 }
 
 // adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
 func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
-	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService) handlers.AdminDeps {
+	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService,
+	backdrop *service.BackdropService) handlers.AdminDeps {
 	return handlers.AdminDeps{
 		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
 		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
@@ -153,5 +156,25 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
 		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),
 		Reconcile:  handlers.NewAdminReconcile(paySvc, mysql.NewAccountRepo(a.db)),
+		Backdrop:   handlers.NewAdminBackdrop(backdrop),
 	}
+}
+
+// startBackdropWorker 装配横版海报补图，并在 ctx 生命周期内起常驻 worker。
+//
+// 放在后台装配里而不是 newServer：没有管理口令就没有后台入口，没人能开始或停止补图，
+// 起一个永远 idle 的协程只会让人以为它在跑。生产必然设了 ADMIN_PASSWORD。
+//
+// worker 常驻、运行标志在库（backdrop_running）：Restore 读到 1 就接着跑，
+// 所以这次装配发生在什么时候都不影响断点续跑。
+func startBackdropWorker(ctx context.Context, logger *slog.Logger, a *app) *service.BackdropService {
+	svc := service.NewBackdropService(mysql.NewBackdropRepo(a.db), mysql.NewAdminHomeRepo(a.db), logger)
+	svc.Restore(ctx)
+	// 与采集 worker、调度器同一本账：drain 要等它退出才允许关连接池。
+	a.workers.Add(1)
+	go func() {
+		defer a.workers.Done()
+		svc.Run(ctx)
+	}()
+	return svc
 }

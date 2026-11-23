@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { logout } from '@/lib/api';
+import { RunStatus } from './RunStatus';
 import { ThemeToggle } from './ThemeToggle';
 
 /**
@@ -35,6 +36,7 @@ const GROUPS: NavGroup[] = [
       { to: '/content', label: '片库' },
       { to: '/categories', label: '分类' },
       { to: '/topics', label: '专题' },
+      { to: '/backdrop', label: '横版海报' },
       { to: '/live', label: '直播' },
       { to: '/livegroups', label: '直播分组' },
       { to: '/push', label: '消息推送' },
@@ -209,6 +211,8 @@ export function TopNav() {
 
       {/* 右侧三件收成一组：之前它们直接摊在 header 的 gap-4 里，采集与退出之间空出 16px 太散 */}
       <div className="flex items-center gap-2">
+        {/* 长任务状态：只在补图 / 采集真的在跑时出现，切到别的页面也看得见 */}
+        <RunStatus />
         <ThemeToggle />
         <Link to="/collect" className="h-7 rounded-pill bg-lime px-3 text-sm font-bold leading-7 text-ink">
           采集

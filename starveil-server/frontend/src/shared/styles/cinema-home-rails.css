@@ -31,13 +31,30 @@
   gap: 20px;
   overflow-x: auto;
   scrollbar-width: none;
-  /* 左右留出 hover 放大/倾斜的余量，否则首尾卡片会被 overflow-x 裁掉。 */
-  padding: 24px 16px 6px;
-  margin: -6px -16px 0;
+  /* 左右留出 hover 放大/倾斜的余量，且与 SectionHeader 的视觉间距统一为 16px (-4px + 20px)。 */
+  padding: 20px 16px 8px;
+  margin: -4px -16px 0;
 }
 
 .sf-rail::-webkit-scrollbar {
   display: none;
+}
+
+/*
+ * 普通横滑栏（row 模式）里的卡片宽度。
+ *
+ * .sf-rail 是 flex 且子项没有宽度约束，卡片会被内容撑开：后台只配一两部片时，
+ * 一张竖版海报能铺到三百多像素，右边留一整片空白。这里给它一个固定档位，
+ * 和「热度榜」的观感对齐。
+ *
+ * 必须写在 .sf-rail-two-rows > .sf-card 之前：两条规则特异性都是 0,2,0，
+ * 后面的赢。两行横滑是 grid 列宽，不能被我这条压成固定像素。
+ */
+.sf-rail > .sf-card {
+  flex: 0 0 clamp(148px, 11vw, 184px);
+  width: clamp(148px, 11vw, 184px);
+  margin-top: 0;
+  margin-bottom: 8px;
 }
 
 /* 横卡片固定两行：列宽按断点取，超出两行的内容横向翻，而不是按数量裁掉。 */

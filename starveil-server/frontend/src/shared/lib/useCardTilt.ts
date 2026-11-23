@@ -20,9 +20,10 @@ const LERP = 0.1;
 
 /**
  * 参考站卡片的 3D 阻尼悬停：鼠标位置驱动 rotateX/rotateY、缩放与光斑。
- * 只对鼠标生效；触屏保留原生点击，不做无意义的 tilt。
+ * 支持 tilt: false 模式，仅驱动高光光斑（--lx, --ly, --glow）而不产生位移与倾斜。
  */
-export function useCardTilt() {
+export function useCardTilt(options: { tilt?: boolean } = {}) {
+  const tiltEnabled = options.tilt ?? true;
   const innerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<number | null>(null);
   const clearTimerRef = useRef<number | null>(null);
@@ -63,10 +64,12 @@ export function useCardTilt() {
 
     inner.style.setProperty('--lx', `${state.lx.toFixed(2)}%`);
     inner.style.setProperty('--ly', `${state.ly.toFixed(2)}%`);
-    inner.style.transform = `rotateX(${state.rx.toFixed(2)}deg) rotateY(${state.ry.toFixed(2)}deg) scale(${state.scale.toFixed(3)})`;
+    if (tiltEnabled) {
+      inner.style.transform = `rotateX(${state.rx.toFixed(2)}deg) rotateY(${state.ry.toFixed(2)}deg) scale(${state.scale.toFixed(3)})`;
+    }
 
     frameRef.current = requestAnimationFrame(render);
-  }, []);
+  }, [tiltEnabled]);
 
   const start = useCallback(() => {
     if (frameRef.current === null) frameRef.current = requestAnimationFrame(render);
@@ -117,12 +120,14 @@ export function useCardTilt() {
     clearTimerRef.current = window.setTimeout(() => {
       stop();
       if (innerRef.current) {
-        innerRef.current.style.transform = '';
+        if (tiltEnabled) {
+          innerRef.current.style.transform = '';
+        }
         innerRef.current.style.setProperty('--glow', '0');
       }
       clearTimerRef.current = null;
     }, 400);
-  }, [start, stop]);
+  }, [start, stop, tiltEnabled]);
 
   useEffect(() => {
     return () => {

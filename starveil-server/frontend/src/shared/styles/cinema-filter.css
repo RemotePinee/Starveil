@@ -140,18 +140,38 @@
   margin-top: 20px;
 }
 
-/* 后台 layout=grid2/grid3：按运营指定的列数排，不再套默认 7 列。 */
+/*
+ * 后台 layout=grid2/grid3：按运营指定的列数排，不再套默认 7 列。
+ *
+ * 尺寸规范（与 row 模式的 184、两行横滑的 1/5 列宽保持同一量级）：
+ *   grid2 → 容器 620，每张 ≈300
+ *   grid3 → 容器 900，每张 ≈287
+ *
+ * 为什么必须给容器封顶而不是只给列数：列宽是 1fr，1920 屏上三列各 590，
+ * 竖版海报 2:3 会被拉到 885 高，一屏放不下两张，看起来像图被放大了。
+ * 数量不足时左对齐留白，不把剩下的图撑大。
+ */
 .sf-poster-grid.is-two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 620px;
 }
 
 .sf-poster-grid.is-three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 900px;
 }
 
+/*
+ * 网格里的卡片必须吃满自己的格子。
+ *
+ * .sf-card 的默认样式带着 margin 与 padding-right（那是给 .sf-grid 那种
+ * margin-right:-16px 的老排布用的），在 CSS Grid 里会挤掉列宽——
+ * 表现为同一行的几张宽度不一致、最后一张明显偏窄。这里全部归零。
+ */
 .sf-poster-grid .sf-card {
+  width: 100%;
   margin: 0;
-  padding-right: 0;
+  padding: 0;
 }
 
 .sf-poster-grid .sf-card-title {

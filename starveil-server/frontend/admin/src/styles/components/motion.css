@@ -80,6 +80,43 @@
   animation: sf-progress 2s var(--sf-ease) forwards;
 }
 
+/*
+ * 顶栏运行状态的小圆点：缓慢呼吸，只动透明度。
+ *
+ * 不用缩放也不用发光——补图一跑就是几小时，任何有幅度的动画看久了都是噪音。
+ * 2.6 秒一个周期，比心跳慢一档，需要看一眼时才注意到它在动。
+ */
+@keyframes sf-breathe {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.sf-breathe {
+  animation: sf-breathe 2.6s var(--sf-ease) infinite;
+}
+
+/*
+ * 顶栏状态环：没有总量的任务（采集队列）用一段旋转的弧表示"还在动"。
+ *
+ * 1.6 秒一圈，比 loading 图标的 1 秒慢，配得上后台任务的节奏。
+ * 转的是弧本身而不是整圈——整圈匀速转更像"加载中"，不像"正在跑任务"。
+ */
+@keyframes sf-ring-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sf-ring-spin {
+  animation: sf-ring-spin 1.6s linear infinite;
+  transform-origin: center;
+}
+
 /* 尊重系统的「减少动效」设置 */
 @media (prefers-reduced-motion: reduce) {
   *,

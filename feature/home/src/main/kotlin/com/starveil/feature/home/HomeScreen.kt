@@ -74,7 +74,9 @@ fun HomeRoute(
         HomeScreen(
             state = state,
             actions = actions.copy(
-                onRetry = viewModel::refresh,
+                // 两者语义不同（见 HomeActions 的注释）：错误态重试要落回 Loading 骨架，
+                // 下拉刷新只更新内容。接同一个 refresh() 会让「重试」在错误态下毫无反应。
+                onRetry = viewModel::retry,
                 onRefresh = viewModel::refresh,
                 onSelectType = viewModel::selectType,
                 // 专题/直播卡片先落到对应 Tab：:app 目前只接了 onShortcut，

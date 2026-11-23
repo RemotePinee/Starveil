@@ -15,7 +15,7 @@ import (
 type AdminCatalogRepo interface {
 	AdminListCategories(ctx context.Context) ([]mysql.CategoryRow, error)
 	AdminSaveCategory(ctx context.Context, c mysql.CategoryRow) (int, error)
-	AdminDeleteCategory(ctx context.Context, id int) error
+	AdminDeleteCategory(ctx context.Context, id int, force bool) error
 
 	AdminListGroups(ctx context.Context) ([]mysql.GroupAdminRow, error)
 	AdminSaveGroup(ctx context.Context, g mysql.GroupAdminRow) (int, error)
@@ -83,12 +83,12 @@ func (s *AdminCatalogService) SaveCategory(ctx context.Context, c mysql.Category
 	return id, nil
 }
 
-// DeleteCategory 删除分类。
-func (s *AdminCatalogService) DeleteCategory(ctx context.Context, id int) error {
+// DeleteCategory 删除分类；force 为真时连同分类下的影片与所有引用一起硬删。
+func (s *AdminCatalogService) DeleteCategory(ctx context.Context, id int, force bool) error {
 	if id <= 0 {
 		return fmt.Errorf("service: 非法分类 id")
 	}
-	if err := s.repo.AdminDeleteCategory(ctx, id); err != nil {
+	if err := s.repo.AdminDeleteCategory(ctx, id, force); err != nil {
 		return fmt.Errorf("service: 删除分类失败: %w", err)
 	}
 	return nil

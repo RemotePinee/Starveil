@@ -105,6 +105,13 @@ const collectLogRoute = createRoute({
   path: '/collect/logs',
   component: lazyRouteComponent(() => import('@/features/collect/CollectLogPage'), 'CollectLogPage'),
 });
+
+// 横版海报补图：按片名从 TMDB 补 backdrop，属于内容运营而不是系统设置
+const backdropRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/backdrop',
+  component: lazyRouteComponent(() => import('@/features/backdrop/BackdropPage'), 'BackdropPage'),
+});
 const cardsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/cards',
@@ -216,6 +223,7 @@ const routeTree = rootRoute.addChildren([
   reconcileRoute,
   collectRoute,
   collectLogRoute,
+  backdropRoute,
   cardsRoute,
   cronRoute,
   settingsRoute,

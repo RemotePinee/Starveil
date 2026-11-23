@@ -73,9 +73,18 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"overview/regions":      {http.MethodGet: r.manage.Regions},
 		"cron":                  {http.MethodGet: r.cron.List, http.MethodPost: r.cron.Save},
 		"cron/run":              {http.MethodPost: r.cron.RunNow},
-		"adminusers":            {http.MethodGet: r.adminUsers.List, http.MethodPost: r.adminUsers.Create},
-		"adminusers/password":   {http.MethodPost: r.adminUsers.ResetPassword},
-		"adminusers/status":     {http.MethodPost: r.adminUsers.SetStatus},
+		// 横版海报补图：采集站不下发横图，按片名去 TMDB 反查。
+		// 状态就是队列（vod.backdrop_state），开始/停止只翻一个标志位，不用第二套存储。
+		"backdrop/status":     {http.MethodGet: r.backdrop.Status},
+		"backdrop/config":     {http.MethodPost: r.backdrop.SaveConfig},
+		"backdrop/run":        {http.MethodPost: r.backdrop.Run},
+		"backdrop/stop":       {http.MethodPost: r.backdrop.Stop},
+		"backdrop/log":        {http.MethodGet: r.backdrop.Log},
+		"backdrop/reset":      {http.MethodPost: r.backdrop.Reset},
+		"backdrop/one":        {http.MethodPost: r.backdrop.Once},
+		"adminusers":          {http.MethodGet: r.adminUsers.List, http.MethodPost: r.adminUsers.Create},
+		"adminusers/password": {http.MethodPost: r.adminUsers.ResetPassword},
+		"adminusers/status":   {http.MethodPost: r.adminUsers.SetStatus},
 		// 当前登录账号的两步验证：GET 取状态/临时 secret，POST 启用，DELETE 用口令关闭。
 		"totp":                {http.MethodGet: r.totpStatus, http.MethodPost: r.enableTOTP, http.MethodDelete: r.disableTOTP},
 		"collect/sources":     {http.MethodGet: r.collect.ListSources, http.MethodPost: r.collect.SaveSource},

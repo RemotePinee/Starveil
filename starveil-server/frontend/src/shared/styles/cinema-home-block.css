@@ -1,0 +1,393 @@
+/*
+ * 首页栏目（后台「首页栏目 / blocks」配的那些行）专属高级视觉层。
+ *
+ * 针对后台 3 种形态深度定制：
+ * 1. grid2：双子巨幕（两列全宽画报，真实简介看点与常驻观影胶囊）
+ * 2. grid3：三联策展（三列黄金画幅，微晶质感画框 + 浮光标签 + 紧凑信息层）
+ * 3. row：全景画廊（宽幅一体化流光卡片横滑，内嵌磨砂渐变与元数据）
+ */
+
+.sf-home-block {
+  position: relative;
+}
+
+/* ==========================================================================
+   网格栅格与模块标题间距（与全站 sf-section / sf-card 间距对齐）
+   ========================================================================== */
+
+.sf-block-grid-duet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-gutter);
+  margin-top: 16px;
+}
+
+@media (max-width: 767px) {
+  .sf-block-grid-duet {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.sf-block-grid-triptych {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-gutter);
+  margin-top: 16px;
+}
+
+@media (max-width: 991px) {
+  .sf-block-grid-triptych {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .sf-block-grid-triptych {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   卡片通用结构与微晶光影
+   ========================================================================== */
+
+.sf-block-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: none;
+  border: 1px solid var(--color-glass);
+  transition: border-color var(--duration-base) var(--ease-out-quint);
+}
+
+.sf-block-card:hover {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--color-glass-strong);
+}
+
+/*
+ * 交互镜面高光：双层高光（跟随鼠标的光斑 + 斜向光带），与全站其它卡片完全同款。
+ */
+.sf-block-card::after {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  content: "";
+  background: radial-gradient(
+    circle at var(--lx, 50%) var(--ly, 50%),
+    color-mix(in srgb, var(--color-onimage) 28%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 14%, transparent) 12%,
+    color-mix(in srgb, var(--color-onimage) 6%, transparent) 28%,
+    var(--color-canvas-fade) 50%
+  );
+  filter: blur(32px);
+  mix-blend-mode: screen;
+  opacity: var(--glow, 0);
+  transition: opacity 0.25s ease;
+  pointer-events: none;
+  will-change: background, opacity;
+}
+
+.sf-block-card::before {
+  position: absolute;
+  inset: -20%;
+  z-index: 4;
+  content: "";
+  background: linear-gradient(
+    130deg,
+    var(--color-canvas-fade) 40%,
+    color-mix(in srgb, var(--color-onimage) 14%, transparent) 50%,
+    var(--color-canvas-fade) 60%
+  );
+  filter: blur(6px);
+  mix-blend-mode: screen;
+  opacity: calc(var(--glow, 0) * 0.85);
+  transform: translate(calc((var(--lx, 50%) - 50%) * 0.35), calc((var(--ly, 50%) - 50%) * 0.35));
+  transition:
+    opacity 0.2s ease,
+    transform 0.12s ease-out;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* 浅色图片与浅色模式下高光对比度优化（与其它模块完全同款） */
+:root[data-theme='light'] .sf-block-card::after {
+  filter: blur(24px);
+  mix-blend-mode: normal;
+  background: radial-gradient(
+    circle at var(--lx, 50%) var(--ly, 50%),
+    color-mix(in srgb, var(--color-onimage) 52%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 24%, transparent) 16%,
+    color-mix(in srgb, var(--color-onimage) 10%, transparent) 34%,
+    var(--color-canvas-fade) 58%
+  );
+}
+
+:root[data-theme='light'] .sf-block-card::before {
+  mix-blend-mode: normal;
+  background: linear-gradient(
+    130deg,
+    var(--color-canvas-fade) 35%,
+    color-mix(in srgb, var(--color-onimage) 24%, transparent) 50%,
+    var(--color-canvas-fade) 65%
+  );
+  opacity: calc(var(--glow, 0) * 0.9);
+}
+
+.sf-block-card.is-duet {
+  border-radius: var(--radius-panel);
+}
+
+/* 横滑轨道卡片尺寸约束（首页栏目与热度榜复用） */
+.sf-rail:not(.sf-rail-two-rows) > .sf-block-card.is-panoramic {
+  flex: 0 0 clamp(260px, 20vw, 340px);
+  width: clamp(260px, 20vw, 340px);
+  margin: 0 0 16px;
+}
+
+/* ==========================================================================
+   卡片链接主体与画幅比例
+   ========================================================================== */
+
+.sf-block-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--color-onimage);
+  text-decoration: none;
+}
+
+.sf-block-card.is-duet .sf-block-link {
+  aspect-ratio: 16 / 9.5;
+  min-height: 240px;
+  padding: clamp(14px, 1.8vw, 20px);
+}
+
+@media (max-width: 640px) {
+  .sf-block-card.is-duet .sf-block-link {
+    aspect-ratio: 16 / 10;
+    min-height: 200px;
+  }
+}
+
+.sf-block-card.is-triptych .sf-block-link {
+  aspect-ratio: 16 / 10;
+  padding: 12px 14px;
+}
+
+.sf-block-card.is-panoramic .sf-block-link {
+  aspect-ratio: 16 / 9;
+  padding: 12px 14px;
+}
+
+/* 封面底图与多重暗场渐变 */
+.sf-block-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.sf-block-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 25%;
+  transition: transform var(--duration-slow) var(--ease-out-quint);
+}
+
+.sf-block-card:hover .sf-block-img {
+  transform: scale(1.06);
+}
+
+/* 封面底图暗部遮罩（仅覆盖底部文字区约 48%-54%，卡片上半部彻底留白通透，绝不全幅黑压） */
+.sf-block-shade {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  height: 48%;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--color-cinema) 82%, transparent) 0%,
+    color-mix(in srgb, var(--color-cinema) 38%, transparent) 55%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.sf-block-card.is-duet .sf-block-shade {
+  height: 54%;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--color-cinema) 86%, transparent) 0%,
+    color-mix(in srgb, var(--color-cinema) 40%, transparent) 55%,
+    transparent 100%
+  );
+}
+
+/* ==========================================================================
+   顶部浮动标签组
+   ========================================================================== */
+
+.sf-block-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.sf-block-tag-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sf-block-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: var(--color-glass);
+  color: var(--color-onimage);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.sf-block-pill.is-score {
+  background: color-mix(in srgb, var(--color-gold) 24%, var(--color-glass));
+  color: var(--color-gold);
+  font-weight: 700;
+}
+
+.sf-block-pill.is-remarks {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+/* 居中浮动播放光标 */
+.sf-block-play-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--color-glass-strong);
+  color: var(--color-onimage);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px var(--color-scrim-soft);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.85);
+  transition:
+    opacity var(--duration-base) var(--ease-out-quint),
+    transform var(--duration-base) var(--ease-out-quint);
+  pointer-events: none;
+}
+
+.sf-block-card:hover .sf-block-play-badge {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+/* ==========================================================================
+   底部策展信息体
+   ========================================================================== */
+
+.sf-block-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: auto;
+}
+
+.sf-block-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  color: var(--color-onimage);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.sf-block-card.is-duet .sf-block-title {
+  font-size: clamp(17px, 1.7vw, 22px);
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+
+.sf-block-blurb {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--color-onimage-soft);
+  font-size: var(--text-kicker);
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.sf-block-meta {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  color: var(--color-onimage-faint);
+  font-size: var(--text-micro);
+}
+
+.sf-block-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.sf-block-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+  font-size: var(--text-micro);
+  font-weight: 700;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px var(--color-scrim-soft);
+  transition:
+    transform var(--duration-fast) var(--ease-out-quint),
+    background-color var(--duration-fast) var(--ease-out-quint);
+}
+
+.sf-block-card:hover .sf-block-action {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}

@@ -199,13 +199,15 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     }
   }
 
-  async function remove(id: unknown) {
+  async function remove(id: unknown, force = false) {
     const key = String(id);
     setBusyID(key);
     setError('');
     setNotice('');
     try {
-      await api.del(`${cfg.endpoint}/${key}`);
+      // force=1 是硬删除：分类下的影片与所有引用会被一起清掉。只有分类里确实有片、
+      // 且用户已经点过第二次「确认删除」时才带这个参数。
+      await api.del(`${cfg.endpoint}/${key}${force ? '?force=1' : ''}`);
       setNotice('已删除');
       setConfirmID(null);
       if (selectedID === key) {
@@ -354,7 +356,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                           type="button"
                           className="ml-1 rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
                           disabled={busyID === String(row[cfg.idKey])}
-                          onClick={() => void remove(row[cfg.idKey])}
+                          onClick={() => void remove(row[cfg.idKey], Number(row.vod_count ?? 0) > 0)}
                           onBlur={() => setConfirmID(null)}
                         >
                           {busyID === String(row[cfg.idKey]) ? '删除中…' : '确认删除'}
@@ -364,8 +366,13 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                           type="button"
                           className="row-act row-act-danger ml-1"
                           onClick={() => {
+                            const count = Number(row.vod_count ?? 0);
                             setConfirmID(String(row[cfg.idKey]));
-                            setNotice('再点一次「确认删除」才会删除');
+                            setNotice(
+                              count > 0
+                                ? `该分类下还有 ${count} 部影片，再点「确认删除」会连这些影片的数据一起删掉，不可恢复`
+                                : '再点一次「确认删除」才会删除',
+                            );
                           }}
                         >
                           删除

@@ -175,8 +175,14 @@ export function BlocksPage() {
     try {
       await api.post<{ id: number }>('home/blocks', { ...b, vod_ids: merged });
       setAdds((prev) => ({ ...prev, [b.id]: '' }));
-      setNotice(`「${b.title}」新增 ${merged.length - current.length} 部影片`);
       await load();
+      /*
+       * form 是独立于 rows 的草稿，必须跟着同步。
+       * 不同步的话：选片加进来 → 右侧「已配影片」立刻能看到 → 点「保存」时提交的
+       * 还是旧 vod_ids，刚加的那几部被这次保存覆盖掉，表现就是「加了片，一保存就消失」。
+       */
+      setForm((prev) => (prev.id === b.id ? { ...prev, vod_ids: merged.join(',') } : prev));
+      setNotice(`「${b.title}」新增 ${merged.length - current.length} 部影片`);
     } catch (err) {
       setError(errorText(err, '加片失败，请重试'));
     } finally {
@@ -279,7 +285,10 @@ export function BlocksPage() {
               <div className="px-4 py-2 text-kicker uppercase tracking-[0.2em] text-fg3">已配影片</div>
               <BlockVodList
                 block={editingBlock}
-                onChanged={() => void load()}
+                onChanged={async (ids) => {
+                  await load();
+                  setForm((prev) => (prev.id === editingBlock.id ? { ...prev, vod_ids: ids.join(',') } : prev));
+                }}
                 onError={setError}
                 onNotice={setNotice}
               />

@@ -48,8 +48,12 @@ private const val WATERMARK_FRACTION = 0.34f
 /** 品牌标的不透明度：只做"纸的水印"，不参与阅读。 */
 private const val WATERMARK_ALPHA = 0.09f
 
-/** 扫光一个来回的时长：慢一点才像光，快了像加载条。 */
-private const val SHIMMER_MS = 1600
+/**
+ * 扫光扫完一遍的时长。
+ *
+ * 慢一点才像光，快了像加载条。
+ */
+private const val SHIMMER_MS = 1900
 
 /** 图回来之后占位还留一会儿：让 crossfade 有东西可叠，不要一刀切走留个空档。 */
 private const val PLACEHOLDER_HOLD_MS = 380L
@@ -128,6 +132,12 @@ private fun BoxScope.PosterPlaceholder(shape: Shape) {
     val progress by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
+        /*
+         * 纯线性、无缝重启：光带在两端都完全在画面外，所以 progress 从 1 跳回 0
+         * 的那一刻画面上什么都没有——下一帧它从左边重新进来，看起来就是连续循环。
+         *
+         * 不要在这里加「停顿」：停了就是断开，视觉上会变成「扫一下、空一会儿、再扫」。
+         */
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = SHIMMER_MS, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
@@ -140,16 +150,26 @@ private fun BoxScope.PosterPlaceholder(shape: Shape) {
             .clip(shape)
             .background(starveilExtraColors.surfaceCard)
             .drawBehind {
-                // 光带斜着扫过整张卡片：起点在左外侧，终点在右外侧
-                val band = size.width * 0.75f
-                val x = -band + progress * (size.width + band)
+                /*
+                 * 横向扫光：一条略斜的光带从左边界外扫到右边界外，两端都留出余量。
+                 *
+                 * 两个必须同时成立的条件，缺一个就会「没扫出去」或「跳回」：
+                 *   1. 渐变轴接近水平（end 的 y 只到 0.28h）。原来 end 用整高，
+                 *      对 2:3 的卡片来说是 63° 的竖扫，画出来像光从上面压下来。
+                 *   2. 起点终点都要**完全在画面外**：起点 x = -1.5·band 时光带右缘在
+                 *      -0.6·band；终点 x = width + 1.5·band 时光带左缘在 width + 0.6·band。
+                 *      两端贴边的话，重启那一帧会看到光带边缘闪一下。
+                 */
+                val band = size.width * 0.9f
+                val sweepSpan = size.width + band * 3f
+                val x = -band * 1.5f + progress * sweepSpan
                 drawRect(
                     brush = Brush.linearGradient(
                         0f to Color.Transparent,
                         0.5f to sweep,
                         1f to Color.Transparent,
                         start = Offset(x, 0f),
-                        end = Offset(x + band, size.height),
+                        end = Offset(x + band, size.height * 0.28f),
                     ),
                 )
             },

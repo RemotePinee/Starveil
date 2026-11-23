@@ -7,6 +7,7 @@ import { MediaCard } from '@/shared/ui/MediaCard';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { ScrollRail } from './ScrollRail';
+import { BlockPanoramicCard } from './BlockRail';
 import type { SpotlightSlot } from './api';
 
 const FALLBACK_TITLE: Record<SpotlightSlot, string> = {
@@ -22,12 +23,13 @@ const FALLBACK_SUBTITLE: Record<SpotlightSlot, string> = {
   guess: '从你看过的片单里挑的',
 };
 
-/** 后端 spotlight 模块：热度榜/编辑精选横向两行，猜你喜欢竖版横滑。 */
+/** 后端 spotlight 模块：热度榜复用全景流光卡片横滑，编辑精选横向两行，猜你喜欢竖版横滑。 */
 export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotlight }) {
   const feedAd = activeAd(useStartup().data?.ads?.sdk_informationflow);
   const feedEvery = feedAd ? adInterval(feedAd) : 0;
   if (data.vods.length === 0) return null;
   const portrait = slot === 'guess';
+  const isHot = slot === 'hot';
   const withSlots = (card: (vod: VodItem, index: number) => ReactNode, variant: 'poster' | 'landscape') =>
     data.vods.map((vod, index) => (
       <Fragment key={`${vod.vod_id}-${index}`}>
@@ -43,7 +45,13 @@ export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotl
         subtitle={data.subtitle || FALLBACK_SUBTITLE[slot]}
         to="/filter"
       />
-      {portrait ? (
+      {isHot ? (
+        <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}全景列表`}>
+          {withSlots((vod, index) => (
+            <BlockPanoramicCard key={vod.vod_id} vod={vod} priority={index < 6} />
+          ), 'landscape')}
+        </ScrollRail>
+      ) : portrait ? (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}横向列表`}>
           {withSlots((vod, index) => (
             <PosterCard key={vod.vod_id} vod={vod} ratio="card" priority={index < 7} />

@@ -152,6 +152,7 @@ type VodDetail struct {
 	CategoryID int     `json:"category_id"`
 	Status     string  `json:"status"`
 	Poster     string  `json:"poster"`
+	Backdrop   string  `json:"backdrop"`
 	Remarks    string  `json:"remarks"`
 	Year       string  `json:"year"`
 	Area       string  `json:"area"`
@@ -164,11 +165,11 @@ type VodDetail struct {
 // AdminVodDetail 取单片详情。
 func (r *AdminOpsRepo) AdminVodDetail(ctx context.Context, id int) (VodDetail, error) {
 	var v VodDetail
-	err := r.db.db.QueryRowContext(ctx, `SELECT v.id, v.name, v.category_id, v.status, v.poster,
+	err := r.db.db.QueryRowContext(ctx, `SELECT v.id, v.name, v.category_id, v.status, v.poster, v.backdrop,
  v.remarks, v.year, v.area, v.score, v.hits, v.content,
  (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id)
 FROM vod v WHERE v.id = ? AND v.deleted_at IS NULL`, id).
-		Scan(&v.ID, &v.Name, &v.CategoryID, &v.Status, &v.Poster, &v.Remarks, &v.Year,
+		Scan(&v.ID, &v.Name, &v.CategoryID, &v.Status, &v.Poster, &v.Backdrop, &v.Remarks, &v.Year,
 			&v.Area, &v.Score, &v.Hits, &v.Content, &v.Episodes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return VodDetail{}, ErrNotFound

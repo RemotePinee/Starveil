@@ -126,22 +126,6 @@ func splitExtend(raw string) []string {
 	})
 }
 
-// AdminDeleteCategory 删除分类；分类下还有影片时拒绝。
-func (r *AdminOpsRepo) AdminDeleteCategory(ctx context.Context, id int) error {
-	var n int
-	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM vod WHERE category_id = ? AND deleted_at IS NULL", id).Scan(&n); err != nil {
-		return fmt.Errorf("mysql: 统计分类影片失败: %w", err)
-	}
-	if n > 0 {
-		return fmt.Errorf("mysql: 分类下还有 %d 部影片，先移走再删", n)
-	}
-	if _, err := r.db.db.ExecContext(ctx, "DELETE FROM category WHERE id = ?", id); err != nil {
-		return fmt.Errorf("mysql: 删除分类失败: %w", err)
-	}
-	return nil
-}
-
 // DanmakuAdminRow 是后台弹幕行。
 type DanmakuAdminRow struct {
 	ID      int    `json:"id"`

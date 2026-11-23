@@ -121,6 +121,16 @@ class HomeViewModel(
 
     fun refresh() = load(refreshing = true)
 
+    /**
+     * 错误态的重试，与 [refresh] 分开。
+     *
+     * `refresh()` 走 refreshing=true：只在当前是 Content 时置 isRefreshing，
+     * 错误态下什么都不会变——用户点「重试」看不到任何反应，只能反复点，
+     * 每点一次还并发起一份新请求。这里走 refreshing=false：非 Content 时先把
+     * 状态打回 Loading，骨架立刻出来，请求也由 [load] 自己的 job 收敛。
+     */
+    fun retry() = load(refreshing = false)
+
     /** 切 Tab：命中完整缓存就同步切，否则整块进切换态，三份数据取齐后一次性提交。 */
     fun selectType(typeId: Int) {
         if (typeId == selectedTypeId) return

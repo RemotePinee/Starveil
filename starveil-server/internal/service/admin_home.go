@@ -219,7 +219,9 @@ func redactSettings(rows []mysql.SettingPair) []mysql.SettingPair {
 // isSecretSetting 只认真正的密钥键；ad_sdk_appid 这类公开标识不在此列。
 func isSecretSetting(key string) bool {
 	switch key {
-	case "cdn_sign_key", "device_recovery_salt", "session_secret", "ad_ssv_secret":
+	case "cdn_sign_key", "device_recovery_salt", "session_secret", "ad_ssv_secret",
+		// 补图用的 TMDB key：面板另有 backdrop/status 回掩码，这里不该再回原值。
+		"backdrop_api_key":
 		return true
 	}
 	return strings.HasSuffix(key, "_secret") || strings.HasSuffix(key, "_sign_key") || strings.HasSuffix(key, "_salt")

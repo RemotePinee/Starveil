@@ -139,7 +139,7 @@ function WebModule({ module, scale, ...props }: { module: string; scale: Scale }
     case 'guess':
       return <PortraitSection title={props.guess.title || '猜你喜欢'} vods={props.guess.vods} scale={scale} />;
     case 'hot':
-      return <MediaSection title={props.hot.title || '热度榜'} vods={props.hot.vods} scale={scale} />;
+      return <BlockSection block={{ id: -2, title: props.hot.title || '热度榜', layout: 'row', vods: props.hot.vods }} scale={scale} />;
     case 'continue':
       return <PlaceholderRail title="继续观看" scale={scale} hint="登录后按观看进度展示" />;
     case 'topic':
@@ -249,18 +249,33 @@ function LinkGrid({ links, scale }: { links: PreviewLink[]; scale: Scale }) {
 }
 
 function BlockSection({ block, scale }: { block: PreviewBlock; scale: Scale }) {
-  const landscape = /land|hori|wide/i.test(block.layout);
-  if (landscape) {
-    return <MediaSection title={block.title || '首页栏目'} vods={block.vods} scale={scale} />;
-  }
-  const columns = block.layout === 'grid2' ? 2 : block.layout === 'grid3' ? 3 : undefined;
+  const isDuet = block.layout === 'grid2';
+  const isTriptych = block.layout === 'grid3';
+  const cols = isDuet
+    ? scale.compact ? 'grid-cols-1' : 'grid-cols-2'
+    : isTriptych
+      ? scale.compact ? 'grid-cols-1' : scale.tablet ? 'grid-cols-2' : 'grid-cols-3'
+      : landscapeGrid(scale).className;
+  const aspect = isDuet ? 'aspect-[16/9]' : isTriptych ? 'aspect-[16/10]' : 'aspect-video';
+  const visible = isDuet ? 4 : isTriptych ? 6 : landscapeGrid(scale).count;
+
   return (
-    <PortraitSection
-      title={block.title || '首页栏目'}
-      vods={block.vods}
-      scale={scale}
-      columns={columns}
-    />
+    <Section scale={scale}>
+      <SectionHead title={block.title || '首页栏目'} />
+      <div className={`grid gap-4 ${cols}`}>
+        {(block.vods.length > 0 ? block.vods.slice(0, visible) : []).map((vod) => (
+          <div key={vod.id} className={`relative ${aspect} overflow-hidden rounded-md bg-tile2`}>
+            <WebCover src={vod.slide || vod.pic} id={vod.id} />
+            <div className="absolute inset-0 bg-gradient-to-t from-ink/90 via-ink/35 to-transparent" />
+            <div className="absolute inset-x-3 bottom-3 z-10 min-w-0">
+              <p className="truncate text-sm font-bold text-onimage">{vod.name}</p>
+              {isDuet ? <p className="mt-0.5 truncate text-micro text-onimage/70">精选策展 · 沉浸巨幕</p> : null}
+            </div>
+          </div>
+        ))}
+        {block.vods.length === 0 ? <EmptyCard showLabel /> : null}
+      </div>
+    </Section>
   );
 }
 

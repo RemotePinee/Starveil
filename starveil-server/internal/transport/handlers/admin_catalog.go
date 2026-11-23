@@ -46,8 +46,12 @@ func (h *AdminCatalog) SaveCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 // DeleteCategory 删除分类。
+//
+// force=1 走硬删除：连分类下的影片和所有引用一起清掉。前端在分类里有片时
+// 会先提示「会连数据一起删」，用户确认后才带这个参数。
 func (h *AdminCatalog) DeleteCategory(w http.ResponseWriter, r *http.Request, id int) {
-	if err := h.svc.DeleteCategory(r.Context(), id); err != nil {
+	force := r.URL.Query().Get("force") == "1"
+	if err := h.svc.DeleteCategory(r.Context(), id, force); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
