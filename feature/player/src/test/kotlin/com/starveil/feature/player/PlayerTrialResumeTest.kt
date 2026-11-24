@@ -39,4 +39,20 @@ class PlayerTrialResumeTest {
         // 361 秒：拦截发生在越过窗口的第一个进度回调上，续播点就是这个位置
         assertEquals(361_000L, viewModel.state.value.pendingSeekMs)
     }
+
+    @Test
+    fun `seeking past trial window immediately blocks playback without delay`() = runTest {
+        val url = "https://cdn.example.com/t.m3u8"
+        val probe = ScriptedProbe(mapOf(0 to listOf(url, url)))
+        val viewModel = playerViewModel(probe, access = TrySeeAccess.NEED_VIP, trySeeSeconds = 360)
+
+        viewModel.start()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.phase is PlaybackPhase.Playing)
+
+        val blocked = viewModel.onSeekTo(400_000L)
+        assertTrue(blocked)
+        assertTrue(viewModel.state.value.phase is PlaybackPhase.Blocked)
+        org.junit.Assert.assertFalse(viewModel.state.value.isPlaying)
+    }
 }

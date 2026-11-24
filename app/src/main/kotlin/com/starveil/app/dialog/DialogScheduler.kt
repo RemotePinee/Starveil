@@ -93,10 +93,13 @@ internal class DialogScheduler(
      *
      * 已经在队里、或还在冷却期内的直接忽略——宿主可以每次重组都调它，
      * 不用自己记"我是不是已经提过了"。
+     *
+     * @param fromUser 用户主动触发的（如「我的 → 检查更新」）：**跳过频控**。
+     *   冷却期的意义是不打扰；用户自己点的时候不存在"打扰"，压掉就是"点了没反应"。
      */
-    fun offer(request: DialogRequest) {
+    fun offer(request: DialogRequest, fromUser: Boolean = false) {
         if (request.key in pending) return
-        if (!isDue(request)) return
+        if (!fromUser && !isDue(request)) return
         pending[request.key] = request
         publish()
     }

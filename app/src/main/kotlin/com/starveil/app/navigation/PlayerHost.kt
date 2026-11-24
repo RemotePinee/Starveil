@@ -13,6 +13,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.starveil.app.AppContainer
+import com.starveil.app.floating.FloatingPlayerManager
+import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.core.common.AppResult
 import com.starveil.core.model.TrySeeGate
 import com.starveil.core.model.Vod
@@ -94,8 +96,12 @@ internal fun sourceSidOf(vod: Vod, sourceIndex: Int): Int =
  */
 @Composable
 internal fun rememberGate(container: AppContainer, request: PlayerRequest): GateLoad {
+    val session = FloatingSessionTracker.currentSession?.takeIf { it.vodId == request.vod.id }
+    val isHandoff = (FloatingPlayerManager.isFloating ||
+        FloatingPlayerManager.isReturningToDetail) && session?.gate != null
+    val initial = if (isHandoff) GateLoad.Ready(request, session?.gate) else GateLoad.Loading
     val state by produceState<GateLoad>(
-        initialValue = GateLoad.Loading,
+        initialValue = initial,
         request.vod.id,
         request.sourceIndex,
         request.episodeIndex,

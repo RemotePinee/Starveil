@@ -252,8 +252,11 @@ private fun ShortPlayAdPage(
     // 也不会因为约束退化到「原图尺寸」把一张 4000px 的海报整张塞进 Graphics。
     val creativeRequest = rememberScreenImageRequest(creative.imageUrl)
     var remain by remember(creative.imageUrl, seconds) { mutableIntStateOf(seconds) }
-    LaunchedEffect(seconds, locked) {
-        if (!locked || seconds <= 0) return@LaunchedEffect
+    // 素材没画出来之前不扣秒：整屏图要解码，慢两秒就白扣两秒，
+    // 用户看到的第一帧已经只剩一半，还滑不走
+    var artworkReady by remember(creative.imageUrl) { mutableStateOf(false) }
+    LaunchedEffect(seconds, locked, artworkReady) {
+        if (!shouldRunCountdown(locked, seconds, artworkReady)) return@LaunchedEffect
         remain = seconds
         while (remain > 0) {
             delay(MILLIS_PER_SECOND)
@@ -271,6 +274,8 @@ private fun ShortPlayAdPage(
             model = creativeRequest,
             contentDescription = creative.title.ifBlank { "广告" },
             contentScale = ContentScale.Crop,
+            // 这张图就是"素材已就位"的判据：倒计时等它画出来才起步
+            onSuccess = { artworkReady = true },
             // 竖屏全屏广告按规范铺满整屏（展示面积是横屏的 3 倍），
             // 只靠角标、倒计时、标题各自的半透明底保证可读，不给图片留边。
             modifier = Modifier.fillMaxSize(),
@@ -403,3 +408,6 @@ private fun ShortPlayFeedStatus(
         }
     }
 }
+
+private fun shouldRunCountdown(locked: Boolean, seconds: Int, artworkReady: Boolean): Boolean =
+    locked && seconds > 0 && artworkReady

@@ -26,7 +26,6 @@ import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.ad.AdSlot
-import com.starveil.core.designsystem.LocalIsPipMode
 import com.starveil.core.designsystem.LocalLoginPrompt
 import com.starveil.core.designsystem.LoginReason
 import com.starveil.core.designsystem.component.LocalRewardAd
@@ -180,22 +179,14 @@ private fun PlayerLoaded(
 ) {
     val viewModel = rememberPlayerViewModel(container, load)
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val isPip = LocalIsPipMode.current
-    val updatePipState = LocalPipStateUpdater.current
     val request = load.request
     val context = LocalContext.current
+    val reportBounds = LocalPlayerBoundsReporter.current
     // 独立播放页一进来就是全屏（横屏）：从观看记录直接点进播放时，竖屏只露一条画面，
     // 观感像"点错了页面"。内嵌在详情页的半屏播放器不走这里。
     LaunchedEffect(viewModel) { viewModel.onFullscreenToggle() }
     DisposableEffect(Unit) {
-        onDispose {
-            updatePipState(null, false)
-        }
-    }
-    LaunchedEffect(state.isPlaying) {
-        if (!isPip) {
-            updatePipState(null, state.isPlaying)
-        }
+        onDispose { reportBounds.report(null, false) }
     }
     // 从支付页/积分买断回来时重查试看权限：构造期注入的 gate 已经过期了，
     // 不重查的话用户付了钱还停在"本集需单独购买"。
@@ -238,16 +229,9 @@ private fun PlayerLoadedHost(
     val gateAd = rememberLoginGate(container, LocalLoginPrompt.current, LoginReason.PLAY)
     val refreshGate = rememberGateRefresh(container, load.request, viewModel)
     val engine = remember { container.acquireSharedPlayer() }
-    val isPip = LocalIsPipMode.current
-    val updatePipState = LocalPipStateUpdater.current
+    val reportBounds = LocalPlayerBoundsReporter.current
 
-    if (isFloatingThis) {
-        FloatingPlaceholder(
-            title = load.request.vod.name,
-            modifier = modifier.fillMaxSize(),
-            onResumeClick = { FloatingPlayerManager.dismiss(stopPlayback = false) },
-        )
-    } else {
+    Box(modifier = modifier.fillMaxSize()) {
         PlayerRoute(
             engine = engine,
             onPipClick = {
@@ -255,24 +239,9 @@ private fun PlayerLoadedHost(
                 enterPip()
             },
             viewModel = viewModel,
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
-                .onGloballyPositioned { coordinates ->
-                    if (!isPip) {
-                        val bounds = coordinates.boundsInWindow()
-                        if (bounds.width > 0 && bounds.height > 0) {
-                            updatePipState(
-                                Rect(
-                                    bounds.left.roundToInt(),
-                                    bounds.top.roundToInt(),
-                                    bounds.right.roundToInt(),
-                                    bounds.bottom.roundToInt(),
-                                ),
-                                viewModel.state.value.isPlaying,
-                            )
-                        }
-                    }
-                },
+                .onGloballyPositioned { notifyPlayerBounds(it, viewModel.state.value.isPlaying, reportBounds) },
             cast = container.castRepository,
             unlock = load.gate?.unlockOptions(container.adGateway.isReady(AdSlot.REWARD))
                 ?: UnlockOptions(),
@@ -301,6 +270,17 @@ private fun PlayerLoadedHost(
             },
             onFullscreenChange = { fullscreen -> context.applyPlayerFullscreen(fullscreen) },
         )
+        if (isFloatingThis) {
+            FloatingPlaceholder(
+                title = load.request.vod.name,
+                modifier = Modifier.fillMaxSize(),
+                onResumeClick = {
+                    engine.suppressBuffering(2000L)
+                    engine.restoreInlineTextureView()
+                    FloatingPlayerManager.dismiss(stopPlayback = false)
+                },
+            )
+        }
     }
 }
 

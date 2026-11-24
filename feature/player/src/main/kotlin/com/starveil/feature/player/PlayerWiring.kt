@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import androidx.media3.common.Player
+import com.starveil.core.model.PlaybackPhase
 
 /** 位置采样间隔：进度条刷新、试看闸门与观看时长记账共用这一档。 */
 private const val POSITION_TICK_MS = 500L
@@ -29,17 +30,22 @@ internal fun PlayerEngineEffects(engine: Media3Player, state: PlayerUiState, vie
             if (isPlaying.value) engine.play()
         }
     }
-    PlayerSeekEffect(engine, state, viewModel, isPlaying.value)
-    LaunchedEffect(state.isPlaying) {
-        if (state.isPlaying) engine.play() else engine.pause()
-    }
+    PlayerSeekEffect(engine, state, viewModel)
+    PlayerPlayPauseEffect(engine, state)
     LaunchedEffect(state.speed) { engine.setSpeed(state.speed) }
     LaunchedEffect(url) {
         while (url != null) {
-            // 引擎刚重建时是 IDLE，此刻 position 恒为 0：把 0 上报给 UI，
-            // 进度条会先跳回开头再被 seek 拉回断点（"切回来闪一下"就是这么来的）。
-            if (engine.mediaPlayer.playbackState != Player.STATE_IDLE) {
-                viewModel.onProgress(engine.currentPositionMs, engine.durationMs, isPlaying.value)
+            // IDLE 时 position 恒为 0：报上去会让进度条先跳回开头（"切回来闪一下"）。
+            // 但缓冲中不能整个停报——那会让进度条卡住、试看判定也被推迟到缓冲结束。
+            val pState = engine.mediaPlayer.playbackState
+            val position = engine.currentPositionMs
+            val shouldReport = when (pState) {
+                Player.STATE_READY -> true
+                Player.STATE_BUFFERING -> position > 0L
+                else -> false
+            }
+            if (shouldReport) {
+                viewModel.onProgress(position, engine.durationMs, isPlaying.value)
             }
             delay(POSITION_TICK_MS)
         }
@@ -52,7 +58,6 @@ private fun PlayerSeekEffect(
     engine: Media3Player,
     state: PlayerUiState,
     viewModel: PlayerViewModel,
-    isPlaying: Boolean,
 ) {
     val url = state.url
     val audioUrl = state.audioUrl
@@ -65,8 +70,6 @@ private fun PlayerSeekEffect(
         } else if (!engine.isPreparedFor(url, audioUrl)) {
             val resume = viewModel.currentPositionMs
             if (resume > 0L) engine.seekTo(resume)
-        } else {
-            viewModel.onProgress(engine.currentPositionMs, engine.durationMs, isPlaying)
         }
     }
 }
@@ -108,8 +111,27 @@ internal fun playerActions(viewModel: PlayerViewModel, engine: Media3Player): Pl
     onSendDanmu = { text, colorHex, type -> viewModel.sendDanmu(text, colorHex, type) },
 )
 
-/** 拖动进度：页面状态与播放器位置必须同时更新，否则下一次采样会把指针拽回去。 */
+@Composable
+private fun PlayerPlayPauseEffect(engine: Media3Player, state: PlayerUiState) {
+    val isBlocked = state.phase is PlaybackPhase.Blocked
+    val shouldPlay = state.isPlaying && !isBlocked
+    LaunchedEffect(shouldPlay, isBlocked) {
+        if (isBlocked) {
+            engine.pause()
+        } else if (shouldPlay) {
+            if (!engine.mediaPlayer.isPlaying) engine.play()
+        } else {
+            engine.pause()
+        }
+    }
+}
+
+/** 拖动进度：页面状态与播放器位置必须同时更新，拦截时直接暂停并阻止底层解码越界。 */
 internal fun seekBoth(viewModel: PlayerViewModel, engine: Media3Player, positionMs: Long) {
-    viewModel.onSeekTo(positionMs)
-    engine.seekTo(positionMs)
+    val blocked = viewModel.onSeekTo(positionMs)
+    if (blocked) {
+        engine.pause()
+    } else {
+        engine.seekTo(positionMs)
+    }
 }

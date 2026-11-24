@@ -67,6 +67,45 @@ object ApkInstaller {
     /** 下载完成的广播只给 id，要和入队时记下的那个比对，避免误装别的任务。 */
     fun isOurs(ourId: Long, finishedId: Long): Boolean = ourId > 0L && ourId == finishedId
 
+    /**
+     * 查一次下载进度。
+     *
+     * DownloadManager 不推进度，只能轮询它自己的查询接口（系统通知栏也是这么做的）。
+     * 返回 null 表示任务不存在/已被清理。
+     */
+    fun progress(context: Context, downloadId: Long): DownloadState? {
+        if (downloadId <= 0L) return null
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        return runCatching {
+            manager.query(DownloadManager.Query().setFilterById(downloadId)).use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val done = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR),
+                )
+                val total = cursor.getLong(
+                    cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES),
+                )
+                DownloadState(status = status, downloaded = done, total = total)
+            }
+        }.getOrNull()
+    }
+
+    /** 一次下载的快照：状态码直接沿用 [DownloadManager] 的常量。 */
+    data class DownloadState(val status: Int, val downloaded: Long, val total: Long) {
+        val isRunning: Boolean
+            get() = status == DownloadManager.STATUS_RUNNING || status == DownloadManager.STATUS_PENDING
+
+        val isDone: Boolean get() = status == DownloadManager.STATUS_SUCCESSFUL
+
+        val isFailed: Boolean
+            get() = status == DownloadManager.STATUS_FAILED
+
+        /** 0..1；总长未知（连接没给 content-length）时返回 null，UI 用不确定进度。 */
+        val fraction: Float?
+            get() = if (total > 0L) (downloaded.toFloat() / total).coerceIn(0f, 1f) else null
+    }
+
     private fun sha256Matches(context: Context, downloadId: Long, expected: String): Boolean =
         runCatching {
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager

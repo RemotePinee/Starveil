@@ -15,22 +15,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.adamglin.PhosphorIcons
-import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.regular.ArrowLeft
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.ArrowLeft
 import com.starveil.core.designsystem.mirrorIconInRtl
-import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 
+import com.starveil.core.designsystem.starveilExtraColors
+import com.starveil.core.designsystem.token.AppShape
 /**
  * 详情页顶栏：返回键浮在头图上，标题随滚动吸顶（§18.3）。
  *
@@ -51,36 +52,36 @@ internal fun DetailTopBar(
     listState: LazyListState,
     heroHeightPx: Int,
     onBack: () -> Unit,
+    hasInlineHero: Boolean = false,
 ) {
     val collapsed by remember(listState, heroHeightPx, title) {
         derivedStateOf { collapseFraction(listState, heroHeightPx, solid = title == null) }
     }
+    // 内嵌播放器有自己的顶栏返回键（随播控一起渐隐渐显）。
+    // 头图在屏时详情页顶栏彻底让位，只有滑过头图吸顶后才显形。
+    val overHero = hasInlineHero && collapsed < TITLE_FADE_START
+    if (overHero) return
+
     val titleAlpha = ((collapsed - TITLE_FADE_START) / (1f - TITLE_FADE_START)).coerceIn(0f, 1f)
-    val iconTint = lerp(
-        MaterialTheme.colorScheme.onPrimary,
-        MaterialTheme.colorScheme.onSurface,
-        collapsed,
-    )
-    val iconScrim = (1f - collapsed) * TOP_ACTION_SCRIM_ALPHA
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface.copy(alpha = collapsed))
             .height(TOP_BAR_HEIGHT)
             .padding(horizontal = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(TOP_ACTION_SIZE)
                 .clip(AppShape.full)
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = iconScrim))
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = PhosphorIcons.Regular.ArrowLeft,
+                imageVector = PhosphorIcons.Bold.ArrowLeft,
                 contentDescription = "返回",
-                tint = iconTint,
+                tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(IconSize.md).mirrorIconInRtl(),
             )
         }
@@ -119,11 +120,8 @@ private fun collapseFraction(listState: LazyListState, heroHeightPx: Int, solid:
 /** 顶栏高度 56dp：32dp 图标 + 上下各 12dp 呼吸位。 */
 private val TOP_BAR_HEIGHT: Dp = IconSize.lg + Spacing.xl
 
-/** 图标圆形点击区，与播放器顶栏的返回键同档。 */
+/** 图标点击区，与播放器顶栏的返回键同档。 */
 private val TOP_ACTION_SIZE: Dp = Spacing.xxl + Spacing.sm
-
-/** 头图上图标的暗底浓度：只压暗图标周围一圈，不动海报本身。 */
-private const val TOP_ACTION_SCRIM_ALPHA = 0.35f
 
 /** 标题在折叠过半之后才开始显形，前半段仍以头图上的片名为准。 */
 private const val TITLE_FADE_START = 0.5f

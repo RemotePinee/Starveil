@@ -99,6 +99,8 @@ internal fun ProfileInfoCard(state: ProfileUiState) {
 /** 通用：外观（浅色 / 深色 / 跟随系统）、图片缓存（真清理）与版本号。 */
 @Composable
 internal fun ProfileAppCard(versionName: String) {
+    // 检查更新的实现在 :app（要 BuildConfig + DownloadManager），这里只取注入的动作
+    val onCheckUpdate = LocalCheckUpdate.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 首帧不读盘：imageCacheText 要问 Coil 的磁盘与内存缓存大小，
@@ -132,7 +134,13 @@ internal fun ProfileAppCard(versionName: String) {
                 }
             },
         )
-        SettingsRow(label = "当前版本", value = versionName.ifBlank { PLACEHOLDER })
+        // 版本号与"检查更新"同一行：版本是状态，检查是动作，分开摆会让用户多点一次
+        SettingsRow(
+            label = "当前版本",
+            value = versionName.ifBlank { PLACEHOLDER },
+            action = "检查更新",
+            onClick = onCheckUpdate,
+        )
     }
     if (pickingAppearance) {
         AppearancePickerSheet(
@@ -227,18 +235,25 @@ private fun SettingsRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
+        // 值与动作**都要显示**：只画 action 会把"当前版本 0.1.0"整条吞掉，
+        // 用户既看不到版本号，也不知道点的是哪一行
         Text(
-            text = action ?: value,
+            text = value,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (action != null) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                starveilExtraColors.textMuted
-            },
+            color = starveilExtraColors.textMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = Spacing.md),
         )
+        if (action != null) {
+            Text(
+                text = action,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                modifier = Modifier.padding(start = Spacing.sm),
+            )
+        }
     }
 }
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -29,14 +30,19 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.fill.Gift
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.X
 import com.starveil.core.designsystem.component.AdBadge
 import com.starveil.core.designsystem.component.StarveilDialog
 import com.starveil.core.designsystem.starveilExtraColors
+import com.starveil.core.designsystem.token.AdSkin
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
 
@@ -83,19 +89,35 @@ internal fun RewardAdTopBar(
     }
 }
 
-/** 看满后的领取入口：强调色胶囊，和底部主按钮是同一个动作。 */
+/**
+ * 看满后的领取入口：**广告皮肤**的橙金渐变胶囊。
+ *
+ * 不跟主题走（见 [AdSkin]）：这一颗是"广告内的动作"，用户应该一眼认出它属于广告，
+ * 而不是应用自己的主色按钮。与底部主按钮同一个动作，视觉也是同一套。
+ */
 @Composable
 private fun ClaimChip(onClick: () -> Unit) {
-    Text(
-        text = CLAIM_LABEL,
-        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-        color = starveilExtraColors.onImage,
+    Row(
         modifier = Modifier
             .clip(AppShape.full)
-            .background(starveilExtraColors.accent)
+            .background(Brush.horizontalGradient(listOf(AdSkin.claimStart, AdSkin.claimEnd)))
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        Icon(
+            imageVector = PhosphorIcons.Fill.Gift,
+            contentDescription = null,
+            tint = AdSkin.claimText,
+            modifier = Modifier.size(Spacing.lg),
+        )
+        Text(
+            text = CHIP_CLAIM_LABEL,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = AdSkin.claimText,
+        )
+    }
 }
 
 /** 观看中的关闭：圆形玻璃底 + 叉，点击先经过二次确认。 */
@@ -164,24 +186,44 @@ internal fun RewardAdActionBar(spec: RewardAdBarSpec, modifier: Modifier = Modif
             )
         }
         Spacer(Modifier.height(Spacing.md))
-        Button(
-            onClick = spec.onAction,
-            enabled = spec.actionEnabled,
-            shape = AppShape.full,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = starveilExtraColors.accent,
-                contentColor = starveilExtraColors.onImage,
-                disabledContainerColor = starveilExtraColors.imageGlass,
-                disabledContentColor = starveilExtraColors.onImage,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = spec.actionLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (spec.emphasized) FontWeight.Bold else FontWeight.Normal,
+        ClaimButton(spec = spec, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** 广告主行动按钮：看满时是橙金渐变 + 礼盒图标，没看满时是半透明白的加载态。 */
+@Composable
+private fun ClaimButton(spec: RewardAdBarSpec, modifier: Modifier = Modifier) {
+    val active = spec.emphasized && spec.actionEnabled
+    val fill = if (active) {
+        Brush.horizontalGradient(listOf(AdSkin.claimStart, AdSkin.claimEnd))
+    } else {
+        // 同一个色系退到半透明：形状不变，只降饱和度，避免"按钮换了个身份"
+        Brush.horizontalGradient(listOf(AdSkin.pendingFill, AdSkin.pendingFill))
+    }
+    Row(
+        modifier = modifier
+            .height(Spacing.control)
+            .clip(AppShape.full)
+            .background(fill)
+            .clickable(enabled = spec.actionEnabled, onClick = spec.onAction),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (active) {
+            Icon(
+                imageVector = PhosphorIcons.Fill.Gift,
+                contentDescription = null,
+                tint = AdSkin.claimText,
+                modifier = Modifier.size(Spacing.xl),
             )
+            Spacer(Modifier.width(Spacing.xs))
         }
+        Text(
+            text = spec.actionLabel,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            color = if (active) AdSkin.claimText else AdSkin.pendingText,
+        )
     }
 }
 
@@ -253,7 +295,8 @@ internal class RewardClaimer(
 
 private const val CLAIM_FAILED = "解锁失败，请重试"
 
-private const val CLAIM_LABEL = "领取奖励"
+/** 右上角空间只够两个字，语义与底部一致（都是"领取"）。 */
+private const val CHIP_CLAIM_LABEL = "领取"
 private const val GIVE_UP_TITLE = "确定放弃本次观看？"
 private const val GIVE_UP_BODY = "关闭后本次观看不计入，无法获得本次解锁。"
 private const val GIVE_UP_KEEP = "继续观看"

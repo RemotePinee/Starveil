@@ -78,17 +78,40 @@ internal class VerticalTrySeeContext(var gate: TrySeeGate) {
         if (state.current?.number != episode) return state
         gate = updatedGate
         episodeNumber = episode
-        val blocked = if (expired(state, state.positionMs)) gate.access else null
+        // 续播位置越过试看窗口：**真的从 0 重开**，而不是只把判定当成没越界。
+        // 只改判定会让播放器仍停在越界位置，下一帧进度回调立刻又被拦下（闪一下又锁）。
+        return if (state.positionMs >= trialLimitMs()) {
+            restartFromZero(state)
+        } else {
+            val blocked = if (expired(state, state.positionMs)) gate.access else null
+            state.copy(
+                blockedAccess = blocked,
+                isPlaying = resolveIsPlaying(state, blocked),
+            )
+        }
+    }
+
+    /** 试看窗口（毫秒）；已解锁或没限额时给 MAX，等价于"永不越界"。 */
+    private fun trialLimitMs(): Long =
+        if (gate.access != TrySeeAccess.FREE && gate.trySeeSeconds > 0) {
+            gate.trySeeSeconds.toLong() * 1000L
+        } else {
+            Long.MAX_VALUE
+        }
+
+    /** 从头重开：位置归零 + 递增播放修订号，让媒体源按新位置重新起播。 */
+    private fun restartFromZero(state: VerticalPlayUiState): VerticalPlayUiState = state.copy(
+        positionMs = 0L,
+        playbackRevision = state.playbackRevision + 1L,
+        blockedAccess = null,
+        isPlaying = resolveIsPlaying(state, blocked = null),
+    )
+
+    private fun resolveIsPlaying(state: VerticalPlayUiState, blocked: TrySeeAccess?): Boolean {
+        if (blocked != null) return false
         val unlocked = state.isBlocked && gate.access == TrySeeAccess.FREE
         val canResume = state.playingUrl != null && state.errorMessage == null
-        return state.copy(
-            blockedAccess = blocked,
-            isPlaying = when {
-                blocked != null -> false
-                unlocked && canResume -> true
-                else -> state.isPlaying
-            },
-        )
+        return if (unlocked && canResume) true else state.isPlaying
     }
 
     fun apply(state: VerticalPlayUiState, positionMs: Long): VerticalPlayUiState =

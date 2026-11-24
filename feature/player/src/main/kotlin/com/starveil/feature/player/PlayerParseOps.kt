@@ -105,8 +105,8 @@ internal fun PlayerViewModel.blockOnPaywall(): Boolean {
     // Blocked，看 phase 会误报已拦下，start() 直接返回，解锁后的重试永远起不来
     if (next === session) return false
     writeSession(next)
-    // 覆盖层要的是"需要解锁"而不是转圈：把上一个状态留下的缓冲标记清掉
-    edit { it.copy(isBuffering = false) }
+    // 覆盖层要的是"需要解锁"而不是转圈：把上一个状态留下的缓冲与播放标记清掉
+    edit { it.copy(isBuffering = false, isPlaying = false) }
     publish()
     return true
 }
@@ -119,9 +119,14 @@ internal fun PlayerViewModel.onPlaybackStarted() {
         playReported = true
         deps.playCount?.let { sink -> scope.launch { runCatching { sink.record(vod.id) } } }
     }
-    // 回页续接优先用 VM 里留的上次位置：否则 UI 先显示 0（进度条停在开头），
-    // 等 seek 落地才跳到断点，看起来像"闪一下"。
-    val resume = maxOf(resumePositionMs.coerceAtLeast(0L), lastKnownPositionMs)
+    // 未解锁且有试看限额时，若断点已超出限额，从头开始试看，避免首帧直接撞上闸门
+    val trialLimit = if (trySeeAccess != TrySeeAccess.FREE && trySeeSeconds > 0) {
+        trySeeSeconds.toLong() * 1000L
+    } else {
+        Long.MAX_VALUE
+    }
+    val rawResume = maxOf(resumePositionMs.coerceAtLeast(0L), lastKnownPositionMs)
+    val resume = if (rawResume >= (trialLimit - 5000L).coerceAtLeast(0L)) 0L else rawResume
     lastKnownPositionMs = 0L
     // 位置走独立那条流（UiState 里没有它了），否则进度条会先显示 0 再被 seek 拉回断点
     currentPositionMs = resume

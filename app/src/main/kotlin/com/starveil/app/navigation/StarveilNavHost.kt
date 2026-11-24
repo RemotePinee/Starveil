@@ -300,6 +300,7 @@ fun StarveilNavHost(
                 UpdatePromptHost(
                     repository = container.updateRepository,
                     scheduler = container.dialogScheduler,
+                    checkSignal = container.updateCheckSignal,
                 )
                 // 锁屏退场用淡出：登录成功那一刻直接消失太硬，淡出 200ms 收得干净。
                 // 进场不做动画——冷启动时它本来就该当场就在。

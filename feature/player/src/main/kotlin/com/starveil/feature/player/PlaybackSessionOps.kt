@@ -100,7 +100,7 @@ internal fun applyTrySeeGate(
     if (next === session) return false
     port.write(next)
     actions.triggers.republish()
-    actions.setState { it.copy(isPlaying = false) }
+    actions.setState { it.copy(isPlaying = false, isBuffering = false) }
     (next.phase as? PlaybackPhase.Blocked)?.let { actions.emit(PlayerEvent.TrySeeBlocked(it.access)) }
     return true
 }

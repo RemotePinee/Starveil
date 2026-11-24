@@ -83,6 +83,7 @@ class FloatingPlayerView(
     }
 
     private fun setupWindowStyle() {
+        setBackgroundResource(android.R.color.black)
         clipToOutline = true
         val cornerRadius = density * 12f
         outlineProvider = object : ViewOutlineProvider() {
@@ -124,7 +125,7 @@ class FloatingPlayerView(
     private fun setupOverlayButtons() {
         val pad = (density * 6).toInt()
         val closeBtn = ImageButton(context).apply {
-            setBackgroundResource(R.drawable.bg_pip_btn)
+            background = null
             setImageResource(R.drawable.ic_pip_close)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(pad, pad, pad, pad)
@@ -137,11 +138,14 @@ class FloatingPlayerView(
         controlsOverlay.addView(closeBtn, closeParams)
 
         val returnBtn = ImageButton(context).apply {
-            setBackgroundResource(R.drawable.bg_pip_btn)
+            background = null
             setImageResource(R.drawable.ic_pip_expand)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(pad, pad, pad, pad)
-            setOnClickListener { callbacks.onReturn() }
+            setOnClickListener {
+                session.engine.restoreInlineTextureView()
+                callbacks.onReturn()
+            }
         }
         val returnParams = LayoutParams(btnSize, btnSize).apply {
             gravity = Gravity.TOP or Gravity.END
@@ -153,7 +157,7 @@ class FloatingPlayerView(
     private fun setupPlayPauseButton() {
         val playPad = (density * 10).toInt()
         playPauseButton.apply {
-            setBackgroundResource(R.drawable.bg_pip_btn)
+            background = null
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setPadding(playPad, playPad, playPad, playPad)
             updatePlayPauseIcon(session.engine.mediaPlayer.isPlaying)
@@ -266,10 +270,12 @@ class FloatingPlayerView(
         animator.start()
     }
 
-    fun release() {
+    fun release(stopPlayback: Boolean = false) {
         removeCallbacks(hideControlsTask)
         session.engine.mediaPlayer.removeListener(playerListener)
-        session.engine.mediaPlayer.clearVideoTextureView(textureView)
+        if (stopPlayback) {
+            session.engine.mediaPlayer.clearVideoTextureView(textureView)
+        }
     }
 
     private companion object {

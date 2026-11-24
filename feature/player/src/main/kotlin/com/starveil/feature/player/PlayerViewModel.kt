@@ -80,7 +80,7 @@ class PlayerViewModel(
      */
     internal var urlRefreshAttempts = 0
 
-    private val danmuDispatcher = PlayerDanmuDispatcher(
+    internal val danmuDispatcher = PlayerDanmuDispatcher(
         source = deps.danmuSource,
         scope = scope,
         // nid 用 episodeIndex 原值：服务端 `v1.danmu` 的 nid 也是 0 起索引。
@@ -201,15 +201,11 @@ class PlayerViewModel(
         if (pending.isNotEmpty()) launchTimeout()
     }
 
-    /** 页面进入时调用：已经解析过就不重来（旋转屏幕后 ViewModel 还活着）。 */
-    fun ensureStarted() {
-        if (session.phase is PlaybackPhase.Idle) start()
-    }
+    internal var pauseAdHolding = false
 
     /** 播放器每 500ms 回调一次：先过试看闸门，再记账 + 存位置。 */
     fun onProgress(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         // seek 还没落地时播放器报的是 0：直接吞掉，否则进度条会先跳回开头再跳回来。
-        // 只在 pendingSeekMs 有值的极短窗口生效，不影响正常出帧与试看判定。
         if (_state.value.pendingSeekMs > 0L) return
         lastKnownPositionMs = positionMs
         val blocked = applyTrySeeGate(
@@ -222,112 +218,64 @@ class PlayerViewModel(
             reporter.onTick(isPlaying, session.sourceIndex, session.episodeIndex)
             if (isPlaying) persist(positionMs)
         }
-        // 位置单独下发：进 UiState 会让整页跟着 2Hz 重组
         currentPositionMs = positionMs
         edit { it.copy(durationMs = durationMs) }
         danmuDispatcher.onPosition()
     }
 
-    // ---- 用户操作（转接给 PlayerUiHost 的扩展函数）-------------------------
-
-    /**
-     * 暂停贴片是否正占着画面。
-     *
-     * 贴片在屏时禁止恢复播放：否则双击屏幕就能跳过倒计时，后台配的秒数等于没有。
-     * 由 UI 层（`PlayerPauseAdLayer`）推上来，纯展示状态，不进 UiState。
-     */
-    private var pauseAdHolding = false
-
-    fun onPauseAdHold(holding: Boolean) {
-        pauseAdHolding = holding
-    }
-
-    fun onPlayPauseClick() {
-        if (pauseAdHolding) return
-        togglePlay()
-    }
-
-    fun onFullscreenToggle() = toggleFullscreen()
-
-    fun onSpeedSelected(speed: Float) = selectSpeed(speed)
-
-    fun onSeekTo(positionMs: Long) {
+    fun onSeekTo(positionMs: Long): Boolean {
         currentPositionMs = positionMs
-        reporter.onSeek()
-        // 拖完立刻落一次盘：拖到目标位置就退出页面时，500ms 的采样还没轮到，
-        // 只靠 onProgress 会丢掉这次拖动。persist 自带 5 秒步长，拖多少次也只写一次。
-        persist(positionMs)
+        lastKnownPositionMs = positionMs
+        val isBlocked = session.phase is PlaybackPhase.Blocked || applyTrySeeGate(
+            port = port(),
+            actions = actions(),
+            positionMs = positionMs,
+            trySee = TrySeeConfig(access = trySeeAccess, seconds = trySeeSeconds),
+        )
+        if (!isBlocked) {
+            reporter.onSeek()
+            persist(positionMs)
+        }
+        return isBlocked
     }
 
+    fun ensureStarted() { if (session.phase is PlaybackPhase.Idle) start() }
+
+    fun attachActiveStream(url: String, headers: Map<String, String>, isPlaying: Boolean = true) {
+        val playingPhase = PlaybackPhase.Playing(url = url, targetIndex = 0, headers = headers)
+        session = session.copy(phase = playingPhase)
+        edit { it.copy(phase = playingPhase, isPlaying = isPlaying, isBuffering = false, errorMessage = null) }
+    }
+
+    fun onPauseAdHold(holding: Boolean) { pauseAdHolding = holding }
+    fun onPlayPauseClick() { if (!pauseAdHolding) togglePlay() }
+    fun onFullscreenToggle() = toggleFullscreen()
+    fun onSpeedSelected(speed: Float) = selectSpeed(speed)
     fun onBufferingChanged(active: Boolean) = reportBuffering(active)
-
     fun onPlaybackEnded() = onEnded()
-
-    /** 播放出错：停掉弹幕轮询，错误覆盖层上不该还飘着字。 */
-    fun onPlaybackError(message: String) {
-        danmuDispatcher.reset()
-        handlePlaybackError(port(), actions(), message)
-    }
-
-    /**
-     * CDN 返回 403：签名播放地址过期（`t` 只有 6 小时）。
-     *
-     * 重拉一次当前线路的地址并原地换源，不落错误态、不从头播；
-     * 实现在 [refreshExpiredUrl]，走的是探测同一条解析链路。
-     *
-     * @return true 表示已经发起重拉，播放器不必报错。
-     */
+    fun onPlaybackError(message: String) { danmuDispatcher.reset(); handlePlaybackError(port(), actions(), message) }
     fun onPlaybackAuthExpired(): Boolean = refreshExpiredUrl()
-
     fun onEpisodeSelected(episodeIndex: Int) = selectEpisode(episodeIndex)
-
     fun onSourceSelected(sourceIndex: Int) = selectSource(sourceIndex)
-
     fun onSwitchLineClick() = switchPlaybackLine(port(), actions())
-
     fun onRetryClick() = retryPlayback()
-
     fun onUpgradeClick() = emit(PlayerEvent.RequestUpgrade)
-
     fun onBuyClick() = emit(PlayerEvent.RequestPurchase)
-
-    /**
-     * 更新试看权限（购买单集 / 开通会员 / 看完广告回来）。
-     *
-     * 解锁那一次要先换地址：付费墙打开时服务端把这一集的 `urls[].url` 全置空，
-     * 直接 retry 只会立刻"全线解析失败"。见 [reloadDetailAfterUnlock]。
-     */
-    fun updateAccess(access: TrySeeAccess, seconds: Int) {
-        if (applyAccess(access, seconds)) reloadDetailAfterUnlock()
-    }
-
-    fun pausePlayback() = pausePlaybackImpl()
-
-    /** 退后台 / 离页补一次位置。 */
+    fun updateAccess(access: TrySeeAccess, seconds: Int) { if (applyAccess(access, seconds)) reloadDetailAfterUnlock() }
+    fun pausePlayback() = (this as PlayerUiHost).pausePlayback()
     fun persistCurrentPosition() = persist(currentPositionMs)
-
-    /** 播放器已按 [PlayerUiState.pendingSeekMs] 定位完成，清标记避免重复 seek。 */
     fun onSeekConsumed() = edit { it.copy(pendingSeekMs = 0L) }
-
-    /**
-     * 发送弹幕；失败由 [PlayerDanmuDispatcher] 把后端原话透出来。
-     *
-     * [type] 是展示方式（0 滚动 / 1 顶部 / 2 底部），面板三选一直接给到这里。
-     */
     fun sendDanmu(text: String, colorHex: String = "", type: Int = DanmuItem.TYPE_SCROLL) {
-        danmuDispatcher.send(content = text, atTimeMs = currentPositionMs, colorHex = colorHex, type = type)
+        danmuDispatcher.send(text, currentPositionMs, colorHex, type)
     }
 
-    // ---- 解析 ---------------------------------------------------------------
-    // ---- 基础设施 -----------------------------------------------------------
-
-    private fun port() = PlaybackSessionPort(
+    internal fun port() = PlaybackSessionPort(
         vodName = vod.name,
         read = { session },
         write = { session = it },
     )
 
-    private fun actions() = PlaybackActions(
+    internal fun actions() = PlaybackActions(
         setState = { transform -> edit(transform) },
         emit = ::sendEvent,
         triggers = PlaybackTriggers(
@@ -343,16 +291,12 @@ class PlayerViewModel(
         probeJobs = emptyMap()
     }
 
-    private fun sendEvent(event: PlayerEvent) {
+    internal fun sendEvent(event: PlayerEvent) {
         _events.trySend(event)
     }
 
     internal fun publish() {
         _state.value = sessionStateOf(vod, session, _state.value)
-        // 解析结果里带了官方弹幕地址就拉一次（内部按 url 去重）
         (session.phase as? PlaybackPhase.Playing)?.danmuUrl?.let(danmuDispatcher::ensureOfficial)
     }
-
-    /** 与扩展函数 [pausePlayback] 同名冲突，这里显式转发。 */
-    private fun pausePlaybackImpl() = (this as PlayerUiHost).pausePlayback()
 }

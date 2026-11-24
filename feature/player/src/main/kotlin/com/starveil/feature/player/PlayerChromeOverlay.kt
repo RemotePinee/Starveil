@@ -32,10 +32,9 @@ internal fun PlayerChromeOverlay(
     modifier: Modifier = Modifier,
 ) {
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    // 真画中画：小窗只留视频面，顶栏/底栏控制层强制收起（仍走 fadeOut 出场动画，行为不变）。
-    val isPip = com.starveil.core.designsystem.LocalIsPipMode.current
+    // 控制层显隐只看页面自己的开关：小窗（方案 B）是独立 Window，不会渲染这一层
     AnimatedVisibility(
-        visible = config.visible && !isPip,
+        visible = config.visible,
         enter = fadeIn(Motion.short),
         exit = fadeOut(Motion.short),
         modifier = modifier,
@@ -52,6 +51,7 @@ internal fun PlayerChromeOverlay(
                     onCastClick = config.onCastClick,
                     pipAvailable = config.pipAvailable,
                     onEnterPip = config.onPipClick,
+                    showBack = true,
                 ),
                 onBack = { dispatcher?.onBackPressed() },
                 // 横屏全屏才让 inset：转屏那几帧不让，按钮就不会先往下掉再弹回去

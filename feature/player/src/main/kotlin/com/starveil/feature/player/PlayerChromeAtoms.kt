@@ -58,6 +58,7 @@ internal fun ChromeIconButton(
     glass: Boolean = true,
     /** 方向性图标（返回、选集…）在 RTL 下需要镜像；只翻图标，点击区保持原样。 */
     mirrorRtl: Boolean = false,
+    iconSize: Dp = IconSize.md,
 ) {
     val background = if (glass) {
         Modifier.background(MaterialTheme.colorScheme.scrim.copy(alpha = CHROME_GLASS_ALPHA))
@@ -80,7 +81,7 @@ internal fun ChromeIconButton(
             contentDescription = description,
             tint = tint,
             // 24dp：20dp 放在压暗的视频画面上偏小，加粗后要同步放大才立得住
-            modifier = Modifier.size(IconSize.md).then(iconMirror),
+            modifier = Modifier.size(iconSize).then(iconMirror),
         )
     }
 }

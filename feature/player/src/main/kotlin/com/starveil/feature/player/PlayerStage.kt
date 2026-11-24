@@ -1,5 +1,9 @@
 package com.starveil.feature.player
 
+import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -13,6 +17,7 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -173,6 +178,21 @@ internal fun PlayerLifecycleEffects(
 @OptIn(UnstableApi::class)
 @Composable
 private fun VideoSurface(engine: Media3Player, modifier: Modifier = Modifier) {
+    val composeView = LocalView.current
+    DisposableEffect(composeView, engine) {
+        val register = Runnable {
+            findTextureView(composeView)?.let { engine.registerInlineTextureView(it) }
+        }
+        composeView.post(register)
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            findTextureView(composeView)?.let { engine.registerInlineTextureView(it) }
+        }
+        composeView.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        onDispose {
+            composeView.removeCallbacks(register)
+            composeView.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+        }
+    }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         ContentFrame(
             player = engine.mediaPlayer,
@@ -182,6 +202,17 @@ private fun VideoSurface(engine: Media3Player, modifier: Modifier = Modifier) {
             modifier = Modifier.aspectRatio(engine.videoAspectRatio),
             shutter = {},
         )
+    }
+}
+
+private fun findTextureView(view: View): TextureView? =
+    traverseViews(view).filterIsInstance<TextureView>().firstOrNull()
+
+private fun traverseViews(root: View): Sequence<View> = sequence {
+    yield(root)
+    val group = root as? ViewGroup ?: return@sequence
+    for (i in 0 until group.childCount) {
+        yieldAll(traverseViews(group.getChildAt(i)))
     }
 }
 

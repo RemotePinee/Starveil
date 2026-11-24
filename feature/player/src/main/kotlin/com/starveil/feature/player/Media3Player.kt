@@ -1,20 +1,9 @@
 package com.starveil.feature.player
-import android.os.SystemClock
-import java.util.concurrent.TimeUnit
-import okhttp3.ConnectionPool
-import java.io.File
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import okhttp3.Cache
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
+import android.view.TextureView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -23,12 +12,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import java.lang.ref.WeakReference
 
 /**
  * ExoPlayer 薄封装：创建、装载、释放与状态回调，不含任何业务判断。
@@ -84,10 +73,18 @@ class Media3Player(
 
     private var listener: Listener? = null
 
+    var isFloating: Boolean = false
+
     /** 上一次装载的地址：后台回来时用它重建媒体源（Surface 与解码器已被系统回收）。 */
     private var lastUrl: String? = null
     private var lastHeaders: Map<String, String> = emptyMap()
     private var lastAudioUrl: String? = null
+
+    val currentUrl: String? get() = lastUrl
+    val currentHeaders: Map<String, String> get() = lastHeaders
+    val currentAudioUrl: String? get() = lastAudioUrl
+
+    private var suppressBufferingUntilMs = 0L
 
     /** 是否停在错误态；后台掐断、切网、切集失败都会置位。 */
     private var errored = false
@@ -127,7 +124,11 @@ class Media3Player(
 
     private val mediaListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
-            listener?.onPlaybackStateChanged(playbackState == Player.STATE_BUFFERING)
+            val isBuffering = playbackState == Player.STATE_BUFFERING
+            val suppressionActive = SystemClock.elapsedRealtime() < suppressBufferingUntilMs
+            if (!isBuffering || !suppressionActive) {
+                listener?.onPlaybackStateChanged(isBuffering)
+            }
             // 缓冲只在进入时留一条：bufferedPosition 有没有往前走，是区分"网慢"与"卡死"的口径
             if (playbackState == Player.STATE_BUFFERING) {
                 PlayerLog.warn {
@@ -180,6 +181,26 @@ class Media3Player(
         listener = value
     }
 
+    private var inlineTextureViewRef: WeakReference<TextureView>? = null
+
+    /** 注册详情页内嵌播放器的 TextureView，以便小窗接回时无缝切换视频输出。 */
+    fun registerInlineTextureView(view: TextureView) {
+        inlineTextureViewRef = WeakReference(view)
+    }
+
+    /** 悬浮窗接回详情页时无缝切换视频输出，避免黑屏与重新等待首帧缓冲。 */
+    fun restoreInlineTextureView(): Boolean {
+        val view = inlineTextureViewRef?.get()?.takeIf { it.isAvailable } ?: return false
+        suppressBufferingUntilMs = SystemClock.elapsedRealtime() + BUFFERING_SUPPRESSION_MS
+        player.setVideoTextureView(view)
+        return true
+    }
+
+    /** 抑制换面或小窗接回瞬间的缓冲转圈，避免已在播的流闪现加载指示器。 */
+    fun suppressBuffering(durationMs: Long = BUFFERING_SUPPRESSION_MS) {
+        suppressBufferingUntilMs = SystemClock.elapsedRealtime() + durationMs
+    }
+
     /** 是否已经就绪且正在承载该地址的流。若已就绪，无需重复加载媒体源导致进度丢失。 */
     fun isPreparedFor(url: String, audioUrl: String? = null): Boolean =
         !released && lastUrl == url && lastAudioUrl == audioUrl && !errored && player.playbackState != Player.STATE_IDLE
@@ -222,6 +243,9 @@ class Media3Player(
         player.stop()
         player.clearMediaItems()
         player.setMediaSource(source)
+        // 换源后显式回到默认位置（0）：新 source 的位置语义由我们定，不靠 ExoPlayer 的隐式行为；
+        // 断点续播由上层在起播前 seek 一次（PlayerSeekEffect），这里不掺和。
+        player.seekToDefaultPosition()
         player.prepare()
         player.playWhenReady = desiredPlay
     }
@@ -404,9 +428,8 @@ class Media3Player(
         /** 找状态码时最多往下翻几层 cause：Media3 正常最多套两层。 */
         const val CAUSE_CHAIN_DEPTH = 4
 
-
-
-        /** 还没收到画面尺寸时的兜底比例，与常见剧集一致。 */
+        /** 换 Surface 时短暂抑制上报缓冲（给解码器 800ms 平滑切换画面，不弹加载圈）。 */
+        private const val BUFFERING_SUPPRESSION_MS = 800L
         const val DEFAULT_VIDEO_ASPECT_RATIO = 16f / 9f
 
         /** 防盗链线路用的请求头键名；片源配置与解析站下发都按这个写法匹配（大小写不敏感）。 */

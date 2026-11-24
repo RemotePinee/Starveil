@@ -131,6 +131,12 @@ object IconSize {
     /** 列表行内图标 21dp：比 [md] 小一档，与 56dp 行高、16sp 文案视觉匹配。 */
     val item: Dp = 21.dp
     val md: Dp = 25.dp
+
+    /**
+     * 播放器顶栏动作图标 29dp：Bold 档线条粗，压在视频画面上 [md] 显得发虚、
+     * 又没到 [lg] 那种"抢标题"的体量，这里给它单独一档。
+     */
+    val chromeAction: Dp = 29.dp
     val lg: Dp = 33.dp
     /** 右栏图标：比普通大图标略大，保持触控区不变。 */
     val xl: Dp = 37.dp

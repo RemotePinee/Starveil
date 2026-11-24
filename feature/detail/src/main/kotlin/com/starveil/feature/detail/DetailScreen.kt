@@ -32,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.core.common.DetailSections
 import com.starveil.core.designsystem.component.SectionHeader
 import com.starveil.core.designsystem.LocalDetailSections
-import com.starveil.core.designsystem.LocalIsPipMode
 import com.starveil.core.designsystem.LocalLoginPrompt
 import com.starveil.core.designsystem.LoginReason
 
@@ -132,12 +131,9 @@ data class DetailActions(
 private fun chromeVisibleOf(
     heroSlot: DetailHeroSlot?,
     heroFullscreen: Boolean,
-    isPip: Boolean,
     state: DetailUiState,
 ): Boolean {
-    val coveredByPlayer = heroSlot != null &&
-        state is DetailUiState.Content &&
-        (heroFullscreen || isPip)
+    val coveredByPlayer = heroSlot != null && state is DetailUiState.Content && heroFullscreen
     return !coveredByPlayer
 }
 
@@ -158,19 +154,17 @@ fun DetailScreen(
 ) {
     val listState = rememberLazyListState()
     val heroHeight = remember { mutableIntStateOf(0) }
-    // 插槽自报铺满整屏时详情页的顶栏要让位，否则会盖在播放器控制层上
+    // 插槽自报铺满整屏时详情页的顶栏要让位，否则会盖在播放器控制层上。
+    // （原系统画中画分支已随方案 B 移除：小窗是独立 Window，页面本身不再变形。）
     var heroFullscreen by rememberSaveable { mutableStateOf(false) }
-    // 真画中画：小窗只留视频面——复用 fullscreen 分支（它就只渲染插槽铺满整屏），
-    // 顶栏同样撤掉。否则悬浮的是缩小的整个 App 界面，而不是播放器画面。
-    val isPip = LocalIsPipMode.current
-    val chromeVisible = chromeVisibleOf(heroSlot, heroFullscreen, isPip, state)
+    val chromeVisible = chromeVisibleOf(heroSlot, heroFullscreen, state)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        val contentModifier = if (heroFullscreen || isPip) {
+        val contentModifier = if (heroFullscreen) {
             Modifier.fillMaxSize()
         } else {
             Modifier.fillMaxSize().statusBarsPadding()
@@ -200,8 +194,8 @@ fun DetailScreen(
                         state = state,
                         comments = comments,
                         withHero = heroSlot == null,
-                        // PiP 复用全屏分支：只渲染插槽（视频面），正文不参与布局
-                        fullscreen = heroFullscreen || isPip,
+                        // 全屏时只渲染插槽（视频面），正文不参与布局
+                        fullscreen = heroFullscreen,
                     ),
                     actions = actions,
                     hero = DetailHeroArea(
@@ -220,6 +214,7 @@ fun DetailScreen(
                     listState = listState,
                     heroHeightPx = heroHeight.intValue,
                     onBack = actions.onBack,
+                    hasInlineHero = heroSlot != null,
                 )
             }
         }

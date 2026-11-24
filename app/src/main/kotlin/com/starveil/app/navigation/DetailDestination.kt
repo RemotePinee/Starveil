@@ -27,6 +27,8 @@ import com.starveil.feature.detail.DetailRoute
 import com.starveil.feature.detail.DetailUiState
 import com.starveil.feature.detail.DetailViewModel
 import com.starveil.feature.detail.detailRoute
+import com.starveil.app.floating.FloatingPlayerManager
+import com.starveil.app.floating.FloatingSession
 import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.feature.pay.PAY_MODE_EPISODE
 import com.starveil.feature.pay.payRoute
@@ -151,8 +153,8 @@ private fun DetailEntry(
             }
             // 进详情页直接起播，不再要求先点海报上的播放键。
             // 试看闸门不受影响：它在探测阶段（GateLoad）判定，自动起播一样会被拦下来。
-            var autoStarted by rememberSaveable(vodId) { mutableStateOf(initialPlay.hasActiveSession) }
-            LaunchedEffect(content.vod.id) {
+            var autoStarted by remember(content.vod.id) { mutableStateOf(initialPlay.hasActiveSession) }
+            LaunchedEffect(content.vod.id, autoPlayOnEnter) {
                 // 关掉自动播时保持"停在海报、点播放键才开始"的老行为
                 if (autoStarted || !autoPlayOnEnter) return@LaunchedEffect
                 autoStarted = true
@@ -305,14 +307,26 @@ private class InitialPlayInfo(
     val hasActiveSession: Boolean,
 )
 
+private fun isSessionActive(session: FloatingSession?): Boolean {
+    if (session == null) return false
+    return FloatingPlayerManager.isFloating || FloatingPlayerManager.isReturningToDetail
+}
+
 private fun initialPlayIndices(
     vodId: Int,
     initialSource: Int,
     initialEpisode: Int,
 ): InitialPlayInfo {
     val session = FloatingSessionTracker.currentSession?.takeIf { it.vodId == vodId }
-    val src = session?.sourceIndex ?: if (initialSource >= 0) initialSource else NOT_STARTED
-    val ep = session?.episodeIndex ?: if (initialEpisode >= 0) initialEpisode else 0
-    val pos = session?.engine?.currentPositionMs ?: 0L
-    return InitialPlayInfo(src, ep, pos, session != null)
+    if (isSessionActive(session) && session != null) {
+        return InitialPlayInfo(
+            source = session.sourceIndex,
+            episode = session.episodeIndex,
+            resumeMs = session.engine.currentPositionMs,
+            hasActiveSession = true,
+        )
+    }
+    val src = if (initialSource >= 0) initialSource else NOT_STARTED
+    val ep = if (initialEpisode >= 0) initialEpisode else 0
+    return InitialPlayInfo(src, ep, 0L, false)
 }

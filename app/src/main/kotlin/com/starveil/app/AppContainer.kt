@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import com.starveil.app.dialog.DialogHistoryStore
 import com.starveil.app.dialog.DialogScheduler
+import com.starveil.app.update.UpdateCheckSignal
 import com.starveil.app.ads.LocalAdGateway
 import com.starveil.app.ads.AdProviders
 import com.starveil.app.ads.RewardRequestContext
@@ -349,6 +350,9 @@ class AppContainer(
 
     /** 在线更新：只负责拿后端说的最新版本，下载与安装要 Context，放在 :app 侧。 */
     val updateRepository: UpdateRepository = DefaultUpdateRepository(api = apiClient.messageApi)
+
+    /** "我的 → 检查更新"点一次 +1；`UpdatePromptHost` 监听它跑手动检查。 */
+    val updateCheckSignal = UpdateCheckSignal()
 
     /**
      * 弹窗调度：隐私同意 / 版本更新 / 运营公告共用一个队。

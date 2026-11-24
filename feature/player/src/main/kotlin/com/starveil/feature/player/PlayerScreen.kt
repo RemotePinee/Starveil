@@ -37,7 +37,6 @@ import androidx.lifecycle.compose.currentStateAsState
 
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.LocalSkinSelection
-import com.starveil.core.designsystem.LocalIsPipMode
 
 import com.starveil.core.designsystem.StarveilTheme
 import com.starveil.core.model.PlaybackPhase
@@ -161,17 +160,12 @@ fun PlayerRoute(
             ownEngine?.release()
         }
     }
-    // 退到后台暂停挂在 ON_STOP，**不能挂 ON_PAUSE**。
-    // 系统进画中画时只走 onPause（官方文档：切换 PiP 会把 Activity 置为 paused 并调用
-    // onPause，"Video playback shouldn't be paused"），于是画面缩成小窗的同时被这里停掉——
-    // 用户看到的就是"悬浮起来自己暂停"。官方给的做法正是：暂停/恢复挂 onStop/onStart，
-    // 这样 PiP 里继续播，真正退到后台（onStop）才停。
+    // 退后台暂停挂在 ON_STOP（PiP 走 onPause）。悬浮窗活跃时保持播放。
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        // 幂等暂停：之前用 toggle 会切两次又变回播放，表现是"回来按钮还是暂停中，得点两下"
-        media.pause()
-        viewModel.pausePlayback()
-        // 退后台这一刻就把进度落盘：只靠离页保存的话，用户从多任务里划掉应用，
-        // 最后一段进度会丢，回来就从旧断点起播
+        if (!media.isFloating) {
+            media.pause()
+            viewModel.pausePlayback()
+        }
         viewModel.persistCurrentPosition()
     }
     // 页面恢复只由官方 ContentFrame 重新绑定视频输出；不 seek，也不重建 source。
@@ -239,9 +233,8 @@ fun PlayerScreen(
     // 页面级纯 UI 状态（弹层 / 弹幕偏好 / 控制层显隐 / 横滑预览 / 亮度）收进一个持有者：
     // 都是"换一下就要存一次盘没有意义"的东西，不进 ViewModel
     val page = rememberPlayerPage()
-    // 系统画中画：小窗里只留视频面。控制层与弹层在 PiP 期间不参与组合——
-    // 弹层是 Dialog 独立窗口，会脱离小窗飘在桌面上（官方 PiP 文档明确要求隐藏）。
-    val isPip = LocalIsPipMode.current
+    // 小窗（方案 B）是独立 Window，本页保持原样组合：控制层不参与小窗渲染，
+    // 因此不再需要"PiP 期间隐藏 Dialog/控制层"的那套分支（原系统 PiP 逻辑已删除）。
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // 底栏的全屏图标与倍速胶囊跟"已生效全屏"走：点下去那一帧不抢先翻图标，
@@ -295,7 +288,8 @@ fun PlayerScreen(
             callbacks = callbacks,
             stalled = stalled,
         )
-        if (!isPip) {
+        // 控制层与小窗无关（小窗是独立 Window），这里只做一层局部作用域分组
+        run {
             PlayerChrome(
                 state = state,
                 actions = actions,
