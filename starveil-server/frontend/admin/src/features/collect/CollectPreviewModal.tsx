@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { Select } from '@/components/ui/Select';
 
 /**
  * 采集预览弹窗：先看源站目录，再决定采什么。
@@ -49,8 +50,11 @@ export function CollectPreviewModal({
   sourceID: number;
   sourceName: string;
   onClose: () => void;
-  /** ids 非空时表示「只采这几部」，pages/scope 被忽略。 */
-  onCollect: (pages: number, scope: CollectScope, ids?: number[]) => void;
+  /**
+   * ids 非空时表示「只采这几部」，pages/scope 被忽略；
+   * sourceTypeID > 0 时只采这个源分类（苹果CMS 的 t），0 = 全部分类。
+   */
+  onCollect: (pages: number, scope: CollectScope, ids?: number[], sourceTypeID?: number) => void;
   busy: boolean;
 }) {
   const [page, setPage] = useState(1);
@@ -58,15 +62,31 @@ export function CollectPreviewModal({
   const [keyword, setKeyword] = useState('');
   // 勾选的源站影片 id：采选中用它，走 ac=detail&ids=
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  /** 源分类过滤（苹果CMS 的 t）：0 = 全部分类。 */
+  const [typeID, setTypeID] = useState(0);
 
-  // 换源或换关键字都从第一页看起
-  useEffect(() => setPage(1), [sourceID, keyword]);
+  // 换源 / 换关键字 / 换分类都从第一页看起
+  useEffect(() => setPage(1), [sourceID, keyword, typeID]);
+
+  /*
+   * 源站分类：苹果CMS 的 class 只随 ac=list 返回，采集器已解析好，
+   * 这里直接取现成接口。拉不到就退回"全部分类"，不阻塞预览。
+   */
+  const types = useQuery({
+    queryKey: ['collect-types', sourceID],
+    queryFn: () => api.get<{ list: { type_id: number; type_name: string }[] }>(
+      `collect/types?source_id=${sourceID}`,
+    ),
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const query = useQuery({
-    queryKey: ['collect-preview', sourceID, page, keyword],
+    queryKey: ['collect-preview', sourceID, page, keyword, typeID],
     queryFn: () =>
       api.get<PreviewPayload>(
         `collect/preview?source_id=${sourceID}&page=${page}&limit=${PAGE_SIZE}`
+          + (typeID > 0 ? `&source_type_id=${typeID}` : '')
           + (keyword ? `&wd=${encodeURIComponent(keyword)}` : ''),
       ),
   });
@@ -103,6 +123,22 @@ export function CollectPreviewModal({
           <button type="button" className="btn btn-ghost" onClick={() => setKeyword(wd.trim())}>
             查询
           </button>
+          {/* 源分类过滤：苹果CMS 的 t 参数，只翻这个分类（分类 id 属于源站） */}
+          <div className="w-56">
+            <Select
+              ariaLabel="源站分类"
+              compact
+              value={String(typeID)}
+              options={[
+                { value: '0', label: '全部分类' },
+                ...(types.data?.list ?? []).map((t) => ({
+                  value: String(t.type_id),
+                  label: t.type_name || `分类 ${t.type_id}`,
+                })),
+              ]}
+              onChange={(v) => setTypeID(Number(v) || 0)}
+            />
+          </div>
           <span className="text-xs text-fg3">
             {data ? `共 ${data.total} 条` : '加载中…'}
           </span>
@@ -120,7 +156,10 @@ export function CollectPreviewModal({
             <table className="tbl tbl-fixed">
               <thead>
                 <tr>
-                  <th scope="col" style={{ width: 40 }}>
+                  {/* 勾选列必须用 .sel：表头与表体的盒模型由它钉成同一组，
+                      否则 40px 的 th 与默认内边距的 td 会错位，复选框右边还会
+                      被 td 的 text-overflow 画出一个省略号。 */}
+                  <th scope="col" className="sel" style={{ width: 40 }}>
                     <input
                       type="checkbox"
                       aria-label="全选本页"
@@ -145,7 +184,7 @@ export function CollectPreviewModal({
               <tbody>
                 {(data?.list ?? []).map((row) => (
                   <tr key={row.vod_id}>
-                    <td>
+                    <td className="sel">
                       <input
                         type="checkbox"
                         aria-label={`选择 ${row.name}`}
@@ -201,25 +240,25 @@ export function CollectPreviewModal({
           <button
             type="button" className="btn btn-ghost"
             disabled={busy || picked.size === 0}
-            onClick={() => onCollect(0, 'all', [...picked])}
+            onClick={() => onCollect(0, 'all', [...picked], typeID)}
           >
             采选中（{picked.size}）
           </button>
           <button
             type="button" className="btn btn-ghost"
-            disabled={busy} onClick={() => onCollect(0, 'day')}
+            disabled={busy} onClick={() => onCollect(0, 'day', undefined, typeID)}
           >
             采当天
           </button>
           <button
             type="button" className="btn btn-ghost"
-            disabled={busy} onClick={() => onCollect(0, 'week')}
+            disabled={busy} onClick={() => onCollect(0, 'week', undefined, typeID)}
           >
             采本周
           </button>
           <button
             type="button" className="btn btn-primary"
-            disabled={busy} onClick={() => onCollect(0, 'all')}
+            disabled={busy} onClick={() => onCollect(0, 'all', undefined, typeID)}
           >
             {busy ? '提交中…' : '采全部'}
           </button>

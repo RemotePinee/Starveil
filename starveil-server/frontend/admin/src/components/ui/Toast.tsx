@@ -13,7 +13,10 @@
  *   toast.success('已保存');
  *   toast.info('已加入队列');
  *   toast.warn('有 2 条未绑定分类');
+ *
+ * 外观：左侧一条 3px 类型标记 + 一枚粗体图标，底色用 elevated 而不是整块红绿。
  */
+import { CheckCircle, Info, Warning, WarningOctagon, X } from '@phosphor-icons/react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -27,16 +30,24 @@ type ToastApi = {
   warn: (text: string) => void;
   info: (text: string) => void;
   dismiss: (id: number) => void;
+  /** 一次性清空：登录成功时用它丢掉上一个会话残留的失效提示。 */
+  clear: () => void;
 };
 
 const ToastContext = createContext<ToastApi | null>(null);
 
-/** 各类型的描边与图标：四色区分，但不铺满底色，避免整屏红黄绿。 */
-const STYLE: Record<ToastKind, { box: string; icon: string; glyph: string }> = {
-  success: { box: 'border-success/50 bg-tile text-fg', icon: 'text-success', glyph: '✓' },
-  error: { box: 'border-tomato/60 bg-tile text-fg', icon: 'text-tomato', glyph: '!' },
-  warn: { box: 'border-warn/60 bg-tile text-fg', icon: 'text-warn', glyph: '▲' },
-  info: { box: 'border-line bg-tile text-fg2', icon: 'text-fg3', glyph: 'i' },
+/**
+ * 各类型的外观：只有一枚图标着色，其余全部中性。
+ *
+ * 上一版加了左侧色条 + 描边 + 文字符号，四种颜色各画一道边，堆在右下角像四个
+ * 小号报错框。现在整块只有一个深色面板 + 一枚着色图标：区分类型靠图标与它的颜色，
+ * 信息靠一行 13px 文本，关掉靠一个 hover 才亮的小叉。
+ */
+const STYLE: Record<ToastKind, { icon: string; Icon: typeof CheckCircle }> = {
+  success: { icon: 'text-success', Icon: CheckCircle },
+  error: { icon: 'text-tomato', Icon: WarningOctagon },
+  warn: { icon: 'text-warn', Icon: Warning },
+  info: { icon: 'text-fg3', Icon: Info },
 };
 
 const LIFETIME = 3200;
@@ -65,13 +76,21 @@ export function ToastHost({ children }: { children: React.ReactNode }) {
     timers.current.set(id, window.setTimeout(() => dismiss(id), LIFETIME));
   }, [dismiss]);
 
+  /** 清空全部：连同定时器一起清，否则已移除的 id 还会再 setState 一次。 */
+  const clear = useCallback(() => {
+    for (const t of timers.current.values()) window.clearTimeout(t);
+    timers.current.clear();
+    setItems([]);
+  }, []);
+
   const api = useMemo<ToastApi>(() => ({
     success: (t) => push('success', t),
     error: (t) => push('error', t),
     warn: (t) => push('warn', t),
     info: (t) => push('info', t),
     dismiss,
-  }), [push, dismiss]);
+    clear,
+  }), [push, dismiss, clear]);
 
   return (
     <ToastContext.Provider value={api}>
@@ -87,17 +106,19 @@ export function ToastHost({ children }: { children: React.ReactNode }) {
             return (
               <div
                 key={it.id}
-                className={`pointer-events-auto flex w-full items-start gap-2 rounded-control border px-3 py-2 shadow-pop ${st.box}`}
+                className="pointer-events-auto group flex w-full items-start gap-2.5 rounded-2xl bg-elevated px-3.5 py-3 shadow-pop"
               >
-                <span className={`mt-px shrink-0 font-mono text-xs font-bold ${st.icon}`}>{st.glyph}</span>
-                <span className="min-w-0 flex-1 text-xs break-words">{it.text}</span>
+                <st.Icon size={16} weight="fill" className={`mt-px shrink-0 ${st.icon}`} aria-hidden />
+                <span className="min-w-0 flex-1 text-mini leading-5 break-words text-fg">
+                  {it.text}
+                </span>
                 <button
                   type="button"
-                  className="shrink-0 text-fg3 hover:text-fg"
+                  className="-mt-1 -mr-1 shrink-0 rounded-full p-1 text-fg3/60 opacity-0 transition-opacity hover:text-fg group-hover:opacity-100"
                   aria-label="关闭提示"
                   onClick={() => dismiss(it.id)}
                 >
-                  ×
+                  <X size={11} weight="bold" aria-hidden />
                 </button>
               </div>
             );
@@ -130,6 +151,7 @@ export function useToast(): ToastApi {
     // oxlint-disable-next-line no-console -- 同上
     info: (t) => console.info('[toast]', t),
     dismiss: () => undefined,
+    clear: () => undefined,
   };
 }
 

@@ -15,7 +15,7 @@ import { SpotlightRail } from './SpotlightRail';
 import { moduleOrder, type HomeModule } from './modules';
 import { useBanners, useBlocks, useFallbackVods, useLinks, useSpotlight } from './useHomeData';
 import { TrailerRail } from './TrailerRail';
-import { fetchTrailers } from './api';
+import { fetchTrailerBoard, fetchTrailers } from './api';
 
 export function HomePage() {
   const site = useSite();
@@ -43,6 +43,15 @@ export function HomePage() {
     queryKey: ['home', 'trailer', filterTypeIds],
     queryFn: () => fetchTrailers(filterTypeIds),
     enabled: filterTypeIds.length > 0 && modules.includes('trailer'),
+  });
+  // 板块展示配置（模式 + 透明主视觉索引）：与片子分两个请求，
+  // 它挂了也只是退回"不抠图"版式，不影响整块能不能出。
+  const trailerBoard = useQuery({
+    queryKey: ['home', 'trailer-board'],
+    queryFn: fetchTrailerBoard,
+    enabled: modules.includes('trailer'),
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
   });
   const session = useSession();
   const topics = useQuery({
@@ -129,7 +138,9 @@ export function HomePage() {
       case 'topic':
         return <TopicRail key="topic" topics={topicList} />;
       case 'trailer':
-        return trailers.data?.list?.length ? <TrailerRail items={trailers.data.list} /> : null;
+        return trailers.data?.list?.length ? (
+          <TrailerRail key="trailer" items={trailers.data.list} board={trailerBoard.data} />
+        ) : null;
       case 'featured':
       case 'hot':
       case 'guess': {

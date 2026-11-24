@@ -28,6 +28,8 @@ const GROUPS: NavGroup[] = [
       { to: '/home/featured', label: '编辑精选' },
       { to: '/home/hot', label: '热度榜' },
       { to: '/home/guess', label: '猜你喜欢' },
+      { to: '/topics', label: '专题' },
+      { to: '/trailer', label: '新片预告' },
     ],
   },
   {
@@ -35,7 +37,6 @@ const GROUPS: NavGroup[] = [
     items: [
       { to: '/content', label: '片库' },
       { to: '/categories', label: '分类' },
-      { to: '/topics', label: '专题' },
       { to: '/backdrop', label: '横版海报' },
       { to: '/live', label: '直播' },
       { to: '/livegroups', label: '直播分组' },

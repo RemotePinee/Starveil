@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GithubLogo } from '@phosphor-icons/react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, login } from '@/lib/api';
 import { safeNextPath } from '@/lib/safe-next';
 import { useToast } from '@/components/ui/Toast';
@@ -17,6 +18,7 @@ import brandLogo from '@/assets/brand-logo.png';
  */
 export function LoginPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const search = useSearch({ strict: false }) as { next?: string; reason?: string };
   const [username, setUsername] = useState(() => localStorage.getItem('sf_last_user') ?? '');
   const [password, setPassword] = useState('');
@@ -30,13 +32,13 @@ export function LoginPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
 
   /*
-   * 401 回跳带来的原因（如"登录已过期，请重新登录"）同样走右下角的全局提示，
-   * 不再在卡片里插一行红条：那块只在特定状态出现，一出现就把按钮顶下去，
-   * 而全局提示本来就浮在右下、3.2 秒自己消失，和提交失败的反馈是同一条通道。
+   * 401 回跳带的原因**不再弹右下角提示**，改成卡片内的一行静态说明。
+   *
+   * 之前用 toast：登录页一挂载就弹一条"会话已失效"，用户填完口令登录成功、
+   * 页面已经回到概览，那条提示还在屏上（3.2 秒没走完），看起来就是"重新登录后
+   * 又提示登录失效"。这类"你为什么来到这里"的背景信息本来就该常驻页面，
+   * 不该用一次性浮层表达。
    */
-  useEffect(() => {
-    if (search.reason) toast.error(search.reason);
-  }, [search.reason, toast]);
 
   /*
    * jsx-a11y/no-autofocus 拦的是 autoFocus 属性本身：它会在读屏软件开始朗读之前抢走焦点。
@@ -59,6 +61,18 @@ export function LoginPage() {
     try {
       await login(username.trim(), password, totp);
       localStorage.setItem('sf_last_user', username.trim());
+      /*
+       * 丢掉失效期间的查询缓存。
+       *
+       * 401 时各页的 useQuery 都以 AuthError 落库，页面里「有 error 就 toast」的
+       * effect 会把它翻成"登录已失效，请重新登录"。登录成功后如果直接回跳，
+       * 那些页面重新挂载、react-query 先把缓存的错误吐出来一次，
+       * 于是刚登录完又看到一条"登录已失效"——这就是重复提示的来源。
+       * clear() 之后新会话的请求会重新发，缓存里的旧错误不再重放。
+       */
+      queryClient.clear();
+      // 上个会话残留的提示也一并清掉：否则登录成功回跳后，右下角还挂着一条旧报错
+      toast.clear();
       // 回跳地址只接受站内路径，且不能回登录页自己（否则登录成功后原地打转）
       const next = safeNextPath(search.next ?? '');
       await navigate({ to: next === '/' || next.startsWith('/login') ? '/' : next });
@@ -199,6 +213,13 @@ export function LoginPage() {
 
           <h2 className="mt-6 text-center text-2xl font-semibold text-onimage">Starveil OPS</h2>
           <p className="mt-2 text-center text-sm text-onimage/50">欢迎回来，请验证管理员身份</p>
+
+          {/* 为什么会被踢回登录页：常驻一行，不弹浮层、不顶按钮 */}
+          {search.reason ? (
+            <p className="mt-4 rounded-control bg-warn/12 px-3 py-2 text-center text-micro text-warn">
+              {search.reason}
+            </p>
+          ) : null}
 
           <div className="mt-8 flex flex-col gap-3">
             <label className="sr-only" htmlFor="username">

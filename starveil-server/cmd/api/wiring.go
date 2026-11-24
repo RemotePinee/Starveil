@@ -44,7 +44,11 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	 * handlers 包有 home_test.go 覆盖路由本身，main 侧靠这条注释提醒。
 	 */
 	homeSvc := service.NewHomeService(mysql.NewHomeRepo(db))
-	handlers.NewHome(homeSvc).Register(d)
+	// 预告板块（Web 专用）：配置 + 透明主视觉索引挂在同一个服务上，
+	// v1.main/trailer 因此能一次返回"模式 + 每部片的 cutout"。
+	trailerSvc := service.NewTrailerService(
+		mysql.NewTrailerCutoutRepo(db), mysql.NewAdminHomeRepo(db), mysql.NewVodRepo(db))
+	handlers.NewHome(homeSvc).WithTrailer(trailerSvc).Register(d)
 	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
 	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
 	gate := playGate(accountSvc)
@@ -157,6 +161,8 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),
 		Reconcile:  handlers.NewAdminReconcile(paySvc, mysql.NewAccountRepo(a.db)),
 		Backdrop:   handlers.NewAdminBackdrop(backdrop),
+		Trailer: handlers.NewAdminTrailer(service.NewTrailerService(
+			mysql.NewTrailerCutoutRepo(a.db), mysql.NewAdminHomeRepo(a.db), mysql.NewVodRepo(a.db))),
 	}
 }
 

@@ -309,10 +309,11 @@ func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err e
 		 * 于是「按关键字采」搜得到却采不到，入队后照样从头全量翻。
 		 */
 		items, pg, err = w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, FetchQuery{
-			Page:        page,
-			RecentHours: job.RecentHours,
-			Keyword:     job.Keyword,
-			Extra:       job.Param,
+			Page:         page,
+			RecentHours:  job.RecentHours,
+			Keyword:      job.Keyword,
+			SourceTypeID: job.SourceTypeID,
+			Extra:        job.Param,
 		})
 		if err != nil {
 			return imported, skipped, err

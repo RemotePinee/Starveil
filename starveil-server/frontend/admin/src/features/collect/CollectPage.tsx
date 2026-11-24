@@ -86,7 +86,19 @@ export function CollectPage() {
    *   all  → 0    不限制，按页数全量
    * 之前的表单只能填页数，等于永远全量；增量是采集最常用的场景，必须有。
    */
-  async function enqueue(pagesArg: number, scope: CollectScope, ids?: number[]) {
+  /**
+   * 入队一次采集。
+   *
+   * ids 非空 → 按源站影片 id 采（ac=detail&ids=）；
+   * sourceTypeID > 0 → 只采该源分类（苹果CMS 的 t）；
+   * 都不给 → 按 pages / recent_hours 翻列表。
+   */
+  async function enqueue(
+    pagesArg: number,
+    scope: CollectScope,
+    ids?: number[],
+    sourceTypeID?: number,
+  ) {
     const hours = scope === 'day' ? 24 : scope === 'week' ? 168 : 0;
     setBusy(true);
     setError('');
@@ -99,6 +111,8 @@ export function CollectPage() {
         recent_hours: hours,
         // 非空表示「只采这几部」，后端走 ac=detail&ids=
         ids: ids ?? [],
+        // 非 0 表示「只采这个源分类」，后端走 t=
+        source_type_id: sourceTypeID ?? 0,
       });
       setNotice(scope === 'all' ? '已入队，worker 会在后台处理' : '已入队（只采最近更新）');
       setPreviewing(false);
@@ -196,7 +210,7 @@ export function CollectPage() {
           sourceID={Number(sourceID)}
           sourceName={sources.find((s) => String(s.id) === sourceID)?.name ?? '采集源'}
           onClose={() => setPreviewing(false)}
-          onCollect={(p, scope, ids) => void enqueue(p, scope, ids)}
+          onCollect={(p, scope, ids, sourceTypeID) => void enqueue(p, scope, ids, sourceTypeID)}
           busy={busy}
         />
       ) : null}

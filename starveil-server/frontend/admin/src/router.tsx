@@ -69,6 +69,12 @@ const pushRoute = createRoute({
   path: '/push',
   component: lazyRouteComponent(() => import('@/features/push/PushPage'), 'PushPage'),
 });
+// 新片预告：展示模式 + 每部片的透明主视觉（Web 专用板块）
+const trailerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/trailer',
+  component: lazyRouteComponent(() => import('@/features/trailer/TrailerPage'), 'TrailerPage'),
+});
 const releaseRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/release',
@@ -217,6 +223,7 @@ const routeTree = rootRoute.addChildren([
   guessRoute,
   pushRoute,
   releaseRoute,
+  trailerRoute,
   payRoute,
   withdrawRoute,
   refundsRoute,

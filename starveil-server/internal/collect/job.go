@@ -32,6 +32,9 @@ type Job struct {
 	// 非空时忽略 Pages / PageFrom / RecentHours / Keyword：这是"采这几部"，
 	// 不是"按条件扫一批"。
 	IDs []int `json:"ids,omitempty"`
+	// SourceTypeID 只采该源站分类（苹果CMS 的 t 参数）。
+	// 与 IDs 互斥：给了 IDs 就按 id 取详情，不再按分类翻页。
+	SourceTypeID int `json:"source_type_id,omitempty"`
 	// PageFrom 起始页码（1 起）。运营想「从上次断的地方接着采」时用；
 	// 0 与 1 等价，都从第一页开始。
 	PageFrom   int       `json:"page_from,omitempty"`

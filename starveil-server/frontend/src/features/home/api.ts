@@ -27,3 +27,23 @@ export const fetchHomeFallback = () => fetchVodPage({ page: 1, limit: 20 });
 export const fetchTrailers = (typeIds: number[], limit = 8) =>
   fetchVodPage({ page: 1, limit, type_ids: typeIds.join(',') });
 
+/**
+ * 预告板块的展示配置。
+ *
+ * mode = matting 时前端走"透明人物 + 羽化"版式，图片从 cutouts 里按 vod_id 取；
+ * plain 时没有透明素材，用整幅剧照 + 渐变压暗，避免硬边照片直接贴在卡片里。
+ */
+export type TrailerBoard = {
+  title: string;
+  subtitle: string;
+  mode: 'plain' | 'matting';
+  cutouts: Record<string, string>;
+};
+
+/**
+ * 预告板块的展示配置：模式（抠图/不抠图）与每部片的透明主视觉索引。
+ *
+ * 与 fetchTrailers 分两个请求是刻意的：片子来自 v1.vod（分类过滤），
+ * 这里只出"怎么画"，任何一个挂了都不影响另一个。
+ */
+export const fetchTrailerBoard = () => api.get<TrailerBoard>('v1.main/trailer');

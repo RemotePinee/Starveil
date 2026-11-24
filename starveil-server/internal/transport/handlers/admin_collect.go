@@ -66,6 +66,9 @@ type enqueueRequest struct {
 	PageFrom int `json:"page_from"`
 	// IDs 只采这几部（源站影片 id）；非空时忽略其它采集条件。
 	IDs []int `json:"ids"`
+	// SourceTypeID 只采该源站分类（苹果CMS 的 t）；0 表示不限制。
+	// 与 IDs 互斥：给了 IDs 就按 id 取详情。
+	SourceTypeID int `json:"source_type_id"`
 	// APIType / Param 由服务端从采集源补齐，不从请求体读。
 	APIType int    `json:"-"`
 	Param   string `json:"-"`
@@ -82,17 +85,18 @@ func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job := collect.Job{
-		ID:          time.Now().Format("20060102150405"),
-		SourceID:    in.SourceID,
-		SourceURL:   in.SourceURL,
-		Pages:       in.Pages,
-		RecentHours: in.RecentHours,
-		Keyword:     in.Keyword,
-		PageFrom:    in.PageFrom,
-		IDs:         in.IDs,
-		APIType:     in.APIType,
-		Param:       in.Param,
-		EnqueuedAt:  time.Now(),
+		ID:           time.Now().Format("20060102150405"),
+		SourceID:     in.SourceID,
+		SourceURL:    in.SourceURL,
+		Pages:        in.Pages,
+		RecentHours:  in.RecentHours,
+		Keyword:      in.Keyword,
+		PageFrom:     in.PageFrom,
+		IDs:          in.IDs,
+		SourceTypeID: in.SourceTypeID,
+		APIType:      in.APIType,
+		Param:        in.Param,
+		EnqueuedAt:   time.Now(),
 	}
 	if err := h.queue.Enqueue(job); err != nil {
 		failInternal(w, r, "入队失败", err)
@@ -185,8 +189,9 @@ func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
 	wd := strings.TrimSpace(q.Get("wd"))
 	// wd 交给 FetchQuery.Keyword，不要再手动拼进 extra——
 	// 拼进 extra 的那份不会被 url.Values.Encode 统一编码，中文要自己转义
+	// source_type_id = 只看这个源站分类（苹果CMS 的 t），0 表示全站
 	items, pg, err := h.fetcher.FetchPageWith(r.Context(), src.APIURL, src.APIType, collect.FetchQuery{
-		Page: page, Keyword: wd, Extra: src.CollectParam,
+		Page: page, Keyword: wd, SourceTypeID: atoi(q.Get("source_type_id")), Extra: src.CollectParam,
 	})
 	if err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "拉取源站目录失败："+err.Error())

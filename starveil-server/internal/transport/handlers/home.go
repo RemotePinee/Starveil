@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/domain/home"
@@ -14,10 +15,18 @@ import (
 // Home 是首页运营域的 HTTP 处理器。
 type Home struct {
 	svc *service.HomeService
+	// trailer 只服务 Web 的「新片预告」：模式与透明主视觉都不属于首页通用配置。
+	trailer *service.TrailerService
 }
 
 // NewHome 构造处理器。
 func NewHome(svc *service.HomeService) *Home { return &Home{svc: svc} }
+
+// WithTrailer 挂上预告模块服务（链式，不改变 NewHome 的现有调用点）。
+func (h *Home) WithTrailer(t *service.TrailerService) *Home {
+	h.trailer = t
+	return h
+}
 
 // Register 把首页相关接口挂到分发器上。
 //
@@ -35,7 +44,30 @@ func (h *Home) Register(d *transport.Dispatcher) {
 	// 新片预告：只有 Web 用，客户端没有这个模块（HomeModule 映射层会丢弃 trailer）。
 	// 标题/副标题来自 home_block 的 trailer 槽位，影片由 setting.filter_type_id
 	// 指向的分类决定，通过 v1.vod 的显式 type 参数取——这个接口只出文案。
-	d.Handle(http.MethodGet, "v1.main", "trailer", h.spotlight(home.SlotTrailer))
+	d.Handle(http.MethodGet, "v1.main", "trailer", h.trailerBoard)
+}
+
+// trailerBoard 是「新片预告」的响应：文案来自 home_block，影片由前端按分类取，
+// 这里额外带上展示模式与透明主视觉索引——前端据此决定走抠图版还是电影感底纹版。
+func (h *Home) trailerBoard(w http.ResponseWriter, r *http.Request) {
+	sp, err := h.svc.Spotlight(r.Context(), home.SlotTrailer, 0)
+	if err != nil {
+		applog.From(r.Context()).Error("预告位读取失败", "err", err.Error())
+		transport.Fail(w, apierr.Internal)
+		return
+	}
+	out := toSpotlightDTO(sp)
+	if h.trailer != nil {
+		out.Mode = string(h.trailer.Mode(r.Context()))
+		if cuts, cerr := h.trailer.Cutouts(r.Context()); cerr == nil {
+			index := make(map[string]string, len(cuts))
+			for id, url := range cuts {
+				index[strconv.Itoa(id)] = url
+			}
+			out.Cutouts = index
+		}
+	}
+	transport.OK(w, out)
 }
 
 func (h *Home) startup(w http.ResponseWriter, r *http.Request) {

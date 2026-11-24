@@ -39,6 +39,7 @@ type AdminRouter struct {
 	commerce   *AdminCommerce
 	cron       *AdminCron
 	backdrop   *AdminBackdrop
+	trailer    *AdminTrailer
 	adminUsers *AdminUsers
 	refund     *AdminRefund
 	reconcile  *AdminReconcile
@@ -65,6 +66,8 @@ type AdminDeps struct {
 	Refund     *AdminRefund
 	Reconcile  *AdminReconcile
 	Backdrop   *AdminBackdrop
+	// Trailer 是「新片预告」专属配置（模式 / 服务商 / 透明主视觉）。
+	Trailer *AdminTrailer
 }
 
 // NewAdminRouter 装配后台路由。
@@ -75,7 +78,8 @@ func NewAdminRouter(auth *admin.Auth, log *slog.Logger, deps AdminDeps, base str
 	r := &AdminRouter{base: base, auth: auth, log: log, home: deps.Home, vod: deps.Vod, ops: deps.Ops,
 		manage: deps.Manage, collect: deps.Collect, catalog: deps.Catalog,
 		commerce: deps.Commerce, cron: deps.Cron, adminUsers: deps.AdminUsers,
-		refund: deps.Refund, reconcile: deps.Reconcile, backdrop: deps.Backdrop}
+		refund: deps.Refund, reconcile: deps.Reconcile, backdrop: deps.Backdrop,
+		trailer: deps.Trailer}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r

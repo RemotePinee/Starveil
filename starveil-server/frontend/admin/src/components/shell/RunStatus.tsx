@@ -34,6 +34,8 @@ export function RunStatus() {
     refetchInterval: 5000,
     retry: false,
     staleTime: 4000,
+    // 顶栏常驻轮询：不算用户操作，别让顶部进度条每 5 秒闪一次
+    meta: { silent: true },
   });
 
   const queue = useQuery({
@@ -43,6 +45,7 @@ export function RunStatus() {
     // 没配 Redis 时这个接口直接报错，重试只会刷屏
     retry: false,
     staleTime: 12000,
+    meta: { silent: true },
   });
 
   const pending = queue.data?.pending?.length ?? 0;

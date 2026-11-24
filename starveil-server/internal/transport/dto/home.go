@@ -203,6 +203,12 @@ type SpotlightResp struct {
 	Title    string    `json:"title"`
 	Subtitle string    `json:"subtitle"`
 	Vods     []VodItem `json:"vods"`
+	// Mode 仅预告位使用：matting=素材已抠图（前端只做羽化），plain=没有透明素材。
+	// 其它卡片位不带这个字段（omitempty），客户端不需要区分。
+	Mode string `json:"mode,omitempty"`
+	// Cutouts 是 vod_id → 透明主视觉 URL。前端拿它按 id 覆盖到列表上，
+	// 不去改 v1.vod 的通用响应（那里不该知道"预告"这个概念）。
+	Cutouts map[string]string `json:"cutouts,omitempty"`
 }
 
 // PushResp —— GET /api/v1.main/push，只有未读条数。
