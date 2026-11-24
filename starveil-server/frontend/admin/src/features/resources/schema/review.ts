@@ -36,10 +36,17 @@ const POST_BADGE: StatusBadgeMap = {
   rejected: { label: '已拒绝', tone: 'neutral' },
 };
 
-/** 弹幕是 0 / 1 的整数，键照样按字符串存，和数字值也能对上。 */
+/**
+ * 弹幕三态：0 待审 / 1 已通过（可见）/ 2 已拒绝。
+ *
+ * 0 与 2 都不可见，但语义不同：0 是还没审（作者本人仍看得到自己那条），
+ * 2 是审完决定不放行（任何人包括作者都看不到）。旧表把两者挤在同一个 0 上，
+ * 后台无法回答"这条到底审没审"，对 0 点「屏蔽」更是空操作——三态正是为此拆开的。
+ */
 const DANMAKU_BADGE: StatusBadgeMap = {
   '0': { label: '待审', tone: 'warn' },
-  '1': { label: '正常', tone: 'ok' },
+  '1': { label: '已通过', tone: 'ok' },
+  '2': { label: '已拒绝', tone: 'neutral' },
 };
 
 /** 当前行是否已经是目标状态：弹幕是数字、评论是字符串，统一按字符串比。 */
@@ -87,10 +94,11 @@ const GBOOK_REVIEW: ReviewConfig = {
 
 const DANMAKU_REVIEW: ReviewConfig = {
   path: 'danmaku/status',
-  approve: { status: 1, label: '显示' },
-  reject: { status: 0, label: '屏蔽' },
+  approve: { status: 1, label: '通过' },
+  reject: { status: 2, label: '拒绝' },
   noun: '弹幕',
 };
+
 
 /** 待审档：筛选第一项与默认档指向同一个常量，默认值只写这一遍。 */
 const POST_PENDING: StatusFilterOption = { value: 'pending', label: '待审' };
@@ -125,7 +133,12 @@ const DANMAKU_STATUS_FILTER: StatusFilter = {
   key: 'status',
   label: '状态筛选',
   defaultValue: DANMAKU_PENDING.value,
-  options: [DANMAKU_PENDING, { value: 1, label: '正常' }, ALL_STATUS],
+  options: [
+    DANMAKU_PENDING,
+    { value: 1, label: '已通过' },
+    { value: 2, label: '已拒绝' },
+    ALL_STATUS,
+  ],
 };
 
 /**
@@ -210,11 +223,14 @@ export const danmakuResource: ResourceConfig = {
       label: '状态',
       type: 'select',
       options: [
-        { value: 0, label: '待审/屏蔽' },
-        { value: 1, label: '正常' },
+        { value: 0, label: '待审' },
+        { value: 1, label: '已通过' },
+        { value: 2, label: '已拒绝' },
       ],
     },
   ],
   rowActions: reviewActions(DANMAKU_REVIEW),
   review: DANMAKU_REVIEW,
+  // 弹幕只有一个"删掉"能真正清走：待审的可以拒绝，刷屏的重复稿只能删
+  batchDelete: { path: 'danmaku/delete' },
 };

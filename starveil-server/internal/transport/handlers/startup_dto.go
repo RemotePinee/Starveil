@@ -207,6 +207,31 @@ func absolutizePaymentIcons(r *http.Request, list []dto.PaymentResp) {
 	}
 }
 
+/*
+ * absolutizeAdImages 把广告位的站内相对素材补成绝对地址。
+ *
+ * 后台「运营设置 → 广告」的图来自图库上传，库里存的是 `/uploads/202611/x.png`；
+ * 客户端图片加载器只认完整 URL，拿相对路径必然加载失败——图不显示，激励位还会因为
+ * "素材没就绪不扣秒"永远停在初始秒数。口径与支付渠道图标一致（absolutizePaymentIcons）：
+ * 只补以 `/` 开头的那一类，外链原样保留。
+ */
+func absolutizeAdImages(r *http.Request, ads *dto.AdsResp) {
+	if r == nil || ads == nil {
+		return
+	}
+	scheme := "http"
+	if isHTTPS(r) {
+		scheme = "https"
+	}
+	prefix := scheme + "://" + r.Host
+	slots := []*dto.AdSlotResp{ads.Splash, ads.Feed, ads.PlayerPause, ads.Banner, ads.Excitation}
+	for _, slot := range slots {
+		if slot != nil && strings.HasPrefix(slot.Image, "/") {
+			slot.Image = prefix + slot.Image
+		}
+	}
+}
+
 // toAdsDTO 把 service 的广告位表转成客户端 AdsDto。
 //
 // 只填服务端真正产出的五个位；其余位保持 nil（JSON 出 null），

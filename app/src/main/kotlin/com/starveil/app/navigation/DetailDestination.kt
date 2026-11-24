@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -26,9 +27,11 @@ import com.starveil.feature.detail.DetailRoute
 import com.starveil.feature.detail.DetailUiState
 import com.starveil.feature.detail.DetailViewModel
 import com.starveil.feature.detail.detailRoute
+import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.feature.pay.PAY_MODE_EPISODE
 import com.starveil.feature.pay.payRoute
 import com.starveil.core.designsystem.token.Motion
+import com.starveil.core.designsystem.LocalLoginPrompt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -100,11 +103,12 @@ private fun DetailEntry(
     val fullscreenController = LocalFullscreenController.current
     val scope = rememberCoroutineScope()
     // 内嵌播放器的起播位置。放 saveable 里：转屏走的是 configChanges，
-    // 但进程回收后重建仍要回到"已经在播"而不是海报。
-    var playSource by rememberSaveable(vodId) { mutableStateOf(NOT_STARTED) }
-    var playEpisode by rememberSaveable(vodId) { mutableStateOf(0) }
-    // 断点续播：起播前从服务端进度读回，交给播放器定位一次
-    var resumeMs by rememberSaveable(vodId) { mutableLongStateOf(0L) }
+    // 但进程回收后重建仍要回到"已经在播"而不是海报。若当前已有该影片的小窗会话，直接继承位置。
+    val initialPlay = remember(vodId) { initialPlayIndices(vodId, initialSource, initialEpisode) }
+    var playSource by rememberSaveable(vodId) { mutableStateOf(initialPlay.source) }
+    var playEpisode by rememberSaveable(vodId) { mutableStateOf(initialPlay.episode) }
+    // 断点续播：起播前从服务端进度读回，交给播放器定位一次（小窗接回则继承活动进度）
+    var resumeMs by rememberSaveable(vodId) { mutableLongStateOf(initialPlay.resumeMs) }
     // 进详情页是否自动起播：后台「设置 → 基础 → 进详情页自动播放」。
     // 缺配置（老后端）按开启处理，与加这个开关之前的行为一致。
     val autoPlayOnEnter = container.startupRepository.cached()?.detailAutoplay ?: true
@@ -147,7 +151,7 @@ private fun DetailEntry(
             }
             // 进详情页直接起播，不再要求先点海报上的播放键。
             // 试看闸门不受影响：它在探测阶段（GateLoad）判定，自动起播一样会被拦下来。
-            var autoStarted by rememberSaveable(vodId) { mutableStateOf(false) }
+            var autoStarted by rememberSaveable(vodId) { mutableStateOf(initialPlay.hasActiveSession) }
             LaunchedEffect(content.vod.id) {
                 // 关掉自动播时保持"停在海报、点播放键才开始"的老行为
                 if (autoStarted || !autoPlayOnEnter) return@LaunchedEffect
@@ -228,6 +232,11 @@ private fun InlineDetailHero(
     val content = state.content
     val playSource = state.playSource
     val playEpisode = state.playEpisode
+    // 付款/开通的登录闸：未登录原地弹登录层，不先跳页（跳了会看到一次位移）
+    val loginPrompt = LocalLoginPrompt.current
+    // 登录成功后自动续跑同一动作：用户点的是"开通/兑换"，不该登录完再点一次
+    val gatePayment = rememberLoginGate(container, loginPrompt)
+
     InlineDetailPlayer(
         container = container,
         vod = content.vod,
@@ -244,17 +253,25 @@ private fun InlineDetailHero(
         callbacks = InlinePlayerCallbacks(
             onStart = { callbacks.onStart(content.sourceIndex, content.episodeIndex) },
             onPurchase = { purchaseVod, episodeNumber, sourceIndex, sid ->
-                nav.navigate(
-                    payRoute(
-                        mode = PAY_MODE_EPISODE,
-                        vodId = purchaseVod,
-                        episodeNumber = episodeNumber,
-                        sourceIndex = sourceIndex,
-                        sid = sid,
-                    ),
-                )
+                gatePayment {
+                    nav.navigate(
+                        payRoute(
+                            mode = PAY_MODE_EPISODE,
+                            vodId = purchaseVod,
+                            // 兑换页要显示片名，不把 id 摆给用户
+                            vodName = content.vod.name,
+                            // 第二行用来源站的真实条目名（正片 / 英语版 / 第 N 集）
+                            episodeTitle = episodeTitleOf(content.vod, sourceIndex, episodeNumber),
+                            episodeNumber = episodeNumber,
+                            sourceIndex = sourceIndex,
+                            sid = sid,
+                        ),
+                    )
+                }
             },
-            onUpgrade = { nav.navigate(payRoute()) },
+            onUpgrade = {
+                gatePayment { nav.navigate(payRoute()) }
+            },
             onFullscreenChange = callbacks.onFullscreenChange,
             onEpisodeChanged = callbacks.onEpisodeChanged,
         ),
@@ -279,4 +296,23 @@ private suspend fun resumeMsOf(
         stored.episodeIndex == episode &&
         stored.resumable
     return if (same) stored.positionSec * MILLIS_PER_SECOND else 0L
+}
+
+private class InitialPlayInfo(
+    val source: Int,
+    val episode: Int,
+    val resumeMs: Long,
+    val hasActiveSession: Boolean,
+)
+
+private fun initialPlayIndices(
+    vodId: Int,
+    initialSource: Int,
+    initialEpisode: Int,
+): InitialPlayInfo {
+    val session = FloatingSessionTracker.currentSession?.takeIf { it.vodId == vodId }
+    val src = session?.sourceIndex ?: if (initialSource >= 0) initialSource else NOT_STARTED
+    val ep = session?.episodeIndex ?: if (initialEpisode >= 0) initialEpisode else 0
+    val pos = session?.engine?.currentPositionMs ?: 0L
+    return InitialPlayInfo(src, ep, pos, session != null)
 }

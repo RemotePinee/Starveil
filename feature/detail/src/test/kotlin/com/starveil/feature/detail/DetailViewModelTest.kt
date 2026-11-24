@@ -85,8 +85,8 @@ class DetailViewModelTest {
         viewModel.events.test {
             viewModel.toggleFavorite()
 
-            val toast = awaitItem() as DetailEvent.Toast
-            assertEquals("请先登录", toast.message)
+            // 收藏未登录改成发"需要登录"事件：页面据此唤起全站登录组件，而不是只提示一句
+            assertEquals(DetailEvent.FavoriteNeedLogin, awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
         assertEquals(0, favorites.listCalls)

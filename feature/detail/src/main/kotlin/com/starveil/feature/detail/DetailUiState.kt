@@ -141,6 +141,14 @@ sealed interface DetailEvent {
 
     data class Toast(val message: String) : DetailEvent
 
+    /**
+     * 点收藏但没登录：页面唤起全站登录组件，而不是只给一句提示。
+     *
+     * 与评论分开：评论未登录仍按旧行为只提示（详情页没有评论专用的登录层），
+     * 收藏则与竖屏短剧一致——直接弹登录组件。
+     */
+    data object FavoriteNeedLogin : DetailEvent
+
     /** 评论发布成功：页面弹提示；输入框靠 [CommentSectionState.postedCount] 清空。 */
     data object CommentPosted : DetailEvent
 }

@@ -1,9 +1,14 @@
 package com.starveil.app
 
+import android.content.Intent
+import android.content.res.Configuration
+import android.content.pm.PackageManager
+import android.os.Process
+import android.app.AppOpsManager
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewTreeObserver
 import java.util.concurrent.atomic.AtomicBoolean
-import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -15,6 +20,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import com.starveil.app.cast.CastSessionService
+import com.starveil.app.floating.FloatingPermissionDialog
+import com.starveil.app.floating.FloatingPlayerManager
+import com.starveil.app.floating.FloatingSessionTracker
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,18 +35,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.splashscreen.SplashScreen
 import androidx.lifecycle.lifecycleScope
+import android.graphics.Rect
+import com.starveil.app.navigation.LocalEnterPip
+import com.starveil.app.navigation.LocalPipStateUpdater
 import com.starveil.app.navigation.StarveilNavHost
 import com.starveil.app.ads.AdSplashGate
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.AppearanceMode
 import com.starveil.core.designsystem.LocalSkinSelection
+import com.starveil.core.designsystem.LocalSplashCovering
 import com.starveil.core.designsystem.AppearanceSelection
 import com.starveil.core.designsystem.LocalAppearanceSelection
 import com.starveil.core.designsystem.SkinSelection
 import com.starveil.core.designsystem.LocalFirstScreenReady
-import com.starveil.core.designsystem.LocalSplashCovering
+import com.starveil.core.designsystem.LocalIsPipMode
+import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.StarveilTheme
 import com.starveil.feature.player.PlayerEngineWarmUp
+import androidx.navigation.compose.rememberNavController
+import com.starveil.feature.detail.detailRoute
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.size.Size
@@ -61,6 +76,9 @@ private const val SPLASH_MAX_MS = 3_000L
 /** 等 Compose 首帧的兜底：正常情况由 onPreDraw 放行，这里只防它永远不回调。 */
 private const val COMPOSE_FALLBACK_MS = 800L
 
+/** 悬浮小窗恢复回到主页面时的目标路由 Extra。 */
+private const val EXTRA_NAVIGATE_ROUTE = "navigate_route"
+
 class MainActivity : ComponentActivity() {
 
     /** 与 Application 同一个容器；`attachActivity` 要用它挂前台 Activity。 */
@@ -71,6 +89,8 @@ class MainActivity : ComponentActivity() {
     private val composedReady = AtomicBoolean(false)
     /** 是否离开过前台：区分"冷启动第一次 onResume"与"从后台回来"。 */
     private var wasBackgrounded = false
+    /** 画中画模式开关：写入 CompositionLocal，详情页据此只留视频面。 */
+    private val pipModeState = androidx.compose.runtime.mutableStateOf(false)
 
     /**
      * 首帧后预热播放引擎的回调。
@@ -83,6 +103,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         container.attachActivity(this)
+        // 画中画转场被取消（用户滑回来、系统拒绝）时兜底复位，
+        // 否则界面会一直停在"只留视频面"的样子
+        if (!isInPictureInPictureMode) pipModeState.value = false
         if (wasBackgrounded) {
             wasBackgrounded = false
             // 回前台重拉启动配置：强制登录、广告位、登录方式都是后台可改项，只有进程内缓存
@@ -90,6 +113,7 @@ class MainActivity : ComponentActivity() {
             container.startupRepository.invalidate()
         }
     }
+
 
     override fun onPause() {
         wasBackgrounded = true
@@ -100,17 +124,59 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // 预热还没到点就把 Activity 关掉时，撤掉它，别让延迟任务拖着已销毁的实例跑
         window.decorView.removeCallbacks(warmUpPlayer)
+        if (isFinishing) {
+            FloatingPlayerManager.dismiss(stopPlayback = true)
+        }
         super.onDestroy()
     }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        intent?.getStringExtra(EXTRA_NAVIGATE_ROUTE)?.let { pendingNavRoute = it }
         applyInitialSystemBars()
         val container = (application as StarveilApplication).container.also { holdSplashUntilComposed(splash) }
         setContent { MainContent(container) }
         warmUpPlayerEngineLater()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_NAVIGATE_ROUTE)?.let { pendingNavRoute = it }
+    }
+
+    private var pendingNavRoute by mutableStateOf<String?>(null)
+    private val showFloatingPermissionDialog = androidx.compose.runtime.mutableStateOf(false)
+
+    /** 更新画中画状态（方案 B 由 FloatingSessionTracker 维护播放会话）。 */
+    @Suppress("UNUSED_PARAMETER", "UnusedParameter")
+    fun updatePipState(rect: Rect?, isPlaying: Boolean) {
+        // 兼容现有调用方签名
+    }
+
+    /**
+     * 进入全局小窗/画中画（方案 B）。
+     *
+     * 1. 检查悬浮窗权限；未授权则弹窗引导（用户拒绝后再次点击依然弹窗提示）；
+     * 2. 授权后调起 WindowManager 全局小窗，主应用保持完全可操作，退到桌面依然悬浮播放。
+     */
+    fun enterPlayerPip() {
+        if (!FloatingPlayerManager.checkOverlayPermission(this)) {
+            showFloatingPermissionDialog.value = true
+            return
+        }
+        val session = FloatingSessionTracker.currentSession ?: return
+        FloatingPlayerManager.show(this, session) { s ->
+            val route = detailRoute(s.vodId, s.sourceIndex, s.episodeIndex)
+            pendingNavRoute = route
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_NAVIGATE_ROUTE, route)
+            }
+            startActivity(intent)
+        }
     }
 
     /** 主题装配 + 导航宿主 + 第二屏覆盖层。抽出来是为了让 onCreate 保持在行数上限内。 */
@@ -153,7 +219,6 @@ class MainActivity : ComponentActivity() {
                 // 开屏还盖着时状态栏归开屏管：首页那套"压着剧照用白图标"要暂时让位
                 var splashCovering by remember { mutableStateOf(!AdSplashGate.brandLayerGone()) }
                 /*
-                 * 弹窗放行只交给"首屏可见"这一个信号（见 LocalFirstScreenReady）。
                  *
                  * 只看品牌开屏退场是不够的：广告开屏还盖在上面，Dialog 是独立 window，
                  * 会直接压在广告上；首页首帧还没数据时弹，用户看到的是"空页面 + 协议框"。
@@ -162,10 +227,30 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalSplashCovering provides splashCovering,
                     LocalFirstScreenReady provides armDialogs,
+                    // 画中画模式开关：详情页/播放器据此只留视频面（真画中画）
+                    LocalIsPipMode provides pipModeState.value,
+                    // 画中画：feature 层拿不到 Activity，由 app 层把 enterPlayerPip 挂上来
+                    LocalEnterPip provides { enterPlayerPip() },
+                    LocalPipStateUpdater provides { rect, isPlaying -> updatePipState(rect, isPlaying) },
                 ) {
+                    val navController = rememberNavController()
+                    LaunchedEffect(pendingNavRoute) {
+                        val route = pendingNavRoute ?: return@LaunchedEffect
+                        navController.navigate(route) { launchSingleTop = true }
+                        pendingNavRoute = null
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        StarveilNavHost(container = container)
+                        StarveilNavHost(container = container, navController = navController)
                         SplashBrandOverlay(onHidden = { splashCovering = false })
+                        if (showFloatingPermissionDialog.value) {
+                            FloatingPermissionDialog(
+                                onDismiss = { showFloatingPermissionDialog.value = false },
+                                onConfirm = {
+                                    showFloatingPermissionDialog.value = false
+                                    FloatingPlayerManager.requestOverlayPermission(context)
+                                },
+                            )
+                        }
                     }
                 }
             }

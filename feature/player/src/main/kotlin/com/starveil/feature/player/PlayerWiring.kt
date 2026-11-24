@@ -24,21 +24,12 @@ internal fun PlayerEngineEffects(engine: Media3Player, state: PlayerUiState, vie
 
     LaunchedEffect(url, audioUrl, state.headers) {
         if (url == null) return@LaunchedEffect
-        engine.prepare(url, state.headers, audioUrl)
-        if (isPlaying.value) engine.play()
-    }
-    //
-    // pendingSeekMs 只在"新起播"时有值（构造参数 resume）；从别的页面切回来时引擎是
-    // 重建的，pendingSeekMs 已经是 0，但 ViewModel 还留着上一次的 positionMs——
-    // 不认它就会从头播（"切页面回来从头开始"就是这么来的）。
-    LaunchedEffect(url, state.pendingSeekMs) {
-        // 位置不在 UiState 里：这是效果体，读流的值不订阅、不引起重组
-        val resume = if (state.pendingSeekMs > 0L) state.pendingSeekMs else viewModel.currentPositionMs
-        if (url != null && resume > 0L) {
-            engine.seekTo(resume)
-            viewModel.onSeekConsumed()
+        if (!engine.isPreparedFor(url, audioUrl)) {
+            engine.prepare(url, state.headers, audioUrl)
+            if (isPlaying.value) engine.play()
         }
     }
+    PlayerSeekEffect(engine, state, viewModel, isPlaying.value)
     LaunchedEffect(state.isPlaying) {
         if (state.isPlaying) engine.play() else engine.pause()
     }
@@ -54,6 +45,30 @@ internal fun PlayerEngineEffects(engine: Media3Player, state: PlayerUiState, vie
         }
     }
     PlayerBridgeEffect(engine, viewModel)
+}
+
+@Composable
+private fun PlayerSeekEffect(
+    engine: Media3Player,
+    state: PlayerUiState,
+    viewModel: PlayerViewModel,
+    isPlaying: Boolean,
+) {
+    val url = state.url
+    val audioUrl = state.audioUrl
+    val pendingSeekMs = state.pendingSeekMs
+    LaunchedEffect(url, pendingSeekMs) {
+        if (url == null) return@LaunchedEffect
+        if (pendingSeekMs > 0L) {
+            engine.seekTo(pendingSeekMs)
+            viewModel.onSeekConsumed()
+        } else if (!engine.isPreparedFor(url, audioUrl)) {
+            val resume = viewModel.currentPositionMs
+            if (resume > 0L) engine.seekTo(resume)
+        } else {
+            viewModel.onProgress(engine.currentPositionMs, engine.durationMs, isPlaying)
+        }
+    }
 }
 
 /** 播放器回调 → ViewModel。业务判断留在 ViewModel，这里只做转发。 */

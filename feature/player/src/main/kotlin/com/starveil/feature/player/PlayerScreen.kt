@@ -1,6 +1,7 @@
 package com.starveil.feature.player
 
 import android.content.res.Configuration
+import android.os.Build
 import com.starveil.core.data.cast.CastRepository
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -36,6 +37,8 @@ import androidx.lifecycle.compose.currentStateAsState
 
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.LocalSkinSelection
+import com.starveil.core.designsystem.LocalIsPipMode
+
 import com.starveil.core.designsystem.StarveilTheme
 import com.starveil.core.model.PlaybackPhase
 import kotlinx.coroutines.delay
@@ -107,6 +110,8 @@ fun PlayerRoute(
     engine: Media3Player? = null,
     /** 投屏会话；null 表示本页不提供投屏入口。 */
     cast: CastRepository? = null,
+    /** 进系统画中画：由 app 层装配（MainActivity.enterPlayerPip），feature 拿不到 Activity。 */
+    onPipClick: () -> Unit = {},
 ) {
     val state = viewModel.state.collectAsStateWithLifecycle().value
     val danmu = viewModel.danmu.collectAsStateWithLifecycle().value
@@ -156,11 +161,13 @@ fun PlayerRoute(
             ownEngine?.release()
         }
     }
-    // 退到后台立刻暂停：ON_PAUSE 比 ON_STOP 早，切桌面那一刻就断，声音不会在桌面上继续响。
-    // 直接调 engine.pause()：不依赖状态回流的那一帧，切桌面那一刻就真的静音
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        // 幂等暂停：ON_PAUSE 与 ON_STOP 都会到，之前用 toggle 会切两次又变回播放，
-        // 表现就是"退后台回来按钮还是暂停中，得点两下"
+    // 退到后台暂停挂在 ON_STOP，**不能挂 ON_PAUSE**。
+    // 系统进画中画时只走 onPause（官方文档：切换 PiP 会把 Activity 置为 paused 并调用
+    // onPause，"Video playback shouldn't be paused"），于是画面缩成小窗的同时被这里停掉——
+    // 用户看到的就是"悬浮起来自己暂停"。官方给的做法正是：暂停/恢复挂 onStop/onStart，
+    // 这样 PiP 里继续播，真正退到后台（onStop）才停。
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        // 幂等暂停：之前用 toggle 会切两次又变回播放，表现是"回来按钮还是暂停中，得点两下"
         media.pause()
         viewModel.pausePlayback()
         // 退后台这一刻就把进度落盘：只靠离页保存的话，用户从多任务里划掉应用，
@@ -188,6 +195,7 @@ fun PlayerRoute(
             unlock = unlock,
             onWatchAd = onWatchAd,
             onPauseAdHold = viewModel::onPauseAdHold,
+            onPipClick = onPipClick,
         )
     }
 }
@@ -225,10 +233,16 @@ fun PlayerScreen(
     cast: CastRepository? = null,
     /** 弹幕是否在途：为 true 时弹幕面板的发送键禁用，避免连点发出多条。 */
     danmuSending: Boolean = false,
+    /** 进系统画中画：由 app 层装配，feature 拿不到 Activity。 */
+    onPipClick: () -> Unit = {},
 ) {
     // 页面级纯 UI 状态（弹层 / 弹幕偏好 / 控制层显隐 / 横滑预览 / 亮度）收进一个持有者：
     // 都是"换一下就要存一次盘没有意义"的东西，不进 ViewModel
     val page = rememberPlayerPage()
+    // 系统画中画：小窗里只留视频面。控制层与弹层在 PiP 期间不参与组合——
+    // 弹层是 Dialog 独立窗口，会脱离小窗飘在桌面上（官方 PiP 文档明确要求隐藏）。
+    val isPip = LocalIsPipMode.current
+
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // 底栏的全屏图标与倍速胶囊跟"已生效全屏"走：点下去那一帧不抢先翻图标，
     // 也不会在中途插一个胶囊把进度条挤窄；immersive 仍由同一份 settled 推出
@@ -281,36 +295,40 @@ fun PlayerScreen(
             callbacks = callbacks,
             stalled = stalled,
         )
-        PlayerChrome(
-            state = state,
-            actions = actions,
-            page = page,
-            extras = ChromeExtras(
-                position = position,
-                immersive = immersive,
-                fullscreen = chromeFullscreen,
-                castAvailable = castTargetOfState != null && cast != null,
-                castConnected = castStatus is CastUiStatus.Connected,
-                onCastClick = { castPanelOpen = !castPanelOpen },
-            ),
-        )
-        // 弹层在这里调用：它要读 immersive 决定弹层窗口要不要隐藏系统栏
-        PlayerSheets(
-            state = state,
-            actions = actions,
-            page = page,
-            immersive = immersive,
-            danmuSending = danmuSending,
-        )
-        PlayerCastLayer(
-            PlayerCastContext(
+        if (!isPip) {
+            PlayerChrome(
                 state = state,
                 actions = actions,
-                cast = cast,
-                panelOpen = castPanelOpen,
-                onPanelChange = { castPanelOpen = it },
-            ),
-        )
+                page = page,
+                extras = ChromeExtras(
+                    position = position,
+                    immersive = immersive,
+                    fullscreen = chromeFullscreen,
+                    castAvailable = castTargetOfState != null && cast != null,
+                    castConnected = castStatus is CastUiStatus.Connected,
+                    onCastClick = { castPanelOpen = !castPanelOpen },
+                    pipAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+                    onPipClick = onPipClick,
+                ),
+            )
+            // 弹层在这里调用：它要读 immersive 决定弹层窗口要不要隐藏系统栏
+            PlayerSheets(
+                state = state,
+                actions = actions,
+                page = page,
+                immersive = immersive,
+                danmuSending = danmuSending,
+            )
+            PlayerCastLayer(
+                PlayerCastContext(
+                    state = state,
+                    actions = actions,
+                    cast = cast,
+                    panelOpen = castPanelOpen,
+                    onPanelChange = { castPanelOpen = it },
+                ),
+            )
+        }
     }
 }
 

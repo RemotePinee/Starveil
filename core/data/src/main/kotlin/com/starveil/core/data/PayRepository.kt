@@ -195,7 +195,26 @@ class DefaultPayRepository(
         // `UnlockEpisode` 里判定。sourceIndex/sid/payType 留在签名里只为不动上层调用点，
         // 它们属于旧的 macCMS 购买协议（type/id/sid/nid/mid），新接口不收。
         api.unlockEpisode(vodId = vodId, episodeIndex = episodeNumber)
-    }.requireSuccess()
+    }.requireSuccess().flatMap { confirmEpisodeOpen(vodId, episodeNumber) }
+
+    /**
+     * 买断后向服务端**复核一次**：这一集现在是不是真的能看了。
+     *
+     * 只信 `unlockEpisode` 的返回码不够：`AlreadyOpen`（历史已解锁 / 并发重复提交）也算成功码，
+     * 而"接口返回成功但其实没解锁"会让页面弹「购买成功」并自动返回播放页，用户回去仍然被拦。
+     * 复核用的是同一套判定（`checkVodTrySee`）：`status == 1` 才是"需要解锁"，
+     * 不是 1 就说明这一集已经放行。
+     */
+    private suspend fun confirmEpisodeOpen(vodId: Int, episodeNumber: Int): AppResult<Unit> {
+        val envelope = apiCall { api.checkVodTrySee(vodId.toString(), episodeNumber.toString()) }
+        val data = (envelope as? AppResult.Success)?.value?.data
+            ?: return businessFailure(0, UNLOCK_UNCONFIRMED)
+        return if (data.status != TRY_SEE_BLOCKED) {
+            AppResult.Success(Unit)
+        } else {
+            businessFailure(0, UNLOCK_UNCONFIRMED)
+        }
+    }
 
     override suspend fun orderStatus(orderCode: String): AppResult<PayOrderStatus> =
         apiCall { api.orderStatus(orderCode) }
@@ -275,6 +294,12 @@ private fun <T> AppResult<T>.toPriceChangedError(): AppResult<T> {
 
 /** 服务端「价格已变」用的 HTTP 状态码与业务码（两者同一数值）。 */
 private const val PRICE_CHANGED_CODE = 409
+
+/** `checkVodTrySee` 里 `status == 1` 表示"这一集需要解锁"；其它值代表已放行。 */
+private const val TRY_SEE_BLOCKED = 1
+
+/** 买断接口回成功、复核却仍被拦：别报成功，让用户重试。 */
+private const val UNLOCK_UNCONFIRMED = "兑换未生效，请重试"
 
 private const val PRICE_CHANGED_MESSAGE = "价格已变化，请刷新后重试"
 

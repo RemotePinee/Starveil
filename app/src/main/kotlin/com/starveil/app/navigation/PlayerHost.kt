@@ -51,10 +51,29 @@ internal sealed interface GateLoad {
 
 internal const val DEFAULT_EPISODE_NUMBER = 1
 
-/** 某一集的 nid；下标越界按第 1 集处理（后端下单与试看判定只认 nid）。 */
+/**
+ * 某一集的 nid；越界或数据里是 0 一律按第 1 集处理。
+ *
+ * 为什么 0 也要兜底：电影的播放条目在来源站里没有集号（单集片的集号常是空/0），
+ * 直接把 0 传给后端，试看判定与单集兑换都会被当非法参数拒掉——
+ * 用户看到的就是"第 0 集"和一个永远点不动的兑换按钮。后端只认 nid ≥ 1。
+ */
 internal fun episodeNumberOf(vod: Vod, sourceIndex: Int, episodeIndex: Int): Int =
     vod.playSources.getOrNull(sourceIndex)
-        ?.episodes?.getOrNull(episodeIndex)?.episodeNumber ?: DEFAULT_EPISODE_NUMBER
+        ?.episodes?.getOrNull(episodeIndex)?.episodeNumber
+        ?.takeIf { it > 0 }
+        ?: DEFAULT_EPISODE_NUMBER
+
+/**
+ * 某一集的条目名（来源站原样：「正片」「英语版」「第 5 集」…）。
+ *
+ * 兑换页第二行必须用它，而不是写死"正片"：电影也有国语/英语/粤语等版本，
+ * 写死就把双语片的版本信息丢了。
+ */
+internal fun episodeTitleOf(vod: Vod, sourceIndex: Int, episodeNumber: Int): String =
+    vod.playSources.getOrNull(sourceIndex)
+        ?.episodes?.firstOrNull { it.episodeNumber == episodeNumber }?.title
+        .orEmpty()
 
 /**
  * 某一源的后端 sid（1 起）；拿不到返回 0。

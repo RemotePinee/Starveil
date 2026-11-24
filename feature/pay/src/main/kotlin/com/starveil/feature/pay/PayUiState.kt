@@ -36,6 +36,10 @@ enum class PayMode {
 data class PayArgs(
     val mode: PayMode = PayMode.MEMBERSHIP,
     val vodId: Int = 0,
+    /** 影片名：兑换页展示给用户，空串时页面退回只显示集数，不摆 id。 */
+    val vodName: String = "",
+    /** 来源站给的条目名（「正片」「英语版」「第 5 集」…）；电影不能一律写死「正片」。 */
+    val episodeTitle: String = "",
     val episodeNumber: Int = 0,
     val sourceIndex: Int = 0,
     val sid: Int = 0,
@@ -82,8 +86,8 @@ data class PayUiState(
      * 单集买断成功的一次性信号（"本集已解锁"）。
      *
      * 只在 [PayMode.EPISODE] 成功那一帧置 true，被导航层消费后由
-     * `PayViewModel.consumeEpisodeUnlocked()` 置回 false。会员购买永远是 false：
-     * 会员买完要留在本页看订单结果，不能跟着自动返回。
+     * `PayViewModel.consumePurchaseSignals()` 置回 false。会员购买永远是 false：
+     * 会员开通走 [membershipActivated] 那条信号。
      */
     val episodeUnlocked: Boolean = false,
     /** 回跳后的结果文案（未支付 / 支付成功 / 兑换失败），常驻状态而不是一次性事件。 */

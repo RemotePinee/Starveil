@@ -21,6 +21,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.NavBackStackEntry
@@ -50,6 +51,8 @@ import com.starveil.feature.player.verticalPlayRoute
 import com.starveil.feature.player.VERTICAL_ACTION_COMMENT
 import com.starveil.core.common.ad.AdSlot
 import com.starveil.core.designsystem.component.LocalRewardAd
+import com.starveil.core.designsystem.LocalLoginPrompt
+import com.starveil.core.designsystem.LoginReason
 import com.starveil.feature.player.UnlockOptions
 import com.starveil.feature.player.unlockOptions
 
@@ -63,20 +66,12 @@ internal fun NavGraphBuilder.verticalPlayDestination(
 ) {
     composable(
         route = VERTICAL_PLAY_ROUTE_PATTERN,
-        arguments = listOf(
-            navArgument(ARG_VOD_ID) { type = NavType.IntType },
-            navArgument(ARG_EPISODE_NUMBER) {
-                type = NavType.IntType
-                defaultValue = FIRST_EPISODE_NUMBER
-            },
-            navArgument(ARG_VERTICAL_RESUME_MS) {
-                type = NavType.LongType
-                defaultValue = 0L
-            },
-        ),
+        arguments = verticalPlayArguments(),
     ) { entry ->
         val args = entry.arguments
         val vodId = args?.getInt(ARG_VOD_ID) ?: 0
+        val loggedIn = LocalLoggedIn.current
+        val loginPrompt = LocalLoginPrompt.current
         val lease = remember(entry) { shortPlayHandoffLease(entry, nav.previousBackStackEntry, vodId) }
         val handoff = lease.handoff
         val currentEntry by nav.currentBackStackEntryAsState()
@@ -87,7 +82,15 @@ internal fun NavGraphBuilder.verticalPlayDestination(
                 lease.finish()
                 nav.popBackStack()
             },
-            onUpgrade = { access, episodeNumber -> nav.navigate(payRouteFor(access, vodId, episodeNumber)) },
+            onUpgrade = { access, episodeNumber ->
+                // 未登录原地弹登录组件：先跳付费页再被退回会看到一次页面位移
+                if (loggedIn) {
+                    nav.navigate(payRouteFor(access, vodId, episodeNumber))
+                } else {
+                    loginPrompt.show(LoginReason.GENERAL)
+                }
+            },
+
             resumeMs = args?.getLong(ARG_VERTICAL_RESUME_MS)?.coerceAtLeast(0L) ?: 0L,
         )
         // 比导航宿主更近；播放器内部选集/推荐面板的 BackHandler 仍优先关闭面板。
@@ -95,6 +98,24 @@ internal fun NavGraphBuilder.verticalPlayDestination(
         VerticalPlayEntry(container = container, nav = nav, request = request, handoff = handoff)
     }
 }
+
+/**
+ * 竖屏播放页的导航参数表。
+ *
+ * 抽出来是给 [verticalPlayDestination] 减行：那边正好压在 detekt 的 40 行门槛上，
+ * 参数表又只是静态声明，留在函数体里挤占的是路由逻辑的空间。
+ */
+private fun verticalPlayArguments(): List<NamedNavArgument> = listOf(
+    navArgument(ARG_VOD_ID) { type = NavType.IntType },
+    navArgument(ARG_EPISODE_NUMBER) {
+        type = NavType.IntType
+        defaultValue = FIRST_EPISODE_NUMBER
+    },
+    navArgument(ARG_VERTICAL_RESUME_MS) {
+        type = NavType.LongType
+        defaultValue = 0L
+    },
+)
 
 /** 试看到点的出口：VIP 走会员下单页，单集付费带上网址参数，与横屏播放页同一条映射。 */
 internal fun payRouteFor(access: TrySeeAccess, vodId: Int, episodeNumber: Int): String =

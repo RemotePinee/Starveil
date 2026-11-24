@@ -314,7 +314,8 @@ class DetailViewModel(
     private suspend fun requestToggle(previous: DetailFavoriteState) {
         if (deps.authRepository.restore() == null) {
             updateFavorite(DetailFavoriteState.SignedOut)
-            notify(SIGN_IN_REQUIRED)
+            // 收藏未登录：弹登录组件（与竖屏短剧同一口径），不只是一句提示
+            _events.trySend(DetailEvent.FavoriteNeedLogin)
             return
         }
         when (val listed = deps.favoriteRepository.list(FIRST_PAGE, FAVORITE_PROBE_LIMIT)) {

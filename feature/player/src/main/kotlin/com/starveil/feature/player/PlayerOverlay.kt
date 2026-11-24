@@ -111,7 +111,7 @@ internal fun PlayerOverlay(
             else -> Unit
         }
     }
-    BlockedLayer(
+    PlayerBlockedOverlay(
         visible = state.phase is PlaybackPhase.Blocked,
         ui = BlockedUi(
             notice = state.trySeeNotice.orEmpty(),
@@ -124,35 +124,9 @@ internal fun PlayerOverlay(
     )
 }
 
-/**
- * 付费墙浮层：常驻在树上，靠 [AnimatedVisibility] 淡入 + 轻微上移入场。
- *
- * 以前这里就是 `when (phase) { is Blocked -> BlockedOverlay(...) }`：浮层在状态切换的那一帧
- * 直接以不透明的 `surface` 铺满画面，等于硬切——压在亮的视频画面上就是"闪一下"。
- * 常驻之后，`visible` 由 false 变 true 的那一帧走的是 transition 首帧（alpha = 0、
- * 整体下沉一个 [Spacing.sm]，200ms 内淡入并升到位），第一帧没有任何不透明色块落到画面上；
- * 解锁成功、phase 离开 Blocked 时同样淡出，不是啪一下消失。
- *
- * 只动 alpha 与一个固定的纵向位移：`scaleIn` / `expandIn` 那类尺寸动画的首帧尺寸是按
- * 0 算的，一帧量错就又变成新的"闪一下"。时长取 [Motion.MediumMs]（200ms）。
- */
-@Composable
-private fun BlockedLayer(visible: Boolean, ui: BlockedUi, modifier: Modifier = Modifier) {
-    // 位移只借 Spacing 令牌换算成 px，不写裸 dp（detekt 的 NoBareDp 会拦）
-    val risePx = with(LocalDensity.current) { Spacing.sm.toPx().roundToInt() }
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(Motion.MediumMs, easing = Motion.standard)) +
-            slideInVertically(tween(Motion.MediumMs, easing = Motion.standard)) { risePx },
-        exit = fadeOut(tween(Motion.ShortMs, easing = Motion.standard)),
-        modifier = modifier,
-    ) {
-        BlockedOverlay(ui = ui, modifier = Modifier.fillMaxSize())
-    }
-}
 
 @Composable
-private fun OverlayScaffold(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun OverlayScaffold(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.Center,
@@ -266,90 +240,3 @@ private fun FailedOverlay(message: String, onRetry: () -> Unit, modifier: Modifi
     }
 }
 
-/** 试看拦截的参数包，避免 Composable 超过 5 个参数。 */
-private data class BlockedUi(
-    val notice: String,
-    val unlock: UnlockOptions,
-    val onUpgrade: () -> Unit,
-    val onBuy: () -> Unit,
-    val onWatchAd: () -> Unit,
-)
-
-/**
- * 试看拦截：标题 + 说明 + 出口按钮。
- *
- * 三个出口**并排成一行**、等分宽度、药丸形，顺序固定：会员、积分、广告。
- * 会员体系关闭时服务端 `can_vip=0`，这里不会渲染会员按钮；
- * 广告未接入时 `can_ad=0` 且网关 Noop，同样不渲染。
- */
-@Composable
-private fun BlockedOverlay(ui: BlockedUi, modifier: Modifier = Modifier) {
-    OverlayScaffold(modifier) {
-        Text(
-            text = TrySeeCopy.TITLE,
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(Spacing.sm))
-        Text(
-            text = noticeOf(ui),
-            style = MaterialTheme.typography.bodyMedium,
-            color = starveilExtraColors.textMuted,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(Spacing.md))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (ui.unlock.canUpgrade) {
-                UnlockButton(label = ACTION_UPGRADE, onClick = ui.onUpgrade, modifier = Modifier.weight(1f))
-            }
-            if (ui.unlock.canRedeemPoints) {
-                UnlockButton(
-                    label = pointsUnlockLabel(ui.unlock.pointsPrice),
-                    onClick = ui.onBuy,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            if (ui.unlock.canWatchAd) {
-                UnlockButton(label = ACTION_WATCH_AD, onClick = ui.onWatchAd, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-/**
- * 药丸解锁按钮：所有出口同排等分宽度，文案强制单行。
- *
- * 三个出口并排时每个只剩三分之一宽度，字号收到 labelSmall 才有机会放下"199 积分兑换本集"；
- * 实在放不下就省略号截断，不折行——折行会让三个按钮高度不齐，整排看着歪。
- */
-@Composable
-private fun UnlockButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(
-        onClick = onClick,
-        shape = AppShape.full,
-        modifier = modifier,
-        contentPadding = PaddingValues(horizontal = Spacing.xs, vertical = Spacing.sm),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
- * 说明文案：单一开关后会员 / 积分 / 广告共用一套，不再按"能走哪些出口"拼。
- * `ui.notice` 优先（状态层已经算好），空串时回落到统一文案。
- */
-private fun noticeOf(ui: BlockedUi): String = ui.notice.ifBlank { TrySeeCopy.HINT }
-
-private const val ACTION_UPGRADE = "开通会员"
-
-private const val ACTION_WATCH_AD = "看广告解锁本集"

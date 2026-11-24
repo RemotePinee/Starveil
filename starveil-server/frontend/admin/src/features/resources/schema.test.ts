@@ -52,7 +52,8 @@ describe('审核队列的默认筛选与状态徽章', () => {
     expect(status?.badge?.rejected?.label).toBe('已拒绝');
     const dm = RESOURCES.danmaku?.columns.find((c) => c.key === 'status');
     expect(dm?.badge?.['0']?.label).toBe('待审');
-    expect(dm?.badge?.['1']?.label).toBe('正常');
+    expect(dm?.badge?.['1']?.label).toBe('已通过');
+    expect(dm?.badge?.['2']?.label).toBe('已拒绝');
   });
 });
 
@@ -71,36 +72,41 @@ describe('审核行内动作', () => {
     expect(deny?.body({ id: 7 })).toEqual({ id: 7, status: 'rejected' });
   });
 
-  it('弹幕：0 待审可「显示」，1 正常可「屏蔽」，状态写回数字', () => {
+  it('弹幕：待审可「通过」，已通过可「拒绝」，状态写回数字', () => {
     const acts = RESOURCES.danmaku?.rowActions ?? [];
-    const show = acts.find((a) => a.label === '显示');
-    const hide = acts.find((a) => a.label === '屏蔽');
-    expect(show?.when?.({ status: 0 })).toBe(true);
-    expect(show?.when?.({ status: 1 })).toBe(false);
-    expect(hide?.when?.({ status: 1 })).toBe(true);
-    expect(show?.body({ id: 3 })).toEqual({ id: 3, status: 1 });
-    expect(hide?.body({ id: 3 })).toEqual({ id: 3, status: 0 });
+    const pass = acts.find((a) => a.label === '通过');
+    const deny = acts.find((a) => a.label === '拒绝');
+    expect(pass?.when?.({ status: 0 })).toBe(true);
+    expect(pass?.when?.({ status: 1 })).toBe(false);
+    expect(deny?.when?.({ status: 1 })).toBe(true);
+    expect(pass?.body({ id: 3 })).toEqual({ id: 3, status: 1 });
+    expect(deny?.body({ id: 3 })).toEqual({ id: 3, status: 2 });
   });
 
   it('批量审核的路径与文案与后端契约一致', () => {
     expect(RESOURCES.comments?.review).toMatchObject({ path: 'comments/status', noun: '评论' });
     expect(RESOURCES.gbook?.review?.path).toBe('gbook/status');
     expect(RESOURCES.danmaku?.review).toMatchObject({ path: 'danmaku/status', noun: '弹幕' });
-    expect(RESOURCES.danmaku?.review?.approve.label).toBe('显示');
-    expect(RESOURCES.danmaku?.review?.reject.label).toBe('屏蔽');
+    expect(RESOURCES.danmaku?.review?.approve.label).toBe('通过');
+    expect(RESOURCES.danmaku?.review?.reject.label).toBe('拒绝');
+    // 批量删除是弹幕独有的入口
+    expect(RESOURCES.danmaku?.batchDelete?.path).toBe('danmaku/delete');
+    expect(RESOURCES.danmaku?.batchDelete?.path).toBe('danmaku/delete');
   });
 });
-
 describe('弹幕状态编辑是中文下拉', () => {
-  it('选项是 0 待审/屏蔽、1 正常', () => {
+  it('选项是 0 待审 / 1 已通过 / 2 已拒绝', () => {
     const field = RESOURCES.danmaku?.fields.find((f) => f.key === 'status');
     expect(field?.type).toBe('select');
     expect(field?.options).toEqual([
-      { value: 0, label: '待审/屏蔽' },
-      { value: 1, label: '正常' },
+      { value: 0, label: '待审' },
+      { value: 1, label: '已通过' },
+      { value: 2, label: '已拒绝' },
     ]);
   });
 });
+
+
 
 describe('审核状态筛选', () => {
   it('评论 / 留言：待审 / 已通过 / 已拒绝 / 全部，默认档是待审', () => {
@@ -119,16 +125,18 @@ describe('审核状态筛选', () => {
     }
   });
 
-  it('弹幕：待审 0 / 正常 1 / 全部，默认档是 0', () => {
+  it('弹幕：待审 0 / 已通过 1 / 已拒绝 2 / 全部，默认档是 0', () => {
     const filter = RESOURCES.danmaku?.filter;
     expect(filter?.options).toEqual([
       { value: 0, label: '待审' },
-      { value: 1, label: '正常' },
+      { value: 1, label: '已通过' },
+      { value: 2, label: '已拒绝' },
       { value: '', label: '全部' },
     ]);
     expect(filter?.defaultValue).toBe(0);
     expect(RESOURCES.danmaku?.defaultFilter).toEqual({ status: filter?.defaultValue });
   });
+
 
   it('默认档必须能在选项里命中，否则下拉只会显示占位符', () => {
     for (const key of ['comments', 'gbook', 'danmaku']) {

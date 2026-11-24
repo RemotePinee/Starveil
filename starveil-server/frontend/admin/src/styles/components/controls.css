@@ -111,9 +111,32 @@ input.ctl[type='date'] {
   color: var(--sf-tomato);
 }
 
+/*
+ * hover 只把红调加深一档，不再整块铺满 --sf-tomato。
+ *
+ * 原来 hover 是「红底 + 深色字」，鼠标划过时整颗按钮从暗红变成亮红，
+ * 在深色面板上像闪了一下；批量拒绝这种高频动作尤其刺眼。
+ * 现在保持同一色相，只改浓度，过渡仍是统一的那条 background-color transition。
+ */
 .btn-danger:hover {
-  background: var(--sf-tomato);
-  color: var(--sf-ink);
+  background: color-mix(in srgb, var(--sf-tomato) 34%, var(--sf-btn));
+  color: var(--sf-tomato);
+}
+
+/*
+ * 低强调的危险动作：有实底（不会缩成一行文字），但浓度低于 .btn-danger。
+ * 底色按**操作条自己的底**（--sf-tile2）调红，而不是按 --sf-btn：
+ * 深色下这两档几乎一样（差 3 个色阶），用 --sf-btn 等于没有底色，
+ * 按钮会"融"进操作条。不加边框——本项目按钮一律不用边框区分层级。
+ */
+.btn-danger-quiet {
+  background: color-mix(in srgb, var(--sf-tomato) 18%, var(--sf-tile2));
+  color: var(--sf-tomato);
+}
+
+.btn-danger-quiet:hover {
+  background: color-mix(in srgb, var(--sf-tomato) 30%, var(--sf-tile2));
+  color: var(--sf-tomato);
 }
 
 /*

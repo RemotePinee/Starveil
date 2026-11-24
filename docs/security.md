@@ -114,12 +114,13 @@ FOREGROUND_SERVICE_MEDIA_PLAYBACK
 WAKE_LOCK                     (白名单上限；当前 manifest 未声明)
 REQUEST_INSTALL_PACKAGES      (应用内更新拉起系统安装器)
 CAMERA                        (扫码登录；只读二维码，不录像/不存图)
+SYSTEM_ALERT_WINDOW           (全局悬浮小窗/画中画播放，方案 B)
 ```
 
 **这只是上限，不等于全部已声明。** `AndroidManifest.xml` 当前实际声明了：
 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE`、
 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、
-`REQUEST_INSTALL_PACKAGES`、`CAMERA`，以及 `com.google.android.gms.permission.AD_ID`。
+`REQUEST_INSTALL_PACKAGES`、`CAMERA`、`SYSTEM_ALERT_WINDOW`，以及 `com.google.android.gms.permission.AD_ID`。
 
 白名单之外还有一项由 SDK manifest 合并进来、本仓库 manifest 也显式声明的
 `com.google.android.gms.permission.AD_ID`（Google 广告 ID，境外广告源必需）。
@@ -133,7 +134,7 @@ CAMERA                        (扫码登录；只读二维码，不录像/不存
 `READ_PHONE_STATE` 这类项，PR 里必须贴 `processReleaseMainManifest` 的合并结果再评审。
 
 明确**不申请**：`READ_PHONE_STATE`、`READ/WRITE_EXTERNAL_STORAGE`、
-`ACCESS_FINE/COARSE_LOCATION`、`SYSTEM_ALERT_WINDOW`、`REQUEST_INSTALL_PACKAGES`、
+`ACCESS_FINE/COARSE_LOCATION`、`REQUEST_INSTALL_PACKAGES`、
 `RECORD_AUDIO`。
 
 广告带来的取舍：TradPlus 接的几个三方广告源要 `READ_PHONE_STATE`（设备标识）
@@ -145,7 +146,7 @@ manifest 声明、`allowedPermissions` 加条目、本节同步；缺一处 `che
 
 | 历史功能 | 依赖权限 | 新方案 |
 |---|---|---|
-| 悬浮窗画中画 | `SYSTEM_ALERT_WINDOW` | 改用系统 PiP（`enterPictureInPictureMode`），无需该权限 |
+| 悬浮窗画中画 | `SYSTEM_ALERT_WINDOW` | 方案 B 全局悬浮小窗（通过权限引导弹窗跳转系统设置授权；应用内与桌面均可继续播放） |
 | 语音搜索/语音弹幕 | `RECORD_AUDIO` | 首期不做；确需时运行时申请 + 说明用途 |
 | 扫码登录 | `CAMERA` | 本期做：仅扫码确认网页登录；运行时申请，不录像、不存图 |
 | 应用内更新 | `REQUEST_INSTALL_PACKAGES` | 已声明：`DownloadManager` 下载 + `ACTION_VIEW` 拉起系统安装器，用户确认 |

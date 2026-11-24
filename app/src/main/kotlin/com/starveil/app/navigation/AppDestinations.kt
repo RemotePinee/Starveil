@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
@@ -49,6 +50,10 @@ import com.starveil.feature.pay.ARG_EPISODE_NUMBER as PAY_ARG_EPISODE
 import com.starveil.feature.pay.ARG_PAY_MODE as PAY_ARG_MODE
 import com.starveil.feature.pay.ARG_SOURCE_INDEX as PAY_ARG_SOURCE
 import com.starveil.feature.pay.ARG_SOURCE_SID as PAY_ARG_SID
+import com.starveil.feature.pay.ARG_VOD_NAME as PAY_ARG_VOD_NAME
+import com.starveil.feature.pay.ARG_EPISODE_TITLE as PAY_ARG_EPISODE_TITLE
+
+
 import com.starveil.feature.pay.ARG_VOD_ID as PAY_ARG_VOD
 import com.starveil.feature.pay.PAY_MODE_EPISODE
 import com.starveil.feature.pay.PAY_ROUTE_PATTERN
@@ -288,6 +293,21 @@ private fun NavGraphBuilder.playerDestination(
         )
     }
 }
+/**
+ * 支付页的导航参数表。
+ *
+ * 单集模式要片名与条目名（兑换页不能把 id 摆给用户），会员模式这些参数都不用，
+ * 全部可选：缺省即会员模式。
+ */
+private fun payNavArguments(): List<NamedNavArgument> = listOf(
+    navArgument(PAY_ARG_MODE) { type = NavType.StringType; defaultValue = "" },
+    navArgument(PAY_ARG_VOD) { type = NavType.IntType; defaultValue = 0 },
+    navArgument(PAY_ARG_VOD_NAME) { type = NavType.StringType; defaultValue = "" },
+    navArgument(PAY_ARG_EPISODE_TITLE) { type = NavType.StringType; defaultValue = "" },
+    navArgument(PAY_ARG_EPISODE) { type = NavType.IntType; defaultValue = 0 },
+    navArgument(PAY_ARG_SOURCE) { type = NavType.IntType; defaultValue = 0 },
+    navArgument(PAY_ARG_SID) { type = NavType.IntType; defaultValue = 0 },
+)
 
 private fun NavGraphBuilder.payDestination(
     nav: NavHostController,
@@ -296,13 +316,7 @@ private fun NavGraphBuilder.payDestination(
 ) {
     composable(
         route = PAY_ROUTE_PATTERN,
-        arguments = listOf(
-            navArgument(PAY_ARG_MODE) { type = NavType.StringType; defaultValue = "" },
-            navArgument(PAY_ARG_VOD) { type = NavType.IntType; defaultValue = 0 },
-            navArgument(PAY_ARG_EPISODE) { type = NavType.IntType; defaultValue = 0 },
-            navArgument(PAY_ARG_SOURCE) { type = NavType.IntType; defaultValue = 0 },
-            navArgument(PAY_ARG_SID) { type = NavType.IntType; defaultValue = 0 },
-        ),
+        arguments = payNavArguments(),
     ) { entry ->
         val args = entry.arguments
         // 会员关闭时会员页不可达；单集积分兑换（episode）必须保留
@@ -314,17 +328,8 @@ private fun NavGraphBuilder.payDestination(
         val guestAllowed = args?.getString(PAY_ARG_MODE) == PAY_MODE_EPISODE
         if (!payLoginAllowed(nav, container, guestAllowed)) return@composable
         val payViewModel: PayViewModel = rememberPayViewModel(nav, container, args)
-        // 单集买断成功：写结果给上一页并自动退回播放页（会员买完留在本页看订单结果）
-        PayEpisodeExit(nav = nav, viewModel = payViewModel)
-        // 从浏览器回跳时页面不会重建，靠 ON_RESUME 触发一次订单状态查询；
-        // 页面常驻，顺带同步一次登录态，退出登录后 Hero 不会挂在旧账号上
-        androidx.lifecycle.compose.LifecycleEventEffect(
-            androidx.lifecycle.Lifecycle.Event.ON_RESUME,
-            onEvent = {
-                payViewModel.onReturnedFromPayment()
-                payViewModel.syncSession()
-            },
-        )
+        // 成功出口与回跳查单：细节都在 EpisodeUnlockSignal 里，这里只挂一次
+        PaySuccessExits(nav = nav, viewModel = payViewModel)
         // 会员是独立 tab 页：让出 dock 的高度，dock 才从页面底边露出来。
         // 单集积分兑换是从播放页推进来的二级页，本来就该铺满整屏盖住 dock（route 传 null）。
         val dockRoute = if (guestAllowed) null else PAY_ROUTE_PATTERN

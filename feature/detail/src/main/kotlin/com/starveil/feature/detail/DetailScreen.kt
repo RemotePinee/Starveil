@@ -32,6 +32,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.core.common.DetailSections
 import com.starveil.core.designsystem.component.SectionHeader
 import com.starveil.core.designsystem.LocalDetailSections
+import com.starveil.core.designsystem.LocalIsPipMode
+import com.starveil.core.designsystem.LocalLoginPrompt
+import com.starveil.core.designsystem.LoginReason
+
 import com.starveil.core.designsystem.token.Spacing
 
 /**
@@ -57,10 +61,14 @@ fun DetailRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val comments by viewModel.comments.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // 收藏未登录要弹登录组件：与竖屏短剧同一入口
+    val loginPrompt = LocalLoginPrompt.current
+
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is DetailEvent.Toast -> showToast(context, event.message)
+                is DetailEvent.FavoriteNeedLogin -> loginPrompt.show(LoginReason.FAVORITE)
                 is DetailEvent.CommentPosted -> showToast(context, COMMENT_POSTED)
             }
         }
@@ -116,6 +124,24 @@ data class DetailActions(
 )
 
 /**
+ * 详情页自己的顶栏是否该出现。
+ *
+ * 只有一种情况要藏：**有内嵌插槽、拿到内容、且插槽铺满/进画中画**——那时顶栏会压在
+ * 播放器控制层上。没有插槽（纯详情页）或 Loading/Error（没有影片标题）都照常显示。
+ */
+private fun chromeVisibleOf(
+    heroSlot: DetailHeroSlot?,
+    heroFullscreen: Boolean,
+    isPip: Boolean,
+    state: DetailUiState,
+): Boolean {
+    val coveredByPlayer = heroSlot != null &&
+        state is DetailUiState.Content &&
+        (heroFullscreen || isPip)
+    return !coveredByPlayer
+}
+
+/**
  * 纯 UI：只读 [DetailUiState]，所有动作经 [DetailActions] 上抛。
  *
  * 三态（Loading 加载态 / Error 可重试 / Content）只换正文区块，[DetailTopBar]
@@ -134,13 +160,22 @@ fun DetailScreen(
     val heroHeight = remember { mutableIntStateOf(0) }
     // 插槽自报铺满整屏时详情页的顶栏要让位，否则会盖在播放器控制层上
     var heroFullscreen by rememberSaveable { mutableStateOf(false) }
-    val chromeVisible = heroSlot == null && (!heroFullscreen || state !is DetailUiState.Content)
+    // 真画中画：小窗只留视频面——复用 fullscreen 分支（它就只渲染插槽铺满整屏），
+    // 顶栏同样撤掉。否则悬浮的是缩小的整个 App 界面，而不是播放器画面。
+    val isPip = LocalIsPipMode.current
+    val chromeVisible = chromeVisibleOf(heroSlot, heroFullscreen, isPip, state)
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        val contentModifier = if (heroFullscreen || isPip) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.fillMaxSize().statusBarsPadding()
+        }
+        Box(modifier = contentModifier) {
             when (state) {
                 is DetailUiState.Loading -> DetailSkeleton()
 
@@ -165,7 +200,8 @@ fun DetailScreen(
                         state = state,
                         comments = comments,
                         withHero = heroSlot == null,
-                        fullscreen = heroFullscreen,
+                        // PiP 复用全屏分支：只渲染插槽（视频面），正文不参与布局
+                        fullscreen = heroFullscreen || isPip,
                     ),
                     actions = actions,
                     hero = DetailHeroArea(

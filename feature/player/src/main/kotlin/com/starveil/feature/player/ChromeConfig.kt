@@ -37,4 +37,7 @@ internal data class ChromeConfig(
     /** 已连上电视：胶囊高亮（与弹幕"开"的强调色同一套）。 */
     val castConnected: Boolean = false,
     val onCastClick: () -> Unit = {},
+    /** 系统画中画：Android 8.0 以下不显示。 */
+    val pipAvailable: Boolean = false,
+    val onPipClick: () -> Unit = {},
 )

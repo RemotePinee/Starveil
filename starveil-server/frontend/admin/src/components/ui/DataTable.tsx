@@ -225,7 +225,8 @@ export function DataTable<T extends Record<string, unknown>>({
           <thead>
             <tr>
               {selectable ? (
-                <th scope="col">
+                <th scope="col" className="sel">
+
                   <input
                     ref={allRef}
                     type="checkbox"
@@ -274,7 +275,7 @@ export function DataTable<T extends Record<string, unknown>>({
               shown.map((row, i) => (
                 <tr key={keys[i] ?? i}>
                   {selectable ? (
-                    <td>
+                    <td className="sel">
                       <input
                         type="checkbox"
                         aria-label={`选择第 ${i + 1} 行`}

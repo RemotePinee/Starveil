@@ -31,7 +31,7 @@ class PayEpisodeUnlockTest {
         assertTrue(viewModel.state.value.episodeUnlocked)
 
         // 导航层消费后必须是 false：常驻的信号会让转屏 / 重进支付页再返回一次
-        viewModel.consumeEpisodeUnlocked()
+        viewModel.consumePurchaseSignals()
         assertFalse(viewModel.state.value.episodeUnlocked)
 
         // 再买一集还能重新置起：信号是"本单已成功"，不是"一辈子只成功一次"

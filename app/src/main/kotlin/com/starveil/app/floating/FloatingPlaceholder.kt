@@ -1,0 +1,154 @@
+package com.starveil.app.floating
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import coil3.compose.AsyncImage
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.fill.PictureInPicture
+import com.adamglin.phosphoricons.regular.CornersIn
+import com.starveil.core.designsystem.starveilExtraColors
+import com.starveil.core.designsystem.token.IconSize
+import com.starveil.core.designsystem.token.Spacing
+
+/**
+ * 当视频已在全局悬浮窗中播放时，详情页播放区域的占位层。
+ *
+ * 采用轻量磨砂底图 + 居中悬浮窗态指示 + 药丸轮廓按钮设计，点击任意位置或操作按钮均可一键恢复。
+ */
+@Composable
+fun FloatingPlaceholder(
+    title: String,
+    modifier: Modifier = Modifier,
+    poster: String? = null,
+    onResumeClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(starveilExtraColors.scrimStrong)
+            .clickable(onClick = onResumeClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!poster.isNullOrBlank()) {
+            AsyncImage(
+                model = poster,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.25f),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(starveilExtraColors.scrimStrong.copy(alpha = 0.75f)),
+        )
+        PlaceholderContent(
+            title = title,
+            onResumeClick = onResumeClick,
+        )
+    }
+}
+
+@Composable
+private fun PlaceholderContent(
+    title: String,
+    onResumeClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier.padding(Spacing.lg),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(Spacing.xxl + Spacing.sm)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = PhosphorIcons.Fill.PictureInPicture,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(IconSize.md),
+            )
+        }
+        Spacer(Modifier.height(Spacing.sm))
+        Text(
+            text = "正在悬浮窗播放中",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = starveilExtraColors.onImage,
+            textAlign = TextAlign.Center,
+        )
+        if (title.isNotBlank()) {
+            Spacer(Modifier.height(Spacing.xxs))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = starveilExtraColors.textMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(Spacing.md))
+        ResumeButton(onClick = onResumeClick)
+    }
+}
+
+@Composable
+private fun ResumeButton(onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+        border = BorderStroke(Spacing.hairline, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        shadowElevation = Spacing.xs,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        ) {
+            Icon(
+                imageVector = PhosphorIcons.Regular.CornersIn,
+                contentDescription = null,
+                tint = starveilExtraColors.onImage,
+                modifier = Modifier.size(IconSize.sm),
+            )
+            Spacer(Modifier.width(Spacing.xs))
+            Text(
+                text = "恢复此处播放",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = starveilExtraColors.onImage,
+            )
+        }
+    }
+}

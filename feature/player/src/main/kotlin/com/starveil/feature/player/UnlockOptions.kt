@@ -7,8 +7,8 @@ import com.starveil.core.model.TrySeeGate
  *
  * 三个布尔全部来自服务端能力位（`checkVodTrySee` 的 `can_vip` / `can_points` / `can_ad`），
  * UI 不做业务判断：
- * - 会员体系关闭时服务端给 `can_vip=0`，浮层自然只剩积分（与广告）两个按钮；
- * - 会员体系开启时会员按钮出现，用户可任选一种方式继续看；
+ * - 会员体系关闭时服务端给 `can_vip=0`，浮层自然只剩积分（与广告）两张卡；
+ * - 会员体系开启时会员卡出现，用户可任选一种方式继续看；
  * - [canRedeemPoints] 为 false 就是**没有积分入口**：后端对没配单集价（`points_price=0`）
  *   的片子明确下发 `can_points=0`，不再是"没说"，所以不要在这里按 `pointsPrice` 反推；
  * - [canWatchAd] 还要叠加广告位是否**有东西可播**：直投图片（`drawable`）或直投视频
@@ -23,15 +23,15 @@ data class UnlockOptions(
     val canUpgrade: Boolean = true,
     val canRedeemPoints: Boolean = false,
     val canWatchAd: Boolean = false,
-    /** 单集所需积分；0 表示后台没配价，按钮文案不显示数字。 */
+    /** 单集所需积分；0 表示后台没配价，卡片文案不显示数字。 */
     val pointsPrice: Int = 0,
 )
 
 /**
- * 服务端能力位 → 浮层按钮。
+ * 服务端能力位 → 浮层出口。
  *
  * [adReady] 是广告网关的 `isReady(AdSlot.REWARD)`：直投图片与直投视频都算就绪，
- * 两个条件都满足才出现广告按钮，避免"网关说有广告、服务端却没配素材"时用户点了没反应。
+ * 两个条件都满足才出现广告卡，避免"网关说有广告、服务端却没配素材"时用户点了没反应。
  */
 fun TrySeeGate.unlockOptions(adReady: Boolean = false): UnlockOptions = UnlockOptions(
     canUpgrade = canUpgrade,
@@ -41,18 +41,27 @@ fun TrySeeGate.unlockOptions(adReady: Boolean = false): UnlockOptions = UnlockOp
 )
 
 /**
- * 积分解锁按钮文案，横竖屏两套浮层共用这一份。
+ * 积分解锁按钮文案，短剧竖屏浮层用（横屏那一版已改成选项卡，见 [pointsUnlockTitle]）。
  *
- * 单价由服务端按片定价后下发（`points_price`）：同一部剧 50、另一部 80，
- * 数字不写进按钮，用户要等扣完才知道这一集花了多少。0 是后台没配价，服务端
- * 这时还会把 `can_points` 置 0、按钮整个不出现——不带数字的通用文案只走
- * "老后端没下发能力位"的回退路径。
- *
- * 三个出口并排各占三分之一宽，所以保持"数字 + 四个字"的最短形式；
- * 再加 `·` 之类的分隔符就得靠省略号截断，反而看不出价格。
+ * 单价由服务端按片定价后下发（`points_price`）：同一部剧 50、另一部 80。
+ * 0 是后台没配价，服务端这时还会把 `can_points` 置 0、按钮整个不出现。
  */
 internal fun pointsUnlockLabel(pointsPrice: Int): String =
     if (pointsPrice > 0) "$pointsPrice $POINTS_UNLOCK" else POINTS_UNLOCK
 
+/**
+ * 积分解锁的卡片主文案：只放数量（"50 积分"）。
+ *
+ * 拆成主/副两行是因为横屏解锁区现在是选项卡排版，一整句"50 积分兑换本集"
+ * 塞不进半屏播放器宽度里的三分之一列；动作交给副行 [POINTS_ACTION]。
+ */
+internal fun pointsUnlockTitle(pointsPrice: Int): String =
+    if (pointsPrice > 0) "$pointsPrice $POINTS_UNIT" else POINTS_UPGRADE
+
+/** 积分卡副行：只回答"换什么"。 */
+internal const val POINTS_ACTION = "兑换本集"
+
 /** 解锁动作在客户端统一叫「积分兑换」：服务端扣的是积分，不是现金。 */
 private const val POINTS_UNLOCK = "积分兑换本集"
+private const val POINTS_UNIT = "积分"
+private const val POINTS_UPGRADE = "积分兑换"

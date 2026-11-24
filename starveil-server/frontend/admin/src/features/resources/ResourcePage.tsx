@@ -199,6 +199,37 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     }
   }
 
+  /**
+   * 批量删除：配了 batchDelete 的资源才有这个入口（目前是弹幕）。
+   *
+   * 与批量审核分开写：审核可以改回来，删除不可恢复，确认文案必须不同。
+   * id 统一转数字再发，避免 NaN 混进 []int64。
+   */
+  async function runBatchDelete() {
+    const del = cfg.batchDelete;
+    if (!del) return;
+    const ids = [...picked].map(Number).filter(Number.isFinite);
+    if (ids.length === 0) return;
+    const ok = await confirm({
+      title: `永久删除选中的 ${ids.length} 条${cfg.review?.noun ?? '记录'}？删除后不可恢复。`,
+      okText: '永久删除',
+      danger: true,
+    });
+    if (!ok) return;
+    setBatchBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = await api.post<{ applied?: number }>(del.path, { ids });
+      setNotice(`已删除：${data.applied ?? ids.length} 条`);
+      setPicked(new Set());
+      await reload();
+    } catch (err) {
+      setError(errorText(err, '删除失败，请重试'));
+    } finally {
+      setBatchBusy(false);
+    }
+  }
   async function remove(id: unknown, force = false) {
     const key = String(id);
     setBusyID(key);
@@ -280,6 +311,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
             busy={batchBusy}
             onApprove={() => void runBatch('approve')}
             onReject={() => void runBatch('reject')}
+            // 只有配了 batchDelete 的资源才画「批量删除」
+            onDelete={cfg.batchDelete ? () => void runBatchDelete() : undefined}
           />
         ) : null}
 
@@ -299,7 +332,9 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
             actions={(row) => {
               const acts = cfg.rowActions?.filter((a) => !a.when || a.when(row)) ?? [];
               return (
-                <>
+                // 间距只由这一个 gap 决定：之前混用 mr-1 / ml-1 / 不写 margin，
+                // 审核动作与「编辑 / 删除」之间会多出一道缝，看着像两组。
+                <span className="inline-flex items-center gap-1">
                   {cfg.rowActions && acts.length === 0 ? (
                     <span className="row-act-muted">—</span>
                   ) : null}
@@ -307,7 +342,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                     <button
                       key={a.label}
                       type="button"
-                      className="row-act mr-1"
+                      className="row-act"
+
                       onClick={() => void runRowAction(a, row)}
                     >
                       {a.label}
@@ -327,7 +363,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                       {cfg.treeKey && Number(row.__depth ?? 0) === 0 ? (
                         <button
                           type="button"
-                          className="row-act ml-1"
+                          className="row-act"
+
                           onClick={() => {
                             setForm({ ...EMPTY_FORM, [cfg.treeKey as string]: row[cfg.idKey] });
                             setSelectedID(null);
@@ -340,7 +377,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                       <button
                         type="button"
                         aria-pressed={selectedID === String(row[cfg.idKey])}
-                        className="row-act ml-1 aria-pressed:bg-tile2 aria-pressed:text-fg"
+                        className="row-act aria-pressed:bg-tile2 aria-pressed:text-fg"
+
                         onClick={() => {
                           // 详情和编辑共用右侧一栏：不先关详情，点编辑看着像没反应。
                           setDetail(null);
@@ -354,7 +392,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                       {confirmID === String(row[cfg.idKey]) ? (
                         <button
                           type="button"
-                          className="ml-1 rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
+                          className="rounded-chip bg-tomato px-2 py-1 text-xs font-semibold text-ink"
+
                           disabled={busyID === String(row[cfg.idKey])}
                           onClick={() => void remove(row[cfg.idKey], Number(row.vod_count ?? 0) > 0)}
                           onBlur={() => setConfirmID(null)}
@@ -364,7 +403,8 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                       ) : (
                         <button
                           type="button"
-                          className="row-act row-act-danger ml-1"
+                          className="row-act row-act-danger"
+
                           onClick={() => {
                             const count = Number(row.vod_count ?? 0);
                             setConfirmID(String(row[cfg.idKey]));
@@ -380,7 +420,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                       )}
                     </>
                   ) : null}
-                </>
+                </span>
               );
             }}
           />

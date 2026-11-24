@@ -114,8 +114,10 @@ internal val FULLSCREEN_FORM_ROUTES = setOf(
 )
 
 @Composable
-fun StarveilNavHost(container: AppContainer) {
-    val navController = rememberNavController()
+fun StarveilNavHost(
+    container: AppContainer,
+    navController: NavHostController = rememberNavController(),
+) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val context = LocalContext.current
@@ -218,18 +220,19 @@ fun StarveilNavHost(container: AppContainer) {
     ) {
         // 开屏与激励是全屏层，和导航无关：放在 NavHost 外层一次接好，
         // 五个广告位的配置、落地页打开方式、广告网关与激励解锁仓库也由它统一提供。
-        AdHost(
-            ads = visibleAds,
-            context = context,
-            runtime = AdRuntime(gateway = adGateway, unlock = container.adUnlockRepository),
+        // 登录弹层宿主包住整个 Shell（含广告层）：AdHost 里的激励浮层也要能唤起它。
+        // 早先 AdHost 在外层，LocalLoginPrompt 在广告层读到的是默认空实现——
+        // 表现就是"点看广告毫无反应"。
+        LoginPromptHost(
+            container = container,
+            config = LoginPromptConfig(loginViewModel, loginChoices),
+            onOpenAuthForm = openAuthForm,
         ) {
-                // 登录弹层宿主包住整个 Shell：底栏的会员 tab 也要能唤起它，
-                // 而底栏在 AppScaffold 的 bottomBar 槽里、不在内容区里。
-                LoginPromptHost(
-                    container = container,
-                    config = LoginPromptConfig(loginViewModel, loginChoices),
-                    onOpenAuthForm = openAuthForm,
-                ) {
+            AdHost(
+                ads = visibleAds,
+                context = context,
+                runtime = AdRuntime(gateway = adGateway, unlock = container.adUnlockRepository),
+            ) {
                     AppScaffold(
                         state = shellState,
                     ) { padding ->

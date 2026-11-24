@@ -12,6 +12,8 @@ import com.starveil.feature.pay.ARG_PAY_MODE
 import com.starveil.feature.pay.ARG_SOURCE_INDEX
 import com.starveil.feature.pay.ARG_SOURCE_SID
 import com.starveil.feature.pay.ARG_VOD_ID
+import com.starveil.feature.pay.ARG_VOD_NAME
+import com.starveil.feature.pay.ARG_EPISODE_TITLE
 import com.starveil.feature.pay.PAY_MODE_EPISODE
 import com.starveil.feature.pay.PayViewModel
 import com.starveil.feature.pay.payArgs
@@ -62,6 +64,8 @@ internal fun rememberPayViewModel(
             episodeNumber = args?.getInt(ARG_EPISODE_NUMBER) ?: 0,
             sourceIndex = args?.getInt(ARG_SOURCE_INDEX) ?: 0,
             sid = args?.getInt(ARG_SOURCE_SID) ?: 0,
+            vodName = args?.getString(ARG_VOD_NAME),
+            episodeTitle = args?.getString(ARG_EPISODE_TITLE),
         ),
     )
     return if (args?.getString(ARG_PAY_MODE) == PAY_MODE_EPISODE) {

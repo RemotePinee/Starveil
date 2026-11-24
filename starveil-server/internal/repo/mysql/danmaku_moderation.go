@@ -1,18 +1,23 @@
 package mysql
 
-// 弹幕状态值：1 正常可见 / 0 待审或屏蔽（沿用历史列语义，表已不与 macCMS 同步）。
+// 弹幕状态值：0 待审 / 1 已通过（可见）/ 2 已拒绝。
 //
-// 待审与屏蔽共用一个值（后台"屏蔽"就是把 1 改回 0），这一点从旧表继承而来，
-// 客户端与后台都按 0/1 判断，改不动。两个常量各有名字是为了让调用点读得出
-// 意图：写入是"待审"，审核是"放行"。
+// 为什么把"拒绝"独立成 2：旧表把"待审"和"屏蔽"挤在同一个 0 上，
+// 后台无法回答"这条是还没审、还是已经被驳回"，对一条待审弹幕点"屏蔽"
+// 只是把 0 再写成 0（空操作）。现在三态各自有明确含义：
+// - 0 待审：新写入，作者本人可见，其他人看不到；
+// - 1 已通过：所有人可见；
+// - 2 已拒绝：审核结论是不放行，连作者也看不到（不会再出现在任何列表里）。
 //
-// 可见性条件（danmakuVisibleSQL）与读写语句一起在 client_ops.go：它要跟列表、
-// 计数共用同一段，单独放这里反而容易被人复制成第二份。
+// 可见性条件（danmakuVisibleSQL）在 client_ops.go：它要跟列表、计数共用同一段，
+// 单独放这里反而容易被人复制成第二份。
 const (
-	// DanmakuStatusPending 待审 / 屏蔽（不可见）。
+	// DanmakuStatusPending 待审：新写入的弹幕，除作者本人外谁都看不到。
 	DanmakuStatusPending = 0
-	// DanmakuStatusPublished 过审可见。
+	// DanmakuStatusPublished 已通过：所有人可见。
 	DanmakuStatusPublished = 1
+	// DanmakuStatusRejected 已拒绝：不通过审核，任何人（含作者）都看不到。
+	DanmakuStatusRejected = 2
 )
 
 // 弹幕类型，与 0011 里 danmaku_type 的列注释一致：0 滚动 / 1 顶部 / 2 底部。

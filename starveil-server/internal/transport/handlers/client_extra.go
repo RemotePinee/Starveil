@@ -45,12 +45,18 @@ func (h *ClientContent) unlockEpisode(w http.ResponseWriter, r *http.Request) {
 	info, err := h.accounts.svc.UnlockEpisode(r.Context(), accountID,
 		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("episode_index")))
 	if err != nil {
-		// 单价没配属于运营缺口：给一句能让用户停手的文案，别落进"参数错误"。
-		if errors.Is(err, service.ErrEpisodeSaleOff) {
+		// 这两个失败都要给**用户能照着做**的话：默认 ParamInvalid 只会回一句"参数错误"，
+		// 用户不知道自己缺的是积分、还是运营没开价。
+		switch {
+		case errors.Is(err, service.ErrEpisodeSaleOff):
+			// 单价没配属于运营缺口：让用户停手，别去重试
 			transport.FailMsg(w, apierr.ParamInvalid, "单集购买暂未开放")
-			return
+		case errors.Is(err, service.ErrInsufficientPoints):
+			// 只说结论，别引到"充值"：积分没有直充入口，让用户去充值等于指一条死路
+			transport.FailMsg(w, apierr.ParamInvalid, "积分不足，无法兑换本集")
+		default:
+			transport.Fail(w, accountErrCode(err))
 		}
-		transport.Fail(w, accountErrCode(err))
 		return
 	}
 	transport.OK(w, info)

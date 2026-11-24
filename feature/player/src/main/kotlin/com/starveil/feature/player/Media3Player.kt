@@ -180,6 +180,10 @@ class Media3Player(
         listener = value
     }
 
+    /** 是否已经就绪且正在承载该地址的流。若已就绪，无需重复加载媒体源导致进度丢失。 */
+    fun isPreparedFor(url: String, audioUrl: String? = null): Boolean =
+        !released && lastUrl == url && lastAudioUrl == audioUrl && !errored && player.playbackState != Player.STATE_IDLE
+
     /**
      * 装载新地址。重复调用会替换媒体源，用于换线路/换集/试看拦截后复播。
      *
@@ -190,6 +194,10 @@ class Media3Player(
      */
     fun prepare(url: String, headers: Map<String, String>, audioUrl: String? = null) {
         if (released) return
+        if (isPreparedFor(url, audioUrl)) {
+            player.playWhenReady = desiredPlay
+            return
+        }
         lastUrl = url
         lastHeaders = headers
         lastAudioUrl = audioUrl

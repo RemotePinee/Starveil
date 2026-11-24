@@ -40,6 +40,13 @@ fun AdCreativeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     aspectRatio: Float = AD_WIDE_RATIO,
+    /**
+     * 素材真正画出来时回调。
+     *
+     * 带倒计时的位（暂停贴片）必须等它再开始扣秒：素材慢两秒就白扣两秒，
+     * 用户看到的第一帧已经只剩一半时间。
+     */
+    onArtworkLoaded: () -> Unit = {},
 ) {
     val colors = starveilExtraColors
     Box(
@@ -54,6 +61,7 @@ fun AdCreativeCard(
             model = creative.imageUrl,
             contentDescription = creative.title.ifBlank { "广告" },
             contentScale = ContentScale.Crop,
+            onSuccess = { onArtworkLoaded() },
             modifier = Modifier.fillMaxSize(),
         )
         AdBadge(modifier = Modifier.align(Alignment.TopStart).padding(Spacing.sm))

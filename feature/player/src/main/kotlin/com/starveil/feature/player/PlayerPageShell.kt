@@ -76,6 +76,10 @@ internal data class ChromeExtras(
     /** 已连上电视时胶囊高亮。 */
     val castConnected: Boolean = false,
     val onCastClick: () -> Unit = {},
+    /** 系统画中画：Android 8.0 以下不显示。 */
+    val pipAvailable: Boolean = false,
+    /** 进画中画：由 app 层装配（MainActivity.enterPlayerPip），feature 拿不到 Activity。 */
+    val onPipClick: () -> Unit = {},
 )
 
 /**
@@ -118,6 +122,8 @@ internal fun PlayerChrome(
             castAvailable = extras.castAvailable,
             castConnected = extras.castConnected,
             onCastClick = extras.onCastClick,
+            pipAvailable = extras.pipAvailable,
+            onPipClick = extras.onPipClick,
         )
     }
     CompositionLocalProvider(LocalSeekPreview provides page.seekPreview) {

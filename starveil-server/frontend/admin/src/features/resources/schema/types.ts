@@ -181,4 +181,11 @@ export type ResourceConfig = {
    * 行内动作也从这里生成（见 schema/review.ts）。
    */
   review?: ReviewConfig;
+  /**
+   * 批量删除：配置后批量操作条多一个「批量删除」。
+   *
+   * 只给确实需要硬删的审核队列配（目前只有弹幕）。删除不可恢复，
+   * path 收 `{ids:[...]}` 并返回 `{applied:N}`；页面一律二次确认。
+   */
+  batchDelete?: { path: string };
 };

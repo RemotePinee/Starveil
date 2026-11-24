@@ -12,6 +12,7 @@ export function ReviewBar({
   busy,
   onApprove,
   onReject,
+  onDelete,
 }: {
   /** 已选条数，同时用在确认文案与读屏提示里 */
   count: number;
@@ -22,6 +23,8 @@ export function ReviewBar({
   busy: boolean;
   onApprove: () => void;
   onReject: () => void;
+  /** 配了批量删除的资源才传；不传就不画删除按钮 */
+  onDelete?: () => void;
 }) {
   return (
     <div
@@ -53,6 +56,18 @@ export function ReviewBar({
       >
         批量{reject}
       </button>
+      {/* 删除不可恢复：文案与颜色都要和"拒绝"区分开，不能并排两颗一样的红按钮 */}
+      {onDelete ? (
+        <button
+          type="button"
+          className="btn btn-danger-quiet btn-sm"
+          disabled={busy}
+          aria-label={`批量删除，共 ${count} 项，删除后不可恢复`}
+          onClick={onDelete}
+        >
+          批量删除
+        </button>
+      ) : null}
     </div>
   );
 }

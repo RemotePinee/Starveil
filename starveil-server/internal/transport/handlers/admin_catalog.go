@@ -235,6 +235,25 @@ func (h *AdminCatalog) DeleteDanmaku(w http.ResponseWriter, r *http.Request, id 
 	transport.OKMsg(w, "已删除", nil)
 }
 
+// DeleteDanmakuBatch 批量删除弹幕：{ids:[...]}，返回 {applied:N}。
+//
+// 与批量审核同一形状，但**不提供撤销**：后台必须先二次确认，
+// 文案要说清"删除后不可恢复"。
+func (h *AdminCatalog) DeleteDanmakuBatch(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []int64 `json:"ids"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	applied, err := h.svc.DeleteDanmakuBatch(r.Context(), in.IDs)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, map[string]int{"applied": applied})
+}
+
 // ---- 评论 ----
 
 // ListComments 返回评论审核列表（page/limit 分页，响应带 total）。

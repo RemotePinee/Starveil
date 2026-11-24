@@ -43,18 +43,24 @@ class PayViewModel(
      * 用户资料仓库：卡密兑换成功后刷新一次，让会员到期/金币是最新值。
      * 为 null 表示调用方没接线，此时只跳过刷新，不影响兑换本身（同 `UserCenterViewModel`）。
      */
-    private val userRepository: UserRepository? = null,
+    internal val userRepository: UserRepository? = null,
     private val args: PayArgs = PayArgs(),
 ) : ViewModel() {
 
     private val orderFlow = PayOrderFlow(payRepository)
-    private val purchaseFlow = PayPurchaseFlow(payRepository)
+    internal val purchaseFlow = PayPurchaseFlow(payRepository)
 
     private val _state = MutableStateFlow(payInitialState(args, payRepository))
     val state: StateFlow<PayUiState> = _state.asStateFlow()
 
+    /** 卡密兑换与资料刷新拆在 `PayCardRedeem.kt`（那条链自成一体，留在类里会把类撑过上限）。 */
+    internal val cardState: MutableStateFlow<PayUiState> get() = _state
+
     private val _events = Channel<PayEvent>(Channel.BUFFERED)
     val events: Flow<PayEvent> = _events.receiveAsFlow()
+
+    /** 给同包的扩展函数用：一条提示走同一条事件通道，不要各开一条。 */
+    internal fun notifyMessage(text: String) = notify(text)
 
 
     init {
@@ -93,26 +99,13 @@ class PayViewModel(
     }
 
     /**
-     * 消费"本单已成功"信号：导航层读到 [PayUiState.episodeUnlocked] 后立刻调用。
+     * 消费一次性成功信号：导航层读到 [PayUiState.episodeUnlocked] / [PayUiState.membershipActivated]
+     * 后立刻调用，两个标记一起清掉——否则下次打开支付页会拿着上一单的结果直接弹走。
      */
-    fun consumeEpisodeUnlocked() = _state.update { it.copy(episodeUnlocked = false) }
-
-    /**
-     * 卡密兑换。
-     *
-     * 单码模型：输入 trim + 转大写（新卡是 Base32；历史两段卡的分隔符不受影响），
-     * 空值与超长在本地拦掉，不打接口。两段拆分在仓库层做。
-     */
-    fun redeemCard() {
-        val current = _state.value
-        val code = current.cardCode.trim().uppercase()
-        when {
-            current.isSubmitting -> Unit
-            code.isEmpty() -> notify("请输入卡密")
-            code.length > MAX_CARD_LENGTH -> notify("卡密格式不正确，请核对后重试")
-            else -> submitCard(code)
-        }
+    fun consumePurchaseSignals() = _state.update {
+        it.copy(episodeUnlocked = false, membershipActivated = false)
     }
+
 
     /**
      * 回到前台时同步会话。
@@ -126,11 +119,11 @@ class PayViewModel(
             val loggedIn = authRepository.restore() != null
             if (loggedIn != _state.value.isLoggedIn) {
                 _state.update { it.copy(isLoggedIn = loggedIn, profile = null) }
-                if (loggedIn) refreshProfile()
+                if (loggedIn) this@PayViewModel.refreshProfile()
                 return@launch
             }
             // 会员页是底栏常驻页，ViewModel 不重建、init 不再跑，只认首帧的话会一直停在旧值
-            if (loggedIn) refreshProfile()
+            if (loggedIn) this@PayViewModel.refreshProfile()
         }
     }
     /** 回跳结算入口（宿主 onResume 调用一次）。靠 `isCheckingOrder` + 清订单号防重复。 */
@@ -159,7 +152,7 @@ class PayViewModel(
                         )
                     }
                     // 会员卡的到期日读的是 profile，兑换成功后要跟着重拉
-                    if (result.activated) refreshProfile()
+                    if (result.activated) this@PayViewModel.refreshProfile()
                 }
             }
         }
@@ -216,28 +209,6 @@ class PayViewModel(
         }
     }
 
-    /** 卡密提交流程：成功按卡类型提示，并刷新一次用户资料（失败不打扰用户）。 */
-    private fun submitCard(code: String) {
-        _state.update { it.copy(isSubmitting = true) }
-        viewModelScope.launch {
-            when (val result = purchaseFlow.redeemCard(code)) {
-                is AppResult.Success -> {
-                    _state.update { it.copy(isSubmitting = false, cardCode = "") }
-                    notify(result.value.redeemMessage())
-                    refreshProfile()
-                }
-
-                is AppResult.Failure -> failSubmission(result.error)
-            }
-        }
-    }
-
-    /** 只刷资料：卡密兑换成功后调用，让会员到期/金币是最新值。 */
-    private suspend fun refreshProfile() {
-        val repository = userRepository ?: return
-        val profile = repository.loadProfile().getOrNull() ?: return
-        _state.update { it.copy(profile = profile) }
-    }
 
     private fun reload() {
         // 已有价目表（含快照）时不打回骨架屏：刷新在后台进行，页面保持上一帧
@@ -248,7 +219,7 @@ class PayViewModel(
             loadPayments()
             payRepository.tips().getOrNull()?.let { t -> _state.update { it.copy(tips = t) } }
             loadCatalog()
-            refreshProfile()
+            this@PayViewModel.refreshProfile()
             // 支付方式与充值提示都跑过一轮了才置位，失败也算跑过：两者都是"失败静默"的写法，
             // 挂了要继续显示真实结果（空行 / 没提示），不能永远停在占位上。
             _state.update { it.copy(auxLoaded = true) }
@@ -300,6 +271,9 @@ class PayViewModel(
         _state.update { it.copy(isSubmitting = false) }
         viewModelScope.launch { _events.send(PayEvent.Message(error.toPayMessage())) }
     }
+
+    /** 给同包的卡密兑换流程用：失败文案与状态复位都走同一条路。 */
+    internal fun failSubmissionForUi(error: AppError) = failSubmission(error)
 
     private fun notify(text: String) {
         viewModelScope.launch { _events.send(PayEvent.Message(text)) }

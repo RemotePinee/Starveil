@@ -108,6 +108,21 @@
   color: var(--sf-fg);
 }
 
+/*
+ * 勾选列：表头与表体是两张独立的表，必须用同一套盒模型才对齐。
+ *
+ * 表头 th 是"上下 10px 内边距撑高"，表体 td 是"固定 44px 行高"，
+ * 两边的垂直居中基准不同；水平方向也容易因为 th/td 默认内边距差一档而错位。
+ * 这里把两边的内边距、行高、垂直对齐都钉死成同一组值。
+ */
+.tbl .sel {
+  height: var(--sf-row-height);
+  padding: 0 var(--sf-space-2) 0 var(--sf-space-4);
+  vertical-align: middle;
+  line-height: 0;
+  text-align: left;
+}
+
 .tbl .num {
   text-align: right;
   font-variant-numeric: tabular-nums;

@@ -24,6 +24,8 @@ import androidx.navigation.navArgument
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.starveil.app.AppContainer
 import com.starveil.core.designsystem.token.Spacing
+import com.starveil.core.designsystem.LocalLoginPrompt
+import com.starveil.core.designsystem.LoginReason
 import com.starveil.core.model.ShortPlay
 import com.starveil.core.model.ShortPlayType
 import com.starveil.feature.player.FIRST_EPISODE_NUMBER
@@ -180,6 +182,8 @@ private fun NavBackStackEntry.shortPlayPreviewRequest(
     val session by store.state.collectAsStateWithLifecycle()
     val frame = LocalShortPlayPresentation.current
     val expanded = session.expanded && session.vodId == play.id
+    val loggedIn = LocalLoggedIn.current
+    val loginPrompt = LocalLoginPrompt.current
     val expansion = if (frame.store === store) frame.expansion else store.expansion.value
     return VerticalPlayRequest(
         vodId = play.id,
@@ -188,7 +192,15 @@ private fun NavBackStackEntry.shortPlayPreviewRequest(
         inlineMode = inlineMode,
         initialMetadata = play,
         onBack = { if (inlineMode.isCurrent()) store.close() },
-        onUpgrade = { access, episode -> nav.navigate(payRouteFor(access, play.id, episode)) },
+        onUpgrade = { access, episode ->
+            // 未登录原地弹登录组件：先跳付费页再被退回会看到一次页面位移
+            if (loggedIn) {
+                nav.navigate(payRouteFor(access, play.id, episode))
+            } else {
+                loginPrompt.show(LoginReason.GENERAL)
+            }
+        },
+
         options = VerticalPlayOptions(
             preview = !expanded,
             active = active,

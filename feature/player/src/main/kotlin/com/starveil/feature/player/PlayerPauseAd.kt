@@ -68,21 +68,26 @@ internal fun PlayerPauseAdLayer(
     var remain by remember(state.episodeIndex, state.sourceIndex, state.isPlaying) {
         mutableIntStateOf(creative.pauseSeconds)
     }
+    // 素材没画出来之前不扣秒：图慢两秒就白扣两秒，用户看到的第一帧已经只剩一半时间
+    var artworkReady by remember(state.episodeIndex, state.sourceIndex, state.isPlaying) {
+        mutableStateOf(false)
+    }
     val visible = pauseAdVisible(state, creative, dismissed)
     // 贴片在屏上 = 暂停中被广告占着。这段时间不允许恢复播放，否则双击一下就能跳过倒计时，
     // 后台配的秒数等于没有（用户实测就是这样）。
     SideEffect { onHold(visible) }
     DisposableEffect(Unit) { onDispose { onHold(false) } }
     if (!visible) return
-    // 只在贴片真的在屏上时走秒：不可见时上面的 return 已经拦住，不会偷偷耗尽
-    LaunchedEffect(remain, creative.pauseSeconds) {
-        if (remain <= 0) return@LaunchedEffect
+    // 只在贴片真的在屏上、且素材已落地时走秒；素材换一条就重新等
+    LaunchedEffect(remain, creative.pauseSeconds, artworkReady) {
+        if (remain <= 0 || !artworkReady) return@LaunchedEffect
         delay(PAUSE_TICK_MS)
-        remain -= 1
     }
+
     PlayerPauseAd(
         creative = creative,
         remainSeconds = remain,
+        onArtworkLoaded = { artworkReady = true },
         onDismiss = {
             dismissed = true
             onHold(false)
@@ -128,6 +133,8 @@ internal fun PlayerPauseAd(
     remainSeconds: Int,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 素材画出来时回调：倒计时要等它，不能从"贴片一出现"就开始扣。 */
+    onArtworkLoaded: () -> Unit = {},
 ) {
     val openLanding = LocalAdClick.current
     BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -145,6 +152,7 @@ internal fun PlayerPauseAd(
                     onDismiss()
                 },
                 aspectRatio = AD_WIDE_RATIO,
+                onArtworkLoaded = onArtworkLoaded,
             )
             // 倒计时期间只画秒数，不画关闭键：给一个点不动的叉，比不给更让人恼
             if (remainSeconds > 0) {

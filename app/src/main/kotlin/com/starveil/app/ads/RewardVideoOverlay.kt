@@ -59,7 +59,6 @@ private const val MILLIS_PER_SECOND = 1_000L
 /** 拿不到画面尺寸时按 16:9 摆，与项目其它播放器一致。 */
 private const val DEFAULT_ASPECT = 16f / 9f
 
-private const val UNLOCK_FAILED_MESSAGE = "解锁失败，请重试"
 
 /**
  * 直投激励视频浮层。
@@ -81,28 +80,93 @@ internal fun RewardVideoOverlay(
     onFinished: () -> Unit,
 ) {
     val context = LocalContext.current
-    val player = remember(playback.session.token) { buildRewardPlayer(context, playback.session.videoUrl) }
-    var positionSec by remember { mutableIntStateOf(0) }
-    var aspect by remember { mutableFloatStateOf(DEFAULT_ASPECT) }
-    var ended by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var submitting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    val player = remember(playback.session.token) {
+        buildRewardPlayer(context, playback.session.videoUrl)
+    }
+    val view = remember(playback.session.token) { RewardVideoViewState() }
     val scope = rememberCoroutineScope()
+    val claimer = remember(playback.session.token) {
+        RewardClaimer(playback.session.token, repository, scope, onFinished)
+    }
+    RewardPlayerEffects(player = player, token = playback.session.token, repository = repository, view = view)
+    val canContinue = view.ended || view.positionSec >= playback.minSeconds
+    RewardVideoFrame(
+        player = player,
+        ui = RewardVideoUi(
+            aspect = view.aspect,
+            canContinue = canContinue,
+            failed = view.failed,
+            submitting = claimer.submitting,
+            message = claimer.message,
+            remainingSec = (playback.minSeconds - view.positionSec).coerceAtLeast(0),
+            totalSec = playback.minSeconds.coerceAtLeast(1),
+        ),
+        onRequestClose = {
+            view.onCloseClicked(
+                canContinue = canContinue,
+                claim = { claimer.claim(view.positionSec) },
+                close = onClose,
+            )
+        },
+        onContinue = { claimer.claim(view.positionSec) },
+    )
+    if (view.confirmGiveUp) {
+        RewardGiveUpDialog(
+            onDismiss = { view.confirmGiveUp = false },
+            onConfirm = {
+                view.confirmGiveUp = false
+                onClose()
+            },
+        )
+    }
+}
+
+/**
+ * 播放器视图状态：位置、画幅、播完、出错、是否在二次确认。
+ *
+ * 单独成类是为了把"关闭按钮的三态"从 Composable 里挪出来——
+ * 那个 when 和几个 if 叠在同一个 Composable 上，复杂度会直接顶到阈值。
+ */
+private class RewardVideoViewState {
+    var positionSec by mutableIntStateOf(0)
+    var aspect by mutableFloatStateOf(DEFAULT_ASPECT)
+    var ended by mutableStateOf(false)
+    var failed by mutableStateOf(false)
+    var confirmGiveUp by mutableStateOf(false)
+
+    /** 三态：看满 → 结算；失败 → 直接退；还在计时 → 先二次确认。 */
+    fun onCloseClicked(canContinue: Boolean, claim: () -> Unit, close: () -> Unit) {
+        when {
+            canContinue -> claim()
+            failed -> close()
+            else -> confirmGiveUp = true
+        }
+    }
+}
+
+/** 播放器副作用：画幅 / 播完 / 出错监听，位置轮询，进度上报。 */
+@OptIn(UnstableApi::class)
+@Composable
+private fun RewardPlayerEffects(
+    player: Player,
+    token: String,
+    repository: AdUnlockRepository,
+    view: RewardVideoViewState,
+) {
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
-                    aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                    view.aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) ended = true
+                if (playbackState == Player.STATE_ENDED) view.ended = true
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                failed = true
+                view.failed = true
             }
         }
         player.addListener(listener)
@@ -113,49 +177,31 @@ internal fun RewardVideoOverlay(
     }
     LaunchedEffect(player) {
         while (isActive) {
-            positionSec = (player.currentPosition / MILLIS_PER_SECOND).toInt()
+            view.positionSec = (player.currentPosition / MILLIS_PER_SECOND).toInt()
             delay(POSITION_TICK_MS)
         }
     }
-    LaunchedEffect(player, playback.session.token) {
-        // 上报失败不打断观看：服务端在 complete 时还会按自己的时钟复核一次，
-        // 漏一两笔只会让服务端手里的进度偏低，不会误放行。
+    LaunchedEffect(player, token) {
+        // 上报失败不打断观看：complete 时服务端还会按自己的时钟复核一次
         while (isActive) {
             delay(PROGRESS_INTERVAL_MS)
             val position = (player.currentPosition / MILLIS_PER_SECOND).toInt()
-            val started = position > 0 && !failed
-            if (started && !ended) repository.reportProgress(playback.session.token, position)
+            if (shouldReportProgress(position, view.failed, view.ended)) {
+                repository.reportProgress(token, position)
+            }
         }
     }
-    val canContinue = ended || positionSec >= playback.minSeconds
-    RewardVideoFrame(
-        player = player,
-        ui = RewardVideoUi(
-            aspect = aspect,
-            canContinue = canContinue,
-            failed = failed,
-            submitting = submitting,
-            message = message,
-            remainingSec = (playback.minSeconds - positionSec).coerceAtLeast(0),
-        ),
-        onClose = onClose,
-        onContinue = {
-            if (!submitting) {
-                submitting = true
-                message = null
-                scope.launch {
-                    // 用此刻的真实播放位置再报一笔：5 秒节流很可能停在门槛之前，
-                    // complete 是按"服务端记下的进度 ≥ seconds"校验的，少这一笔会被打回
-                    val position = (player.currentPosition / MILLIS_PER_SECOND).toInt()
-                    repository.reportProgress(playback.session.token, position)
-                    val failure = completeOrMessage(repository, playback.session.token)
-                    message = failure
-                    submitting = false
-                    if (failure == null) onFinished()
-                }
-            }
-        },
-    )
+}
+
+/**
+ * 只在"真的开始播、没出错、也没播完"时上报：暂停/缓冲期间的位置不该算进观看时长。
+ *
+ * 写成"一次早退 + 一个双条件"：再拆一个 if 就会撞上 detekt 的返回语句上限，
+ * 而把三个条件并成一个布尔表达式又会撞上复杂条件上限。
+ */
+private fun shouldReportProgress(position: Int, failed: Boolean, ended: Boolean): Boolean {
+    if (position <= 0) return false
+    return !failed && !ended
 }
 
 /**
@@ -170,6 +216,7 @@ private data class RewardVideoUi(
     val submitting: Boolean,
     val message: String?,
     val remainingSec: Int,
+    val totalSec: Int,
 )
 
 @OptIn(UnstableApi::class)
@@ -177,7 +224,7 @@ private data class RewardVideoUi(
 private fun RewardVideoFrame(
     player: Player,
     ui: RewardVideoUi,
-    onClose: () -> Unit,
+    onRequestClose: () -> Unit,
     onContinue: () -> Unit,
 ) {
     Box(
@@ -188,67 +235,26 @@ private fun RewardVideoFrame(
         // 全屏、居中、按原始比例完整显示（等价于 PlayerView 的 RESIZE_MODE_FIT）：
         // 不裁剪也不拉伸，多出来的区域留黑边。
         FitVideoSurface(player = player, aspect = ui.aspect, modifier = Modifier.fillMaxSize())
-        AdBadge(modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(Spacing.lg))
-        Text(
-            text = "放弃",
-            style = MaterialTheme.typography.labelLarge,
-            color = starveilExtraColors.onImage,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(Spacing.lg)
-                .clip(CircleShape)
-                .background(starveilExtraColors.imageGlass)
-                .clickable(onClick = onClose)
-                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        // 顶栏与底栏和直投图片版共用一套外壳：角标、关闭确认、领取态
+        RewardAdTopBar(
+            finished = ui.canContinue,
+            onRequestClose = onRequestClose,
+            onClaim = onContinue,
+            modifier = Modifier.align(Alignment.TopCenter),
         )
-        RewardVideoBar(
-            ui = ui,
-            onClose = onClose,
-            onContinue = onContinue,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
-    }
-}
-
-/** 底部状态与主按钮：看满之前点它不生效（激励视频不可跳过）。 */
-@Composable
-private fun RewardVideoBar(
-    ui: RewardVideoUi,
-    onClose: () -> Unit,
-    onContinue: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(Spacing.lg),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = statusTextOf(ui),
-            style = MaterialTheme.typography.bodyMedium,
-            color = starveilExtraColors.onImage,
-        )
-        ui.message?.let { text ->
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = Spacing.xs),
-            )
-        }
-        Text(
-            text = buttonTextOf(ui),
-            style = MaterialTheme.typography.labelLarge,
-            color = starveilExtraColors.onImage,
-            modifier = Modifier
-                .padding(top = Spacing.md)
-                .clip(AppShape.full)
-                .background(starveilExtraColors.accent)
-                .clickable(enabled = ui.canContinue || ui.failed) {
+        RewardAdActionBar(
+            spec = RewardAdBarSpec(
+                status = statusTextOf(ui),
+                message = ui.message,
+                actionLabel = buttonTextOf(ui),
+                actionEnabled = ui.canContinue || ui.failed,
+                emphasized = ui.canContinue,
+                onAction = {
                     // 失败只能走关闭；看满之前按钮形同禁用，不触发任何请求
-                    if (ui.failed) onClose() else onContinue()
-                }
-                .padding(horizontal = Spacing.xl, vertical = Spacing.sm),
+                    if (ui.failed) onRequestClose() else onContinue()
+                },
+            ),
+            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }
@@ -298,13 +304,3 @@ private fun buildRewardPlayer(context: Context, videoUrl: String): ExoPlayer =
         playWhenReady = true
     }
 
-/**
- * 调 `complete` 并给出人类可读的失败原因；返回 null 表示服务端已写解锁记录。
- *
- * 失败一律不抛（[AdUnlockRepository] 的契约），这里只决定给用户看哪句话。
- */
-private suspend fun completeOrMessage(repository: AdUnlockRepository, token: String): String? =
-    when (val result = repository.complete(token)) {
-        is AppResult.Success -> if (result.value) null else UNLOCK_FAILED_MESSAGE
-        is AppResult.Failure -> UNLOCK_FAILED_MESSAGE
-    }

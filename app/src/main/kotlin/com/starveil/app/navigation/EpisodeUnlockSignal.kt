@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavHostController
 import com.starveil.feature.pay.PayViewModel
 import com.starveil.feature.pay.RESULT_EPISODE_UNLOCKED
@@ -127,7 +129,44 @@ internal fun PayEpisodeExit(nav: NavHostController, viewModel: PayViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     EpisodeUnlockExit(
         leave = shouldLeaveAfterPurchase(state.isEpisodeMode, state.episodeUnlocked),
-        onConsumed = viewModel::consumeEpisodeUnlocked,
+        onConsumed = viewModel::consumePurchaseSignals,
         onLeave = nav::popWithEpisodeUnlocked,
     )
+}
+
+/**
+ * 同理：会员开通成功自动返回。
+ *
+ * 用户点「开通会员」时正在看某部剧，付完钱还停在付费页，得自己返回再点播放——
+ * 返回时带同一个解锁信号，播放页据此重查闸门继续播。
+ * 只在 [PayUiState.membershipActivated] 为真时触发：老会员随手点进付费页不会被立刻踢回。
+ */
+@Composable
+internal fun PayMemberExit(nav: NavHostController, viewModel: PayViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    EpisodeUnlockExit(
+        leave = !state.isEpisodeMode && state.membershipActivated,
+        onConsumed = viewModel::consumePurchaseSignals,
+        onLeave = nav::popWithEpisodeUnlocked,
+    )
+}
+
+/**
+ * 支付页的两个成功出口 + 回跳查单，挂在同一个地方。
+ *
+ * - 单集买断成功：写结果给上一页并自动退回播放页；
+ * - 会员开通成功：同样自动返回（付费页不是终点，用户要回去接着看）；
+ * - ON_RESUME：从浏览器回跳时页面不会重建，靠它查一次订单并同步登录态。
+ *
+ * 收成一个函数是给 [payDestination] 减行：那边已经在 40 行的门槛上，
+ * 每次加一行都要重新算一遍，不如把"成功后怎么走"整块放这里。
+ */
+@Composable
+internal fun PaySuccessExits(nav: NavHostController, viewModel: PayViewModel) {
+    PayEpisodeExit(nav = nav, viewModel = viewModel)
+    PayMemberExit(nav = nav, viewModel = viewModel)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onReturnedFromPayment()
+        viewModel.syncSession()
+    }
 }

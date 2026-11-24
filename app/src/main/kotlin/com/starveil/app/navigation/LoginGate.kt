@@ -1,46 +1,31 @@
 package com.starveil.app.navigation
 
 import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import com.starveil.feature.user.LoginChoices
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.navigation.NavHostController
-import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.app.AppContainer
 import com.starveil.core.designsystem.LocalLoginPrompt
 import com.starveil.core.designsystem.LoginPrompt
 import com.starveil.core.designsystem.LoginReason
-import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.feature.user.LoginHostActions
-import com.starveil.feature.user.LoginSheet
-import com.starveil.feature.user.LoginViewModel
 import com.starveil.feature.user.LoginPromptConfig
-import com.starveil.feature.user.UserNavigation
+import com.starveil.feature.user.LoginSheet
+import kotlinx.coroutines.launch
 
 /**
  * 登录弹层宿主：把 [LocalLoginPrompt] 接到 [LoginSheet] 上。
  *
- * 只包一层，不碰路由：注册与找回密码字段多，仍然跳独立全屏页
- * （[UserNavigation.REGISTER_ROUTE] / [UserNavigation.RESET_PASSWORD_ROUTE]），
- * 登录本身留在当前页之上，用户不会丢失正在看的详情或播放进度。
+ * 必须包住**整棵需要登录能力的树**（含广告全屏层）：广告层里的激励浮层会在游客点
+ * 「看广告」时唤起登录，若它在这个宿主外面，读到的就是默认空实现——表现为点了没反应。
  */
-
 @Composable
 internal fun LoginPromptHost(
     container: AppContainer,
@@ -97,7 +82,40 @@ internal fun LoginPromptHost(
     }
 }
 
-
+/**
+ * 「登录后自动续跑」的闸门：未登录先弹登录组件，登录成功立刻执行同一个动作。
+ *
+ * 用户点的本来是"看广告解锁 / 积分兑换 / 开通会员"，登录只是中间一步；
+ * 登录完还要他自己再点一次，体验就是断的。这里把动作挂起来，
+ * 等 [AppContainer.session] 变成已登录后自动补跑一次（只跑一次）。
+ *
+ * 返回的 lambda 直接当按钮回调用。
+ */
+@Composable
+internal fun rememberLoginGate(
+    container: AppContainer,
+    prompt: LoginPrompt,
+    reason: LoginReason = LoginReason.GENERAL,
+): (() -> Unit) -> Unit {
+    val session by container.session.collectAsStateWithLifecycle()
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(session?.isLoggedIn, pending) {
+        if (session?.isLoggedIn == true) {
+            val resume = pending ?: return@LaunchedEffect
+            pending = null
+            resume()
+            resume()
+        }
+    }
+    return { action ->
+        if (container.sessionSnapshot()?.isLoggedIn == true) {
+            action()
+        } else {
+            pending = action
+            prompt.show(reason)
+        }
+    }
+}
 /** 登录原因对应的一句副标题。文案比"请先登录"更具体，用户知道登录能换来什么。 */
 private val LoginReason.subtitle: String
     get() = when (this) {

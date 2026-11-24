@@ -177,7 +177,7 @@ WHERE ` + where + " ORDER BY d.danmaku_id DESC LIMIT ? OFFSET ?"
 	return out, total, rows.Err()
 }
 
-// danmakuWhere 组装审核筛选条件：vod_id 缺省时不过滤，status 只在 0/1 时生效（-1 表示全部）。
+// danmakuWhere 组装审核筛选条件：vod_id 缺省时不过滤，status 只在 0/1/2 时生效（-1 表示全部）。
 //
 // 抽出来是为了让 count 与 list 用**同一份**条件：两处各写一遍，
 // 迟早出现「列表有 30 条，总数说有 0 条」。
@@ -188,7 +188,7 @@ func danmakuWhere(vodID, status int) (string, []any) {
 		where += " AND d.vod_id = ?"
 		args = append(args, vodID)
 	}
-	if status >= 0 && status <= 1 {
+	if status >= DanmakuStatusPending && status <= DanmakuStatusRejected {
 		where += " AND d.danmaku_status = ?"
 		args = append(args, status)
 	}
@@ -255,6 +255,30 @@ func (r *AdminOpsRepo) AdminDeleteDanmaku(ctx context.Context, id int) error {
 		return fmt.Errorf("mysql: 删除弹幕失败: %w", err)
 	}
 	return nil
+}
+
+// AdminDeleteDanmakuBatch 批量删除弹幕，返回实际删除行数。
+//
+// 与批量审核同一形状（ids 走占位符）：勾错状态还能改回来，删掉就不可恢复，
+// 调用方必须先二次确认——文案由后台给，仓库只负责删。
+func (r *AdminOpsRepo) AdminDeleteDanmakuBatch(ctx context.Context, ids []int64) (int, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	q := "DELETE FROM danmaku WHERE danmaku_id IN (" + placeholders(len(ids)) + ")"
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	res, err := r.db.db.ExecContext(ctx, q, args...)
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 批量删除弹幕失败: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 读取删除行数失败: %w", err)
+	}
+	return int(n), nil
 }
 
 // CommentAdminRow 是后台评论行。

@@ -34,6 +34,7 @@ type AdminCatalogRepo interface {
 	AdminSetDanmakuStatus(ctx context.Context, id int64, status int) (int, error)
 	AdminSetDanmakuStatusBatch(ctx context.Context, ids []int64, status int) (int, error)
 	AdminDeleteDanmaku(ctx context.Context, id int) error
+	AdminDeleteDanmakuBatch(ctx context.Context, ids []int64) (int, error)
 
 	AdminListComments(ctx context.Context, status string, page, limit int) ([]mysql.CommentAdminRow, int, error)
 	AdminSetCommentStatus(ctx context.Context, id int64, status string) (int, error)
@@ -345,33 +346,6 @@ func reviewIDs(ids []int64) ([]int64, error) {
 	}
 	return out, nil
 }
-
-// SetDanmakuStatus 审核单条弹幕，返回实际改动行数。
-func (s *AdminCatalogService) SetDanmakuStatus(ctx context.Context, id int64, status int) (int, error) {
-	return s.SetDanmakuStatusBatch(ctx, []int64{id}, status)
-}
-
-// SetDanmakuStatusBatch 批量审核弹幕（1 通过 / 0 屏蔽），返回实际改动行数。
-func (s *AdminCatalogService) SetDanmakuStatusBatch(ctx context.Context, ids []int64, status int) (int, error) {
-	if status != mysql.DanmakuStatusPending && status != mysql.DanmakuStatusPublished {
-		return 0, fmt.Errorf("service: 非法弹幕状态 %d", status)
-	}
-	clean, err := reviewIDs(ids)
-	if err != nil {
-		return 0, err
-	}
-	return s.repo.AdminSetDanmakuStatusBatch(ctx, clean, status)
-}
-
-// DeleteDanmaku 删除弹幕。
-func (s *AdminCatalogService) DeleteDanmaku(ctx context.Context, id int) error {
-	if id <= 0 {
-		return fmt.Errorf("service: 非法弹幕 id")
-	}
-	return s.repo.AdminDeleteDanmaku(ctx, id)
-}
-
-// Comments 分页返回评论审核列表。
 func (s *AdminCatalogService) Comments(
 	ctx context.Context, status string, page, limit int,
 ) ([]mysql.CommentAdminRow, int, error) {

@@ -172,13 +172,15 @@ private fun PayBody(state: PayUiState, actions: PayActions) {
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
             if (state.isEpisodeMode) {
-                EpisodeBody(state = state)
+                EpisodeBody(state = state, onPay = actions.onPay)
             } else {
                 MembershipBody(state = state, actions = actions)
             }
         }
+        // 单集模式的操作按钮画在内容里（见 EpisodeBody）：一次只换一集，
+        // 把唯一的动作钉在屏幕最下沿，等于让用户跨半个空屏去够它。
         // 会员页没有套餐可买时不摆提交栏：按钮永远是灰的，只会让人以为坏了
-        if (state.isEpisodeMode || state.plans.isNotEmpty()) {
+        if (!state.isEpisodeMode && state.plans.isNotEmpty()) {
             PayBottomBar(state = state, onPay = actions.onPay)
         }
     }
@@ -272,8 +274,44 @@ private fun PayOnlineClosedNotice() {
  * 跟支付宝/微信没关系，摆一条渠道选择只会让人以为要付钱。
  */
 @Composable
-private fun EpisodeBody(state: PayUiState) {
+private fun EpisodeBody(state: PayUiState, onPay: () -> Unit) {
     PayEpisodeBlock(state = state)
+    // 动作紧跟信息块：兑换页只有一个动作，放在内容里，别钉在屏幕最下沿
+    PayEpisodeSubmit(state = state, onPay = onPay)
+}
+
+/**
+ * 单集模式的提交按钮：整行宽、紧跟信息块。
+ *
+ * 与会员页的底部动作条分开画：那一页要常驻"合计 + 支付"，这一页只有一个动作，
+ * 悬在屏底反而离内容很远，用户要跨半个空屏去够。
+ */
+@Composable
+private fun PayEpisodeSubmit(state: PayUiState, onPay: () -> Unit) {
+    Button(
+        onClick = onPay,
+        enabled = state.canSubmit,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(Spacing.control),
+        shape = AppShape.medium,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = starveilExtraColors.chipBackground,
+            disabledContentColor = starveilExtraColors.textFaint,
+        ),
+    ) {
+        if (state.isSubmitting) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(IconSize.sm),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = Spacing.xxs,
+            )
+        } else {
+            Text(text = state.submitLabel, style = MaterialTheme.typography.labelLarge)
+        }
+    }
 }
 
 /**

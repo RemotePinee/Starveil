@@ -51,7 +51,9 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
 		// 批量审核入口（契约路径 /admin/api/{comments,gbook,danmaku}/status）：
 		// body 收 {id,status} 单条与 {ids:[...],status} 批量两种，回 {applied:N}。
-		"danmaku/status":  {http.MethodPost: r.catalog.SetDanmakuStatus},
+		"danmaku/status": {http.MethodPost: r.catalog.SetDanmakuStatus},
+		// 批量删除弹幕：body {ids:[...]}，回 {applied:N}。删除不可恢复，后台必须先确认
+		"danmaku/delete":  {http.MethodPost: r.catalog.DeleteDanmakuBatch},
 		"comments/status": {http.MethodPost: r.catalog.SetCommentStatus},
 		"gbook/status":    {http.MethodPost: r.catalog.SetGbookStatus},
 		"cards":           {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},

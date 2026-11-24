@@ -1,24 +1,25 @@
+@file:Suppress("MatchingDeclarationName")
+
 package com.starveil.feature.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -26,46 +27,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.bold.ArrowLeft
-import com.adamglin.phosphoricons.bold.Airplay
-import com.adamglin.phosphoricons.bold.Subtitles
-import com.adamglin.phosphoricons.bold.SubtitlesSlash
+import com.adamglin.phosphoricons.fill.Airplay
+import com.adamglin.phosphoricons.fill.ChatCenteredDots
+import com.adamglin.phosphoricons.fill.ChatCenteredSlash
+import com.adamglin.phosphoricons.fill.PictureInPicture
 import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.starveilExtraColors
-import com.starveil.core.designsystem.token.AppShape
-import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 
 /**
- * 顶部渐变区：96dp，压得住画面又不至于吃掉半屏。
+ * 顶栏动作项的集合：弹幕开关 + 投屏 + 画中画。
  *
- * 暂停贴片也读它来给关闭键让位（见 [PlayerPauseAd]），所以不能再是文件私有。
- */
-internal val TopScrimHeight: Dp = Spacing.xxl * 3
-
-/** 弹幕开关胶囊高度，与圆形按钮同档。 */
-private val ToggleHeight: Dp = Spacing.xxl + Spacing.xs
-
-/**
- * 顶部右侧的动作：只剩弹幕开关。
- *
- * 选集入口底栏已经有了，顶部再放一个属于重复入口，全屏时还容易误触。
+ * 投屏胶囊的出现与否、连接态都从这里下发，让 [PlayerTopBar] 保持纯布局。
  */
 @Immutable
+@Suppress("MatchingDeclarationName")
 internal class TopActions(
     val danmuEnabled: Boolean,
     val onToggleDanmu: () -> Unit,
-    /** 投屏胶囊：与弹幕胶囊同高同底色，排在它左边。 */
     val castAvailable: Boolean = false,
     val castConnected: Boolean = false,
     val onCastClick: () -> Unit = {},
+    /** 系统画中画：Android 8.0 以下不显示。 */
+    val pipAvailable: Boolean = false,
+    /** 进画中画：由 app 层装配（MainActivity.enterPlayerPip），feature 拿不到 Activity。 */
+    val onEnterPip: () -> Unit = {},
 )
 
 /**
- * 顶部栏：渐变压暗 + 圆形返回 + 片名/集数 + 弹幕开关 + 选集。
+ * 顶栏：返回 + 两行标题 + 弹幕开关 + 投屏 + 画中画。
  *
- * 是整条 55% 实底黑条，把画面切成两段；这里只用渐变压住读字所需的那一段，
- * 画面本身保持连续。按钮也由裸图标改成 36dp 圆形点击区。
+ * 顶栏整体压一道自上而下的渐隐，图标才在任何画面上都立得住；渐隐只是装饰，
+ * 点击区仍交给各按钮自己。沉浸态（横屏全屏）才吃状态栏 inset，竖屏/小窗沿用页面内边距。
  */
 @Composable
 internal fun PlayerTopBar(
@@ -76,46 +71,49 @@ internal fun PlayerTopBar(
     modifier: Modifier = Modifier,
     applyInsets: Boolean = false,
 ) {
+    val topPadding = if (applyInsets) {
+        androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    } else {
+        Spacing.none
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(TopScrimHeight)
             .background(
                 Brush.verticalGradient(
-                    0f to starveilExtraColors.heroScrimEnd,
-                    1f to Color.Transparent,
+                    listOf(
+                        MaterialTheme.colorScheme.scrim.copy(alpha = TOP_SCRIM_ALPHA),
+                        Color.Transparent,
+                    ),
                 ),
-            ),
+            )
+            .padding(top = topPadding),
     ) {
-        // 竖向居中：返回圆钮、片名、弹幕胶囊同一个中轴，不再各按各的 padding 顶。
-        // 全屏时再让开刘海/状态栏：否则那排按钮会被时间、电量压住，点不到。
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // 全屏时系统栏已隐藏，这里只用固定内边距：inset 会让左右两边的留距不对称
-                .padding(top = if (applyInsets) Spacing.md else Spacing.none)
-                .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ChromeIconButton(
                 icon = PhosphorIcons.Bold.ArrowLeft,
-                mirrorRtl = true,
                 description = "返回",
                 onClick = onBack,
+                tint = MaterialTheme.colorScheme.onBackground,
+                glass = false,
+                mirrorRtl = true,
             )
-            Spacer(Modifier.width(Spacing.md))
-            TitleBlock(
-                title = title,
-                subtitle = subtitle,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(Spacing.sm))
+            Spacer(Modifier.width(Spacing.xs))
+            TitleBlock(title = title, subtitle = subtitle, modifier = Modifier.weight(1f))
+            DanmuIconButton(actions = actions)
             if (actions.castAvailable) {
-                CastToggleChip(actions = actions)
-                Spacer(Modifier.width(Spacing.sm))
+                Spacer(Modifier.width(Spacing.xs))
+                CastIconButton(actions = actions)
             }
-            DanmuToggleChip(actions = actions)
-            // 选集入口只在底栏保留：顶部重复一个既占地方又容易误触
+            if (actions.pipAvailable) {
+                Spacer(Modifier.width(Spacing.xs))
+                PipIconButton(actions = actions)
+            }
         }
     }
 }
@@ -126,8 +124,7 @@ private fun TitleBlock(title: String, subtitle: String, modifier: Modifier = Mod
     Column(modifier = modifier) {
         Text(
             text = title,
-            // 集名是顶栏的唯一读数：比正文标题再大一档、加粗，一眼看清在第几集
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -135,7 +132,7 @@ private fun TitleBlock(title: String, subtitle: String, modifier: Modifier = Mod
         if (subtitle.isNotBlank()) {
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelMedium,
                 color = starveilExtraColors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -144,72 +141,69 @@ private fun TitleBlock(title: String, subtitle: String, modifier: Modifier = Mod
     }
 }
 
-
-/** 投屏：与弹幕开关同一枚胶囊（同高、同底色、同字阶），连上电视后整颗提到主色。 */
+/** 投屏：连上电视后图标提到主色。不带文字与背景，和弹幕/画中画同一档。 */
 @Composable
-private fun CastToggleChip(actions: TopActions, modifier: Modifier = Modifier) {
+private fun CastIconButton(actions: TopActions, modifier: Modifier = Modifier) {
     val tint = if (actions.castConnected) {
         MaterialTheme.colorScheme.primary
     } else {
         starveilExtraColors.textMuted
     }
-    Row(
-        modifier = modifier
-            .height(ToggleHeight)
-            .clip(AppShape.full)
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = CHROME_GLASS_ALPHA))
-            .clickable(onClick = actions.onCastClick)
-            .padding(horizontal = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = PhosphorIcons.Bold.Airplay,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(IconSize.item),
-        )
-        Spacer(Modifier.width(Spacing.xs))
-        Text(
-            text = if (actions.castConnected) "投屏中" else "投屏",
-            style = playerChromeLabelStyle(),
-            color = tint,
-            maxLines = 1,
-        )
-    }
+    ChromeIconButton(
+        icon = PhosphorIcons.Fill.Airplay,
+        description = if (actions.castConnected) "断开投屏" else "投屏",
+        onClick = actions.onCastClick,
+        tint = tint,
+        glass = false,
+        modifier = modifier,
+    )
 }
-/** 弹幕开关：开启时用皮肤主色，关闭时整颗降到弱化色，一眼能看出当前状态。 */
+
+/**
+ * 弹幕开关：开启时用皮肤主色，关闭时降到弱化色。
+ *
+ * 图标用 ChatCenteredDots——弹幕更接近"滚动的评论气泡"，不是字幕。
+ */
 @Composable
-private fun DanmuToggleChip(actions: TopActions, modifier: Modifier = Modifier) {
+private fun DanmuIconButton(actions: TopActions, modifier: Modifier = Modifier) {
     val tint = if (actions.danmuEnabled) {
         MaterialTheme.colorScheme.primary
     } else {
         starveilExtraColors.textFaint
     }
-    Row(
-        modifier = modifier
-            .height(ToggleHeight)
-            .clip(AppShape.full)
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = CHROME_GLASS_ALPHA))
-            .clickable(onClick = actions.onToggleDanmu)
-            .padding(horizontal = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = if (actions.danmuEnabled) {
-                PhosphorIcons.Bold.Subtitles
-            } else {
-                PhosphorIcons.Bold.SubtitlesSlash
-            },
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(IconSize.item),
-        )
-        Spacer(Modifier.width(Spacing.xs))
-        Text(
-            text = if (actions.danmuEnabled) "弹幕开" else "弹幕关",
-            style = playerChromeLabelStyle(),
-            color = tint,
-            maxLines = 1,
-        )
-    }
+    ChromeIconButton(
+        icon = if (actions.danmuEnabled) {
+            PhosphorIcons.Fill.ChatCenteredDots
+        } else {
+            PhosphorIcons.Fill.ChatCenteredSlash
+        },
+        description = if (actions.danmuEnabled) "关闭弹幕" else "开启弹幕",
+        onClick = actions.onToggleDanmu,
+        tint = tint,
+        glass = false,
+        modifier = modifier,
+    )
 }
+
+/**
+ * 画中画：进系统小窗。
+ *
+ * Activity 的 enterPictureInPictureMode 在 feature 层够不到（feature 不能依赖 :app），
+ * 由 app 层在 CompositionLocal 里挂一个"进画中画"的动作，这里读出来调。
+ */
+@Composable
+private fun PipIconButton(actions: TopActions, modifier: Modifier = Modifier) {
+    // feature 拿不到 Activity，进画中画的动作由 app 层装配进来（见 TopActions.onEnterPip）
+    val enterPip = actions.onEnterPip
+    ChromeIconButton(
+        icon = PhosphorIcons.Fill.PictureInPicture,
+        description = "画中画",
+        onClick = { enterPip() },
+        tint = starveilExtraColors.textMuted,
+        glass = false,
+        modifier = modifier,
+    )
+}
+
+/** 顶栏渐隐强度：比底栏弱一档，标题区不需要那么暗。 */
+private const val TOP_SCRIM_ALPHA = 0.45f

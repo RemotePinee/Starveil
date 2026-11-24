@@ -1,21 +1,34 @@
 package com.starveil.app.navigation
 
+import android.graphics.Rect
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.app.AppContainer
 import com.starveil.app.ads.RewardRequestContext
+import com.starveil.app.floating.FloatingPlaceholder
+import com.starveil.app.floating.FloatingPlayerManager
+import com.starveil.app.floating.FloatingSession
+import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.ad.AdSlot
+import com.starveil.core.designsystem.LocalIsPipMode
+import com.starveil.core.designsystem.LocalLoginPrompt
+import com.starveil.core.designsystem.LoginReason
 import com.starveil.core.designsystem.component.LocalRewardAd
 import com.starveil.core.model.Vod
 import com.starveil.feature.player.PlayerEvent
@@ -29,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 import com.starveil.feature.player.PlayerViewModel
+import com.starveil.app.navigation.LocalEnterPip
 
 /**
  * 独立播放页装配：先取详情，再交给 [rememberGate] / [rememberPlayerViewModel]。
@@ -165,11 +179,24 @@ private fun PlayerLoaded(
     unlockSignal: EpisodeUnlockSignal = EpisodeUnlockSignal.NONE,
 ) {
     val viewModel = rememberPlayerViewModel(container, load)
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val isPip = LocalIsPipMode.current
+    val updatePipState = LocalPipStateUpdater.current
     val request = load.request
     val context = LocalContext.current
     // 独立播放页一进来就是全屏（横屏）：从观看记录直接点进播放时，竖屏只露一条画面，
     // 观感像"点错了页面"。内嵌在详情页的半屏播放器不走这里。
     LaunchedEffect(viewModel) { viewModel.onFullscreenToggle() }
+    DisposableEffect(Unit) {
+        onDispose {
+            updatePipState(null, false)
+        }
+    }
+    LaunchedEffect(state.isPlaying) {
+        if (!isPip) {
+            updatePipState(null, state.isPlaying)
+        }
+    }
     // 从支付页/积分买断回来时重查试看权限：构造期注入的 gate 已经过期了，
     // 不重查的话用户付了钱还停在"本集需单独购买"。
     RecheckGateOnResume(container = container, request = request, viewModel = viewModel)
@@ -177,44 +204,104 @@ private fun PlayerLoaded(
     // 支付页买断回来（上一页 savedStateHandle 写了"本集已解锁"）：重查一次闸门。
     // 触发逻辑与详情页内嵌播放器共用 EpisodeUnlockReload，刷新口径就是上面那个 refreshGate
     EpisodeUnlockReload(unlockSignal, refreshGate)
-    val showRewardAd = LocalRewardAd.current
-    val adScope = rememberCoroutineScope()
-    PlayerRoute(
+    // 广告与悬浮会话都归 PlayerLoadedHost：那里才有播放器 engine，
+    // 在这里再取一次会拿到两个实例（共享池按调用方归还，重复取＝重复占）。
+    PlayerLoadedHost(
+        load = load,
         viewModel = viewModel,
+        deps = PlayerHostDeps(container = container, callbacks = callbacks),
         modifier = modifier,
-        cast = container.castRepository,
-        // 能力位来自服务端 checkVodTrySee：会员关闭时 canVip=0，浮层只剩积分（与广告）。
-        // 广告还要叠加网关 ready——后台配了素材才为真。
-        unlock = load.gate?.unlockOptions(container.adGateway.isReady(AdSlot.REWARD))
-            ?: UnlockOptions(),
-        // 看完广告后重查闸门，由服务端结论决定是否放行；客户端不自行改 access。
-        // 请求广告前先声明"这一集是谁在看"：trans_id 只由平台在回调里发给服务端，
-        // 客户端能做的就是把身份带上，再看服务端有没有因此写入解锁记录。
-        onWatchAd = {
-            val current = viewModel.state.value
-            val episode = episodeNumberOf(request.vod, current.sourceIndex, current.episodeIndex)
-            RewardRequestContext.begin(container.sessionSnapshot()?.userId, request.vod.id, episode)
-            showRewardAd {
-                RewardRequestContext.clear()
-                adScope.launch { refreshGate() }
-            }
-        },
-
-        onEvent = { event ->
-            if (event is PlayerEvent.RequestPurchase) {
-                callbacks.onPurchase(
-                    request.vod.id,
-                    request.episodeNumber,
-                    request.sourceIndex,
-                    // 真 sid：付费必须打到用户正在看的那一源
-                    sourceSidOf(request.vod, request.sourceIndex),
-                )
-            } else {
-                callbacks.onEvent(event)
-            }
-        },
-        onFullscreenChange = { fullscreen -> context.applyPlayerFullscreen(fullscreen) },
     )
+}
+
+/** 播放页宿主的依赖包：容器与回调总是一起往下传，收成一个参数免得构造器超限。 */
+private data class PlayerHostDeps(
+    val container: AppContainer,
+    val callbacks: PlayerCallbacks,
+)
+
+@Composable
+private fun PlayerLoadedHost(
+    load: GateLoad.Ready,
+    viewModel: PlayerViewModel,
+    deps: PlayerHostDeps,
+    modifier: Modifier,
+) {
+    val container = deps.container
+    val callbacks = deps.callbacks
+    val isFloatingThis = FloatingPlayerManager.isFloating &&
+        FloatingPlayerManager.currentSession?.vodId == load.request.vod.id
+    val context = LocalContext.current
+    val enterPip = LocalEnterPip.current
+    val adScope = rememberCoroutineScope()
+    val showRewardAd = LocalRewardAd.current
+    val gateAd = rememberLoginGate(container, LocalLoginPrompt.current, LoginReason.PLAY)
+    val refreshGate = rememberGateRefresh(container, load.request, viewModel)
+    val engine = remember { container.acquireSharedPlayer() }
+    val isPip = LocalIsPipMode.current
+    val updatePipState = LocalPipStateUpdater.current
+
+    if (isFloatingThis) {
+        FloatingPlaceholder(
+            title = load.request.vod.name,
+            modifier = modifier.fillMaxSize(),
+            onResumeClick = { FloatingPlayerManager.dismiss(stopPlayback = false) },
+        )
+    } else {
+        PlayerRoute(
+            engine = engine,
+            onPipClick = {
+                context.applyPlayerFullscreen(false)
+                enterPip()
+            },
+            viewModel = viewModel,
+            modifier = modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coordinates ->
+                    if (!isPip) {
+                        val bounds = coordinates.boundsInWindow()
+                        if (bounds.width > 0 && bounds.height > 0) {
+                            updatePipState(
+                                Rect(
+                                    bounds.left.roundToInt(),
+                                    bounds.top.roundToInt(),
+                                    bounds.right.roundToInt(),
+                                    bounds.bottom.roundToInt(),
+                                ),
+                                viewModel.state.value.isPlaying,
+                            )
+                        }
+                    }
+                },
+            cast = container.castRepository,
+            unlock = load.gate?.unlockOptions(container.adGateway.isReady(AdSlot.REWARD))
+                ?: UnlockOptions(),
+            onWatchAd = {
+                val current = viewModel.state.value
+                val episode = episodeNumberOf(load.request.vod, current.sourceIndex, current.episodeIndex)
+                gateAd {
+                    RewardRequestContext.begin(container.sessionSnapshot()?.userId, load.request.vod.id, episode)
+                    showRewardAd {
+                        RewardRequestContext.clear()
+                        adScope.launch { refreshGate() }
+                    }
+                }
+            },
+            onEvent = { event ->
+                if (event is PlayerEvent.RequestPurchase) {
+                    callbacks.onPurchase(
+                        load.request.vod.id,
+                        load.request.episodeNumber,
+                        load.request.sourceIndex,
+                        sourceSidOf(load.request.vod, load.request.sourceIndex),
+                    )
+                } else {
+                    callbacks.onEvent(event)
+                }
+            },
+            onFullscreenChange = { fullscreen -> context.applyPlayerFullscreen(fullscreen) },
+        )
+    }
 }
 
 @Composable

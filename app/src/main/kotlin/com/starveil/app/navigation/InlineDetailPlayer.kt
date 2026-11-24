@@ -1,6 +1,8 @@
 package com.starveil.app.navigation
 
 import android.content.res.Configuration
+import android.graphics.Rect
+import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,7 +32,12 @@ import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.fill.Play
 import com.starveil.app.AppContainer
 import com.starveil.app.ads.RewardRequestContext
+import com.starveil.app.floating.FloatingPlaceholder
+import com.starveil.app.floating.FloatingPlayerManager
+import com.starveil.app.floating.FloatingSession
+import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.core.common.ad.AdSlot
+import com.starveil.core.designsystem.LocalIsPipMode
 import com.starveil.core.designsystem.LocalLoginPrompt
 import com.starveil.core.designsystem.LoginReason
 import com.starveil.core.designsystem.component.LocalRewardAd
@@ -194,8 +203,14 @@ private fun InlinePlayback(
     // （用户实测「冷启动第一次卡，二次进入丝滑」就是这个差别）。
     // 复用靠 Media3Player.prepare 的换源能力，它本来就支持不 new 播放器。
     val engine = remember { container.acquireSharedPlayer() }
-    // 只停不销毁：留给下一次进详情页；共享实例的释放归 AppContainer
-    DisposableEffect(engine) { onDispose { engine.stop() } }
+    // 只停不销毁：留给下一次进详情页；共享实例的释放归 AppContainer。小窗正在播放时不停止
+    DisposableEffect(engine) {
+        onDispose {
+            if (!FloatingPlayerManager.isFloating) {
+                engine.stop()
+            }
+        }
+    }
     when (val load = rememberGate(container, request)) {
         GateLoad.Loading -> InlineLoading(modifier)
         is GateLoad.Ready -> InlinePlayerRoute(
@@ -252,6 +267,22 @@ private fun InlinePlayerRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     // 播放器内换集（选集弹层）只改会话，不动 request；购买要按「当前这一集」下单
     val current by rememberUpdatedState(state)
+    DisposableEffect(load.request.vod.id, current.sourceIndex, current.episodeIndex) {
+        val session = FloatingSession(
+            vodId = load.request.vod.id,
+            title = load.request.vod.name,
+            cover = load.request.vod.poster ?: "",
+            sourceIndex = current.sourceIndex,
+            episodeIndex = current.episodeIndex,
+            engine = engine,
+        )
+        FloatingSessionTracker.currentSession = session
+        FloatingSessionTracker.currentSession = session
+        onDispose {
+            clearSessionIfOwned(load.request.vod.id)
+        }
+    }
+
     val context = LocalContext.current
     // 等系统真的横过来再铺满：否则会先"竖屏铺满"再被转过去，看着像卡两下
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -259,14 +290,12 @@ private fun InlinePlayerRoute(
     // 直接拿它算 fillStage，那几百毫秒里会排一次"横屏窗口 + 16:9 容器"——就是返回时
     // 那下画面被拉变形的原因。这里跟 PlayerScreen 用同一个栅栏：真的转完（或超宽限）才算退出。
     val settledFullscreen = rememberSettledFullscreen(state.isFullscreen, isLandscape)
-    val fillStage = settledFullscreen && isLandscape
-    val shape = if (fillStage) {
-        Modifier.fillMaxSize()
-    } else {
-        Modifier.fillMaxWidth().aspectRatio(PLAYER_ASPECT_RATIO)
-    }
+    val isPip = LocalIsPipMode.current
+    val fillStage = (settledFullscreen && isLandscape) || isPip
+    val shape = inlineStageModifier(fillStage)
     // 未登录发弹幕：内嵌播放器也要能弹登录层，否则用户在详情页点发送只会看到一句失败提示
     val loginPrompt = LocalLoginPrompt.current
+    val updatePipState = LocalPipStateUpdater.current
     // 方向切换是 Activity 的事；"收起详情正文"要等真的横过来（fillStage 为真）再通知，
     // 由 LaunchedEffect 跟着转屏走，而不是只在点击那一刻判断一次
     LaunchedEffect(fillStage) { callbacks.onFullscreenChange(fillStage) }
@@ -275,6 +304,12 @@ private fun InlinePlayerRoute(
         onDispose {
             context.applyPlayerFullscreen(false)
             callbacks.onFullscreenChange(false)
+            updatePipState(null, false)
+        }
+    }
+    LaunchedEffect(state.isPlaying) {
+        if (!isPip) {
+            updatePipState(null, state.isPlaying)
         }
     }
     // 播放器内部换集（含自动下一集）时通知详情页，选集条跟着切，不然两边显示对不上
@@ -287,34 +322,91 @@ private fun InlinePlayerRoute(
     // StateFlow 触发重组，而 key 是信号值：false → true 必然重跑一次；组合若被重建，
     // 初值就是 true，首次组合也会跑。两种情况共用 EpisodeUnlockReload。
     EpisodeUnlockReload(unlockSignal, refreshGate)
-    val showRewardAd = LocalRewardAd.current
+    Box(
+        modifier = modifier
+            .then(shape)
+            .onGloballyPositioned { coordinates ->
+                if (!isPip) {
+                    val bounds = coordinates.boundsInWindow()
+                    if (bounds.width > 0 && bounds.height > 0) {
+                        updatePipState(
+                            Rect(
+                                bounds.left.roundToInt(),
+                                bounds.top.roundToInt(),
+                                bounds.right.roundToInt(),
+                                bounds.bottom.roundToInt(),
+                            ),
+                            state.isPlaying,
+                        )
+                    }
+                }
+            },
+    ) {
+        InlinePlayerHost(
+            stage = stage,
+            viewModel = viewModel,
+            callbacks = callbacks,
+            container = container,
+        )
+    }
+}
+
+@Composable
+private fun InlinePlayerHost(
+    stage: InlinePlayerStage,
+    viewModel: PlayerViewModel,
+    callbacks: InlinePlayerCallbacks,
+    container: AppContainer,
+) {
+    // 状态自己订阅：多一个 current 参数就撞上 detekt 的 5 参数上限，
+    // 而它本来就是同一个 VM 的 StateFlow，在这里取和在上层取完全等价。
+    val current by viewModel.state.collectAsStateWithLifecycle()
+    val isFloatingThis = FloatingPlayerManager.isFloating &&
+        FloatingPlayerManager.currentSession?.vodId == stage.load.request.vod.id
+    val context = LocalContext.current
+    val enterPip = LocalEnterPip.current
+    val loginPrompt = LocalLoginPrompt.current
     val adScope = rememberCoroutineScope()
-    Box(modifier = modifier.then(shape)) {
+    val showRewardAd = LocalRewardAd.current
+    val gateAd = rememberLoginGate(container, loginPrompt, LoginReason.PLAY)
+    val refreshGate = rememberGateRefresh(container, stage.load.request, viewModel)
+
+    if (isFloatingThis) {
+        FloatingPlaceholder(
+            title = stage.load.request.vod.name,
+            poster = stage.load.request.vod.poster,
+            modifier = Modifier.fillMaxSize(),
+            onResumeClick = { FloatingPlayerManager.dismiss(stopPlayback = false) },
+        )
+    } else {
         PlayerRoute(
+            onPipClick = {
+                context.applyPlayerFullscreen(false)
+                enterPip()
+            },
             viewModel = viewModel,
             modifier = Modifier.fillMaxSize(),
-            engine = engine,
+            engine = stage.engine,
             cast = container.castRepository,
-            unlock = load.gate?.unlockOptions(container.adGateway.isReady(AdSlot.REWARD))
+            unlock = stage.load.gate?.unlockOptions(container.adGateway.isReady(AdSlot.REWARD))
                 ?: UnlockOptions(),
-            // 看完广告重查闸门，放不放行由服务端说了算；
-            // 请求前先声明这一集的身份，平台的 SSV 回调才写得出这个用户的解锁记录
             onWatchAd = {
-                val episode = episodeNumberOf(load.request.vod, current.sourceIndex, current.episodeIndex)
-                RewardRequestContext.begin(container.sessionSnapshot()?.userId, load.request.vod.id, episode)
-                showRewardAd {
-                    RewardRequestContext.clear()
-                    adScope.launch { refreshGate() }
+                val episode = episodeNumberOf(stage.load.request.vod, current.sourceIndex, current.episodeIndex)
+                gateAd {
+                    RewardRequestContext.begin(container.sessionSnapshot()?.userId, stage.load.request.vod.id, episode)
+                    showRewardAd {
+                        RewardRequestContext.clear()
+                        adScope.launch { refreshGate() }
+                    }
                 }
             },
             onEvent = { event ->
                 when (event) {
                     is PlayerEvent.RequestPurchase -> callbacks.onPurchase(
-                        load.request.vod.id,
-                        episodeNumberOf(load.request.vod, current.sourceIndex, current.episodeIndex),
+                        stage.load.request.vod.id,
+                        episodeNumberOf(stage.load.request.vod, current.sourceIndex, current.episodeIndex),
                         current.sourceIndex,
-                        // 真 sid：付费必须打到用户正在看的那一源
-                        sourceSidOf(load.request.vod, current.sourceIndex),
+                        sourceSidOf(stage.load.request.vod, current.sourceIndex),
                     )
 
                     PlayerEvent.RequestUpgrade -> callbacks.onUpgrade()
@@ -322,8 +414,24 @@ private fun InlinePlayerRoute(
                     else -> context.showPlayerEvent(event)
                 }
             },
-            // 横竖屏与详情页收起都在上面的 LaunchedEffect 里处理，这里不再重复转发
             onFullscreenChange = { fullscreen -> context.applyPlayerFullscreen(fullscreen) },
         )
+    }
+}
+
+/** 内嵌播放区的尺寸：铺满（全屏 / 画中画）或 16:9 半屏。 */
+private fun inlineStageModifier(fillStage: Boolean): Modifier =
+    if (fillStage) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(PLAYER_ASPECT_RATIO)
+
+/**
+ * 离开内嵌播放器时清理悬浮会话。
+ *
+ * 两个条件分开写：进悬浮窗时不清（那块 View 还在用同一个会话），
+ * 且只清自己这部片的会话——详情页里可能已经有另一部片接手了。
+ */
+private fun clearSessionIfOwned(vodId: Int) {
+    if (FloatingPlayerManager.isFloating) return
+    if (FloatingSessionTracker.currentSession?.vodId == vodId) {
+        FloatingSessionTracker.currentSession = null
     }
 }
