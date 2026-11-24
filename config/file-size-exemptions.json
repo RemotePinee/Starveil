@@ -20,6 +20,13 @@
       "reason": "个人中心三套外观变体共用一个入口，卡片状态与回调集中在一处；拆开会让同一组状态散到多个文件",
       "owner": "android",
       "reviewBy": "2027-05-31"
+    },
+    {
+      "path": "starveil-server/frontend/admin/src/features/resources/ResourcePage.tsx",
+      "maxLines": 530,
+      "reason": "通用资源页：一次操作的完整链路（勾选 → 批量审核/删除 → 刷新 → 清选中 → 提示）贯穿 picked/busy/notice 三个状态，拆开必须同时改两处才能保持不变量；表单/工具栏/详情/分页/列定义已分别抽到 ResourceFormFields、ResourceToolbar、ResourceDetail、PagerFoot、resource-columns",
+      "owner": "admin",
+      "reviewBy": "2027-05-25"
     }
   ]
 }

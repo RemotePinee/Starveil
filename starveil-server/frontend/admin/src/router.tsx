@@ -2,7 +2,22 @@ import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '
 import { Shell } from '@/components/shell/Shell';
 import { AdminError } from '@/components/shell/AdminError';
 
-const rootRoute = createRootRoute({ component: Shell, errorComponent: AdminError });
+const rootRoute = createRootRoute({ errorComponent: AdminError });
+
+/**
+ * 后台外壳是"无路径布局路由"，登录页与它是兄弟。
+ *
+ * 之前外壳直接挂在 root 上，再由 Shell 自己判断 `pathname === '/login'` 决定渲染不渲染。
+ * 那个判断读的是 location，而 `<Outlet />` 渲染的是当前 match，导航瞬间两者差一帧：
+ *   - 登录成功：pathname 先变成 '/'，登录页还留在 Outlet 里 → 顶栏先出现、把登录页顶下去；
+ *   - 退出登录：pathname 先变成 '/login'，后台页面还留在 Outlet 里 → 外壳内边距没了，整页往上跳。
+ * 做成布局路由后，外壳只在它的 match 命中时渲染，两个方向都不会再有中间帧。
+ */
+const shellRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_shell',
+  component: Shell,
+});
 
 /**
  * 路由全部逐个声明（不用 map 批量生成）：@tanstack/react-router 靠字面量
@@ -13,7 +28,7 @@ const rootRoute = createRootRoute({ component: Shell, errorComponent: AdminError
  * 各自成 chunk。props 固定的页面（推荐位、通用资源页）用薄包装模块保持具名导出。
  */
 
-// 独立登录页：不套后台外壳（Shell 里对 /login 直接渲染 Outlet）
+// 独立登录页：与外壳同级，不套后台布局
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/login',
@@ -21,234 +36,237 @@ const loginRoute = createRoute({
 });
 
 const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/',
   component: lazyRouteComponent(() => import('@/features/dashboard/DashboardPage'), 'DashboardPage'),
 });
 
 // 首页装修：编排 + 轮播 / 快捷入口 / 首页栏目 / 三个推荐位
 const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home',
   component: lazyRouteComponent(() => import('@/features/home/ComposePage'), 'ComposePage'),
 });
 const bannersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home/banners',
   component: lazyRouteComponent(() => import('@/features/home/BannersPage'), 'BannersPage'),
 });
 const linksRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home/links',
   component: lazyRouteComponent(() => import('@/features/home/LinksPage'), 'LinksPage'),
 });
 const blocksRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home/blocks',
   component: lazyRouteComponent(() => import('@/features/home/BlocksPage'), 'BlocksPage'),
 });
 const featuredRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home/featured',
   component: lazyRouteComponent(() => import('@/features/home/FeaturedRoutes'), 'FeaturedRoute'),
 });
 const hotRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home/hot',
   component: lazyRouteComponent(() => import('@/features/home/FeaturedRoutes'), 'HotRoute'),
 });
 const guessRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/home/guess',
   component: lazyRouteComponent(() => import('@/features/home/FeaturedRoutes'), 'GuessRoute'),
 });
 
 // 手写功能页：字段比通用资源页多，各自独立成页
 const pushRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/push',
   component: lazyRouteComponent(() => import('@/features/push/PushPage'), 'PushPage'),
 });
 // 新片预告：展示模式 + 每部片的透明主视觉（Web 专用板块）
 const trailerRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/trailer',
   component: lazyRouteComponent(() => import('@/features/trailer/TrailerPage'), 'TrailerPage'),
 });
 const releaseRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/release',
   component: lazyRouteComponent(() => import('@/features/release/ReleasePage'), 'ReleasePage'),
 });
 const payRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/pay',
   component: lazyRouteComponent(() => import('@/features/pay/PayPage'), 'PayPage'),
 });
 const withdrawRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/withdraw',
   component: lazyRouteComponent(() => import('@/features/withdraw/WithdrawPage'), 'WithdrawPage'),
 });
 // 交易闭环的两端：退款要人工确认，对账只摆差异（处置另有入口）
 const refundsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/refunds',
   component: lazyRouteComponent(() => import('@/features/refunds/RefundPage'), 'RefundPage'),
 });
 const reconcileRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/reconcile',
   component: lazyRouteComponent(() => import('@/features/reconcile/ReconcilePage'), 'ReconcilePage'),
 });
 const collectRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/collect',
   component: lazyRouteComponent(() => import('@/features/collect/CollectPage'), 'CollectPage'),
 });
 const collectLogRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/collect/logs',
   component: lazyRouteComponent(() => import('@/features/collect/CollectLogPage'), 'CollectLogPage'),
 });
 
 // 横版海报补图：按片名从 TMDB 补 backdrop，属于内容运营而不是系统设置
 const backdropRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/backdrop',
   component: lazyRouteComponent(() => import('@/features/backdrop/BackdropPage'), 'BackdropPage'),
 });
 const cardsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/cards',
   component: lazyRouteComponent(() => import('@/features/cards/CardsPage'), 'CardsPage'),
 });
 const cronRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/cron',
   component: lazyRouteComponent(() => import('@/features/cron/CronPage'), 'CronPage'),
 });
 const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/settings',
   component: lazyRouteComponent(() => import('@/features/settings/SettingsPage'), 'SettingsPage'),
 });
 const adminUsersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/adminusers',
   component: lazyRouteComponent(() => import('@/features/adminusers/AdminUsersPage'), 'AdminUsersPage'),
 });
 
 // 资源页：一份 schema 覆盖片库/专题/直播/订单/用户等，全部走真接口
 const contentRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/content',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'ContentRoute'),
 });
 const topicsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/topics',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'TopicsRoute'),
 });
 const liveRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/live',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'LiveRoute'),
 });
 const ordersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/orders',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'OrdersRoute'),
 });
 const usersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/users',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'UsersRoute'),
 });
 const categoriesRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/categories',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'CategoriesRoute'),
 });
 const groupsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/groups',
   component: lazyRouteComponent(() => import('@/features/groups/GroupsPage'), 'GroupsPage'),
 });
 const playersRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/players',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'PlayersRoute'),
 });
 const plansRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/plans',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'PlansRoute'),
 });
 const danmakuRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/danmaku',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'DanmakuRoute'),
 });
 const commentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/comments',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'CommentsRoute'),
 });
 const gbookRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/gbook',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'GbookRoute'),
 });
 const liveGroupsRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/livegroups',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'LiveGroupsRoute'),
 });
 const sourcesRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => shellRoute,
   path: '/sources',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'SourcesRoute'),
 });
 
 const routeTree = rootRoute.addChildren([
+  // 登录页与外壳同级：进出后台时不会有一帧同时挂着"外壳 + 另一侧的页面"
   loginRoute,
-  indexRoute,
-  homeRoute,
-  bannersRoute,
-  linksRoute,
-  blocksRoute,
-  featuredRoute,
-  hotRoute,
-  guessRoute,
-  pushRoute,
-  releaseRoute,
-  trailerRoute,
-  payRoute,
-  withdrawRoute,
-  refundsRoute,
-  reconcileRoute,
-  collectRoute,
-  collectLogRoute,
-  backdropRoute,
-  cardsRoute,
-  cronRoute,
-  settingsRoute,
-  adminUsersRoute,
-  contentRoute,
-  topicsRoute,
-  liveRoute,
-  ordersRoute,
-  usersRoute,
-  categoriesRoute,
-  groupsRoute,
-  plansRoute,
-  playersRoute,
-  danmakuRoute,
-  commentsRoute,
-  gbookRoute,
-  liveGroupsRoute,
-  sourcesRoute,
+  shellRoute.addChildren([
+    indexRoute,
+    homeRoute,
+    bannersRoute,
+    linksRoute,
+    blocksRoute,
+    featuredRoute,
+    hotRoute,
+    guessRoute,
+    pushRoute,
+    releaseRoute,
+    trailerRoute,
+    payRoute,
+    withdrawRoute,
+    refundsRoute,
+    reconcileRoute,
+    collectRoute,
+    collectLogRoute,
+    backdropRoute,
+    cardsRoute,
+    cronRoute,
+    settingsRoute,
+    adminUsersRoute,
+    contentRoute,
+    topicsRoute,
+    liveRoute,
+    ordersRoute,
+    usersRoute,
+    categoriesRoute,
+    groupsRoute,
+    plansRoute,
+    playersRoute,
+    danmakuRoute,
+    commentsRoute,
+    gbookRoute,
+    liveGroupsRoute,
+    sourcesRoute,
+  ]),
 ]);
 
 export const router = createRouter({
