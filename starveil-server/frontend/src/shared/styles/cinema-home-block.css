@@ -57,17 +57,25 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
+  border: 0;
   border-radius: var(--radius-card);
   background: var(--color-surface);
   box-shadow: none;
-  border: 1px solid var(--color-glass);
-  transition: border-color var(--duration-base) var(--ease-out-quint);
+  transition: box-shadow var(--duration-base) var(--ease-out-quint);
 }
 
 .sf-block-card:hover {
   transform: none;
   box-shadow: none;
-  border-color: var(--color-glass-strong);
+}
+
+:root[data-theme='light'] .sf-block-card {
+  /* 仅用 0 模糊 1px 极细外轮廓稳住浅底边界，不施加任何底部投影 */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 13%, transparent);
+}
+
+:root[data-theme='light'] .sf-block-card:hover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 22%, transparent);
 }
 
 /*
@@ -144,11 +152,11 @@
   border-radius: var(--radius-panel);
 }
 
-/* 横滑轨道卡片尺寸约束（首页栏目与热度榜复用） */
+/* 横滑轨道卡片尺寸约束（首页栏目与热度榜复用，底部不再额外撑开模块间距） */
 .sf-rail:not(.sf-rail-two-rows) > .sf-block-card.is-panoramic {
   flex: 0 0 clamp(260px, 20vw, 340px);
   width: clamp(260px, 20vw, 340px);
-  margin: 0 0 16px;
+  margin: 0;
 }
 
 /* ==========================================================================
@@ -161,8 +169,45 @@
   flex-direction: column;
   justify-content: space-between;
   width: 100%;
+  border-radius: inherit;
   color: var(--color-onimage);
   text-decoration: none;
+}
+
+/* 细腻玻璃内边框：顶部高光棱线、两侧柔和收束、底部暗场融合，深浅双色均有立体边际 */
+.sf-block-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 10%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 24%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-cinema) 45%, transparent);
+  transition: box-shadow var(--duration-base) var(--ease-out-quint);
+}
+
+.sf-block-card:hover .sf-block-link::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 18%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 34%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-cinema) 35%, transparent);
+}
+
+:root[data-theme='light'] .sf-block-link::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 26%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 48%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+:root[data-theme='light'] .sf-block-card:hover .sf-block-link::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 36%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 58%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-primary) 24%, transparent);
 }
 
 .sf-block-card.is-duet .sf-block-link {

@@ -34,8 +34,8 @@
 }
 
 .sf-head.is-scrolled::before {
-  background: color-mix(in srgb, var(--color-cinema) 58%, transparent);
-  backdrop-filter: blur(15px) saturate(120%);
+  background: color-mix(in srgb, var(--color-sunken) 74%, transparent);
+  backdrop-filter: blur(16px) saturate(130%);
 }
 
 .sf-head-inner {

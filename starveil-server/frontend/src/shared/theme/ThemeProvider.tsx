@@ -2,14 +2,14 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { useStartup } from '@/shared/api/config';
 
 /**
- * 主题：后台皮肤（app_theme_ui 1-5）× 明暗（跟随系统 / 手动）。
+ * 主题：后台皮肤（app_theme_ui 1-5）× 明暗（默认深色，由用户手动切换）。
  *
  * - `data-skin` 写在 <html> 上，tokens.css 里每组皮肤只覆盖 `--sf-accent`；
- * - `data-theme` 控制中性阶梯（Ink ↔ Paper），与 App 的 StarveilTheme 同一维；
+ * - `data-theme` 控制中性阶梯（Ink ↔ Paper），默认深色不跟随系统，仅在用户主动切换时保存；
  * - 皮肤来自启动配置，明暗偏好存本地；后台改皮肤后自动跟随，不需要重新发版。
  */
 
-export type ThemeMode = 'system' | 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
 type ThemeContextValue = {
@@ -25,7 +25,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 function readMode(): ThemeMode {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark') return stored;
+    if (stored === 'light') return 'light';
   } catch {
     // 隐私模式下 localStorage 可能抛异常：仍按影视站默认深色处理。
   }
@@ -36,12 +36,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const startup = useStartup();
   const skin = (startup.data?.app_theme_ui ?? '').trim();
   const [mode, setModeState] = useState<ThemeMode>(readMode);
-  const [systemTick, setSystemTick] = useState(0);
-  const resolved = useMemo<ResolvedTheme>(() => {
-    if (mode !== 'system') return mode;
-    if (typeof window === 'undefined' || !window.matchMedia) return 'dark';
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }, [mode, systemTick]);
+  const resolved: ResolvedTheme = mode;
 
   useEffect(() => {
     const skinCode = skin && /^[1-5]$/.test(skin) ? skin : '0';
@@ -71,20 +66,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     }
   }, [mode]);
 
-  useEffect(() => {
-    if (mode !== 'system' || !window.matchMedia) return;
-    const query = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => setSystemTick((value) => value + 1);
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, [mode]);
-
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
       resolved,
       setMode: setModeState,
-      toggle: () => setModeState(resolved === 'dark' ? 'light' : 'dark'),
+      toggle: () => setModeState(mode === 'dark' ? 'light' : 'dark'),
     }),
     [mode, resolved],
   );

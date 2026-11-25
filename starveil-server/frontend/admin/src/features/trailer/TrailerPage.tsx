@@ -8,15 +8,16 @@ import { VodPicker } from '@/components/ui/VodPicker';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { TrailerAssetTable } from './TrailerAssetTable';
 
 /**
  * 新片预告：板块专属配置 + 每部片的透明主视觉。
  *
  * 两种展示模式决定 Web 首页怎么画这一块：
- * - plain（不抠图）：没有透明素材，前端用电影感底纹（整幅剧照 + 渐变压暗），
- *   靠压暗与渐变避免"照片硬边贴在卡片里"。
- * - matting（抠图）：素材是已分离背景的透明 PNG，前端只做边缘羽化，
- *   观感是人物从暗背景里浮出来——这一项依赖下面每部片上传的 cutout。
+ * - plain（不透明展映）：使用片库自带剧照/海报，以「影院特映台」视觉呈现
+ *   （全幅模糊氛围底幕 + 左侧视频 + 右侧影片档案与胶片选片条）。
+ * - matting（透明主视觉）：1:1 复刻参考站透明主视觉布局（无预约按钮），
+ *   人物/主视觉从背景中浮出，依赖下方每部片上传的透明 PNG cutout。
  *
  * 上传的图必须是透明 PNG：服务端按 PNG 重新编码（带 alpha），长边压到 1600，
  * 有损格式会把 alpha 边缘压脏，所以这里不转 WebP/JPEG。
@@ -39,6 +40,9 @@ type Asset = {
   type_name: string;
   backdrop: string;
   cutout: string;
+  /** 是否已加入「上首页清单」；只有清单里的片会出现在首页。 */
+  picked: boolean;
+  sort: number;
 };
 
 const EMPTY_CONFIG: Config = {
@@ -73,13 +77,27 @@ export function TrailerPage() {
   const [pendingVod, setPendingVod] = useState<{ vod_id: number; vod_name: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  /*
+   * 只在"手上还没有数据"时置 loading：刷新页面时第一次为 true，
+   * 之后的增删改（load() 重拉）保持 false —— 否则每点一次勾选，
+   * 整张表先变成一行"加载中…"再回来，闪得像骨架。
+   */
+  const [loading, setLoading] = useState(true);
+
   const load = useCallback(async () => {
     const [cfg, list] = await Promise.all([
       api.get<Config>('trailer/config'),
       api.get<{ list: Asset[] }>('trailer/assets'),
     ]);
     setConfig(cfg);
-    setAssets(list.list ?? []);
+    // 已上首页的排前面（按 sort），其余按片名：运营一眼看到的就是首页顺序
+    const rows = [...(list.list ?? [])].sort((a, b) => {
+      if (a.picked !== b.picked) return a.picked ? -1 : 1;
+      if (a.picked && a.sort !== b.sort) return a.sort - b.sort;
+      return a.vod_name.localeCompare(b.vod_name, 'zh');
+    });
+    setAssets(rows);
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -147,6 +165,54 @@ export function TrailerPage() {
     }
   }
 
+
+  /** 已上首页的片，顺序就是首页顺序。 */
+  const pickedRows = assets.filter((a) => a.picked);
+
+  /** 上/下首页，或拖不动时直接改序号：都落到同一个接口。 */
+  async function setPicked(vodID: number, picked: boolean) {
+    try {
+      await api.post('trailer/pick', { vod_id: vodID, picked });
+      await load();
+    } catch (err) {
+      toast.error(errorText(err, '更新展示状态失败'));
+    }
+  }
+
+  /** 按给定 id 顺序保存排序；ids 是"首页最终顺序"。 */
+  async function persistOrder(ids: number[]) {
+    try {
+      await api.post('trailer/reorder', { ids });
+      await load();
+    } catch (err) {
+      toast.error(errorText(err, '保存顺序失败'));
+    }
+  }
+
+  /** 上移/下移一格。 */
+  function move(vodID: number, delta: number) {
+    const ids = pickedRows.map((a) => a.vod_id);
+    const from = ids.indexOf(vodID);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    const next = [...ids];
+    next.splice(from, 1);
+    next.splice(to, 0, vodID);
+    void persistOrder(next);
+  }
+
+  /** 直接指定第几：把这一条插到目标位置，其余顺延。 */
+  function setPosition(vodID: number, position: number) {
+    const ids = pickedRows.map((a) => a.vod_id);
+    const from = ids.indexOf(vodID);
+    if (from < 0) return;
+    const to = Math.min(Math.max(position, 1), ids.length) - 1;
+    if (to === from) return;
+    const next = [...ids];
+    next.splice(from, 1);
+    next.splice(to, 0, vodID);
+    void persistOrder(next);
+  }
   return (
     // 与版本页/推送页同一套骨架：左侧列表 + 分隔条 + 右侧表单，
     // 直接返回两个 pane 会因为没有 flex/grid 父级而上下堆叠、各自出滚动条。
@@ -163,7 +229,7 @@ export function TrailerPage() {
               type="button"
               className="btn btn-sm btn-primary"
               disabled={config.mode !== 'matting'}
-              title={config.mode === 'matting' ? '选一部片并上传透明 PNG' : '先开启「抠图展示」'}
+              title={config.mode === 'matting' ? '选一部片并上传透明 PNG' : '切换到「透明主视觉」后可上传'}
               onClick={() => setPickerOpen(true)}
             >
               选片上传
@@ -171,7 +237,7 @@ export function TrailerPage() {
             <input
               ref={fileRef}
               type="file"
-              accept="image/png,image/webp"
+              accept="image/png"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -182,81 +248,20 @@ export function TrailerPage() {
           </div>
         </div>
         <div className="pane-body">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>影片</th>
-                <th>年份</th>
-                <th>透明主视觉</th>
-                <th className="w-40">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {assets.map((a) => (
-                <tr key={a.vod_id}>
-                  <td className="max-w-52 truncate" title={a.vod_name}>
-                    {a.vod_name}
-                  </td>
-                  <td className="text-fg3">{a.vod_year}</td>
-                  <td>
-                    {a.cutout ? (
-                      <span className="badge badge-ok">已上传</span>
-                    ) : (
-                      <span className="badge">未上传</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="inline-flex items-center gap-1">
-                      <label
-                        htmlFor={`trailer-upload-${a.vod_id}`}
-                        title={config.mode === 'matting' ? '上传透明 PNG' : '先开启"抠图展示"'}
-                        className={`rounded-chip px-2 py-1 text-mini ${
-                          config.mode === 'matting'
-                            ? 'cursor-pointer hover:bg-tile2'
-                            : 'pointer-events-none opacity-40'
-                        }`}
-                      >
-                        上传
-                        <input
-                          id={`trailer-upload-${a.vod_id}`}
-                          type="file"
-                          accept="image/png,image/webp"
-                          disabled={config.mode !== 'matting'}
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            if (file) void upload(a.vod_id, file);
-                          }}
-                        />
-                      </label>
-                      {a.cutout ? (
-                        <button
-                          type="button"
-                          className="btn-danger rounded-chip px-2 py-1 text-mini"
-                          onClick={() => void clearCutout(a.vod_id)}
-                        >
-                          清除
-                        </button>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-              {assets.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="text-fg3">
-                    还没有影片：点右上角「选片上传」，选任意一部片传透明 PNG 即可；
-                    想让板块默认列出某个分类，再去「设置 → 过滤分类」填分类 id
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+          <TrailerAssetTable
+            assets={assets}
+            loading={loading}
+            mattingOn={config.mode === 'matting'}
+            onToggle={(id, on) => void setPicked(id, on)}
+            onMove={move}
+            onPosition={setPosition}
+            onUpload={(id, file) => void upload(id, file)}
+            onClear={(id) => void clearCutout(id)}
+          />
         </div>
         <div className="pane-foot">
           <span className="text-micro text-fg3">
-            只接受透明 PNG/WebP：服务端按 PNG 重编码并压到长边 1600，alpha 不会被有损压缩弄脏
+            只接受透明 PNG：服务端按 PNG 重编码并压到长边 1600，保留 alpha 通道（支持人物主体抠图或 1750×650 全幅透明主视觉）
           </span>
         </div>
       </section>
@@ -266,22 +271,24 @@ export function TrailerPage() {
       <section className="pane">
         <div className="pane-head">
           <h3 className="text-sm font-semibold text-fg">展示与抠图服务</h3>
-          {config.mode === 'matting' ? <span className="badge badge-ok">抠图展示</span> : null}
+          <span className={config.mode === 'matting' ? 'badge badge-ok' : 'badge'}>
+            {config.mode === 'matting' ? '透明主视觉' : '不透明展映'}
+          </span>
         </div>
         <div className="pane-body">
           <div className="grid gap-3 p-4">
             <Field
-              label="抠图展示"
-              hint="开启=人物浮在暗底（需要每部片上传透明图）；关闭=整幅剧照 + 渐变压暗"
+              label="展示模式"
+              hint="开启=透明主视觉模式（1:1 复刻参考站预告舞台，需上传透明 PNG）；关闭=不透明展映模式（全幅剧照融幕剧场：左视频 + 右剧照消融背景、片名简介与横版缩略条）"
             >
               <div className="flex items-center gap-3">
                 <Switch
                   checked={config.mode === 'matting'}
                   onChange={(on) => setConfig({ ...config, mode: on ? 'matting' : 'plain' })}
-                  label="抠图展示"
+                  label="透明主视觉模式"
                 />
                 <span className="text-mini text-fg2">
-                  {config.mode === 'matting' ? '已开启：用透明主视觉' : '已关闭：用整幅剧照'}
+                  {config.mode === 'matting' ? '透明主视觉模式（需上传透明图）' : '不透明展映模式（全幅剧照融幕剧场）'}
                 </span>
               </div>
             </Field>

@@ -1,0 +1,211 @@
+/* ——— 精简迷你播放器（参考站 .mini-video-player） ——— */
+.trailer-mini {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--color-cinema);
+  overflow: hidden;
+  user-select: none;
+}
+
+.trailer-mini__surface {
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.trailer-mini__bar {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 80px;
+  padding: 24px 16px 0;
+  background: linear-gradient(360deg, var(--color-cinema) 0%, transparent 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease;
+}
+
+@media (max-width: 1024px) {
+  .trailer-mini__bar {
+    height: 60px;
+    padding-top: 14px;
+  }
+}
+
+.trailer-mini.is-bar-visible .trailer-mini__bar,
+.trailer-mini:focus-within .trailer-mini__bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.trailer-mini__btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-onimage);
+  cursor: pointer;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.trailer-mini__btn:hover {
+  transform: scale(1.06);
+}
+
+.trailer-mini__progress {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 50px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+}
+
+.trailer-mini__track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-onimage) 20%, transparent);
+  transition: height 0.2s ease;
+}
+
+.trailer-mini__progress:hover .trailer-mini__track,
+.trailer-mini__progress.is-scrubbing .trailer-mini__track {
+  height: 6px;
+}
+
+.trailer-mini__fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--color-onimage) 80%, transparent);
+}
+
+.trailer-mini.is-accent .trailer-mini__fill {
+  background: var(--color-accent);
+}
+
+.trailer-mini__knob {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--color-onimage);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-onimage) 40%, transparent);
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.2s ease;
+  pointer-events: none;
+}
+
+.trailer-mini__progress:hover .trailer-mini__knob,
+.trailer-mini__progress.is-scrubbing .trailer-mini__knob {
+  transform: translate(-50%, -50%) scale(1);
+}
+
+.trailer-mini__range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* 播放失败兜底 */
+.trailer-mini__fail {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--color-cinema-soft);
+}
+
+.trailer-mini__fail-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(18px) brightness(0.42);
+  transform: scale(1.08);
+}
+
+.trailer-mini__fail-scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--color-cinema) 55%, transparent);
+}
+
+.trailer-mini__fail-body {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 16px;
+  text-align: center;
+}
+
+.trailer-mini__fail-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--color-onimage) 86%, transparent);
+}
+
+.trailer-mini__fail-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.trailer-mini__retry,
+.trailer-mini__detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.trailer-mini__retry {
+  border: 1px solid color-mix(in srgb, var(--color-onimage) 72%, transparent);
+  background: color-mix(in srgb, var(--color-cinema) 45%, transparent);
+  color: var(--color-onimage);
+}
+
+.trailer-mini__retry:hover {
+  background: color-mix(in srgb, var(--color-onimage) 14%, transparent);
+}
+
+.trailer-mini__detail {
+  border: 0;
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+}
+
+.trailer-mini__detail:hover {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}

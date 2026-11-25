@@ -50,6 +50,10 @@
   opacity: 0.85;
 }
 
+:root[data-theme='light'] .sf-card::after {
+  display: none;
+}
+
 .sf-card.is-pressing {
   transform: scale(0.99);
   filter: brightness(0.96);
@@ -77,9 +81,9 @@
 .sf-card-inner {
   position: relative;
   overflow: hidden;
-  border: 0 solid color-mix(in srgb, var(--color-onimage) 8%, transparent);
-  border-radius: 6px;
-  box-shadow: var(--sf-card-shadow);
+  border: 0;
+  border-radius: var(--radius-card);
+  box-shadow: none;
   transform-style: preserve-3d;
   transition:
     transform 0.1s cubic-bezier(0.23, 1, 0.32, 1),
@@ -88,8 +92,48 @@
   -webkit-mask-image: -webkit-radial-gradient(white, black);
 }
 
+/* 统一全站竖卡/横卡圆角，并在画面内缘叠加细腻玻璃内边框（无底部脏阴影） */
+.sf-card-inner > div {
+  border-radius: inherit;
+}
+
+.sf-card-inner > div::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 10%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 24%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-cinema) 45%, transparent);
+  transition: box-shadow var(--duration-base) var(--ease-out-quint);
+}
+
 .sf-card:hover .sf-card-inner {
-  box-shadow: var(--sf-card-hover-shadow);
+  box-shadow: none;
+}
+
+.sf-card:hover .sf-card-inner > div::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 18%, transparent),
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 34%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-cinema) 35%, transparent);
+}
+
+:root[data-theme='light'] .sf-card-inner > div::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 14%, transparent),
+    inset 0 2px 0 0 color-mix(in srgb, var(--color-onimage) 44%, transparent),
+    inset 0 0 0 2px color-mix(in srgb, var(--color-onimage) 20%, transparent);
+}
+
+:root[data-theme='light'] .sf-card:hover .sf-card-inner > div::after {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 22%, transparent),
+    inset 0 2px 0 0 color-mix(in srgb, var(--color-onimage) 56%, transparent),
+    inset 0 0 0 2px color-mix(in srgb, var(--color-onimage) 30%, transparent);
 }
 
 /* 参考站的两层镜面高光：模糊光斑 + 斜向高光带。 */
@@ -166,7 +210,7 @@
   width: 100%;
   padding-top: 62%;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: inherit;
   background: var(--color-raised);
 }
 
@@ -177,22 +221,26 @@
   height: 100%;
   object-fit: cover;
   transform: translateZ(0) scale(1);
-  transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+  transition: transform var(--duration-base) var(--ease-out-quint);
 }
 
 .sf-card:hover .sf-card-img {
-  transform: translateZ(20px) scale(1);
-  box-shadow: var(--sf-card-image-hover-shadow);
+  transform: translateZ(20px) scale(1.03);
 }
 
 .sf-card-shade {
   position: absolute;
   right: 0;
-  bottom: -4px;
+  bottom: 0;
   left: 0;
-  height: 50%;
-  border-radius: 0 0 6px 6px;
-  background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--color-cinema) 40%, transparent) 100%);
+  height: 44%;
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--color-cinema) 64%, transparent) 0%,
+    color-mix(in srgb, var(--color-cinema) 22%, transparent) 52%,
+    transparent 100%
+  );
   pointer-events: none;
 }
 
@@ -202,16 +250,16 @@
   right: 8px;
   z-index: 2;
   min-width: 38px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--color-cinema) 30%, transparent);
-  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--color-onimage) 14%, transparent);
+  background: color-mix(in srgb, var(--color-cinema) 48%, transparent);
+  padding: 2px 9px;
   color: var(--color-onimage);
   font-size: 12px;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 16px;
   text-align: center;
-  backdrop-filter: blur(8px);
-  box-shadow: var(--sf-card-score-shadow);
+  backdrop-filter: blur(10px);
 }
 
 .sf-card-score.is-rank {

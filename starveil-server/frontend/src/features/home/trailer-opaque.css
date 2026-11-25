@@ -1,0 +1,301 @@
+/*
+ * 不透明展映模式：全幅剧照融幕剧场（.trailer-opaque）
+ *
+ * 一体化无边框深色影院舞台：右侧展示剧照本身（自然向左融进暗幕），
+ * 左 55% 为 16:9 预告播放器，右下方贴合片名、简介与单行横版缩略条。
+ */
+
+.trailer-opaque__head {
+  margin-bottom: 14px;
+}
+
+.trailer-opaque__stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--color-cinema);
+  color: var(--color-onimage);
+  box-shadow: var(--sf-shadow-soft);
+}
+
+/* 全幅背景：右侧剧照跨帧渐隐，向左自然消融 */
+.trailer-opaque__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.trailer-opaque__art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 30%;
+  background-position: 62% 24%;
+  background-size: cover;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+
+.trailer-opaque__art.is-active {
+  opacity: 0.78;
+}
+
+.trailer-opaque__scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      var(--color-cinema) 0%,
+      var(--color-cinema) 34%,
+      color-mix(in srgb, var(--color-cinema) 88%, transparent) 52%,
+      color-mix(in srgb, var(--color-cinema) 34%, transparent) 78%,
+      color-mix(in srgb, var(--color-cinema) 52%, transparent) 100%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--color-cinema) 36%, transparent) 0%,
+      transparent 34%,
+      color-mix(in srgb, var(--color-cinema) 68%, transparent) 66%,
+      color-mix(in srgb, var(--color-cinema) 96%, transparent) 100%
+    );
+}
+
+/* 前景双栏内容 */
+.trailer-opaque__content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: stretch;
+  gap: clamp(18px, 2.4vw, 32px);
+  padding: clamp(16px, 2vw, 24px);
+}
+
+.trailer-opaque__player {
+  flex: none;
+  width: 55%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  background: var(--color-cinema);
+  box-shadow: var(--sf-shadow-soft);
+}
+
+.trailer-opaque__right {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 16px;
+}
+
+.trailer-opaque__info {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.trailer-opaque__meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trailer-opaque__meta {
+  font-size: var(--text-kicker);
+  font-weight: 500;
+  color: var(--color-onimage-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trailer-opaque__score {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-size: var(--text-micro);
+  font-weight: 700;
+  color: var(--color-gold);
+}
+
+.trailer-opaque__title {
+  margin: 0;
+  font-size: clamp(20px, 1.8vw, 26px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--color-onimage);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.trailer-opaque__title a {
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--duration-fast) ease;
+}
+
+.trailer-opaque__title a:hover {
+  color: var(--color-accent);
+}
+
+.trailer-opaque__blurb {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-onimage-soft);
+  opacity: 0.86;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 单行横版选片条：贴底横铺，两边渐隐（溢出时加深），边框画在卡片内部绝不裁切 */
+.trailer-opaque__thumbs {
+  --fade-l: 16px;
+  --fade-r: 16px;
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 16px;
+  margin-inline: -16px;
+  scroll-padding-inline: 20px;
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-cinema) var(--fade-l),
+    var(--color-cinema) calc(100% - var(--fade-r)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-cinema) var(--fade-l),
+    var(--color-cinema) calc(100% - var(--fade-r)),
+    transparent 100%
+  );
+}
+
+.trailer-opaque__thumbs.has-left {
+  --fade-l: 38px;
+}
+
+.trailer-opaque__thumbs.has-right {
+  --fade-r: 38px;
+}
+
+.trailer-opaque__thumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.trailer-opaque__thumb {
+  position: relative;
+  flex: 1 0 100px;
+  max-width: 144px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  padding: 0;
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  background: var(--color-cinema-overlay);
+  cursor: pointer;
+  text-align: left;
+  transition: transform var(--duration-fast) ease;
+}
+
+.trailer-opaque__thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  border: 1px solid color-mix(in srgb, var(--color-onimage) 12%, transparent);
+  pointer-events: none;
+  transition: border-color var(--duration-fast) ease;
+}
+
+.trailer-opaque__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.56);
+  transition: filter var(--duration-fast) ease, transform var(--duration-base) var(--ease-out-quint);
+}
+
+.trailer-opaque__thumb:hover img {
+  filter: brightness(0.86);
+  transform: scale(1.06);
+}
+
+.trailer-opaque__thumb.is-active::after {
+  border: 2px solid var(--color-onimage);
+}
+
+.trailer-opaque__thumb.is-active img {
+  filter: brightness(1);
+}
+
+.trailer-opaque__thumb-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    transparent 35%,
+    color-mix(in srgb, var(--color-cinema) 86%, transparent) 100%
+  );
+  pointer-events: none;
+}
+
+.trailer-opaque__thumb-name {
+  position: absolute;
+  right: 7px;
+  bottom: 5px;
+  left: 7px;
+  z-index: 2;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-onimage);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 991px) {
+  .trailer-opaque__art {
+    left: 0;
+    opacity: 0.42;
+  }
+
+  .trailer-opaque__content {
+    flex-direction: column;
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .trailer-opaque__player {
+    width: 100%;
+  }
+
+  .trailer-opaque__right {
+    gap: 12px;
+  }
+
+  .trailer-opaque__thumb {
+    flex: 0 0 108px;
+  }
+}

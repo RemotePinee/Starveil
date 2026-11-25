@@ -3,32 +3,42 @@
   isolation: isolate;
   overflow: hidden;
   width: 100%;
-  aspect-ratio: 2 / 1;
-  /* 参考站桌面端按视口 50vw 占位；滚动条占宽时仍保持同样的视觉高度。 */
-  min-height: 50vw;
-  background: var(--color-cinema);
+  /* 对齐 weishitv.xyz 桌面占比（1.92:1 / ~52vw），下方平滑渐隐融进页面背景 */
+  aspect-ratio: 1.92 / 1;
+  min-height: 52vw;
+  background: var(--color-canvas);
   color: var(--color-onimage);
 }
 
+/* 顶部温和压暗托住透明顶栏 + 左侧局部暗场衬托文案 + 底部顺滑多段渐隐到深色画布 */
 .sf-hero-slide::after,
 .sf-hero-fallback::after {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   content: "";
   background:
     linear-gradient(
-      to top,
-      color-mix(in srgb, var(--color-cinema) 96%, transparent) 0%,
-      color-mix(in srgb, var(--color-cinema) 72%, transparent) 24%,
-      color-mix(in srgb, var(--color-cinema) 12%, transparent) 62%,
-      transparent 100%
+      to bottom,
+      color-mix(in srgb, var(--color-cinema) 52%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 18%, transparent) 10%,
+      transparent 22%
     ),
     linear-gradient(
-      to right,
-      color-mix(in srgb, var(--color-cinema) 74%, transparent) 0%,
-      color-mix(in srgb, var(--color-cinema) 26%, transparent) 42%,
-      transparent 74%
+      to top,
+      var(--color-canvas) 0%,
+      color-mix(in srgb, var(--color-canvas) 95%, transparent) 3%,
+      color-mix(in srgb, var(--color-canvas) 82%, transparent) 7%,
+      color-mix(in srgb, var(--color-canvas) 56%, transparent) 13%,
+      color-mix(in srgb, var(--color-canvas) 28%, transparent) 20%,
+      color-mix(in srgb, var(--color-canvas) 9%, transparent) 28%,
+      var(--color-canvas-fade) 36%
+    ),
+    radial-gradient(
+      ellipse 68% 76% at 14% 72%,
+      color-mix(in srgb, var(--color-cinema) 72%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 34%, transparent) 44%,
+      transparent 76%
     );
   pointer-events: none;
 }
@@ -99,7 +109,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center;
+  object-position: center 28%;
   pointer-events: none;
 }
 
@@ -115,10 +125,10 @@
 .sf-hero-bottom {
   position: absolute;
   right: 0;
-  bottom: 20px;
+  bottom: 24px;
   left: 0;
   z-index: 5;
-  padding: 80px 0 60px;
+  padding: 80px 0 72px;
 }
 
 .sf-hero-copy {
@@ -174,16 +184,15 @@
 }
 
 .sf-hero-desc {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
   max-width: 528px;
-  min-height: 20px;
   margin: 0 0 20px;
   color: color-mix(in srgb, var(--color-onimage) 62%, transparent);
   font-size: 13px;
   line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .sf-hero-actions {
@@ -287,7 +296,7 @@
 .sf-hero-dots {
   position: absolute;
   right: 0;
-  bottom: 10px;
+  bottom: 18px;
   left: 0;
   z-index: 10;
   display: flex;
@@ -353,7 +362,7 @@
 }
 
 .sf-section {
-  margin-top: 32px;
+  margin-top: 48px;
 }
 
 .sf-section-head {

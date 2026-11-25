@@ -5,7 +5,7 @@ import { CaretLeft, CaretRight, Heart, Play } from '@phosphor-icons/react';
 import { api } from '@/shared/api/client';
 import { useSession } from '@/shared/api/auth';
 import type { Banner } from '@/shared/api/types';
-import { safeExternalHref, vodHref } from '@/shared/lib/format';
+import { clampHeroDesc, safeExternalHref, vodHref } from '@/shared/lib/format';
 
 type Props = { banners: Banner[] };
 
@@ -59,7 +59,7 @@ function HeroSlide({
               {kind ? <span className="sf-hero-kind">{kind}</span> : null}
             </div>
             <h1 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h1>
-            <p className="sf-hero-desc">{banner.subtitle || '一部好片，留给今晚。'}</p>
+            <p className="sf-hero-desc">{clampHeroDesc(banner.subtitle || '一部好片，留给今晚。')}</p>
             <div className="sf-hero-actions">
               {banner.vod_id > 0 ? (
                 <Link

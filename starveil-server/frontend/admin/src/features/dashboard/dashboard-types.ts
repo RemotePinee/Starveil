@@ -9,8 +9,10 @@
 /** `/admin/api/collect/status`：队列三段计数，未配置 Redis 时 enabled=false。 */
 export type QueueStatus = {
   enabled: boolean;
+  paused?: boolean;
   queued: number;
   dead: number;
+  current?: { id: string; source_id: number; pages: number; started_at: string } | null;
   /**
    * 最近一次完成任务的快照（server 侧 starveil:collect:last）。
    * at 是那次完成的时间，卡片上要跟数字一起显示——只说「最近 +80」

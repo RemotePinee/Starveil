@@ -13,10 +13,20 @@ import { TabIcon } from './TabIcon';
 import { MODULE_LABELS } from './preview-labels';
 import { EmptyBanner, EmptyLinks, EmptySection, SectionTitle } from './preview-empty';
 
-export type PreviewVod = { id: number; name: string; pic?: string; slide?: string };
+export type PreviewVod = {
+  id: number;
+  name: string;
+  pic?: string;
+  slide?: string;
+  year?: string;
+  typeName?: string;
+  blurb?: string;
+  remarks?: string;
+  score?: string;
+};
 export type PreviewBanner = { id: number; title: string; subtitle?: string; pic: string };
 export type PreviewLink = { title: string; subtitle?: string; pic?: string };
-export type PreviewBlock = { id: number; title: string; layout: string; vods: PreviewVod[] };
+export type PreviewBlock = { id: number; title: string; subtitle?: string; layout: string; vods: PreviewVod[] };
 export type PreviewDock = { label: string; icon: string; visible: boolean };
 
 export type PhonePreviewProps = {
@@ -32,8 +42,8 @@ export type PhonePreviewProps = {
   modules: string[];
 };
 
-/** 一个位置的标题 + 影片：标题来自后台配置（留空时用默认文案）。 */
-export type PreviewGroup = { title: string; vods: PreviewVod[] };
+/** 一个位置的标题 + 副标题 + 影片：标题来自后台配置（留空时用默认文案）。 */
+export type PreviewGroup = { title: string; subtitle?: string; vods: PreviewVod[] };
 
 const CATEGORIES = ['推荐', '短剧', '电影', '剧集', '动漫'];
 const TONES = 5;

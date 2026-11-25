@@ -91,7 +91,9 @@ function wavePath(phase: number, amp: number, freq: number): string {
 }
 
 export function CollectPipeline({ queue, jobs }: { queue: QueueStatus; jobs: CollectJob[] }) {
-  const running = jobs.filter((job) => job.status === 'running').length;
+  // 运行中读 collect/status 的实时 worker 指针（queue.current），不从历史表 collect_job 猜：
+  // 历史行一旦在进程异常重启时遗留 running，会导致仪表盘永久虚报"运行 1"。
+  const running = queue.current ? 1 : 0;
   const pending = queue.queued + running;
   const busy = pending > 0;
   /*

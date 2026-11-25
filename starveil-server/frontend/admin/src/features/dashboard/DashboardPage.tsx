@@ -36,7 +36,7 @@ type TrendPoint = { day: string; vods: number; episodes: number };
  * 片名压在海报上、不再单独占一行，分类也不显示——概览页要看的是"进了哪些片"，
  * 分类在片库页有整列可以看。
  */
-type LatestVod = { id: number; name: string; poster?: string; category?: string; updated_at?: string };
+type LatestVod = { id: number; name: string; poster?: string; category?: string; created_at?: string; updated_at?: string };
 
 /** 每日已支付订单数，来自 /overview/orders-trend（真实数据，不用假曲线）。 */
 type OrderTrendPoint = { day: string; orders: number; amount: number };
@@ -100,8 +100,7 @@ export function DashboardPage() {
     queryFn: fetchDashboard,
     refetchInterval: (q) => {
       const data = q.state.data;
-      const busy =
-        (data?.queue.queued ?? 0) > 0 || (data?.jobs ?? []).some((j) => j.status === 'running');
+      const busy = (data?.queue.queued ?? 0) > 0 || Boolean(data?.queue.current);
       return busy ? 3_000 : 20_000;
     },
     // 轮询刷新不驱动顶部进度条：那是后台自动取数，不是用户点了什么
@@ -334,7 +333,7 @@ export function DashboardPage() {
               className={`relative min-w-0 overflow-hidden rounded-poster bg-tile2 ${
                 i >= 7 ? 'hidden md:block' : ''
               } ${i >= 5 ? 'xl:hidden' : ''} max-md:aspect-[2/3] md:h-full`}
-              title={`${v.name}${v.updated_at ? ` · ${v.updated_at}` : ''}`}
+              title={`${v.name}${v.created_at || v.updated_at ? ` · ${v.created_at || v.updated_at}` : ''}`}
             >
               {v.poster ? (
                 <img
@@ -374,7 +373,7 @@ async function fetchDashboard(): Promise<DashboardData> {
   const opts = { silent: true };
   const [stats, latest, queue, jobs, trend, orderTrend, regions] = await Promise.all([
     api.get<Overview>('overview', undefined, opts),
-    api.get<{ list: LatestVod[] }>('vods/list?limit=10', undefined, opts),
+    api.get<{ list: LatestVod[] }>('vods/list?limit=10&sort=created', undefined, opts),
     api.get<QueueStatus>('collect/status', undefined, opts),
     api.get<{ list: CollectJob[] }>('collect/jobs?limit=8', undefined, opts),
     api.get<{ list: TrendPoint[] }>('overview/trend?days=14', undefined, opts),

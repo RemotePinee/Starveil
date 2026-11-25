@@ -14,7 +14,8 @@
  *   toast.info('已加入队列');
  *   toast.warn('有 2 条未绑定分类');
  *
- * 外观：左侧一条 3px 类型标记 + 一枚粗体图标，底色用 elevated 而不是整块红绿。
+ * 外观：实底 elevated（不透底）+ 1px 细描边 + 轻阴影，靠文字长度自然收宽，
+ * 只在左端放一枚语义色图标与右侧关闭按钮，克制、不抢主工作台视线。
  */
 import { CheckCircle, Info, Warning, WarningOctagon, X } from '@phosphor-icons/react';
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
@@ -47,7 +48,7 @@ const STYLE: Record<ToastKind, { icon: string; Icon: typeof CheckCircle }> = {
   success: { icon: 'text-success', Icon: CheckCircle },
   error: { icon: 'text-tomato', Icon: WarningOctagon },
   warn: { icon: 'text-warn', Icon: Warning },
-  info: { icon: 'text-fg3', Icon: Info },
+  info: { icon: 'text-fg2', Icon: Info },
 };
 
 const LIFETIME = 3200;
@@ -97,7 +98,7 @@ export function ToastHost({ children }: { children: React.ReactNode }) {
       {children}
       {createPortal(
         <div
-          className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col items-end gap-2"
+          className="pointer-events-none fixed right-5 bottom-10 z-50 flex max-w-sm flex-col items-end gap-2"
           role="status"
           aria-live="polite"
         >
@@ -106,15 +107,15 @@ export function ToastHost({ children }: { children: React.ReactNode }) {
             return (
               <div
                 key={it.id}
-                className="pointer-events-auto group flex w-full items-start gap-2.5 rounded-2xl bg-elevated px-3.5 py-3 shadow-pop"
+                className="anim-toast-in pointer-events-auto group flex w-fit min-w-36 max-w-sm items-start gap-2 rounded-card border border-toast-line bg-elevated py-2.5 pr-2 pl-3 shadow-toast"
               >
-                <st.Icon size={16} weight="fill" className={`mt-px shrink-0 ${st.icon}`} aria-hidden />
-                <span className="min-w-0 flex-1 text-mini leading-5 break-words text-fg">
+                <st.Icon size={15} weight="fill" className={`mt-0.5 shrink-0 ${st.icon}`} aria-hidden />
+                <span className="min-w-0 text-mini font-medium leading-5 break-words text-fg">
                   {it.text}
                 </span>
                 <button
                   type="button"
-                  className="-mt-1 -mr-1 shrink-0 rounded-full p-1 text-fg3/60 opacity-0 transition-opacity hover:text-fg group-hover:opacity-100"
+                  className="-my-0.5 ml-1 shrink-0 rounded-control p-1 text-fg3 opacity-45 transition-opacity hover:bg-soft hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
                   aria-label="关闭提示"
                   onClick={() => dismiss(it.id)}
                 >

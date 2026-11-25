@@ -9,7 +9,11 @@ import type { Envelope } from './types';
  * - 只在这里 fetch，页面与 feature 禁止直连。
  */
 
-const API_BASE = '/api/';
+/**
+ * 接口前缀。导出是给"要直接交给 <video>/<img> 的地址"用的：
+ * 那些地方不能走 fetch 包装，但必须和 REST 请求落在同一个前缀上。
+ */
+export const API_BASE = '/api/';
 
 export class ApiError extends Error {
   constructor(

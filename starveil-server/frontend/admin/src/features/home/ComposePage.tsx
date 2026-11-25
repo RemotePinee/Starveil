@@ -18,6 +18,7 @@ import { useAuthGuard } from '@/lib/auth-guard';
 import { useSaveQueue } from '@/lib/use-save-queue';
 import { PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
 import { WebPreview } from './WebPreview';
+import type { PreviewTrailerConfig, PreviewTrailerItem } from './WebTrailerPreview';
 import { LibraryPanel } from './compose/LibraryPanel';
 import { ModulePanel } from './compose/ModulePanel';
 import { usePreviewVods } from './compose/usePreviewVods';
@@ -35,7 +36,7 @@ import {
 
 type Rows = { banners: Row[]; blocks: Row[]; links: Row[] };
 
-type ComposeData = { config: ComposeConfig; rows: Rows; memberOff: boolean };
+type ComposeData = { config: ComposeConfig; rows: Rows; memberOff: boolean; trailer: PreviewTrailerConfig };
 
 export function ComposePage() {
   const [authed, setAuthed] = useState(true);
@@ -43,6 +44,7 @@ export function ComposePage() {
   // 会员体系关掉后：底栏会员行整行锁定（图标/去向/名称钉住），预览里也不再出现
   const [memberOff, setMemberOff] = useState(false);
   const [rows, setRows] = useState<Rows>({ banners: [], blocks: [], links: [] });
+  const [trailer, setTrailer] = useState<PreviewTrailerConfig>({ mode: 'plain', items: [] });
   const [current, setCurrent] = useState('hot');
   const [surface, setSurface] = useState<'app' | 'web'>('app');
   const [keyword, setKeyword] = useState('');
@@ -52,7 +54,14 @@ export function ComposePage() {
   // 上一轮提交是否挤掉了底栏（决定保存成功后显示哪句提示）
   const droppedNotice = useRef(false);
 
-  const query = useQuery({ queryKey: ['compose'], queryFn: fetchCompose });
+  const query = useQuery({
+    queryKey: ['compose'],
+    queryFn: fetchCompose,
+    // 编排页要所见即所得：切页回来或切回浏览器标签页时立刻重拉最新配置与片单，不吃 30s 缓存
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+  });
 
   const { submit, markSaved, saving } = useSaveQueue<ComposeConfig>({
     persist: async (next) => {
@@ -70,16 +79,7 @@ export function ComposePage() {
     },
   });
 
-  /*
-   * 只在首次拿到数据时初始化本地配置。
-   *
-   * 之前依赖里挂着 query.data，每次 submit 成功后的 invalidate 都会重新拉一次，
-   * 然后用服务端（还没含本次拖拽的那一版）覆盖本地 —— 表现就是「左边拖了、
-   * 预览没变」，过一会儿顺序又跳回去。
-   *
-   * 编辑页以本地状态为真相源：用户正在改的东西不能被后台刷新盖掉，
-   * 重新进页面时 initialized 重置，照常拉最新。
-   */
+  // 首次拿到数据时初始化本地配置，之后保留未同步的拖拽顺序不被查询覆盖。
   const initialized = useRef(false);
   const rowsDirty = useRef(false);
   useEffect(() => {
@@ -88,13 +88,15 @@ export function ComposePage() {
     setConfig(query.data.config);
     setRows(query.data.rows);
     setMemberOff(query.data.memberOff);
+    setTrailer(query.data.trailer);
     markSaved(query.data.config);
   }, [query.data, markSaved]);
 
-  /** 重新进页面时用最新 rows 刷新（本地有未同步编辑时不覆盖）。 */
+  /** 重新进页面时用最新 rows 与预告片单刷新（本地有未同步编辑时不覆盖 rows）。 */
   useEffect(() => {
-    if (!query.data || rowsDirty.current) return;
-    setRows(query.data.rows);
+    if (!query.data) return;
+    setTrailer(query.data.trailer);
+    if (!rowsDirty.current) setRows(query.data.rows);
   }, [query.data]);
 
   useEffect(() => {
@@ -137,7 +139,7 @@ export function ComposePage() {
     submit(normalized);
   };
 
-  const { preview, remember: rememberVod } = usePreviewVods(rows.blocks);
+  const { preview, remember: rememberVod } = usePreviewVods(rows.blocks, query.dataUpdatedAt);
   // 预览只画首页/全局（category_id=0）：Web 首页与 App「推荐」Tab 的取数口径一致；
   // 分类专属配置只在 App 对应 Tab 生效，不能串进首页预览。
   const isGlobal = (row: Row) => Number(row.category_id ?? 0) === 0;
@@ -159,10 +161,14 @@ export function ComposePage() {
       pic: String(l.bg ?? ''),
     }));
 
-  /** group 取某个位置的内容组，标题用后台配的 title（留空回落到默认文案）。 */
+  /** group 取某个位置的内容组，标题与副标题均以数据库配置为准。 */
   const group = (slot: string, fallback: string) => {
     const block = blocksOf(slot)[0];
-    return { title: String(block?.title ?? '') || fallback, vods: block ? preview([block]) : [] };
+    return {
+      title: String(block?.title ?? '') || fallback,
+      subtitle: String(block?.subtitle ?? ''),
+      vods: block ? preview([block]) : [],
+    };
   };
 
   /** 当前模块已配置的影片（首页栏目取第一个 home 区块）。 */
@@ -354,6 +360,7 @@ export function ComposePage() {
               blocks={blocksOf('home').map((b) => ({
                 id: Number(b.id),
                 title: String(b.title ?? ''),
+                subtitle: String(b.subtitle ?? ''),
                 layout: String(b.layout ?? 'row'),
                 vods: preview([b]),
               }))}
@@ -370,11 +377,13 @@ export function ComposePage() {
               blocks={blocksOf('home').map((b) => ({
                 id: Number(b.id),
                 title: String(b.title ?? ''),
+                subtitle: String(b.subtitle ?? ''),
                 layout: String(b.layout ?? 'row'),
                 vods: preview([b]),
               }))}
               hot={group('hot', '热度榜')}
               guess={group('guess', '猜你喜欢')}
+              trailer={trailer}
             />
           )}
         </div>
@@ -399,13 +408,17 @@ export function ComposePage() {
   );
 }
 
-/** fetchCompose 一次取回 settings 与首页三张表。 */
+type TrailerAssetRow = PreviewTrailerItem & { picked?: boolean; sort?: number };
+
+/** fetchCompose 一次取回 settings、首页三张表以及预告预览配置。 */
 async function fetchCompose(): Promise<ComposeData> {
-  const [settings, banners, blocks, links] = await Promise.all([
+  const [settings, banners, blocks, links, trailerCfg, trailerAssets] = await Promise.all([
     api.get<{ list: { key: string; value: string }[] }>('settings'),
     api.get<{ list: Row[] }>('home/banners'),
     api.get<{ list: Row[] }>('home/blocks'),
     api.get<{ list: Row[] }>('home/links'),
+    api.get<{ mode?: 'plain' | 'matting' }>('trailer/config').catch(() => ({ mode: 'plain' as const })),
+    api.get<{ list?: TrailerAssetRow[] }>('trailer/assets').catch(() => ({ list: [] })),
   ]);
   const map: Record<string, string> = {};
   for (const s of settings.list ?? []) map[s.key] = s.value;
@@ -417,6 +430,9 @@ async function fetchCompose(): Promise<ComposeData> {
     ...enabled.filter((k) => ALL_MODULES.includes(k)),
     ...ALL_MODULES.filter((k) => !enabled.includes(k)),
   ];
+  const trailerItems = (trailerAssets.list ?? [])
+    .filter((item) => item.picked)
+    .sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0));
 
   return {
     config: {
@@ -426,6 +442,7 @@ async function fetchCompose(): Promise<ComposeData> {
     },
     rows: { banners: banners.list ?? [], blocks: blocks.list ?? [], links: links.list ?? [] },
     memberOff: map.member_enabled === '0',
+    trailer: { mode: trailerCfg.mode === 'matting' ? 'matting' : 'plain', items: trailerItems },
   };
 }
 

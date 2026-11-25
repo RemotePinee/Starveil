@@ -161,6 +161,25 @@ export function toBody(cfg: ResourceConfig, form: Row): Row {
   return body;
 }
 
+/**
+ * 新建时表单的初值：下拉取第一项、开关取关、数字留空。
+ *
+ * 之前是空对象，没点过下拉的 select 会以空串提交——播放器页的「状态」就这样
+ * 一路传到后端，被 validateStatus 判成"非法状态"，运营看到的是"保存失败"，
+ * 而他其实什么都没改。默认值与界面显示保持一致，提交就不用再生造值。
+ */
+export function initialForm(cfg: ResourceConfig): Row {
+  const form: Row = {};
+  for (const f of cfg.fields) {
+    if (f.type === 'select') {
+      form[f.key] = f.options?.[0]?.value ?? '';
+    } else if (f.type === 'switch') {
+      form[f.key] = f.switchAs === 'bool' ? false : 0;
+    }
+  }
+  return form;
+}
+
 /** renderValue 把详情里的嵌套值渲染成一行文本。 */
 /**
  * 常见枚举值的中文词表。

@@ -16,7 +16,7 @@ export function TopicRail({ topics }: { topics: Topic[] }) {
   if (topics.length === 0) return null;
   return (
     <section className="sf-section page-shell">
-      <SectionHeader title="专题" to="/topic" linkLabel="全部专题" />
+      <SectionHeader title="专题" />
       <ScrollRail label="专题横向列表">
         {topics.map((topic) => (
           <Link
@@ -48,7 +48,7 @@ export function ContinueRail({ items }: { items: Progress[] }) {
   if (items.length === 0) return null;
   return (
     <section className="sf-section page-shell">
-      <SectionHeader title="继续观看" to="/me/history" linkLabel="全部记录" />
+      <SectionHeader title="继续观看" />
       <ScrollRail label="继续观看横向列表">
         {items.map((item) => {
           const href = watchHref(item);

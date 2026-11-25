@@ -43,7 +43,6 @@ export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotl
       <SectionHeader
         title={data.title || FALLBACK_TITLE[slot]}
         subtitle={data.subtitle || FALLBACK_SUBTITLE[slot]}
-        to="/filter"
       />
       {isHot ? (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}全景列表`}>

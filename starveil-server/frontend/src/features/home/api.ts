@@ -1,6 +1,6 @@
 import { api } from '@/shared/api/client';
 import { fetchVodPage } from '@/shared/api/vod';
-import type { Banner, HomeBlock, HomeLink, Spotlight } from '@/shared/api/types';
+import type { Banner, HomeBlock, HomeLink, Spotlight, VodItem } from '@/shared/api/types';
 
 export const fetchBanners = () => api.get<{ list: Banner[] }>('v1.main/banner');
 export const fetchBlocks = () => api.get<{ list: HomeBlock[] }>('v1.main/category');
@@ -24,7 +24,12 @@ export const fetchHomeFallback = () => fetchVodPage({ page: 1, limit: 20 });
  * 它们合并后的片子，不为每种用途各开一个模块。
  * 空数组表示运营没配，调用方不该发这个请求。
  */
-export const fetchTrailers = (typeIds: number[], limit = 8) =>
+/*
+ * limit 取满（60 = 接口上限）：这一行展示的是**运营勾选的那几部**，
+ * 只取前 8 条会出现「选了 4 部只显示 1 部」——被选的片不在前 8 里就丢了。
+ * 预告分类总量本来就只有几十条，一次取全没有额外代价。
+ */
+export const fetchTrailers = (typeIds: number[], limit = 60) =>
   fetchVodPage({ page: 1, limit, type_ids: typeIds.join(',') });
 
 /**
@@ -38,6 +43,21 @@ export type TrailerBoard = {
   subtitle: string;
   mode: 'plain' | 'matting';
   cutouts: Record<string, string>;
+  /**
+   * 运营勾选上首页的 vod_id，顺序即展示顺序。
+   *
+   * 分类是素材池、这份清单才是编排结果：空数组表示还没挑过，
+   * 首页整块不渲染（不回退成"展示整个分类"）。
+   */
+  picks?: number[];
+  /**
+   * 上首页清单里的影片本身（顺序即展示顺序）。
+   *
+   * 后端按清单取片下发，前端不再用"分类列表 ∩ picks"过滤：
+   * 运营可以用「选片上传」把分类外的片拉进清单，只按分类窗口过滤它们会整体消失
+   * （表现就是"勾了 4 部只显示 1 部"）。
+   */
+  vods?: VodItem[];
 };
 
 /**
@@ -47,3 +67,12 @@ export type TrailerBoard = {
  * 这里只出"怎么画"，任何一个挂了都不影响另一个。
  */
 export const fetchTrailerBoard = () => api.get<TrailerBoard>('v1.main/trailer');
+
+/**
+ * 预告片播放地址：后端按「第一播放源 + 第一集」给出唯一一条。
+ *
+ * 源站预告是多分P（预告1/预告2/…），首页只需要一支；
+ * 让前端挑线路/集号会把"多地址"这件源站的事漏到界面层。
+ */
+export const fetchTrailerUrl = (vodId: number) =>
+  api.get<{ url: string }>('v1.vod/trailerUrl', { vod_id: vodId }).then((r) => r.url);

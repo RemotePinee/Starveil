@@ -1,17 +1,20 @@
-/* ---- 滚动进场（参考站 wow fadeInUp） ---- */
+/* ---- 滚动进场（进入视口后带微延迟舒缓上浮，结束释放合成层以保滚动顺滑） ---- */
 .sf-reveal {
   opacity: 0;
-  transform: translate3d(0, 26px, 0);
+  transform: translate3d(0, 20px, 0);
   transition:
-    opacity 0.68s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
   transition-delay: var(--reveal-delay, 0ms);
+}
+
+.sf-reveal.is-animating {
   will-change: opacity, transform;
 }
 
 .sf-reveal.is-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -31,9 +34,9 @@
   gap: 20px;
   overflow-x: auto;
   scrollbar-width: none;
-  /* 左右留出 hover 放大/倾斜的余量，且与 SectionHeader 的视觉间距统一为 16px (-4px + 20px)。 */
-  padding: 20px 16px 8px;
-  margin: -4px -16px 0;
+  /* 四边留出 hover 放大/阴影/焦点框的余量，并用负外边距完全抵消，保证所有首页模块上下间距严格对齐 .sf-section。 */
+  padding: 20px 16px 6px;
+  margin: -4px -16px -6px;
 }
 
 .sf-rail::-webkit-scrollbar {
@@ -200,21 +203,41 @@
   color: var(--color-accent);
 }
 
-/* 浅色首页轮播：把画面和暗色遮罩一起遮到透明，露出 hero 自身的 canvas。 */
+/* 浅色首页轮播：去掉底部横条黑墙，改用 S 形 8 阶平滑消融让画面顺滑溶入浅底画布 */
 :root[data-theme='light'] .sf-hero {
   background: var(--color-canvas);
 }
 
 :root[data-theme='light'] .sf-hero-slide::after,
-:root[data-theme='light'] .sf-hero-fallback::after,
-:root[data-theme='light'] .sf-hero-media,
-:root[data-theme='light'] .sf-hero-fallback {
-  -webkit-mask-image: linear-gradient(to top, transparent 0%, var(--color-onimage) 14%);
-  mask-image: linear-gradient(to top, transparent 0%, var(--color-onimage) 14%);
+:root[data-theme='light'] .sf-hero-fallback::after {
+  background:
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--color-cinema) 50%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 16%, transparent) 10%,
+      transparent 22%
+    ),
+    linear-gradient(
+      to top,
+      var(--color-canvas) 0%,
+      color-mix(in srgb, var(--color-canvas) 96%, transparent) 2%,
+      color-mix(in srgb, var(--color-canvas) 86%, transparent) 5%,
+      color-mix(in srgb, var(--color-canvas) 66%, transparent) 9%,
+      color-mix(in srgb, var(--color-canvas) 40%, transparent) 13%,
+      color-mix(in srgb, var(--color-canvas) 18%, transparent) 17%,
+      color-mix(in srgb, var(--color-canvas) 6%, transparent) 21%,
+      var(--color-canvas-fade) 25%
+    ),
+    radial-gradient(
+      ellipse 62% 70% at 14% 64%,
+      color-mix(in srgb, var(--color-cinema) 70%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 36%, transparent) 40%,
+      transparent 72%
+    );
 }
 
 :root[data-theme='light'] .sf-hero-dot {
-  background: color-mix(in srgb, var(--color-primary) 28%, transparent);
+  background: color-mix(in srgb, var(--color-primary) 26%, transparent);
 }
 
 :root[data-theme='light'] .sf-hero-dot.is-active {

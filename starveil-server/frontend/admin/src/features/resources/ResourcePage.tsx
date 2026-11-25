@@ -19,6 +19,7 @@ import {
   PAGE_SIZE,
 
   fetchRows,
+  initialForm,
   isNumericColumn,
   isStrongColumn,
   renderTreeName,
@@ -298,7 +299,9 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
           onFilterChange={changeFilter}
           onNew={() => {
             setDetail(null);
-            setForm({});
+            // 初值带上 schema 的默认（下拉第一项 / 开关关），
+            // 否则没点过的 select 会以空串提交，后端直接判"非法状态"
+            setForm(initialForm(cfg));
           }}
         />
 

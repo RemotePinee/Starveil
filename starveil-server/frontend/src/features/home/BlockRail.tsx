@@ -35,7 +35,7 @@ export function BlockRail({ block }: { block: HomeBlock }) {
 
   return (
     <section className="sf-section sf-home-block page-shell">
-      <SectionHeader title={block.title} subtitle={block.subtitle} to="/filter" />
+      <SectionHeader title={block.title} subtitle={block.subtitle} />
       {isDuet ? (
         <div className="sf-block-grid-duet">
           {withSlots((vod, index) => (

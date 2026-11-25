@@ -63,7 +63,8 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     paged: true,
     detailPath: 'vods/detail',
     columns: [
-      { key: 'id', label: 'ID' },
+      // ID 列给足宽度：这是我们的自增主键（5 位起），窄列会被 td 的 ellipsis 截成「443…」
+      { key: 'id', label: 'ID', width: 'w-24' },
       { key: 'name', label: '片名' },
       { key: 'category', label: '分类' },
       { key: 'episodes', label: '集数' },

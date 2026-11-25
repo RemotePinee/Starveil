@@ -193,6 +193,11 @@ export function CronPage() {
                 onChange={(v) => setForm({ ...form, action: v })}
                 ariaLabel="动作" id="cron-action"
               />
+              {form.action === 'cleanup' ? (
+                <span className="text-xs leading-relaxed text-fg3">
+                  定时清理已过期的后台会话、7 天前后台登录日志与 48 小时前客户端频控记录。后台登录本身按 12 小时无操作 / 30 天上限实时过期，停用或删除本任务不会让登录不过期，但建议保留以免历史记录堆积。
+                </span>
+              ) : null}
             </label>
             <label className="flex flex-col gap-1.5" htmlFor="cron-expr">
               <span className="text-xs text-fg3">cron 表达式（分 时 日 月 周）</span>
@@ -203,25 +208,27 @@ export function CronPage() {
               />
               <span className="text-xs text-fg3">例：0 */6 * * * 每 6 小时；30 2 * * * 每天 02:30</span>
             </label>
-            <label className="flex flex-col gap-1.5" htmlFor="cron-params">
-              {/*
-                语法：<源列表>[:<最近小时数>]
-                  ""      全部已发布源，全量
-                  "all"   同上
-                  "1,3"   只采 1 和 3 号源
-                  ":24"   全部源，只采最近 24 小时更新的（增量）
-                  "1,3:72" 指定源 + 最近 72 小时
-              */}
-              <span className="text-xs text-fg3">
-                参数（留空 = 全部源全量；1,3 = 指定源；:24 = 只采最近 24 小时更新）
-              </span>
-              <input
-                className="ctl" id="cron-params"
-                placeholder="留空 = 全部源全量；例：:24 表示只采最近一天的更新"
-                value={form.params}
-                onChange={(e) => setForm({ ...form, params: e.target.value })}
-              />
-            </label>
+            {form.action === 'collect' ? (
+              <label className="flex flex-col gap-1.5" htmlFor="cron-params">
+                {/*
+                  语法：<源列表>[:<最近小时数>]
+                    ""      全部已发布源，全量
+                    "all"   同上
+                    "1,3"   只采 1 和 3 号源
+                    ":24"   全部源，只采最近 24 小时更新的（增量）
+                    "1,3:72" 指定源 + 最近 72 小时
+                */}
+                <span className="text-xs text-fg3">
+                  参数（留空 = 全部源全量；1,3 = 指定源；:24 = 只采最近 24 小时更新）
+                </span>
+                <input
+                  className="ctl" id="cron-params"
+                  placeholder="留空 = 全部源全量；例：:24 表示只采最近一天的更新"
+                  value={form.params}
+                  onChange={(e) => setForm({ ...form, params: e.target.value })}
+                />
+              </label>
+            ) : null}
             <label className="flex items-center justify-between text-xs text-fg3" htmlFor="cron-enabled">
               启用
               <button

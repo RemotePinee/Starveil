@@ -117,6 +117,22 @@
   transform-origin: center;
 }
 
+/* 全局右下角提示：克制的 6px 上浮入场，利落停稳 */
+@keyframes sf-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.anim-toast-in {
+  animation: sf-toast-in var(--sf-duration) var(--sf-ease) both;
+}
+
 /* 尊重系统的「减少动效」设置 */
 @media (prefers-reduced-motion: reduce) {
   *,

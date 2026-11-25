@@ -42,6 +42,10 @@
    */
   --sf-success: #4a6b00;
   --sf-btn: #e3e6ec;
+  --sf-elevated: #ffffff;
+  --sf-toast-line: rgb(20 20 24 / 12%);
+  --sf-warn: #b45309;
+  --sf-shadow-toast: 0 2px 6px rgb(20 20 24 / 6%), 0 12px 28px -6px rgb(20 20 24 / 15%);
 
   /* 圆角：tile 22、card 12（预览里的轮播/卡片）、poster 10、胶囊 999 */
   --sf-radius-phone: 26px;
@@ -288,6 +292,11 @@
   /* 深色下 lime 本身够亮，success 直接复用它；按钮底色比 tile2 稍亮一档 */
   --sf-success: #cbf22b;
   --sf-btn: #26262a;
+  /* 悬浮提示实底：压过底栏与正文一截，彻底不透底；1px 细描边配合内顶高光托出厚度 */
+  --sf-elevated: #1f1f24;
+  --sf-toast-line: rgb(255 255 255 / 12%);
+  --sf-warn: #eab308;
+  --sf-shadow-toast: inset 0 1px 0 rgb(255 255 255 / 6%), 0 14px 32px -4px rgb(0 0 0 / 72%);
 
   /* 深色背景更黑，浮层阴影要更重才看得出层次 */
   --sf-shadow-pop: 0 12px 32px rgb(0 0 0 / 62%);

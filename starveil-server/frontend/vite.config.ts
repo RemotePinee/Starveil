@@ -11,6 +11,9 @@ const proxyTarget = process.env.VITE_PROXY_TARGET ?? 'http://127.0.0.1:8080';
 const backend = { target: proxyTarget, changeOrigin: false } as const;
 
 export default defineConfig({
+  // 与 admin/vite.config.ts 隔离预构建缓存：两套 Vite 同时跑在 5173/5174 时共享
+  // node_modules/.vite 会互相覆盖 _metadata.json，导致 504 Outdated Optimize Dep 白屏。
+  cacheDir: 'node_modules/.vite-web',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, 'src') },

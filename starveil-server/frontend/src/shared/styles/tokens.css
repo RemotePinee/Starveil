@@ -54,9 +54,9 @@
   --color-scrim: rgb(8 8 10 / 82%);
   --color-scrim-soft: rgb(8 8 10 / 46%);
   /* 影院画面：无论明暗主题都保持暗底，避免无图 Hero 在浅色下白字消失 */
-  --color-cinema: #08080a;
-  --color-cinema-soft: #141419;
-  --color-cinema-overlay: #1d1d24;
+  --color-cinema: #0a0c0f;
+  --color-cinema-soft: #111319;
+  --color-cinema-overlay: #181b23;
 
   /* 兼容旧类名：逐步清理，语义已并入上面的阶梯 */
   --color-void: var(--sf-canvas);
@@ -116,25 +116,25 @@
   --duration-slow: 640ms;
 }
 
-/* 深色（默认）：接近影厅的冷黑，画面优先 */
+/* 深色（默认）：参考 weishitv.xyz 午夜蓝灰阶，层次柔和不死黑 */
 :root {
-  --sf-canvas: #08090b;
-  --sf-canvas-fade: rgb(8 9 11 / 0);
-  --sf-sunken: #0c0e11;
-  --sf-surface: #121418;
-  --sf-raised: #1a1d22;
-  --sf-overlay: #24272e;
-  --sf-elevated: #30343d;
+  --sf-canvas: #111319;
+  --sf-canvas-fade: rgb(17 19 25 / 0);
+  --sf-sunken: #0a0c0f;
+  --sf-surface: #181b23;
+  --sf-raised: #21252e;
+  --sf-overlay: #2a2f3a;
+  --sf-elevated: #363c49;
   --sf-text-primary: #f4f5f6;
-  --sf-text-secondary: #a4a9b0;
-  --sf-text-tertiary: #6f747c;
-  --sf-divider: #282c33;
-  --sf-on-accent: #08090b;
+  --sf-text-secondary: #a9a9ac;
+  --sf-text-tertiary: #727680;
+  --sf-divider: #252831;
+  --sf-on-accent: #111319;
   --sf-gold: #d8b26a;
   --sf-danger: #ff6b6b;
   --sf-success: #62c9a1;
   --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 18%, transparent);
-  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #08090b);
+  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #111319);
   --sf-shadow-soft: 0 24px 60px rgb(0 0 0 / 42%);
   --sf-shadow-card: 0 18px 40px rgb(0 0 0 / 32%);
 }

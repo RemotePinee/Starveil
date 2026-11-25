@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { compactCount, linkHref, safeExternalHref, safeFrameUrl, safeInternalPath, vodMeta } from './format';
+import {
+  clampHeroDesc,
+  compactCount,
+  linkHref,
+  safeExternalHref,
+  safeFrameUrl,
+  safeInternalPath,
+  vodMeta,
+} from './format';
 
 describe('compactCount', () => {
   it('turns large play counts into Chinese units', () => {
@@ -57,5 +65,17 @@ describe('safeFrameUrl', () => {
     expect(safeFrameUrl('http://jx.example.com/')).toBe('');
     expect(safeFrameUrl('javascript:alert(1)')).toBe('');
     expect(safeFrameUrl('//jx.example.com/')).toBe('https://jx.example.com/');
+  });
+});
+
+describe('clampHeroDesc', () => {
+  it('keeps short copy intact and truncates second line before full width with ellipsis', () => {
+    expect(clampHeroDesc('平凡少年韩立出生贫困')).toBe('平凡少年韩立出生贫困');
+    const longText =
+      '平凡少年韩立出生贫困，为了让家人过上更好的生活，自愿前去七玄门参加入门考核，最终经历磨难拜入墨大夫门下修炼长春功，并凭借掌天瓶步入漫漫修仙大道走向巅峰';
+    const clamped = clampHeroDesc(longText);
+    expect(clamped.endsWith('…')).toBe(true);
+    expect(clamped.length).toBeLessThan(66);
+    expect(clamped.length).toBeGreaterThan(55);
   });
 });

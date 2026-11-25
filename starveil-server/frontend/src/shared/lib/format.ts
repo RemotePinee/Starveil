@@ -103,3 +103,31 @@ export function linkHref(link: { target_type: string; target_id: number; url: st
   if (link.target_type === 'vod' && link.target_id > 0) return vodHref(link.target_id);
   return safeExternalHref(link.url) || '#';
 }
+
+const HERO_DESC_MAX_UNITS = 64;
+
+function displayUnit(code: number): number {
+  return code <= 0xff ? 0.52 : 1;
+}
+
+/**
+ * 轮播副标题两行截断（528px 宽下第一行约 40 字，第二行约六成位置即加省略号，避免铺满两行）。
+ */
+export function clampHeroDesc(raw: string, maxUnits = HERO_DESC_MAX_UNITS): string {
+  const text = raw.trim().replace(/\s+/g, ' ');
+  if (!text) return '';
+  let total = 0;
+  for (const ch of text) total += displayUnit(ch.codePointAt(0) ?? 0);
+  if (total <= maxUnits) return text;
+
+  const budget = Math.max(4, maxUnits - 1);
+  let used = 0;
+  let out = '';
+  for (const ch of text) {
+    const w = displayUnit(ch.codePointAt(0) ?? 0);
+    if (used + w > budget) break;
+    used += w;
+    out += ch;
+  }
+  return `${out.replace(/[，。、；：,\s]+$/u, '')}…`;
+}

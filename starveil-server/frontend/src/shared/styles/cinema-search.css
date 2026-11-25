@@ -1,28 +1,39 @@
-/* ---- 顶栏搜索：图标原地展开为输入框 ---- */
+/* ---- 顶栏搜索：复刻 weishitv.xyz 玻璃胶囊模糊效果 ---- */
 .header-search {
   position: relative;
   display: flex;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   align-items: center;
   border-radius: 999px;
   color: inherit;
   transition:
     width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.25s ease;
+    background-color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    box-shadow 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .header-search.is-open {
   width: 300px;
-  background: color-mix(in srgb, var(--color-cinema) 72%, transparent);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-cinema) 18%, transparent);
-  backdrop-filter: blur(10px);
+  background: color-mix(in srgb, var(--color-onimage) 12%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 12%, transparent),
+    0 4px 12px color-mix(in srgb, var(--color-cinema) 15%, transparent);
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+}
+
+.header-search.is-open:focus-within {
+  background: color-mix(in srgb, var(--color-onimage) 20%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 26%, transparent),
+    0 0 20px color-mix(in srgb, var(--color-onimage) 10%, transparent);
 }
 
 .header-search-icon {
   display: grid;
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   flex: none;
   place-items: center;
   color: inherit;
@@ -35,7 +46,7 @@
   border: 0;
   background: transparent;
   color: var(--color-onimage);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   opacity: 0;
   outline: none;
@@ -45,7 +56,7 @@
 }
 
 .header-search-input::placeholder {
-  color: var(--color-secondary);
+  color: color-mix(in srgb, var(--color-onimage) 60%, transparent);
 }
 
 .header-search.is-open .header-search-input {
@@ -60,7 +71,7 @@
   flex: none;
   place-items: center;
   border-radius: 50%;
-  color: color-mix(in srgb, var(--color-onimage) 80%, transparent);
+  color: color-mix(in srgb, var(--color-onimage) 72%, transparent);
   transition: color 0.2s ease;
 }
 
@@ -76,8 +87,11 @@
   width: 420px;
   overflow: hidden;
   border-radius: 12px;
-  background: var(--color-surface);
+  border: 1px solid color-mix(in srgb, var(--color-onimage) 10%, transparent);
+  background: color-mix(in srgb, var(--color-canvas) 72%, transparent);
   box-shadow: var(--sf-shadow-soft);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
   color: var(--color-primary);
   animation: header-search-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -125,7 +139,19 @@
 }
 
 :root[data-theme='light'] .sf-head.is-scrolled .header-search.is-open {
-  background: var(--color-raised);
+  background: color-mix(in srgb, var(--color-primary) 7%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 12%, transparent),
+    0 4px 12px color-mix(in srgb, var(--color-primary) 8%, transparent);
+  backdrop-filter: blur(16px) saturate(130%);
+  -webkit-backdrop-filter: blur(16px) saturate(130%);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .header-search.is-open:focus-within {
+  background: color-mix(in srgb, var(--color-primary) 11%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 20%, transparent),
+    0 4px 16px color-mix(in srgb, var(--color-primary) 10%, transparent);
 }
 
 :root[data-theme='light'] .sf-head.is-scrolled .header-search-icon,
@@ -151,7 +177,9 @@
     left: 12px;
     z-index: 1400;
     width: auto;
-    background: var(--color-surface);
+    background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+    backdrop-filter: blur(16px) saturate(130%);
+    -webkit-backdrop-filter: blur(16px) saturate(130%);
     color: var(--color-primary);
   }
 

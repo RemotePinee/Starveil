@@ -26,6 +26,8 @@ const backend = { target: 'http://127.0.0.1:8080', changeOrigin: false };
 
 export default defineConfig({
   root,
+  // 与 Web 端（vite.config.ts）隔离预构建缓存目录，避免双端同时运行时互冲 deps 触发 504。
+  cacheDir: fileURLToPath(new URL('../node_modules/.vite-admin', import.meta.url)),
   // 后台挂在 nginx 的 /admin/ 下（alias 到 <应用根>/dist/admin/），
   // 产物里的资源路径必须以 /admin/ 为基：不设 base 时 vite 生成 /assets/*.js，
   // 而根下的 /assets/ 是 C 端的，后台会白屏。

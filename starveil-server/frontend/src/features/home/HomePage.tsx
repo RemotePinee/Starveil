@@ -15,7 +15,7 @@ import { SpotlightRail } from './SpotlightRail';
 import { moduleOrder, type HomeModule } from './modules';
 import { useBanners, useBlocks, useFallbackVods, useLinks, useSpotlight } from './useHomeData';
 import { TrailerRail } from './TrailerRail';
-import { fetchTrailerBoard, fetchTrailers } from './api';
+import { fetchTrailerBoard } from './api';
 
 export function HomePage() {
   const site = useSite();
@@ -35,22 +35,13 @@ export function HomePage() {
 
   const modules = moduleOrder(startup.data?.home_modules);
 
-  // 新片预告：只有后台配了过滤分类才请求。那些分类被服务端从片库列表、搜索和
-  // 筛选分类树里排除了，首页这一行是它们唯一的出口；失败不计入整页 failed，
-  // 它只是一个可选模块，不能因为预告拉不到就让整页进错误态。
-  const filterTypeIds = startup.data?.filter_type_ids ?? [];
-  const trailers = useQuery({
-    queryKey: ['home', 'trailer', filterTypeIds],
-    queryFn: () => fetchTrailers(filterTypeIds),
-    enabled: filterTypeIds.length > 0 && modules.includes('trailer'),
-  });
-  // 板块展示配置（模式 + 透明主视觉索引）：与片子分两个请求，
-  // 它挂了也只是退回"不抠图"版式，不影响整块能不能出。
+  // 板块展示配置（模式 + 透明主视觉索引 + 上首页清单）：
+  // 失败不计入整页 failed，它只是一个可选模块，不能因为预告拉不到就让整页进错误态。
   const trailerBoard = useQuery({
     queryKey: ['home', 'trailer-board'],
     queryFn: fetchTrailerBoard,
     enabled: modules.includes('trailer'),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
     retry: 1,
   });
   const session = useSession();
@@ -137,10 +128,10 @@ export function HomePage() {
         return <ContinueRail key="continue" items={historyList} />;
       case 'topic':
         return <TopicRail key="topic" topics={topicList} />;
-      case 'trailer':
-        return trailers.data?.list?.length ? (
-          <TrailerRail key="trailer" items={trailers.data.list} board={trailerBoard.data} />
-        ) : null;
+      case 'trailer': {
+        const picked = trailerBoard.data?.vods ?? [];
+        return picked.length > 0 ? <TrailerRail key="trailer" items={picked} board={trailerBoard.data} /> : null;
+      }
       case 'featured':
       case 'hot':
       case 'guess': {
@@ -153,18 +144,21 @@ export function HomePage() {
   };
 
   const hasHero = modules[0] === 'banner';
-  const rendered = modules
-    .map((module, index) => {
-      const node = renderModule(module);
-      if (!node) return null;
-      if (module === 'banner') return node;
-      return (
-        <Reveal key={`module-${module}-${index}`} delay={index === 0 ? 0 : 40}>
-          {node}
+  const rendered = modules.flatMap((module, index) => {
+    if (module === 'banner') {
+      const hero = renderModule(module);
+      return hero ? [hero] : [];
+    }
+    if (module === 'blocks') {
+      return blockList.map((block) => (
+        <Reveal key={`block-${block.id}`} delay={60}>
+          <BlockRail block={block} />
         </Reveal>
-      );
-    })
-    .filter(Boolean);
+      ));
+    }
+    const node = renderModule(module);
+    return node ? [<Reveal key={`module-${module}-${index}`} delay={60}>{node}</Reveal>] : [];
+  });
 
   return (
     <div className={hasHero ? '' : 'screen-pad'}>
