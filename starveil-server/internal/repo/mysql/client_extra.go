@@ -33,6 +33,24 @@ import (
 //  3. IsUnlocked 的匹配从等值改成 `source_index = ? OR source_index = 0`，
 //     让历史的全线路记录仍然命中任意线路。
 
+// FirstEpisodeURL 取"第一条可用地址"：先按播放源顺序，再按集号。
+//
+// 预告片用得到：源站给的是「预告1$… # 预告2$…」这种多分P结构，
+// 但首页那块只需要一支——取第一条就够了，不需要让前端挑线路或集号。
+func (r *AccountRepo) FirstEpisodeURL(ctx context.Context, vodID int) (string, error) {
+	var url string
+	err := r.db.db.QueryRowContext(ctx, `SELECT url FROM vod_episode
+ WHERE vod_id = ? AND status = 'ready' AND url <> ''
+ ORDER BY source_index ASC, episode_no ASC LIMIT 1`, vodID).Scan(&url)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("mysql: 查询首条播放地址失败: %w", err)
+	}
+	return url, nil
+}
+
 // EpisodeURL 取某一集的播放地址。
 func (r *AccountRepo) EpisodeURL(ctx context.Context, vodID, sourceIndex, episodeNo int) (string, error) {
 	var url string

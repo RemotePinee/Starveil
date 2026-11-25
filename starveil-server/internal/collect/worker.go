@@ -221,7 +221,7 @@ func (w *Worker) record(ctx context.Context, job Job, imported, skipped int, fer
 	case ferr == nil:
 		status = statusDone
 	case dead:
-		status = statusDead
+		status = statusFailed
 		errText = ferr.Error()
 	default:
 		// 还有次数：状态留在 running，只有 attempts 往前走

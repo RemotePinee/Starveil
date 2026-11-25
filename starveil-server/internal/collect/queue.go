@@ -31,11 +31,11 @@ const (
 	passwordEnv = "REDIS_PASSWORD"
 )
 
-// 任务历史的状态取值；与后台任务列表同一套字符串。
+// 任务历史的状态取值；与 collect_job.status 的 ENUM('queued','running','done','failed') 一致。
 const (
 	statusRunning = "running"
 	statusDone    = "done"
-	statusDead    = "dead"
+	statusFailed  = "failed"
 )
 
 // Queue 是 Redis 列表队列的薄封装。

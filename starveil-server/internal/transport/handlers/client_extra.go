@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/service"
@@ -14,6 +17,8 @@ import (
 // RegisterClientExtra 挂载播放与解锁接口。
 func (h *ClientContent) RegisterClientExtra(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.vod", "playUrl", h.playURL)
+	d.Handle(http.MethodGet, "v1.vod", "trailerUrl", h.trailerURL)
+	d.Handle(http.MethodGet, "v1.vod", "trailerStream", h.trailerStream)
 	d.Handle(http.MethodPost, "v1.shortPlay", "unlock", h.unlockEpisode)
 	d.Handle(http.MethodGet, "v1.ad", "ssv", h.adSsvGet)
 	d.Handle(http.MethodPost, "v1.ad", "ssv", h.adSsvPost)
@@ -33,6 +38,90 @@ func (h *ClientContent) playURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, info)
+}
+
+// trailerURL 取预告片的首条地址：?vod_id=
+//
+// 源站的预告是多分P（预告1/预告2/…），首页那块只播一支，
+// 所以这里直接按「播放源顺序 + 集号」取第一条，前端不需要知道集号。
+func (h *ClientContent) trailerURL(w http.ResponseWriter, r *http.Request) {
+	vodID := atoi(r.URL.Query().Get("vod_id"))
+	if vodID <= 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少影片 id")
+		return
+	}
+	url, err := h.accounts.svc.TrailerURL(r.Context(), vodID)
+	if err != nil {
+		accountErrOrFail(w, r, "预告地址查询失败", err)
+		return
+	}
+	transport.OK(w, map[string]string{"url": url})
+}
+
+// trailerStream 同源代理预告片：?vod_id=
+//
+// 为什么必须代理，而不是把源站地址直接丢给 <video>：
+//  1. 源站外链不带 Access-Control-Allow-Origin，浏览器按 CORS 直接拦掉；
+//  2. 直连还要求源站对 Range 友好，且暴露了它的域名给终端。
+//
+// 代理后前端只认自己的域名，Range 也由这里透传，播放器的 seek 仍然可用。
+func (h *ClientContent) trailerStream(w http.ResponseWriter, r *http.Request) {
+	vodID := atoi(r.URL.Query().Get("vod_id"))
+	if vodID <= 0 {
+		http.Error(w, "缺少影片 id", http.StatusBadRequest)
+		return
+	}
+	src, err := h.accounts.svc.TrailerURL(r.Context(), vodID)
+	if err != nil {
+		http.Error(w, "预告地址不存在", http.StatusNotFound)
+		return
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, src, nil)
+	if err != nil {
+		http.Error(w, "代理请求构造失败", http.StatusBadGateway)
+		return
+	}
+	// 部分源站按 UA / Referer 过滤：透传浏览器的 UA，Referer 用源站自身根路径。
+	if ua := r.Header.Get("User-Agent"); ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	req.Header.Set("Referer", refererOf(src))
+	if rg := r.Header.Get("Range"); rg != "" {
+		req.Header.Set("Range", rg)
+	}
+
+	resp, err := trailerHTTPClient.Do(req)
+	if err != nil {
+		http.Error(w, "源站不可达", http.StatusBadGateway)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	// 只透传播放必需的头：Content-Length 交给 Go 按实际写入量处理，
+	// 免得源站给了个对不上的值导致浏览器提前判定结束。
+	for _, k := range []string{"Content-Type", "Content-Range", "Accept-Ranges", "Cache-Control"} {
+		if v := resp.Header.Get(k); v != "" {
+			w.Header().Set(k, v)
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
+// trailerHTTPClient 只用于代理预告流：不设整体超时（长视频要连续读），
+// 只限制"多久内必须拿到响应头"，否则源站挂起会把连接一直占着。
+var trailerHTTPClient = &http.Client{
+	Transport: &http.Transport{ResponseHeaderTimeout: 15 * time.Second, ForceAttemptHTTP2: true},
+}
+
+// refererOf 取 URL 的 scheme://host/ —— 源站的防盗链只校验域名级前缀。
+func refererOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	return u.Scheme + "://" + u.Host + "/"
 }
 
 // unlockEpisode 解锁单集：表单 vod_id / episode_index

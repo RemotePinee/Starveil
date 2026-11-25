@@ -84,6 +84,10 @@ func (h *AdminTrailer) Assets(w http.ResponseWriter, r *http.Request) {
 			"backdrop":  it.Backdrop,
 			"type_name": it.Category,
 			"cutout":    it.Cutout,
+			// picked/sort 决定"上不上首页、排第几"；后台列表按 sort 排，
+			// 未入选的排在已入选之后（由前端分组显示）。
+			"picked": it.Picked,
+			"sort":   it.Sort,
 		}
 		list = append(list, row)
 	}
@@ -96,6 +100,54 @@ type trailerCutoutReq struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Clear  bool   `json:"clear"`
+}
+
+// SavePick 把一部片加入/移出首页展示清单。
+type trailerPickReq struct {
+	VodID  int  `json:"vod_id"`
+	Picked bool `json:"picked"`
+}
+
+func (h *AdminTrailer) SavePick(w http.ResponseWriter, r *http.Request) {
+	var req trailerPickReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "请求格式不正确")
+		return
+	}
+	if err := h.svc.SetPicked(r.Context(), req.VodID, req.Picked); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	picked, err := h.svc.PickedIDs(r.Context())
+	if err != nil {
+		failInternal(w, r, "读取预告清单失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{"picked": toIntList(picked)})
+}
+
+// ReorderPicks 按传入顺序重排首页展示清单。
+func (h *AdminTrailer) ReorderPicks(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []int `json:"ids"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "请求格式不正确")
+		return
+	}
+	if err := h.svc.ReorderPicked(r.Context(), req.IDs); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OKMsg(w, "已调整", map[string]int{"count": len(req.IDs)})
+}
+
+// toIntList 保证 JSON 里空清单也是 []，不是 null（前端少一处判空）。
+func toIntList(in []int) []int {
+	if in == nil {
+		return []int{}
+	}
+	return in
 }
 
 // SaveCutout 绑定/清除某部片的透明主视觉。

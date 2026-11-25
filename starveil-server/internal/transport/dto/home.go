@@ -209,6 +209,9 @@ type SpotlightResp struct {
 	// Cutouts 是 vod_id → 透明主视觉 URL。前端拿它按 id 覆盖到列表上，
 	// 不去改 v1.vod 的通用响应（那里不该知道"预告"这个概念）。
 	Cutouts map[string]string `json:"cutouts,omitempty"`
+	// Picks 是运营勾选上首页的 vod_id，顺序即展示顺序。
+	// 空数组表示没挑过——前端此时整块不渲染，不回退到"整个分类"。
+	Picks []int `json:"picks,omitempty"`
 }
 
 // PushResp —— GET /api/v1.main/push，只有未读条数。

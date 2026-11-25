@@ -66,6 +66,23 @@ func (h *Home) trailerBoard(w http.ResponseWriter, r *http.Request) {
 			}
 			out.Cutouts = index
 		}
+		// 上首页清单：直接下发清单里的影片本身，顺序即首页顺序。
+		//
+		// 不让前端拿"分类列表 ∩ picks"过滤：运营可以用「选片上传」把分类外的片
+		// 拉进清单，那样它们会整体消失（表现为"勾了 4 部只显示 1 部"）。
+		// 清单为空时不覆盖 Vods（omitempty 之外的字段保持 null），前端整块不渲染。
+		if items, perr := h.trailer.PickedItems(r.Context()); perr == nil && len(items) > 0 {
+			out.Picks = make([]int, 0, len(items))
+			vods := make([]dto.VodItem, 0, len(items))
+			for _, it := range items {
+				out.Picks = append(out.Picks, it.ID)
+				// 备注（"已完结"这类）来自正片库存状态：预告片本来就还没上映，
+				// 打上"已完结"自相矛盾，这里直接清空，前端不用为预告位特判。
+				it.Remarks = ""
+				vods = append(vods, toItemDTO(it))
+			}
+			out.Vods = vods
+		}
 	}
 	transport.OK(w, out)
 }

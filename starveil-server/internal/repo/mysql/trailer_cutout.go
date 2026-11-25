@@ -176,3 +176,68 @@ func (r *TrailerCutoutRepo) ListBound(ctx context.Context, limit int) ([]BoundAs
 	}
 	return out, rows.Err()
 }
+
+// PickedIDs 返回「上首页清单」里的 vod_id，按运营排的顺序。
+//
+// 排序 stable：sort 相同按 vod_id 升序，避免同一批配置在不同请求里顺序抖动。
+func (r *TrailerCutoutRepo) PickedIDs(ctx context.Context) ([]int, error) {
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT vod_id FROM trailer_pick ORDER BY sort ASC, vod_id ASC")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 读取预告上首页清单失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// SetPicked 把一部片加入/移出上首页清单。
+//
+// 新加入的排到末尾（sort = 当前最大值 + 10）：运营勾选时看到的顺序
+// 就是首页顺序，不用再手动填序号。移出直接删行。
+func (r *TrailerCutoutRepo) SetPicked(ctx context.Context, vodID int, picked bool) error {
+	if vodID <= 0 {
+		return errors.New("mysql: 非法的 vod_id")
+	}
+	if !picked {
+		if _, err := r.db.db.ExecContext(ctx, "DELETE FROM trailer_pick WHERE vod_id = ?", vodID); err != nil {
+			return fmt.Errorf("mysql: 移出预告清单失败: %w", err)
+		}
+		return nil
+	}
+	_, err := r.db.db.ExecContext(ctx,
+		"INSERT INTO trailer_pick (vod_id, sort) VALUES (?, "+
+			"(SELECT COALESCE(MAX(sort), 0) + 10 FROM (SELECT sort FROM trailer_pick) t)) "+
+			"ON DUPLICATE KEY UPDATE vod_id = vod_id", vodID)
+	if err != nil {
+		return fmt.Errorf("mysql: 加入预告清单失败: %w", err)
+	}
+	return nil
+}
+
+// ReorderPicked 按传入顺序重排（只影响清单内的片，未出现的保持原 sort）。
+func (r *TrailerCutoutRepo) ReorderPicked(ctx context.Context, ids []int) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mysql: 开启事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE trailer_pick SET sort = ? WHERE vod_id = ?", (i+1)*10, id); err != nil {
+			return fmt.Errorf("mysql: 调整预告顺序失败: %w", err)
+		}
+	}
+	return tx.Commit()
+}

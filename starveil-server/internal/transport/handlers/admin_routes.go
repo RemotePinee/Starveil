@@ -10,10 +10,12 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"home/links":   {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
 		"settings":     {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
 		// 新片预告专属配置：模式 / 服务商 / 密钥，以及每部片的透明主视觉。
-		"trailer/config": {http.MethodGet: r.trailer.Config, http.MethodPost: r.trailer.SaveConfig},
-		"trailer/assets": {http.MethodGet: r.trailer.Assets},
-		"trailer/cutout": {http.MethodPost: r.trailer.SaveCutout},
-		"upload":         {http.MethodPost: r.Upload},
+		"trailer/config":  {http.MethodGet: r.trailer.Config, http.MethodPost: r.trailer.SaveConfig},
+		"trailer/assets":  {http.MethodGet: r.trailer.Assets},
+		"trailer/cutout":  {http.MethodPost: r.trailer.SaveCutout},
+		"trailer/pick":    {http.MethodPost: r.trailer.SavePick},
+		"trailer/reorder": {http.MethodPost: r.trailer.ReorderPicks},
+		"upload":          {http.MethodPost: r.Upload},
 		"uploads": {
 			http.MethodGet:    r.ListUploads,
 			http.MethodDelete: r.DeleteUpload,

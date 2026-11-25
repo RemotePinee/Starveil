@@ -5,100 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/payment"
 )
 
-// 后台管理视角的列表查询：片库、订单、提现、用户。
-
-// AdminVodRow 是后台片库列表的一行。
-type AdminVodRow struct {
-	ID       int    `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
-	// Poster 给概览页「最近入库」用：那格是海报墙，没有封面就只剩一行字
-	Poster    string  `json:"poster"`
-	Remarks   string  `json:"remarks"`
-	Year      string  `json:"year"`
-	Area      string  `json:"area"`
-	Score     float64 `json:"score"`
-	Hits      int     `json:"hits"`
-	Episodes  int     `json:"episodes"`
-	Status    string  `json:"status"`
-	UpdatedAt string  `json:"updated_at"`
-}
-
-// AdminVodFilter 是片库筛选条件。
-type AdminVodFilter struct {
-	Keyword    string
-	CategoryID int
-	Status     string
-	Page       int
-	Limit      int
-}
-
-// AdminListVods 分页查片库。
-func (r *AdminOpsRepo) AdminListVods(ctx context.Context, f AdminVodFilter) ([]AdminVodRow, int, error) {
-	where := []string{"v.deleted_at IS NULL"}
-	args := make([]any, 0, 6)
-	if f.Keyword != "" {
-		where = append(where, "v.name LIKE ?")
-		args = append(args, "%"+f.Keyword+"%")
-	}
-	if f.CategoryID > 0 {
-		where = append(where, "v.category_id = ?")
-		args = append(args, f.CategoryID)
-	}
-	if f.Status != "" {
-		where = append(where, "v.status = ?")
-		args = append(args, f.Status)
-	}
-	cond := strings.Join(where, " AND ")
-
-	var total int
-	countSQL := "SELECT COUNT(*) FROM vod v WHERE " + cond
-	if err := r.db.db.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("mysql: 统计片库失败: %w", err)
-	}
-
-	//nolint:gosec // cond 由本函数按固定片段拼装，用户输入全部走参数
-	listSQL := `SELECT v.id, v.name, COALESCE(c.name,''), COALESCE(v.poster,''), v.remarks, v.year, v.area,
- v.score, v.hits, (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id),
- v.status, v.updated_at
-FROM vod v LEFT JOIN category c ON c.id = v.category_id
-WHERE ` + cond + " ORDER BY v.updated_at DESC, v.id DESC LIMIT ? OFFSET ?"
-	args = append(args, f.Limit, (f.Page-1)*f.Limit)
-
-	rows, err := r.db.db.QueryContext(ctx, listSQL, args...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("mysql: 查询片库失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	out, err := scanAdminVods(rows, f.Limit)
-	if err != nil {
-		return nil, 0, err
-	}
-	return out, total, nil
-}
-
-// scanAdminVods 读取片库行（与查询分离，便于控制在行数阈值内）。
-func scanAdminVods(rows *sql.Rows, limit int) ([]AdminVodRow, error) {
-	out := make([]AdminVodRow, 0, limit)
-	for rows.Next() {
-		var v AdminVodRow
-		var updated interface{ Format(string) string }
-		if err := rows.Scan(&v.ID, &v.Name, &v.Category, &v.Poster, &v.Remarks, &v.Year, &v.Area,
-			&v.Score, &v.Hits, &v.Episodes, &v.Status, &updated); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描片库失败: %w", err)
-		}
-		v.UpdatedAt = updated.Format("2006-01-02 15:04")
-		out = append(out, v)
-	}
-	return out, rows.Err()
-}
+// 后台管理视角的列表查询：订单、提现、用户（片库列表拆分在 admin_vod_list.go）。
 
 // AdminOrderRow 是后台订单行（带用户名）。
 type AdminOrderRow struct {

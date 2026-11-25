@@ -55,9 +55,13 @@ type xmlVideo struct {
 	Name string `xml:"name"`
 	// subname 是副标题（别名）：JSON 侧对应 vod_sub，之前 XML 没取，
 	// 两种格式入库的字段覆盖就不一致。苹果CMS 的 XML 出口会带这个节点。
-	SubName  string `xml:"subname"`
-	Type     string `xml:"type"`
-	Pic      string `xml:"pic"`
+	SubName string `xml:"subname"`
+	Type    string `xml:"type"`
+	Pic     string `xml:"pic"`
+	// pic_slide 是横版主视觉（16:9）。苹果CMS 的 XML 出口有这个节点，
+	// 之前没取：聚合源只有详情接口给横图，列表里给的是 pic_slide，
+	// 结果落库后 backdrop 永远为空，首页那种"整幅剧照"的版式只能退回竖版海报。
+	PicSlide string `xml:"pic_slide"`
 	Lang     string `xml:"lang"`
 	Area     string `xml:"area"`
 	Year     string `xml:"year"`
@@ -149,6 +153,7 @@ func xmlVideoToItem(v xmlVideo) SourceItem {
 		TypeID:      flexInt(atoiOr0(v.TID)),
 		TypeName:    strings.TrimSpace(v.Type),
 		VodPic:      strings.TrimSpace(v.Pic),
+		VodPicSlide: strings.TrimSpace(v.PicSlide),
 		VodRemarks:  strings.TrimSpace(v.Note),
 		VodYear:     strings.TrimSpace(v.Year),
 		VodArea:     strings.TrimSpace(v.Area),

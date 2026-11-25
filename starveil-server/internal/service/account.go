@@ -89,6 +89,8 @@ type AccountRepo interface {
 	// RotateSessionSalt 轮换会话盐（登出）。
 	RotateSessionSalt(ctx context.Context, accountID int64) error
 	EpisodeURL(ctx context.Context, vodID, sourceIndex, episodeNo int) (string, error)
+	// FirstEpisodeURL 取该片第一条可用地址（按播放源、集号排序），预告片用。
+	FirstEpisodeURL(ctx context.Context, vodID int) (string, error)
 	IsUnlocked(ctx context.Context, accountID int64, vodID, episodeNo int) (bool, error)
 	// UnlockedEpisodes 一次取回该账号在这部片里已解锁的集号：详情页要一次判定
 	// 几百集，逐集 IsUnlocked 等于把详情接口打成慢查询。

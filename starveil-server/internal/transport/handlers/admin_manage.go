@@ -41,6 +41,7 @@ func (h *AdminManage) ListVods(w http.ResponseWriter, r *http.Request) {
 		Keyword:    q.Get("wd"),
 		CategoryID: atoi(q.Get("category_id")),
 		Status:     q.Get("status"),
+		Sort:       q.Get("sort"),
 		Page:       atoi(q.Get("page")),
 		Limit:      atoi(q.Get("limit")),
 	})

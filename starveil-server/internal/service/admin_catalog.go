@@ -191,11 +191,21 @@ func (s *AdminCatalogService) SavePlayer(ctx context.Context, p mysql.PlayerAdmi
 			return 0, err
 		}
 	}
+	// 状态留空按"启用"处理：新建表单没点过下拉时就是空串，
+	// 直接回"非法状态"等于让运营为一个没动过的字段返工。
+	if strings.TrimSpace(p.Status) == "" {
+		p.Status = "published"
+	}
 	if err := validateStatus(p.Status); err != nil {
 		return 0, err
 	}
 	id, err := s.repo.AdminSavePlayer(ctx, p)
 	if err != nil {
+		// code 上有 uk_vodplayer_code：撞键时 MySQL 原话是一整段 SQL，
+		// 运营看不出该改哪个字段，这里翻成一句能照做的提示。
+		if strings.Contains(err.Error(), "Duplicate entry") {
+			return 0, fmt.Errorf("编码「%s」已被占用：它要和采集源的 vod_play_from 一致，换一个再存", p.Code)
+		}
 		return 0, fmt.Errorf("service: 保存播放器失败: %w", err)
 	}
 	return id, nil

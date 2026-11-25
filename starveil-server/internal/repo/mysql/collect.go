@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,11 +85,18 @@ func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, error) 
 // 必须按 (source_site_id, source_vod_id) 查：vod 的唯一键就是这两列。原来只按
 // source_vod_id 全局匹配，A 站的 id 会命中 B 站编号相同的另一部片，采集直接串改别人的影片
 // （跨源串片）。按唯一键前缀查同时也避免全表扫。
+//
+// source_vod_id 是 varchar，绑定参数必须传**字符串**：给整数时 MySQL 会把两边都转成
+// double 比较，而聚合源的 19 位 id（9000000000000000571）在 double 下全部相等——
+// 几十条会被判成同一条，第一条入库、其余全落进"已存在"分支。
 func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bool, error) {
 	var id int
+	// 绑成字符串：列是 varchar，给整数会让 MySQL 把两边转 double 比较（见上方注释）。
+	// 不用 CAST(? AS CHAR)——那会引入连接排序规则，和列的 utf8mb4_unicode_ci 冲突。
+	idText := strconv.FormatInt(int64(in.SourceVodID), 10)
 	err := r.db.db.QueryRowContext(ctx,
 		"SELECT id FROM vod WHERE source_site_id = ? AND source_vod_id = ? LIMIT 1",
-		in.SourceSiteID, in.SourceVodID).Scan(&id)
+		in.SourceSiteID, idText).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}
@@ -329,9 +337,13 @@ func (r *CollectRepo) TouchVodUpdated(ctx context.Context, vodID int) error {
 	return nil
 }
 
+// nullableID 把 0 写成 NULL（列是 varchar，非 0 时按字符串绑定）。
+//
+// 绑成字符串而不是整数：列是 varchar(64)，聚合源的 id 是 19 位数字，
+// 写成数值会让比较退化成 double（见 findBySourceID 的注释）。
 func nullableID(id int) any {
 	if id > 0 {
-		return id
+		return strconv.FormatInt(int64(id), 10)
 	}
 	return nil
 }

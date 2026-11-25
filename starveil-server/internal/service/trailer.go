@@ -56,13 +56,35 @@ type TrailerConfig struct {
 type TrailerAsset struct {
 	vod.Item
 	Cutout string `json:"cutout"`
+	// Picked 表示这部片在「上首页清单」里；首页只展示清单内的片。
+	Picked bool `json:"picked"`
+	// Sort 是清单内的顺序（越小越前），未入选时无意义。
+	Sort int `json:"sort"`
+}
+
+// TrailerCutoutStore 是透明主视觉与上首页清单的存储抽象，便于单测替换。
+type TrailerCutoutStore interface {
+	List(ctx context.Context, ids []int) (map[int]string, error)
+	ListByTypeIDs(ctx context.Context, typeIDs []int) (map[int]string, error)
+	ListBound(ctx context.Context, limit int) ([]mysql.BoundAsset, error)
+	PickedIDs(ctx context.Context) ([]int, error)
+	Save(ctx context.Context, c mysql.Cutout) error
+	Delete(ctx context.Context, vodID int) error
+	SetPicked(ctx context.Context, vodID int, picked bool) error
+	ReorderPicked(ctx context.Context, ids []int) error
+}
+
+// TrailerVodStore 是预告片库查询抽象，便于单测替换。
+type TrailerVodStore interface {
+	List(ctx context.Context, filter vod.Filter) ([]vod.Item, int, error)
+	ByIDs(ctx context.Context, ids []int) ([]vod.Item, error)
 }
 
 // TrailerService 负责预告板块的运营配置与透明主视觉。
 type TrailerService struct {
-	cutouts  *mysql.TrailerCutoutRepo
+	cutouts  TrailerCutoutStore
 	settings SettingsStore
-	vods     *mysql.VodRepo
+	vods     TrailerVodStore
 }
 
 // SettingsStore 是最小配置接口，便于测试替换。
@@ -71,7 +93,7 @@ type SettingsStore interface {
 	SaveSettings(ctx context.Context, pairs map[string]string) error
 }
 
-func NewTrailerService(cutouts *mysql.TrailerCutoutRepo, settings SettingsStore, vods *mysql.VodRepo) *TrailerService {
+func NewTrailerService(cutouts TrailerCutoutStore, settings SettingsStore, vods TrailerVodStore) *TrailerService {
 	return &TrailerService{cutouts: cutouts, settings: settings, vods: vods}
 }
 
@@ -137,16 +159,36 @@ func (s *TrailerService) Mode(ctx context.Context) TrailerMode {
 	return parseTrailerMode(values[keyTrailerMode])
 }
 
-// Cutouts 返回 预告分类下所有片的抠图：vod_id → url。
+// Cutouts 返回预告位需要用到的全部透明主视觉：vod_id → url。
 //
-// 分类来自 setting.filter_type_id（与首页取片同一行配置），所以公开接口
-// 不需要前端传任何参数——前端只按 vod_id 去查这张表。
+// 合并两路来源：
+//  1. setting.filter_type_id 指向分类下的片子（素材池）；
+//  2. trailer_pick 上首页清单里的片子（运营可能通过「选片上传」拉入分类外的影片）。
+//
+// 缺了第二路会导致分类外影片在首页透明模式下拿不到已上传的透明主视觉。
 func (s *TrailerService) Cutouts(ctx context.Context) (map[int]string, error) {
 	values, err := s.settingsMap(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.cutouts.ListByTypeIDs(ctx, splitIDs(values[keyTrailerTypeIDs]))
+	out, err := s.cutouts.ListByTypeIDs(ctx, splitIDs(values[keyTrailerTypeIDs]))
+	if err != nil {
+		return nil, err
+	}
+	picked, err := s.cutouts.PickedIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(picked) > 0 {
+		byPick, err := s.cutouts.List(ctx, picked)
+		if err != nil {
+			return nil, err
+		}
+		for id, url := range byPick {
+			out[id] = url
+		}
+	}
+	return out, nil
 }
 
 // Assets 是后台列表：预告分类下的片（含未上传）+ 已经绑定过抠图的片（不论分类）。
@@ -163,7 +205,10 @@ func (s *TrailerService) Assets(ctx context.Context) ([]TrailerAsset, error) {
 
 	typeIDs := splitIDs(values[keyTrailerTypeIDs])
 	if len(typeIDs) > 0 {
-		items, _, lerr := s.vods.List(ctx, vod.Filter{TypeIDs: typeIDs, Limit: trailerAssetLimit})
+		// 必须 Normalized：Offset() 是 (Page-1)*Limit，Page 为 0 时 OFFSET 变负数，
+		// MySQL 直接报 1690（signed integer value is out of range）。
+		filter := vod.Filter{TypeIDs: typeIDs, Page: 1, Limit: trailerAssetLimit}.Normalized()
+		items, _, lerr := s.vods.List(ctx, filter)
 		if lerr != nil {
 			return nil, fmt.Errorf("service: 读取预告片失败: %w", lerr)
 		}
@@ -193,6 +238,40 @@ func (s *TrailerService) Assets(ctx context.Context) ([]TrailerAsset, error) {
 			Item:   vod.Item{ID: b.VodID, Name: b.VodName, Year: b.Year, Poster: b.Poster, Backdrop: b.Backdrop},
 			Cutout: b.URL,
 		})
+		seen[b.VodID] = struct{}{}
+	}
+
+	// 上首页清单：先把不在列表里的补进来（可能已不在预告分类、也没有抠图，
+	// 但运营明确选过它，后台就不能看不到它），再统一打上 picked / sort。
+	picked, err := s.cutouts.PickedIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	missing := make([]int, 0, len(picked))
+	for _, id := range picked {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		missing = append(missing, id)
+	}
+	if len(missing) > 0 {
+		extra, berr := s.vods.ByIDs(ctx, missing)
+		if berr == nil {
+			for _, it := range extra {
+				out = append(out, TrailerAsset{Item: it})
+				seen[it.ID] = struct{}{}
+			}
+		}
+	}
+	order := make(map[int]int, len(picked))
+	for i, id := range picked {
+		order[id] = (i + 1) * 10
+	}
+	for i := range out {
+		if s, ok := order[out[i].ID]; ok {
+			out[i].Picked = true
+			out[i].Sort = s
+		}
 	}
 	return out, nil
 }
@@ -223,6 +302,54 @@ func (s *TrailerService) SaveCutout(ctx context.Context, in TrailerCutoutInput) 
 
 func (s *TrailerService) ClearCutout(ctx context.Context, vodID int) error {
 	return s.cutouts.Delete(ctx, vodID)
+}
+
+// SetPicked 把一部片加入/移出「上首页清单」。首页只展示清单内的片。
+func (s *TrailerService) SetPicked(ctx context.Context, vodID int, picked bool) error {
+	if vodID <= 0 {
+		return errors.New("service: 缺少影片 id")
+	}
+	return s.cutouts.SetPicked(ctx, vodID, picked)
+}
+
+// ReorderPicked 按前台顺序重排清单。
+func (s *TrailerService) ReorderPicked(ctx context.Context, ids []int) error {
+	return s.cutouts.ReorderPicked(ctx, ids)
+}
+
+// PickedIDs 供公开接口下发：顺序即首页顺序。
+func (s *TrailerService) PickedIDs(ctx context.Context) ([]int, error) {
+	return s.cutouts.PickedIDs(ctx)
+}
+
+// PickedItems 按清单顺序返回上首页的影片。
+//
+// 公开接口直接下发这份数据，前端不再拿"分类列表 + picks 过滤"拼：
+// 运营可以用「选片上传」把分类外的片拉进清单，只按分类窗口过滤会让它们凭空消失
+// （表现就是"勾了 4 部只显示 1 部"）。
+func (s *TrailerService) PickedItems(ctx context.Context) ([]vod.Item, error) {
+	ids, err := s.cutouts.PickedIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	items, err := s.vods.ByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int]vod.Item, len(items))
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	out := make([]vod.Item, 0, len(ids))
+	for _, id := range ids {
+		if it, ok := byID[id]; ok {
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }
 
 func (s *TrailerService) settingsMap(ctx context.Context) (map[string]string, error) {

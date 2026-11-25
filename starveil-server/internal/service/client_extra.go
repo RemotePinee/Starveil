@@ -41,6 +41,24 @@ type PlayInfo struct {
 	AlreadyOpen   bool `json:"unlocked"`
 }
 
+// TrailerURL 取预告片的第一条地址。
+//
+// 不走付费墙、不做试看：预告片是宣传素材，拦住它等于拦住转化。
+// 多分P 的源站（预告1/预告2/…）只取第一条，首页那块也只需要一支。
+func (s *AccountService) TrailerURL(ctx context.Context, vodID int) (string, error) {
+	if vodID <= 0 {
+		return "", ErrWeakInput
+	}
+	url, err := s.repo.FirstEpisodeURL(ctx, vodID)
+	if errors.Is(err, mysql.ErrNotFound) {
+		return "", ErrOrderNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("service: 读取预告地址失败: %w", err)
+	}
+	return url, nil
+}
+
 // PlayURL 按集取播放地址；付费墙开启且未解锁时按试看规则处理。
 func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, sid, nid int) (PlayInfo, error) {
 	if vodID <= 0 || nid <= 0 {
