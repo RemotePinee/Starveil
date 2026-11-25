@@ -51,17 +51,16 @@ func (r *HomeRepo) Banners(ctx context.Context, categoryID int) ([]home.Banner, 
 
 // Blocks 返回指定卡片位下的专区，每个专区最多 perBlock 部影片。
 //
-// perBlock<=0 表示不限制。仍然是单条查询（避免"每个专区一次查询"的 N+1），
-// 但截断已经挪进库里：perBlock>0 时用 ROW_NUMBER() 只回带每区前 N 行，
-// 不再把十几个专区各自的全量影片搬回内存再丢掉（见 blockVodsQuery）。
+// perBlock<=0 表示不限制。单条 SQL 按专区顺序读取，扫描阶段按 perBlock 截断，
+// 不依赖仅 MySQL 8.0+ 支持的窗口函数，保证 MySQL 5.7 与 8.0 行为一致。
 func (r *HomeRepo) Blocks(ctx context.Context, slot home.Slot, categoryID, perBlock int) ([]home.Block, error) {
 	blocks, err := r.blockHeaders(ctx, slot, categoryID)
 	if err != nil || len(blocks) == 0 {
 		return blocks, err
 	}
 
-	sqlText, args := blockVodsQuery(slot, categoryID, perBlock)
-	byBlock, err := r.scanBlockVods(ctx, sqlText, args, len(blocks))
+	sqlText, args := blockVodsQuery(slot, categoryID)
+	byBlock, err := r.scanBlockVods(ctx, sqlText, args, len(blocks), perBlock)
 	if err != nil {
 		return nil, err
 	}
@@ -71,36 +70,17 @@ func (r *HomeRepo) Blocks(ctx context.Context, slot home.Slot, categoryID, perBl
 	return blocks, nil
 }
 
-// blockVodsQuery 拼专区影片查询：perBlock>0 时在库里按专区截断。
-//
-// 原实现是全量取回（ORDER BY bv.block_id, bv.sort, bv.id），再在内存里每组留下
-// 前 perBlock 部。首页常见配置是 10 个专区 × 每区 500 部，而客户端只要 60 部：
-// 传输、解码、内存分配都按实际需求的 8 倍以上做，还随专区数线性放大。
-// 改成 ROW_NUMBER() OVER (PARTITION BY block_id ORDER BY ...) 后，MySQL 只回带
-// rn <= perBlock 的行（窗口函数需要 MySQL 8.0，与 docs/deploy.md 的目标版本一致）。
-func blockVodsQuery(slot home.Slot, categoryID, perBlock int) (string, []any) {
-	filter := "\n    AND (b.category_id = 0 OR b.category_id = ?)"
+// blockVodsQuery 拼专区影片查询（兼容 MySQL 5.7 与 8.0）。
+func blockVodsQuery(slot home.Slot, categoryID int) (string, []any) {
+	filter := "\n  AND (b.category_id = 0 OR b.category_id = ?)"
 	args := []any{string(slot), max(categoryID, 0)}
-	if perBlock <= 0 {
-		//nolint:gosec // 拼接的只有常量条件，值走占位符
-		return query(qBlockVods) + filter + "\n ORDER BY bv.block_id, bv.sort, bv.id", args
-	}
-	sqlText := strings.Replace(query(qBlockVodsWindow), blockFilterMarker, filter, 1)
-	return sqlText, append(args, perBlock)
+	//nolint:gosec // 拼接的只有常量条件，值走占位符
+	return query(qBlockVods) + filter + "\nORDER BY bv.block_id, bv.sort, bv.id", args
 }
 
-// blockFilterMarker 是 block_vods_window.sql 里留给可选分类条件的位置。
-//
-// 用占位符而不是把条件拼在字符串末尾，是因为这个条件必须落在**子查询内部**：
-// 放到外层 WHERE，MySQL 会先算完整个窗口再过滤，等于一行都没省。
-const blockFilterMarker = "/*+filter*/"
-
-// scanBlockVods 执行专区影片查询并按 block_id 分组。
-//
-// 每区的条数已经由 SQL 的窗口函数裁过（见 blockVodsQuery），这里只负责分组：
-// 再在内存里截断一次等于承认库里没裁干净，只会掩盖 SQL 写错。
+// scanBlockVods 执行专区影片查询、按 block_id 分组，并在 perBlock>0 时截断每区条数。
 func (r *HomeRepo) scanBlockVods(
-	ctx context.Context, sqlText string, args []any, hint int,
+	ctx context.Context, sqlText string, args []any, hint, perBlock int,
 ) (map[int][]vod.Item, error) {
 	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
@@ -118,6 +98,9 @@ func (r *HomeRepo) scanBlockVods(
 			&it.Year, &it.Area, &it.Score, &it.Blurb, &it.CategoryID,
 			&it.Category, &it.ParentName); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描专区影片失败: %w", err)
+		}
+		if perBlock > 0 && len(byBlock[blockID]) >= perBlock {
+			continue
 		}
 		byBlock[blockID] = append(byBlock[blockID], it)
 	}

@@ -4,12 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 )
 
 // 客户端榜单：热度 = **时间窗内的播放次数**（`vod_play_daily` 按天累计求和）。
 //
 // 不再读 `vod.hits`：那是采集带来的累计值，没有时间维度，日/周/月榜无法区分，
 // 而且客户端从来没上报过点击，永远是 0。榜单的语义就是"这段时间谁被看得多"。
+//
+// 兼容 MySQL 5.7 与 8.0：分类树展开与跨分类截断在 Go 侧或普通 GROUP BY / LIMIT 中完成，
+// 不依赖 WITH RECURSIVE 与窗口函数。
 
 // RankRow 是榜单条目；Hits 是**该时间窗内的播放次数**（总榜即全量求和）。
 type RankRow struct {
@@ -28,6 +32,20 @@ type RankGroupRow struct {
 	Vods     []RankRow `json:"vod_list"`
 }
 
+type rootCategory struct {
+	id   int
+	name string
+}
+
+type rankRootBucket struct {
+	rootID   int
+	rootName string
+	catIDs   []int
+	plays    int
+}
+
+const maxCategoryTreeDepth = 32
+
 // heatSinceSQL 把时间窗换成 SQL 片段，0 表示不限时间（总榜）。
 //
 // **日期一律由数据库算**（`CURDATE()`），不在 Go 侧格式化：
@@ -40,15 +58,67 @@ func heatSinceSQL(column string, days int) (string, []any) {
 	return " AND " + column + " > CURDATE() - INTERVAL ? DAY", []any{days}
 }
 
-// treeCTE 把「分类 → 根分类」展开成一张映射表。
-//
-// 排行榜按**一级分类**分榜：榜单标签必须和首页/筛选页的分类一致（电影、剧集、动漫…），
-// 而影片挂在末级分类上。之前直接按 vod.category_id 分组，结果标签是
-// 「电影 · 动作」「剧集 · 剧情」，同名子分类还会重复出现——那不是榜单该有的分类。
-const treeCTE = `WITH RECURSIVE tree AS (
- SELECT id, id AS root_id, name AS root_name FROM category WHERE parent_id = 0 OR parent_id IS NULL
- UNION ALL
- SELECT c.id, t.root_id, t.root_name FROM category c JOIN tree t ON c.parent_id = t.id)`
+func categoryRoots(ctx context.Context, db *sql.DB) (map[int]rootCategory, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id, COALESCE(parent_id, 0), name FROM category")
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询分类树失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	parents := make(map[int]int, 64)
+	names := make(map[int]string, 64)
+	for rows.Next() {
+		var (
+			id, pid int
+			name    string
+		)
+		if err := rows.Scan(&id, &pid, &name); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类树失败: %w", err)
+		}
+		parents[id] = pid
+		names[id] = name
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历分类树失败: %w", err)
+	}
+	return resolveCategoryRoots(parents, names), nil
+}
+
+func resolveCategoryRoots(parents map[int]int, names map[int]string) map[int]rootCategory {
+	out := make(map[int]rootCategory, len(parents))
+	for id := range parents {
+		if root, ok := traceRootCategory(id, parents, names); ok {
+			out[id] = root
+		}
+	}
+	return out
+}
+
+func traceRootCategory(start int, parents map[int]int, names map[int]string) (rootCategory, bool) {
+	cur := start
+	for step := 0; step < maxCategoryTreeDepth; step++ {
+		pid, exists := parents[cur]
+		if !exists {
+			return rootCategory{}, false
+		}
+		if pid <= 0 {
+			return rootCategory{id: cur, name: names[cur]}, true
+		}
+		cur = pid
+	}
+	return rootCategory{}, false
+}
+
+func rootChildIDs(roots map[int]rootCategory, categoryID int) []int {
+	ids := make([]int, 0, len(roots))
+	for cid, rc := range roots {
+		if categoryID <= 0 || rc.id == categoryID {
+			ids = append(ids, cid)
+		}
+	}
+	sort.Ints(ids)
+	return ids
+}
 
 // TopByHeat 按播放热度取榜；categoryID=0 为全站榜，否则是**根分类 id**（含全部子分类）。
 func (r *VodRepo) TopByHeat(ctx context.Context, categoryID, limit, offset, days int) ([]RankRow, error) {
@@ -58,37 +128,47 @@ func (r *VodRepo) TopByHeat(ctx context.Context, categoryID, limit, offset, days
 	if offset < 0 {
 		offset = 0
 	}
-	heatWhere := "1 = 1"
-	heatArgs := make([]any, 0, 1)
-	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
-		heatWhere += clause
-		heatArgs = append(heatArgs, sinceArgs...)
+	roots, err := categoryRoots(ctx, r.db.db)
+	if err != nil {
+		return nil, err
 	}
-	args := append([]any{}, heatArgs...)
-	where := "v.deleted_at IS NULL AND v.status = 'published'"
-	if categoryID > 0 {
-		where += " AND t.root_id = ?"
-		args = append(args, categoryID)
+	catIDs := rootChildIDs(roots, categoryID)
+	if len(catIDs) == 0 {
+		return []RankRow{}, nil
 	}
-	args = append(args, limit, offset)
 
-	//nolint:gosec // 只拼固定片段，时间窗/分类/分页全部走参数
-	sqlText := treeCTE + `, heat AS (
- SELECT d.vod_id, SUM(d.plays) AS plays FROM vod_play_daily d
- WHERE ` + heatWhere + ` GROUP BY d.vod_id)
-SELECT v.id, v.name, v.poster, v.remarks, v.score, SUM(h.plays) AS heat
-FROM vod v
-JOIN tree t ON t.id = v.category_id
-JOIN heat h ON h.vod_id = v.id
-WHERE ` + where + `
-GROUP BY v.id, v.name, v.poster, v.remarks, v.score
-ORDER BY heat DESC, v.id DESC LIMIT ? OFFSET ?`
+	sqlText, args := buildTopByHeatQuery(catIDs, days, limit, offset)
 	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询榜单失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
+	return scanTopHeatRows(rows, limit)
+}
 
+func buildTopByHeatQuery(catIDs []int, days, limit, offset int) (string, []any) {
+	args := make([]any, 0, len(catIDs)+3)
+	for _, cid := range catIDs {
+		args = append(args, cid)
+	}
+	where := "v.deleted_at IS NULL AND v.status = 'published' AND v.category_id IN (" + placeholders(len(catIDs)) + ")"
+	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
+		where += clause
+		args = append(args, sinceArgs...)
+	}
+	args = append(args, limit, offset)
+
+	//nolint:gosec // 只拼常量片段与 placeholders，实际值全部走参数
+	sqlText := `SELECT v.id, v.name, v.poster, v.remarks, v.score, SUM(d.plays) AS heat
+FROM vod v
+JOIN vod_play_daily d ON d.vod_id = v.id
+WHERE ` + where + `
+GROUP BY v.id, v.name, v.poster, v.remarks, v.score
+ORDER BY heat DESC, v.id DESC LIMIT ? OFFSET ?`
+	return sqlText, args
+}
+
+func scanTopHeatRows(rows *sql.Rows, limit int) ([]RankRow, error) {
 	out := make([]RankRow, 0, limit)
 	for rows.Next() {
 		var it RankRow
@@ -113,71 +193,136 @@ func (r *VodRepo) RankCatalog(
 	if perCategory <= 0 || perCategory > 20 {
 		perCategory = 10
 	}
+	roots, err := categoryRoots(ctx, r.db.db)
+	if err != nil {
+		return nil, err
+	}
+	catTotals, err := r.rankCategoryTotals(ctx, days)
+	if err != nil {
+		return nil, err
+	}
+	buckets := topRootBuckets(roots, catTotals, categoryLimit)
+	out := make([]RankGroupRow, 0, len(buckets))
+	for _, b := range buckets {
+		vods, err := r.rankRootVods(ctx, b.catIDs, perCategory, days)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, RankGroupRow{TypeID: b.rootID, TypeName: b.rootName, Vods: vods})
+	}
+	return out, nil
+}
+
+func (r *VodRepo) rankCategoryTotals(ctx context.Context, days int) (map[int]int, error) {
 	heatWhere := "1 = 1"
-	heatArgs := make([]any, 0, 1)
+	var args []any
 	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
 		heatWhere += clause
-		heatArgs = append(heatArgs, sinceArgs...)
+		args = append(args, sinceArgs...)
 	}
-
-	//nolint:gosec // 只拼固定片段，时间窗与上限走参数
-	sqlText := treeCTE + `, heat AS (
+	//nolint:gosec // 只拼常量时间窗片段，时间窗参数走占位符
+	sqlText := `SELECT v.category_id, COALESCE(SUM(h.plays), 0) AS cat_plays
+FROM vod v
+LEFT JOIN (
  SELECT d.vod_id, SUM(d.plays) AS plays FROM vod_play_daily d
- WHERE ` + heatWhere + ` GROUP BY d.vod_id),
-root_rows AS (
- SELECT t.root_id AS category_id, t.root_name AS cat_name, v.id, v.name, v.poster, v.remarks,
-  COALESCE(h.plays, 0) AS plays
- FROM vod v
- JOIN tree t ON t.id = v.category_id
- LEFT JOIN heat h ON h.vod_id = v.id
- WHERE v.deleted_at IS NULL AND v.status = 'published'),
-cat_totals AS (
- SELECT category_id, SUM(plays) AS cat_plays FROM root_rows GROUP BY category_id),
-top_cat AS (
- SELECT category_id FROM cat_totals ORDER BY cat_plays DESC, category_id LIMIT ?),
-ranked AS (
- SELECT r.category_id, r.cat_name, r.id, r.name, r.poster, r.remarks, r.plays, ct.cat_plays,
-  ROW_NUMBER() OVER (PARTITION BY r.category_id ORDER BY r.plays DESC, r.id DESC) AS rn
- FROM root_rows r
- JOIN cat_totals ct ON ct.category_id = r.category_id
- JOIN top_cat tc ON tc.category_id = r.category_id)
-SELECT category_id, cat_name, id, name, poster, remarks, plays
-FROM ranked WHERE rn <= ?
-ORDER BY cat_plays DESC, category_id, rn`
-
-	args := append([]any{}, heatArgs...)
-	args = append(args, categoryLimit, perCategory)
+ WHERE ` + heatWhere + ` GROUP BY d.vod_id
+) h ON h.vod_id = v.id
+WHERE v.deleted_at IS NULL AND v.status = 'published'
+GROUP BY v.category_id`
 	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询分类榜失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	return scanRankGroups(rows, categoryLimit, perCategory)
+
+	totals := make(map[int]int, 32)
+	for rows.Next() {
+		var catID, plays int
+		if err := rows.Scan(&catID, &plays); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类榜汇总失败: %w", err)
+		}
+		totals[catID] = plays
+	}
+	return totals, rows.Err()
 }
 
-// scanRankGroups 把「分类总热度 -> 分类 id -> 类内名次」排好序的行折成分组。
-//
-// 依赖 SQL 的 ORDER BY：同一分类的行必须连续，否则会折出两个同名分组。
-func scanRankGroups(rows *sql.Rows, categoryLimit, perCategory int) ([]RankGroupRow, error) {
-	out := make([]RankGroupRow, 0, categoryLimit)
-	for rows.Next() {
-		var (
-			g  RankGroupRow
-			it RankRow
-		)
-		if err := rows.Scan(&g.TypeID, &g.TypeName, &it.VodID, &it.Name, &it.Poster,
-			&it.Remarks, &it.Hits); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描分类榜失败: %w", err)
-		}
-		if n := len(out); n > 0 && out[n-1].TypeID == g.TypeID {
-			out[n-1].Vods = append(out[n-1].Vods, it)
+func topRootBuckets(
+	roots map[int]rootCategory, catTotals map[int]int, categoryLimit int,
+) []rankRootBucket {
+	byRoot := make(map[int]*rankRootBucket, len(roots))
+	for catID, plays := range catTotals {
+		rc, ok := roots[catID]
+		if !ok {
 			continue
 		}
-		g.Vods = make([]RankRow, 0, perCategory)
-		g.Vods = append(g.Vods, it)
-		out = append(out, g)
+		b := byRoot[rc.id]
+		if b == nil {
+			b = &rankRootBucket{rootID: rc.id, rootName: rc.name}
+			byRoot[rc.id] = b
+		}
+		b.catIDs = append(b.catIDs, catID)
+		b.plays += plays
 	}
-	return out, rows.Err()
+	buckets := make([]rankRootBucket, 0, len(byRoot))
+	for _, b := range byRoot {
+		sort.Ints(b.catIDs)
+		buckets = append(buckets, *b)
+	}
+	sort.Slice(buckets, func(i, j int) bool {
+		if buckets[i].plays != buckets[j].plays {
+			return buckets[i].plays > buckets[j].plays
+		}
+		return buckets[i].rootID < buckets[j].rootID
+	})
+	if len(buckets) > categoryLimit {
+		buckets = buckets[:categoryLimit]
+	}
+	return buckets
+}
+
+func (r *VodRepo) rankRootVods(ctx context.Context, catIDs []int, perCategory, days int) ([]RankRow, error) {
+	if len(catIDs) == 0 {
+		return []RankRow{}, nil
+	}
+	sqlText, args := buildRankRootVodsQuery(catIDs, perCategory, days)
+	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询分类榜失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	vods := make([]RankRow, 0, perCategory)
+	for rows.Next() {
+		var it RankRow
+		if err := rows.Scan(&it.VodID, &it.Name, &it.Poster, &it.Remarks, &it.Hits); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类榜失败: %w", err)
+		}
+		vods = append(vods, it)
+	}
+	return vods, rows.Err()
+}
+
+func buildRankRootVodsQuery(catIDs []int, perCategory, days int) (string, []any) {
+	args := make([]any, 0, len(catIDs)+2)
+	joinCond := "d.vod_id = v.id"
+	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
+		joinCond += clause
+		args = append(args, sinceArgs...)
+	}
+	for _, cid := range catIDs {
+		args = append(args, cid)
+	}
+	args = append(args, perCategory)
+
+	//nolint:gosec // 只拼常量片段与 placeholders，实际值全部走参数
+	sqlText := `SELECT v.id, v.name, v.poster, v.remarks, COALESCE(SUM(d.plays), 0) AS plays
+FROM vod v
+LEFT JOIN vod_play_daily d ON ` + joinCond + `
+WHERE v.deleted_at IS NULL AND v.status = 'published'
+  AND v.category_id IN (` + placeholders(len(catIDs)) + `)
+GROUP BY v.id, v.name, v.poster, v.remarks
+ORDER BY plays DESC, v.id DESC LIMIT ?`
+	return sqlText, args
 }
 
 // RecordPlay 把一次播放记到当天（榜单热度的唯一来源）。
