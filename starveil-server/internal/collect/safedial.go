@@ -140,3 +140,23 @@ func redirectGuard(max int) func(*http.Request, []*http.Request) error {
 		return ValidateSourceURL(req.URL.String())
 	}
 }
+
+// NewSafeHTTPClient 构造带三道 SSRF 防护的 HTTP 客户端（禁代理、拨号校验 IP、限跳数）。
+//
+// 不设全局 Client.Timeout，由调用方传入的 request context 控制总耗时，
+// 让流式下载较大安装包时不会被固定短超时误伤；requireHTTPS 为 true 时
+// 在跳转后继续强制校验目标必须保持 https 协议。
+func NewSafeHTTPClient(requireHTTPS bool) *http.Client {
+	return &http.Client{
+		Transport: safeTransport(),
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if err := redirectGuard(maxRedirects)(req, via); err != nil {
+				return err
+			}
+			if requireHTTPS && req.URL.Scheme != "https" {
+				return fmt.Errorf("redirect: 仅允许跳转到 https 地址，收到 %q", req.URL.Scheme)
+			}
+			return nil
+		},
+	}
+}

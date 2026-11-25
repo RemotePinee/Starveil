@@ -6,6 +6,7 @@ import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { formatInspectBytes, useVersionInspect } from './useVersionInspect';
 
 /**
  * 版本下发：一个表单配一条 Android 版本，客户端 v1.main/version 取最新一条。
@@ -105,6 +106,32 @@ export function ReleasePage() {
   const badURL = !/^https:\/\/.+/i.test(form.url.trim());
   const badSHA = !/^[0-9a-f]{64}$/.test(form.sha256.trim());
 
+  const {
+    inspecting,
+    status: inspectStatus,
+    inspectError,
+    reset: resetInspect,
+    runInspect,
+    notifyUrlChange,
+    triggerOnBlur,
+  } = useVersionInspect({
+    onAuthError: () => setAuthed(false),
+    onResolved: (res) => {
+      setForm((prev) => ({
+        ...prev,
+        code: res.code > 0 ? String(res.code) : prev.code,
+        name: res.name || prev.name,
+        sha256: res.sha256 || prev.sha256,
+      }));
+      toast.success(`已自动填入版本号 ${res.code} / ${res.name || '未知版本名'} 与 SHA-256`);
+    },
+  });
+
+  function clearForm() {
+    setForm(EMPTY);
+    resetInspect('');
+  }
+
   async function save() {
     setBusy(true);
     setError('');
@@ -120,7 +147,7 @@ export function ReleasePage() {
         changelog: normalizeChangelog(form.changelog),
       });
       setNotice('已保存并发布');
-      setForm(EMPTY);
+      clearForm();
       await load();
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
@@ -134,7 +161,7 @@ export function ReleasePage() {
     setNotice('');
     try {
       await api.del(`versions/${id}`);
-      if (form.id === id) setForm(EMPTY);
+      if (form.id === id) clearForm();
       await load();
     } catch (err) {
       if (err instanceof AuthError) setAuthed(false);
@@ -152,7 +179,7 @@ export function ReleasePage() {
           <h2 className="text-sm font-semibold text-fg">版本下发</h2>
           <span className="badge">{rows.length}</span>
           <span className="flex-1" />
-          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
+          <button type="button" className="btn btn-ghost" onClick={clearForm}>
             新增
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => void load()}>
@@ -191,7 +218,10 @@ export function ReleasePage() {
                   <button
                     type="button"
                     className="rounded-chip px-2 py-1 text-mini text-fg2 hover:bg-tile2"
-                    onClick={() => setForm(toForm(v))}
+                    onClick={() => {
+                      setForm(toForm(v));
+                      resetInspect(v.url);
+                    }}
                   >
                     编辑
                   </button>
@@ -210,7 +240,7 @@ export function ReleasePage() {
         </div>
         <div className="pane-foot">
           <span className="text-micro text-fg3">
-            客户端 GET v1.main/version 会拿到 {'{code,name,url,sha256,force,changelog}'}，取最新一条已发布版本
+            客户端 GET v1.main/version 会拿到 {'{code,name,url,sha256,force,changelog}'}，取最新一条已发布版本（站点设置未单独填写下载链接时，Web 顶栏二维码也会自动读取此处最新地址）
           </span>
         </div>
       </section>
@@ -246,14 +276,50 @@ export function ReleasePage() {
             </Field>
 
             <div className="col-span-2">
-              <Field label="下载地址 url" hint="必须是 https，客户端只接受 https 的安装包">
-                <input
-                  className="ctl"
-                  value={form.url}
-                  onChange={(e) => setForm({ ...form, url: e.target.value })}
-                />
+              <Field
+                label="下载地址 url"
+                hint="填入公网 https 安装包直链后自动校验并回填 code / name / sha256；支持手动点右侧按钮重算"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    className="ctl flex-1"
+                    value={form.url}
+                    placeholder="https://..."
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setForm((prev) => ({ ...prev, url: next }));
+                      notifyUrlChange(next);
+                    }}
+                    onBlur={() => triggerOnBlur(form.url)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost shrink-0"
+                    disabled={inspecting || badURL}
+                    onClick={() => void runInspect(form.url)}
+                  >
+                    {inspecting ? '校验中…' : '自动识别'}
+                  </button>
+                </div>
                 {form.url.trim() !== '' && badURL ? (
                   <span className="text-micro text-tomato">下载地址必须以 https:// 开头</span>
+                ) : inspectError ? (
+                  <span className="text-micro text-tomato">{inspectError}</span>
+                ) : inspectStatus?.status === 'running' ? (
+                  <span className="text-micro text-fg2">
+                    正在下载校验安装包…
+                    {inspectStatus.downloaded > 0
+                      ? ` ${formatInspectBytes(inspectStatus.downloaded)}${
+                          inspectStatus.total > 0 ? ` / ${formatInspectBytes(inspectStatus.total)}` : ''
+                        }`
+                      : ''}
+                  </span>
+                ) : inspectStatus?.status === 'done' ? (
+                  <span className="text-micro text-success">
+                    已校验：{inspectStatus.package || 'APK'} · code {inspectStatus.code} · {inspectStatus.name}（
+                    {formatInspectBytes(inspectStatus.downloaded)}）
+                    {!inspectStatus.has_content_length ? '；提示：响应头缺 Content-Length，客户端进度条不显示百分比' : ''}
+                  </span>
                 ) : null}
               </Field>
             </div>
@@ -299,7 +365,7 @@ export function ReleasePage() {
         <div className="pane-foot">
           <span className="text-micro text-fg3">保存即发布，客户端下次启动检查时生效</span>
           <span className="flex-1" />
-          <button type="button" className="btn btn-ghost" onClick={() => setForm(EMPTY)}>
+          <button type="button" className="btn btn-ghost" onClick={clearForm}>
             清空
           </button>
           <button
@@ -334,11 +400,11 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <span className="text-mini text-fg3">{label}</span>
       {children}
       {hint ? <span className="text-micro text-fg3">{hint}</span> : null}
-    </label>
+    </div>
   );
 }
 

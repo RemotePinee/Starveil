@@ -214,3 +214,34 @@ func (h *AdminOps) DeleteVersion(w http.ResponseWriter, r *http.Request, id int)
 	}
 	transport.OKMsg(w, "已删除", nil)
 }
+
+// InspectVersion 发起 APK 下载地址自动解析与 SHA-256 校验任务。
+func (h *AdminOps) InspectVersion(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	status, err := h.svc.StartVersionInspect(in.URL)
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	transport.OK(w, status)
+}
+
+// InspectVersionStatus 查询 APK 自动校验任务进度与结果。
+func (h *AdminOps) InspectVersionStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		transport.FailMsg(w, apierr.ParamInvalid, "缺少任务 id")
+		return
+	}
+	status, ok := h.svc.VersionInspectStatus(id)
+	if !ok {
+		transport.FailMsg(w, apierr.ParamInvalid, "校验任务不存在或已过期，请重新触发")
+		return
+	}
+	transport.OK(w, status)
+}

@@ -35,12 +35,16 @@ type AdminOpsRepo interface {
 
 // AdminOpsService 承载运营域后台的校验。
 type AdminOpsService struct {
-	repo AdminOpsRepo
+	repo       AdminOpsRepo
+	apkInspect *apkInspectRunner
 }
 
 // NewAdminOpsService 构造服务。
 func NewAdminOpsService(repo AdminOpsRepo) *AdminOpsService {
-	return &AdminOpsService{repo: repo}
+	return &AdminOpsService{
+		repo:       repo,
+		apkInspect: newAPKInspectRunner(),
+	}
 }
 
 // ---- 专题 ----
@@ -313,6 +317,22 @@ func (s *AdminOpsService) DeleteVersion(ctx context.Context, id int) error {
 		return fmt.Errorf("service: 非法的版本 id")
 	}
 	return s.repo.DeleteVersion(ctx, id)
+}
+
+// StartVersionInspect 启动在线安装包下载校验任务（流式算 SHA-256 并提取 versionCode/versionName）。
+func (s *AdminOpsService) StartVersionInspect(rawURL string) (APKInspectStatus, error) {
+	if s.apkInspect == nil {
+		s.apkInspect = newAPKInspectRunner()
+	}
+	return s.apkInspect.start(rawURL)
+}
+
+// VersionInspectStatus 查询在线校验任务状态与结果。
+func (s *AdminOpsService) VersionInspectStatus(id string) (APKInspectStatus, bool) {
+	if s.apkInspect == nil {
+		return APKInspectStatus{}, false
+	}
+	return s.apkInspect.get(id)
 }
 
 // isHTTPSURL 判断是否为带主机的 https 链接。
