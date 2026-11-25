@@ -20,6 +20,7 @@ import { WatchActionBar } from './WatchActionBar';
 import { WatchBelow } from './WatchBelow';
 import { NeedsApp, ParseUnavailable } from './WatchFallbacks';
 import { toId, usePlayInfo, useResumePoint, useTrySee, useWatchDetail } from './useWatch';
+import { buildPlayerStandby, isDetailAutoplayEnabled } from './watchPlayback';
 
 const REPORT_INTERVAL = 15_000;
 
@@ -256,6 +257,15 @@ export function WatchPage() {
   const commentsOn = sections?.comment !== 0;
   const redirect = location.pathname;
   const episode = source?.urls.find((item) => item.nid === nid);
+  const detailAutoplay = isDetailAutoplayEnabled(startup.data);
+  const standbyInfo = buildPlayerStandby({
+    title: detail.data.vod_name,
+    episodeTitle: episode?.name,
+    sourceLabel: source?.show || source?.from,
+    year: detail.data.vod_year,
+    area: detail.data.vod_area,
+    resumeSec: resumeAt,
+  });
   const danmuBar = {
     enabled: danmuOn,
     config: danmuConfig,
@@ -300,39 +310,39 @@ export function WatchPage() {
                 <ParseUnavailable vodId={vodId} />
               ) : needsAppDecrypt ? (
                 <NeedsApp name={detail.data.vod_name} />
-              ) : mediaURL && !session.isLoading ? (
-                <>
-                  <Player
-                    key={`${sid}-${nid}`}
-                    src={mediaURL}
-                    poster={detail.data.vod_pic}
-                    title={detail.data.vod_name}
-                    startAt={resumeAt}
-                    limitSec={trialSecs}
-                    danmaku={visibleDanmaku}
-                    onController={(controller) => {
-                      danmuController.current = controller;
-                      applyDanmuConfig(danmuConfig);
-                      if (!danmuOn) controller.toggleDanmaku();
-                    }}
-                    onTime={(seconds) => {
-                      timeRef.current = seconds;
-                      report(seconds);
-                    }}
-                    onPause={(seconds) => {
-                      timeRef.current = seconds;
-                      report(seconds, true);
-                    }}
-                    onLimit={() => {
-                      report(timeRef.current, true);
-                      setPaywall(true);
-                    }}
-                    onExpired={expired}
-                  />
-                </>
+              ) : mediaURL && !session.isLoading && !startup.isLoading ? (
+                <Player
+                  key={`${sid}-${nid}`}
+                  src={mediaURL}
+                  poster=""
+                  title={detail.data.vod_name}
+                  autoplay={detailAutoplay}
+                  standby={standbyInfo}
+                  startAt={resumeAt}
+                  limitSec={trialSecs}
+                  danmaku={visibleDanmaku}
+                  onController={(controller) => {
+                    danmuController.current = controller;
+                    applyDanmuConfig(danmuConfig);
+                    if (!danmuOn) controller.toggleDanmaku();
+                  }}
+                  onTime={(seconds) => {
+                    timeRef.current = seconds;
+                    report(seconds);
+                  }}
+                  onPause={(seconds) => {
+                    timeRef.current = seconds;
+                    report(seconds, true);
+                  }}
+                  onLimit={() => {
+                    report(timeRef.current, true);
+                    setPaywall(true);
+                  }}
+                  onExpired={expired}
+                />
               ) : (
                 <div className="grid size-full place-items-center px-6 text-center">
-                  {play.isLoading || session.isLoading || paywallOpen ? (
+                  {play.isLoading || session.isLoading || startup.isLoading || paywallOpen ? (
                     <span className="size-12 animate-pulse rounded-pill bg-raised" />
                   ) : (
                     <div>

@@ -1,0 +1,224 @@
+/* ---- 播放页剧场待播态：胶片质感氛围着色器 / 无边框光学起播控制 ---- */
+
+.is-standby .watch-player .xgplayer-poster,
+.is-standby .watch-player .xgplayer-start,
+.is-standby .watch-player .xgplayer-enter,
+.is-standby .watch-player .xgplayer-controls,
+.is-standby .watch-player .xgplayer-loading {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.watch-standby {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 24px;
+  overflow: hidden;
+  background: var(--color-cinema);
+  color: var(--color-onimage);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+
+.watch-standby__backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.watch-standby__shader {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.82;
+}
+
+/* 外周顺滑暗角与中心极克制的光学呼吸感：没有硬圈，边缘与深色影厅融成一体 */
+.watch-standby__vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 78% 72% at 50% 48%,
+      color-mix(in srgb, var(--color-cinema) 18%, transparent) 0%,
+      color-mix(in srgb, var(--color-cinema) 72%, transparent) 68%,
+      var(--color-cinema) 100%
+    ),
+    radial-gradient(
+      62% 54% at 24% 28%,
+      color-mix(in srgb, var(--color-accent) 9%, transparent),
+      transparent 72%
+    );
+  transition: opacity 0.45s var(--ease-out-quint);
+}
+
+/* 宽银幕变形镜头光学微光带：横贯中轴、向两侧悄然消散 */
+.watch-standby__flare {
+  position: absolute;
+  top: calc(50% - 26px);
+  left: 50%;
+  width: min(680px, 78%);
+  height: 1px;
+  transform: translateX(-50%);
+  opacity: 0.34;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-onimage) 22%, transparent) 30%,
+    color-mix(in srgb, var(--color-onimage) 68%, transparent) 50%,
+    color-mix(in srgb, var(--color-onimage) 22%, transparent) 70%,
+    transparent 100%
+  );
+  filter: blur(0.4px);
+  transition:
+    opacity 0.45s var(--ease-out-quint),
+    width 0.55s var(--ease-out-quint);
+}
+
+.watch-standby:hover .watch-standby__flare,
+.watch-standby:focus-visible .watch-standby__flare {
+  width: min(760px, 86%);
+  opacity: 0.52;
+}
+
+.watch-standby__center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 520px;
+}
+
+/* 雕塑级磨砂玻璃起播球：无外框线、仅靠顶部高光棱线与深影呈现质感 */
+.watch-standby__play {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin-bottom: 20px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-onimage) 11%, var(--color-cinema-overlay) 52%);
+  box-shadow:
+    0 20px 44px color-mix(in srgb, var(--color-cinema) 78%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--color-onimage) 28%, transparent);
+  backdrop-filter: blur(22px) saturate(145%);
+  color: var(--color-onimage);
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1.15, 0.36, 1),
+    background-color 0.28s ease,
+    color 0.25s ease,
+    box-shadow 0.35s ease;
+}
+
+.watch-standby__play-icon {
+  transform: translateX(1.5px);
+}
+
+.watch-standby:hover .watch-standby__play,
+.watch-standby:focus-visible .watch-standby__play {
+  transform: scale(1.08);
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+  box-shadow:
+    0 22px 52px color-mix(in srgb, var(--color-cinema) 82%, transparent),
+    0 0 36px color-mix(in srgb, var(--color-onimage) 22%, transparent);
+}
+
+.watch-standby:active .watch-standby__play {
+  transform: scale(0.96);
+}
+
+.watch-standby:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-onimage) 48%, transparent);
+}
+
+.watch-standby__meta {
+  color: color-mix(in srgb, var(--color-onimage) 56%, transparent);
+  font-size: var(--text-kicker);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.watch-standby__title {
+  margin-top: 6px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--color-onimage);
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  text-shadow: 0 4px 24px color-mix(in srgb, var(--color-cinema) 70%, transparent);
+}
+
+/* 断点提示：轻磨砂微胶囊，不使用硬边框 */
+.watch-standby__resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-onimage) 10%, transparent);
+  padding: 0 12px;
+  color: var(--color-onimage-soft);
+  font-size: var(--text-kicker);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(12px);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.watch-standby:hover .watch-standby__resume {
+  background: color-mix(in srgb, var(--color-onimage) 16%, transparent);
+  color: var(--color-onimage);
+}
+
+.watch-standby__cue {
+  margin-top: 12px;
+  color: color-mix(in srgb, var(--color-onimage) 56%, transparent);
+  font-size: var(--text-kicker);
+  letter-spacing: 0.04em;
+}
+
+@media (max-width: 639px) {
+  .watch-standby {
+    padding: 16px;
+  }
+
+  .watch-standby__flare {
+    top: calc(50% - 20px);
+  }
+
+  .watch-standby__play {
+    width: 54px;
+    height: 54px;
+    margin-bottom: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .watch-standby__vignette,
+  .watch-standby__flare,
+  .watch-standby__play,
+  .watch-standby__resume {
+    transition: none;
+  }
+}

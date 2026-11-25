@@ -16,7 +16,9 @@ export function TopProgress() {
   const navigating = useRouterState({
     select: (state) => state.isLoading || state.status === 'pending',
   });
-  const fetching = useIsFetching({ predicate: (query) => query.meta?.silent !== true });
+  const fetching = useIsFetching({
+    predicate: (query) => query.meta?.silent !== true && query.state.status !== 'success',
+  });
   const mutating = useIsMutating();
   const active = navigating || fetching > 0 || mutating > 0;
 

@@ -1,0 +1,234 @@
+/* ---- 详情页头图：竖图兜底海报框 & 加载/无图/异常状态占位 ---- */
+.detail-poster-dock {
+  position: relative;
+  flex: 0 0 216px;
+  aspect-ratio: 2 / 3;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--color-raised);
+  box-shadow: var(--sf-shadow-card);
+}
+
+.detail-poster-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.detail-poster-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-scrim);
+  padding: 3px 9px;
+  color: var(--color-onimage);
+  font-size: 11px;
+  font-weight: 600;
+  backdrop-filter: blur(10px);
+}
+
+.detail-loading-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-surface) 82%, transparent);
+  padding: 6px 14px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  box-shadow: var(--sf-shadow-card);
+  backdrop-filter: blur(14px);
+}
+
+.detail-loading-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  animation: detail-pulse 1.2s ease-in-out infinite;
+}
+
+.detail-status-card {
+  position: relative;
+  display: flex;
+  flex: 0 0 360px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  aspect-ratio: 16 / 10;
+  padding: 24px 28px;
+  border-radius: var(--radius-panel);
+  background:
+    radial-gradient(circle at 80% 15%, var(--color-accent-soft), transparent 58%),
+    color-mix(in srgb, var(--color-surface) 78%, transparent);
+  text-align: center;
+  box-shadow: var(--sf-shadow-card);
+  backdrop-filter: blur(18px) saturate(125%);
+}
+
+.detail-status-card.is-error {
+  background:
+    radial-gradient(circle at 80% 15%, color-mix(in srgb, var(--color-danger) 16%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-surface) 80%, transparent);
+}
+
+.detail-status-corner {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  border-style: solid;
+  border-width: 0;
+}
+
+.detail-status-card.is-error .detail-status-corner {
+  border-color: color-mix(in srgb, var(--color-danger) 50%, transparent);
+}
+
+.detail-status-corner.is-tl {
+  top: 12px;
+  left: 12px;
+  border-top-width: 1.5px;
+  border-left-width: 1.5px;
+}
+
+.detail-status-corner.is-tr {
+  top: 12px;
+  right: 12px;
+  border-top-width: 1.5px;
+  border-right-width: 1.5px;
+}
+
+.detail-status-corner.is-bl {
+  bottom: 12px;
+  left: 12px;
+  border-bottom-width: 1.5px;
+  border-left-width: 1.5px;
+}
+
+.detail-status-corner.is-br {
+  right: 12px;
+  bottom: 12px;
+  border-right-width: 1.5px;
+  border-bottom-width: 1.5px;
+}
+
+.detail-status-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
+  color: var(--color-secondary);
+}
+
+.detail-status-card.is-error .detail-status-icon {
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  color: var(--color-danger);
+}
+
+.detail-status-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.detail-status-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-status-pill {
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
+  padding: 2px 8px;
+  color: var(--color-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.detail-status-card.is-error .detail-status-pill {
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+  color: var(--color-danger);
+}
+
+.detail-status-title {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.detail-status-desc {
+  margin: 0;
+  max-width: 280px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.detail-status-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-top: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-raised);
+  padding: 0 14px;
+  color: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.detail-status-retry:hover {
+  background: var(--color-overlay);
+}
+
+@media (max-width: 991px) {
+  .detail-poster-dock {
+    flex-basis: 176px;
+  }
+
+  .detail-status-card {
+    flex-basis: 300px;
+  }
+}
+
+@media (max-width: 767px) {
+  .detail-poster-dock {
+    display: none;
+  }
+
+  .detail-status-card {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    aspect-ratio: auto;
+    padding: 14px 16px;
+    text-align: left;
+  }
+
+  .detail-status-corner {
+    display: none;
+  }
+
+  .detail-status-body {
+    flex: 1;
+    min-width: 0;
+    align-items: flex-start;
+  }
+
+  .detail-status-desc {
+    max-width: none;
+  }
+}

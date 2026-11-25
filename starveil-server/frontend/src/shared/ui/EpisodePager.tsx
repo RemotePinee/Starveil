@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PlayURL } from '@/shared/api/types';
+import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
 
 const PAGE_SIZE = 50;
 
@@ -32,11 +33,13 @@ export function EpisodePager({ vodId, sid, urls, nid, variant }: Props) {
     if (activeIndex >= 0) setPage(Math.floor(activeIndex / PAGE_SIZE));
   }, [nid, activeIndex]);
 
-  // 播放页右栏是内部滚动列表：进页面/切集后把当前集滚进可视区，
-  // 否则浏览器保留上一次的 scrollTop，会出现「第 1 集却在显示第 31 集」。
+  // 播放页右栏/内联选集框仅在自身容器内滚入高亮集，不能调用 scrollIntoView 把整页拖离顶部的播放器。
   useEffect(() => {
     if (variant === 'detail') return;
-    listRef.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+    const box = listRef.current;
+    const active = box?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!box || !active || box.scrollHeight <= box.clientHeight) return;
+    box.scrollTop = Math.max(0, active.offsetTop - box.offsetTop - box.clientHeight / 3);
   }, [nid, page, urls, variant]);
 
   const pageCount = Math.ceil(urls.length / PAGE_SIZE);
@@ -44,9 +47,13 @@ export function EpisodePager({ vodId, sid, urls, nid, variant }: Props) {
   const safePage = Math.min(page, Math.max(0, pageCount - 1));
   const offset = safePage * PAGE_SIZE;
   const visible = urls.slice(offset, offset + PAGE_SIZE);
-  // 参考站：宽屏右栏是 43px 数字方格，窄屏整行是 6 列宽卡；单格高度 41px，列表内部滚动。
+  const { containerRef: tabsRef, indicatorRef: tabIndicatorRef } = useSlidingIndicator<HTMLDivElement>(
+    pageCount > 1 ? safePage : null,
+    { mode: 'underline' },
+  );
+  // 详情页直接复用播放页选集卡片视觉与色彩：等宽栅格 + watch-ep-card，统一去除高饱和黄色锁定字。
   const pageClass = variant === 'detail'
-    ? 'detail-episodes'
+    ? 'grid grid-cols-3 gap-2.5 sm:grid-cols-6 lg:grid-cols-8'
     : variant === 'inline'
       ? 'no-scrollbar mt-4 grid max-h-72 grid-cols-3 gap-2.5 overflow-y-auto sm:grid-cols-6'
       : 'no-scrollbar mt-4 grid grid-cols-6 gap-2.5';
@@ -54,7 +61,7 @@ export function EpisodePager({ vodId, sid, urls, nid, variant }: Props) {
   return (
     <>
       {pageCount > 1 ? (
-        <div className="mb-3 flex flex-wrap gap-6" role="tablist" aria-label="选集范围">
+        <div ref={tabsRef} className="sf-ep-tabs mb-3 flex flex-wrap gap-6" role="tablist" aria-label="选集范围">
           {Array.from({ length: pageCount }, (_, index) => {
             const start = index * PAGE_SIZE + 1;
             const end = Math.min(urls.length, (index + 1) * PAGE_SIZE);
@@ -63,6 +70,7 @@ export function EpisodePager({ vodId, sid, urls, nid, variant }: Props) {
                 key={start}
                 type="button"
                 role="tab"
+                data-slide-key={index}
                 aria-selected={safePage === index}
                 onClick={() => setPage(index)}
                 className={`inline-flex h-7 items-center px-1 text-body transition-colors ${
@@ -75,30 +83,24 @@ export function EpisodePager({ vodId, sid, urls, nid, variant }: Props) {
               </button>
             );
           })}
+          <span ref={tabIndicatorRef} className="sf-ep-indicator" aria-hidden />
         </div>
       ) : null}
 
       <div className={variant === 'detail' ? 'episode-scroll' : ''}>
         <div ref={listRef} className={pageClass}>
           {visible.map((episode, index) => {
-            const active = episode.nid === nid;
+            const active = nid !== undefined && episode.nid === nid;
             const number = offset + index + 1;
-            return variant === 'detail' ? (
-              <Link
-                key={episode.nid}
-                to="/watch/$vodId/$sid/$nid"
-                params={{ vodId: String(vodId), sid: String(sid), nid: String(episode.nid) }}
-                data-locked={episode.locked ? 'true' : 'false'}
-              >
-                {episode.name || `第 ${number} 集`}
-              </Link>
-            ) : (
+            const label = variant === 'compact' ? number : episode.name || `第 ${number} 集`;
+            return (
               <Link
                 key={episode.nid}
                 to="/watch/$vodId/$sid/$nid"
                 params={{ vodId: String(vodId), sid: String(sid), nid: String(episode.nid) }}
                 data-active={active ? 'true' : undefined}
-                className={`watch-ep-card relative flex items-center justify-center px-1.5 text-body transition-colors ${
+                title={typeof label === 'string' ? label : undefined}
+                className={`watch-ep-card relative flex items-center justify-center px-2 text-body transition-colors ${
                   variant === 'compact' ? 'watch-ep-compact aspect-square' : ''
                 } ${
                   active
@@ -106,9 +108,7 @@ export function EpisodePager({ vodId, sid, urls, nid, variant }: Props) {
                     : 'bg-raised text-secondary hover:bg-overlay hover:text-primary'
                 }`}
               >
-                <span className="truncate">
-                  {variant === 'compact' ? number : episode.name || `第 ${number} 集`}
-                </span>
+                <span className="truncate">{label}</span>
               </Link>
             );
           })}

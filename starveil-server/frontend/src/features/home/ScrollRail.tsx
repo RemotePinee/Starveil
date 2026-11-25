@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
+import { springScrollBy } from '@/shared/lib/smoothScroll';
 
 type Props = {
   children: ReactNode;
@@ -38,7 +39,7 @@ export function ScrollRail({ children, label, layout = 'row' }: Props) {
   const scroll = (direction: -1 | 1) => {
     const rail = railRef.current;
     if (!rail) return;
-    rail.scrollBy({ left: direction * rail.clientWidth * 0.8, behavior: 'smooth' });
+    springScrollBy(rail, direction * rail.clientWidth * 0.8);
   };
 
   return (
@@ -46,6 +47,8 @@ export function ScrollRail({ children, label, layout = 'row' }: Props) {
       <div
         ref={railRef}
         className={`sf-rail${layout === 'two-row' ? ' sf-rail-two-rows' : ''}`}
+        data-edge-left={edges.left ? 'true' : 'false'}
+        data-edge-right={edges.right ? 'true' : 'false'}
         role="region"
         aria-label={label}
       >

@@ -8,6 +8,8 @@ import { fetchPushCount } from '@/shared/api/push';
 import { useTheme } from '@/shared/theme/ThemeProvider';
 import { cn } from '@/shared/lib/cn';
 import { safeExternalHref } from '@/shared/lib/format';
+import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
+import { AnimatedNumber } from '@/shared/ui/AnimatedNumber';
 import { UserAvatar } from '@/shared/ui/UserAvatar';
 import brandLogo from '@/assets/starveil-mark-transparent.png';
 import { HeaderSearch } from './HeaderSearch';
@@ -51,6 +53,16 @@ export function SiteHeader() {
   });
   const unread = push.data?.count ?? 0;
   const solid = location.pathname !== '/' || scrolled;
+  const activeNavKey =
+    location.pathname === '/'
+      ? '/'
+      : (NAV.slice(1).find(
+          (item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`),
+        )?.to ?? null);
+  const { containerRef: navRef, indicatorRef: navIndicatorRef } = useSlidingIndicator<HTMLElement>(
+    activeNavKey,
+    { mode: 'underline' },
+  );
 
   /*
    * 路由切换时顶栏的 solid 值会从 true 变成 false（进入首页）或反过来。
@@ -109,17 +121,19 @@ export function SiteHeader() {
             )}
           </Link>
 
-          <nav className="sf-nav" aria-label="主导航">
+          <nav ref={navRef} className="sf-nav" aria-label="主导航">
             {NAV.map((item) => (
               <Link
                 key={item.to}
                 to={item.to}
+                data-slide-key={item.to}
                 activeOptions={item.to === '/' ? { exact: true } : undefined}
                 activeProps={{ 'data-status': 'active' }}
               >
                 {item.label}
               </Link>
             ))}
+            <span ref={navIndicatorRef} className="sf-nav-indicator" aria-hidden />
           </nav>
 
           <div className="sf-head-actions">
@@ -139,7 +153,7 @@ export function SiteHeader() {
                   <Bell className="size-5" aria-hidden />
                   {unread > 0 ? (
                     <span className="absolute right-0 top-1.5 grid h-4 min-w-4 place-items-center rounded-pill bg-accent px-1 text-[0.5625rem] font-semibold leading-none text-on-accent">
-                      {unread > 99 ? '99+' : unread}
+                      {unread > 99 ? '99+' : <AnimatedNumber value={unread} />}
                     </span>
                   ) : null}
                 </Link>

@@ -1,0 +1,199 @@
+/* ---- 生产级微动效层：共享滑动指示器 / 逐位数字滚轮 / 横滑轨边缘自适应渐隐 ---- */
+
+/* 1. 顶栏导航滑动下划线 */
+.sf-nav {
+  position: relative;
+}
+
+.sf-nav-indicator {
+  position: absolute;
+  bottom: 16px;
+  left: 0;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sf-nav-indicator[data-ready='true'] {
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1.15, 0.36, 1),
+    width 0.36s cubic-bezier(0.22, 1.15, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+/* 2. 分段控件共享滑动胶囊（片库排序 & 榜单 Tab） */
+.sf-sort.is-sliding {
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.sf-sort-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: var(--radius-card);
+  background: var(--color-primary);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sf-sort-indicator[data-ready='true'] {
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1.15, 0.36, 1),
+    width 0.36s cubic-bezier(0.22, 1.15, 0.36, 1),
+    height 0.36s cubic-bezier(0.22, 1.15, 0.36, 1),
+    opacity 0.16s ease;
+}
+
+.sf-sort.is-sliding button {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+.sf-sort.is-sliding button.is-active {
+  background: transparent;
+  color: var(--color-canvas);
+}
+
+@media (max-width: 767px) {
+  .sf-filter-meta .sf-sort.is-sliding {
+    width: 100%;
+  }
+}
+
+/* 3. 选集分段滑动底线 */
+.sf-ep-tabs {
+  position: relative;
+}
+
+.sf-ep-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sf-ep-indicator[data-ready='true'] {
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1.15, 0.36, 1),
+    width 0.32s cubic-bezier(0.22, 1.15, 0.36, 1),
+    opacity 0.16s ease;
+}
+
+/* 4. 逐位数字滚轮（Glyphix 风格，纯百分比位移，零字号依赖） */
+.sf-anim-num {
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: baseline;
+}
+
+.sf-anim-num__row {
+  display: inline-flex;
+  align-items: center;
+}
+
+.sf-anim-num__slot {
+  position: relative;
+  display: inline-block;
+  height: 1.2em;
+  overflow: hidden;
+  line-height: 1.2em;
+  vertical-align: top;
+}
+
+.sf-anim-num__reel {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transition: transform 0.42s cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.sf-anim-num__cell {
+  display: block;
+  height: 1.2em;
+  line-height: 1.2em;
+  text-align: center;
+}
+
+.sf-anim-num__sep {
+  display: inline-block;
+  line-height: 1.2em;
+}
+
+.sf-anim-num__reel[data-digit='0'] {
+  transform: translate3d(0, 0%, 0);
+}
+.sf-anim-num__reel[data-digit='1'] {
+  transform: translate3d(0, -10%, 0);
+}
+.sf-anim-num__reel[data-digit='2'] {
+  transform: translate3d(0, -20%, 0);
+}
+.sf-anim-num__reel[data-digit='3'] {
+  transform: translate3d(0, -30%, 0);
+}
+.sf-anim-num__reel[data-digit='4'] {
+  transform: translate3d(0, -40%, 0);
+}
+.sf-anim-num__reel[data-digit='5'] {
+  transform: translate3d(0, -50%, 0);
+}
+.sf-anim-num__reel[data-digit='6'] {
+  transform: translate3d(0, -60%, 0);
+}
+.sf-anim-num__reel[data-digit='7'] {
+  transform: translate3d(0, -70%, 0);
+}
+.sf-anim-num__reel[data-digit='8'] {
+  transform: translate3d(0, -80%, 0);
+}
+.sf-anim-num__reel[data-digit='9'] {
+  transform: translate3d(0, -90%, 0);
+}
+
+/* 5. 横滑轨边缘自适应呼吸渐隐（按左右实际溢出切换，不影响悬浮阴影外溢） */
+.sf-rail[data-edge-left='true'][data-edge-right='false'] {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, var(--color-onimage) 3.5%, var(--color-onimage) 100%);
+  mask-image: linear-gradient(to right, transparent 0, var(--color-onimage) 3.5%, var(--color-onimage) 100%);
+}
+
+.sf-rail[data-edge-left='false'][data-edge-right='true'] {
+  -webkit-mask-image: linear-gradient(to right, var(--color-onimage) 0, var(--color-onimage) 96.5%, transparent 100%);
+  mask-image: linear-gradient(to right, var(--color-onimage) 0, var(--color-onimage) 96.5%, transparent 100%);
+}
+
+.sf-rail[data-edge-left='true'][data-edge-right='true'] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--color-onimage) 3.5%,
+    var(--color-onimage) 96.5%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--color-onimage) 3.5%,
+    var(--color-onimage) 96.5%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sf-nav-indicator[data-ready='true'],
+  .sf-sort-indicator[data-ready='true'],
+  .sf-ep-indicator[data-ready='true'],
+  .sf-anim-num__reel {
+    transition: none !important;
+  }
+}

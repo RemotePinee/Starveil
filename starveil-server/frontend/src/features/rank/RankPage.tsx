@@ -5,6 +5,7 @@ import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
 import { fetchRankCatalog } from './api';
 import type { RankTab } from './searchParams';
 
@@ -29,6 +30,7 @@ export function RankPage() {
 
   const groups = rank.data?.[tab] ?? [];
   const showSkeleton = useDelayedLoading(rank.isLoading);
+  const { containerRef: tabsRef, indicatorRef: tabIndicatorRef } = useSlidingIndicator<HTMLDivElement>(tab);
 
   return (
     <main className="screen-pad">
@@ -36,13 +38,17 @@ export function RankPage() {
         <header>
           <h1 className="sf-page-title">榜单</h1>
           <p className="mt-2 text-body text-secondary">热度来自真实播放，不按编辑口味排序。</p>
-          <div className="mt-5 flex flex-wrap gap-2">
+          <div ref={tabsRef} className="sf-sort is-sliding mt-5" role="tablist" aria-label="榜单切换">
+            <span ref={tabIndicatorRef} className="sf-sort-indicator" aria-hidden />
             {TABS.map((item) => (
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                data-slide-key={item.id}
+                aria-selected={tab === item.id}
                 onClick={() => void navigate({ to: '/rank', search: { tab: item.id as RankTab } })}
-                className={`sf-filter-chip${tab === item.id ? ' is-active' : ''}`}
+                className={tab === item.id ? 'is-active' : ''}
               >
                 {item.label}
               </button>

@@ -17,6 +17,7 @@ export function useSession() {
     staleTime: 60 * 1000,
     retry: false,
     refetchOnWindowFocus: true,
+    meta: { silent: true },
   });
 }
 

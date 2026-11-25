@@ -85,9 +85,7 @@
   border-radius: var(--radius-card);
   box-shadow: none;
   transform-style: preserve-3d;
-  transition:
-    transform 0.1s cubic-bezier(0.23, 1, 0.32, 1),
-    box-shadow 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+  transition: box-shadow 0.3s cubic-bezier(0.23, 1, 0.32, 1);
   will-change: transform, box-shadow;
   -webkit-mask-image: -webkit-radial-gradient(white, black);
 }

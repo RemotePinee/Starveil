@@ -12,8 +12,11 @@
 @import "./cinema-home-rails.css";
 @import "./cinema-home-block.css";
 @import "./cinema-detail.css";
+@import "./cinema-detail-status.css";
 @import "./cinema-search.css";
 @import "./cinema-auth-forms.css";
 @import "./cinema-watch.css";
+@import "./cinema-player-standby.css";
 @import "./cinema-footer.css";
 @import "./cinema-ads.css";
+@import "./cinema-motion.css";

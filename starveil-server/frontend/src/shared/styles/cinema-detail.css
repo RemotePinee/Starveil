@@ -17,16 +17,47 @@
   height: 100%;
   object-fit: cover;
   object-position: center 22%;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.detail-bg.is-ready {
   opacity: 0.72;
+}
+
+.detail-bg.is-portrait.is-ready {
+  opacity: 0.44;
+  filter: blur(28px) saturate(1.15);
+  transform: scale(1.12);
 }
 
 .detail-fallback {
   position: absolute;
   inset: 0;
-  z-index: -2;
+  z-index: -3;
   background:
-    radial-gradient(ellipse at 76% 16%, var(--color-accent-soft), transparent 52%),
-    linear-gradient(145deg, var(--color-cinema-overlay), var(--color-cinema) 76%);
+    radial-gradient(ellipse at 76% 18%, var(--color-accent-soft), transparent 54%),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0,
+      transparent 71px,
+      color-mix(in srgb, var(--color-divider) 22%, transparent) 72px
+    ),
+    linear-gradient(145deg, var(--color-raised), var(--color-canvas) 78%);
+}
+
+.detail-fallback.is-loading {
+  animation: detail-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes detail-pulse {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  50% {
+    opacity: 0.65;
+  }
 }
 
 .detail-shade {
@@ -38,7 +69,16 @@
     linear-gradient(to right, color-mix(in srgb, var(--color-canvas) 86%, transparent), transparent 76%);
 }
 
+.detail-hero-grid {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 36px;
+}
+
 .detail-copy {
+  flex: 1 1 560px;
+  min-width: 0;
   max-width: 640px;
 }
 
@@ -154,36 +194,6 @@
   font-size: 13px;
 }
 
-.detail-episodes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.detail-episodes a {
-  display: inline-flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: var(--color-raised);
-  padding: 0 16px;
-  color: var(--color-secondary);
-  font-size: 13px;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
-}
-
-.detail-episodes a:hover {
-  background: var(--color-overlay);
-  color: var(--color-primary);
-}
-
-.detail-episodes a[data-locked='true'] {
-  color: var(--color-gold);
-}
-
 @media (max-width: 991px) {
   .detail-hero {
     min-height: 620px;
@@ -197,8 +207,17 @@
     padding: 100px 0 32px;
   }
 
-  .detail-bg {
+  .detail-bg.is-ready,
+  .detail-bg.is-portrait.is-ready {
     opacity: 0.58;
+    filter: none;
+    transform: none;
+  }
+
+  .detail-hero-grid {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 20px;
   }
 
   .detail-title {

@@ -4,7 +4,9 @@ import { CaretLeft, CaretRight, ArrowCounterClockwise } from '@phosphor-icons/re
 import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
+import { AnimatedNumber } from '@/shared/ui/AnimatedNumber';
 import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
 import { fetchCatalog, fetchVodTypes } from './api';
 import { buildFilterRows, type FilterKind, type FilterRow } from './filters';
 import type { CatalogSearch } from './searchParams';
@@ -64,6 +66,9 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
   const title = current?.type_name || '全部影片';
   const total = list.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const { containerRef: sortRef, indicatorRef: sortIndicatorRef } = useSlidingIndicator<HTMLDivElement>(
+    loaded && orderRow ? orderRow.selected || 'latest' : null,
+  );
 
   const selected = filterRows.flatMap((row) => {
     const option = row.options.find((item) => item.value === row.selected);
@@ -140,12 +145,14 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
         {loaded && orderRow ? (
           <div className="sf-filter-meta">
             <div />
-            <div className="sf-sort" role="tablist" aria-label="排序">
+            <div ref={sortRef} className="sf-sort is-sliding" role="tablist" aria-label="排序">
+              <span ref={sortIndicatorRef} className="sf-sort-indicator" aria-hidden />
               {orderRow.options.map((option) => (
                 <button
                   key={option.value || 'latest'}
                   type="button"
                   role="tab"
+                  data-slide-key={option.value || 'latest'}
                   aria-selected={orderRow.selected === option.value}
                   className={orderRow.selected === option.value ? 'is-active' : ''}
                   onClick={() => pick('order', option.value)}
@@ -160,11 +167,13 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
 
         {loaded ? (
         <div className="sf-result-bar">
-          <span>共 {total.toLocaleString('zh-CN')} 个筛选结果</span>
+          <span>
+            共 <AnimatedNumber value={total} format={(n) => n.toLocaleString('zh-CN')} /> 个筛选结果
+          </span>
           {totalPages > 1 ? (
             <div className="sf-result-pager">
               <span>
-                {page} / {totalPages} 页
+                <AnimatedNumber value={page} /> / {totalPages} 页
               </span>
               <button type="button" onClick={() => goPage(page - 1)} disabled={page <= 1} aria-label="上一页">
                 <CaretLeft className="size-3.5" aria-hidden />

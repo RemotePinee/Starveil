@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { Link, useParams } from '@tanstack/react-router';
+import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Play } from '@phosphor-icons/react';
 import { useStartup } from '@/shared/api/config';
 import { fetchVodDetail, watchKeys } from '@/shared/api/play';
 import { fetchVodPage } from '@/shared/api/vod';
@@ -9,6 +8,7 @@ import { PosterCard } from '@/shared/ui/PosterCard';
 import type { PlaySource } from '@/shared/api/types';
 import { ErrorState } from '@/shared/ui/States';
 import { EpisodePager } from '@/shared/ui/EpisodePager';
+import { DetailHero } from './DetailHero';
 
 function toId(raw: string | undefined): number {
   const value = Number(raw);
@@ -73,43 +73,11 @@ export function DetailPage() {
   }
 
   const meta = [data.vod_year, data.vod_area, data.type_name, data.vod_remarks].filter(Boolean);
+  const showScore = Boolean(data.vod_score) && Number(data.vod_score) > 0 && sections?.score !== 0;
 
   return (
     <main>
-      <section className="detail-hero">
-        {data.vod_pic ? <img src={data.vod_pic} alt="" className="detail-bg" /> : <div className="detail-fallback" />}
-        <div className="detail-shade" />
-        <div className="page-shell">
-          <div className="detail-copy">
-            <p className="detail-kicker">影视详情 · Starveil</p>
-            <h1 className="detail-title">{data.vod_name}</h1>
-            <ul className="detail-tags">
-              {meta.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-              {data.vod_score && Number(data.vod_score) > 0 && sections?.score !== 0 ? (
-                <li className="is-score">{data.vod_score}</li>
-              ) : null}
-            </ul>
-            <p className="detail-desc">{data.vod_blurb || '暂无简介。'}</p>
-            <div className="detail-actions">
-              {first ? (
-                <Link
-                  to="/watch/$vodId/$sid/$nid"
-                  params={{ vodId: String(data.vod_id), sid: String(first.sid), nid: String(first.nid) }}
-                  className="detail-play"
-                >
-                  <Play weight="fill" className="size-4" aria-hidden />
-                  播放
-                </Link>
-              ) : null}
-              <Link to="/filter" className="detail-ghost">
-                更多影片
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
+      <DetailHero vod={data} meta={meta} showScore={showScore} playTarget={first} />
 
       <div className="page-shell">
         {data.vod_play_list.map((line) => (

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { prefersReducedMotion, stepSpring, type SpringState } from './spring';
 
 type TiltState = {
   hovered: boolean;
-  rx: number;
-  ry: number;
-  scale: number;
-  lx: number;
-  ly: number;
+  rx: SpringState;
+  ry: SpringState;
+  scale: SpringState;
+  lx: SpringState;
+  ly: SpringState;
   targetRx: number;
   targetRy: number;
   targetScale: number;
@@ -16,24 +17,26 @@ type TiltState = {
 
 const MAX_TILT = 8;
 const HOVER_SCALE = 1.08;
-const LERP = 0.1;
+const TILT_SPRING = { response: 0.3, dampingRatio: 0.78, restDelta: 0.004, restSpeed: 0.04 };
+const SCALE_SPRING = { response: 0.28, dampingRatio: 0.8, restDelta: 0.0008, restSpeed: 0.005 };
+const GLOW_SPRING = { response: 0.24, dampingRatio: 0.9, restDelta: 0.05, restSpeed: 0.2 };
 
 /**
- * 参考站卡片的 3D 阻尼悬停：鼠标位置驱动 rotateX/rotateY、缩放与光斑。
- * 支持 tilt: false 模式，仅驱动高光光斑（--lx, --ly, --glow）而不产生位移与倾斜。
+ * 卡片 3D 弹簧悬停：以二阶阻尼弹簧替代线性插值，保留进出瞬间速度，
+ * 到达静止容差后自动停止 requestAnimationFrame，闲置零开销。
  */
 export function useCardTilt(options: { tilt?: boolean } = {}) {
   const tiltEnabled = options.tilt ?? true;
   const innerRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<number | null>(null);
-  const clearTimerRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number>(0);
   const stateRef = useRef<TiltState>({
     hovered: false,
-    rx: 0,
-    ry: 0,
-    scale: 1,
-    lx: 50,
-    ly: 50,
+    rx: { value: 0, velocity: 0 },
+    ry: { value: 0, velocity: 0 },
+    scale: { value: 1, velocity: 0 },
+    lx: { value: 50, velocity: 0 },
+    ly: { value: 50, velocity: 0 },
     targetRx: 0,
     targetRy: 0,
     targetScale: 1,
@@ -48,31 +51,65 @@ export function useCardTilt(options: { tilt?: boolean } = {}) {
     }
   }, []);
 
-  const render = useCallback(() => {
-    const inner = innerRef.current;
-    const state = stateRef.current;
-    if (!inner) {
-      frameRef.current = null;
-      return;
-    }
+  const render = useCallback(
+    (now: number) => {
+      const inner = innerRef.current;
+      const state = stateRef.current;
+      if (!inner) {
+        frameRef.current = null;
+        return;
+      }
 
-    state.rx += (state.targetRx - state.rx) * LERP;
-    state.ry += (state.targetRy - state.ry) * LERP;
-    state.scale += (state.targetScale - state.scale) * LERP;
-    state.lx += (state.targetLx - state.lx) * LERP;
-    state.ly += (state.targetLy - state.ly) * LERP;
+      const dt = (now - lastTimeRef.current) / 1000 || 1 / 60;
+      lastTimeRef.current = now;
 
-    inner.style.setProperty('--lx', `${state.lx.toFixed(2)}%`);
-    inner.style.setProperty('--ly', `${state.ly.toFixed(2)}%`);
-    if (tiltEnabled) {
-      inner.style.transform = `rotateX(${state.rx.toFixed(2)}deg) rotateY(${state.ry.toFixed(2)}deg) scale(${state.scale.toFixed(3)})`;
-    }
+      const reduced = prefersReducedMotion();
+      const lx = stepSpring(state.lx, state.targetLx, GLOW_SPRING, dt);
+      const ly = stepSpring(state.ly, state.targetLy, GLOW_SPRING, dt);
+      state.lx = { value: lx.value, velocity: lx.velocity };
+      state.ly = { value: ly.value, velocity: ly.velocity };
 
-    frameRef.current = requestAnimationFrame(render);
-  }, [tiltEnabled]);
+      inner.style.setProperty('--lx', `${lx.value.toFixed(2)}%`);
+      inner.style.setProperty('--ly', `${ly.value.toFixed(2)}%`);
+
+      let settled = lx.settled && ly.settled;
+      if (tiltEnabled && !reduced) {
+        const rx = stepSpring(state.rx, state.targetRx, TILT_SPRING, dt);
+        const ry = stepSpring(state.ry, state.targetRy, TILT_SPRING, dt);
+        const scale = stepSpring(state.scale, state.targetScale, SCALE_SPRING, dt);
+        state.rx = { value: rx.value, velocity: rx.velocity };
+        state.ry = { value: ry.value, velocity: ry.velocity };
+        state.scale = { value: scale.value, velocity: scale.velocity };
+        settled = settled && rx.settled && ry.settled && scale.settled;
+
+        if (!state.hovered && rx.settled && ry.settled && scale.settled) {
+          inner.style.transform = '';
+        } else {
+          inner.style.transform =
+            `rotateX(${rx.value.toFixed(2)}deg) rotateY(${ry.value.toFixed(2)}deg) ` +
+            `scale(${scale.value.toFixed(4)})`;
+        }
+      }
+
+      if (settled) {
+        frameRef.current = null;
+        if (!state.hovered) {
+          inner.style.setProperty('--glow', '0');
+          if (tiltEnabled) inner.style.transform = '';
+        }
+        return;
+      }
+
+      frameRef.current = requestAnimationFrame(render);
+    },
+    [tiltEnabled],
+  );
 
   const start = useCallback(() => {
-    if (frameRef.current === null) frameRef.current = requestAnimationFrame(render);
+    if (frameRef.current === null) {
+      lastTimeRef.current = performance.now();
+      frameRef.current = requestAnimationFrame(render);
+    }
   }, [render]);
 
   const onPointerMove = useCallback(
@@ -81,19 +118,14 @@ export function useCardTilt(options: { tilt?: boolean } = {}) {
       const inner = innerRef.current;
       if (!inner) return;
       const bounds = event.currentTarget.getBoundingClientRect();
-      const px = (event.clientX - bounds.left) / bounds.width;
-      const py = (event.clientY - bounds.top) / bounds.height;
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+
+      const px = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+      const py = Math.min(1, Math.max(0, (event.clientY - bounds.top) / bounds.height));
       const state = stateRef.current;
-      if (clearTimerRef.current) {
-        window.clearTimeout(clearTimerRef.current);
-        clearTimerRef.current = null;
-      }
 
       if (!state.hovered) {
         state.hovered = true;
-        state.rx = 0;
-        state.ry = 0;
-        state.scale = 1;
         state.targetScale = HOVER_SCALE;
         inner.style.setProperty('--glow', '1');
       }
@@ -116,25 +148,9 @@ export function useCardTilt(options: { tilt?: boolean } = {}) {
     state.targetScale = 1;
     innerRef.current?.style.setProperty('--glow', '0');
     start();
-    if (clearTimerRef.current) window.clearTimeout(clearTimerRef.current);
-    clearTimerRef.current = window.setTimeout(() => {
-      stop();
-      if (innerRef.current) {
-        if (tiltEnabled) {
-          innerRef.current.style.transform = '';
-        }
-        innerRef.current.style.setProperty('--glow', '0');
-      }
-      clearTimerRef.current = null;
-    }, 400);
-  }, [start, stop, tiltEnabled]);
+  }, [start]);
 
-  useEffect(() => {
-    return () => {
-      stop();
-      if (clearTimerRef.current) window.clearTimeout(clearTimerRef.current);
-    };
-  }, [stop]);
+  useEffect(() => stop, [stop]);
 
   return {
     innerRef,

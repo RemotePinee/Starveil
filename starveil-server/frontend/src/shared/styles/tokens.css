@@ -201,6 +201,12 @@
   --sf-card-ground-fade: rgb(0 0 0 / 0%);
   --sf-card-press-shadow: 0 6px 16px rgb(0 0 0 / 36%);
   --sf-card-score-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+  /* 播放页剧场待播氛围（GrainGradient）：深邃暗影 + 极克制的冷暖胶片光感，不受石墨灰皮肤拖累 */
+  --sf-standby-1: #163046;
+  --sf-standby-2: #241b3d;
+  --sf-standby-3: #3d2619;
+  --sf-standby-4: #080a0e00;
+  --sf-standby-back: #080a0e;
 }
 
 /* 浅色下保留同样的提起结构，但把阴影改成轻量中性色，避免白底出白影。 */

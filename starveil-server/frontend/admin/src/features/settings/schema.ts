@@ -85,7 +85,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'app_theme_ui', label: '皮肤（1-5）', type: 'number' },
       { key: 'ui_home_data', label: '首页列数（2 或 3）', type: 'number', hint: '仅 App；Web 使用响应式栅格' },
       { key: 'app_force_login', label: '强制登录', type: SWITCH, hint: '仅 App；Web 只在账户页要求登录' },
-      { key: 'app_detail_autoplay', label: '进详情页自动播放', type: SWITCH, hint: '仅 App；Web 详情页不自动起播' },
+      {
+        key: 'app_detail_autoplay',
+        label: '进播放页自动播放',
+        type: SWITCH,
+        hint: 'App 内嵌详情页与 Web 播放页共用；关闭后进入先展示待播状态，点击播放再起播',
+      },
     ],
   },
   {

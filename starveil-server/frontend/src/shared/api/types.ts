@@ -54,6 +54,8 @@ export type Startup = {
   force_login: string;
   /** 后台「皮肤（1-5）」；空/未知走默认青。 */
   app_theme_ui?: string;
+  /** 后台「进详情/播放页自动播放」："1" 开启 / "0" 关闭；缺省按开启。 */
+  app_detail_autoplay?: string;
   login_modes?: string[];
   register_modes?: string[];
   login_default?: string;
@@ -434,5 +436,7 @@ export type PlaySource = {
 };
 
 export type VodDetail = VodItem & {
+  /** 关联轮播/幻灯片图（banner.pic）；空时回退到 vod_pic。 */
+  vod_pic_banner?: string;
   vod_play_list: PlaySource[];
 };
