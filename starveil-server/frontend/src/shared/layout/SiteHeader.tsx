@@ -12,6 +12,7 @@ import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
 import { AnimatedNumber } from '@/shared/ui/AnimatedNumber';
 import { UserAvatar } from '@/shared/ui/UserAvatar';
 import brandLogo from '@/assets/starveil-mark-transparent.png';
+import { HeaderAppDownload } from './HeaderAppDownload';
 import { HeaderSearch } from './HeaderSearch';
 
 const NAV = [
@@ -138,6 +139,7 @@ export function SiteHeader() {
 
           <div className="sf-head-actions">
             <HeaderSearch />
+            <HeaderAppDownload />
             <button
               type="button"
               onClick={toggle}

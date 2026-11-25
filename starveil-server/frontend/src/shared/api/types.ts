@@ -12,6 +12,7 @@ export type Site = {
   icp: string;
   keywords: string;
   description: string;
+  app_download_android_url?: string;
 };
 
 export type ShortPlayType = { type_id: number; type_name: string };

@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/domain/home"
@@ -12,11 +14,17 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
 )
 
+type androidVersionLookup interface {
+	Version(ctx context.Context, platform string) (map[string]any, error)
+}
+
 // Home 是首页运营域的 HTTP 处理器。
 type Home struct {
 	svc *service.HomeService
 	// trailer 只服务 Web 的「新片预告」：模式与透明主视觉都不属于首页通用配置。
 	trailer *service.TrailerService
+	// versions 为「站点信息」的 Android 下载地址提供默认回落（站点未单独配时取最新已发布版本）。
+	versions androidVersionLookup
 }
 
 // NewHome 构造处理器。
@@ -25,6 +33,12 @@ func NewHome(svc *service.HomeService) *Home { return &Home{svc: svc} }
 // WithTrailer 挂上预告模块服务（链式，不改变 NewHome 的现有调用点）。
 func (h *Home) WithTrailer(t *service.TrailerService) *Home {
 	h.trailer = t
+	return h
+}
+
+// WithVersions 挂上版本服务，用于 Web 端手机下载二维码默认同步「版本下发」最新 Android 地址。
+func (h *Home) WithVersions(v androidVersionLookup) *Home {
+	h.versions = v
 	return h
 }
 
@@ -124,18 +138,27 @@ func (h *Home) site(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	transport.OK(w, toSiteDTO(cfg.Settings))
+	out := toSiteDTO(cfg.Settings)
+	// 站点设置留空时，默认回落到「版本下发」最新已发布 Android 版本的下载地址，
+	// 避免运营每次发版都要在两个页面同时改同一条链接。
+	if out.AppDownloadAndroidURL == "" && h.versions != nil {
+		if v, verr := h.versions.Version(r.Context(), "android"); verr == nil {
+			out.AppDownloadAndroidURL = strings.TrimSpace(anyString(v["url"]))
+		}
+	}
+	transport.OK(w, out)
 }
 
 // toSiteDTO 是纯映射，单测直接喂 map，不用起 HTTP。
 func toSiteDTO(settings map[string]string) dto.SiteResp {
 	return dto.SiteResp{
-		Name:        settings["site_name"],
-		URL:         settings["site_url"],
-		Logo:        settings["site_logo"],
-		ICP:         settings["site_icp"],
-		Keywords:    settings["site_keywords"],
-		Description: settings["site_description"],
+		Name:                  settings["site_name"],
+		URL:                   settings["site_url"],
+		Logo:                  settings["site_logo"],
+		ICP:                   settings["site_icp"],
+		Keywords:              settings["site_keywords"],
+		Description:           settings["site_description"],
+		AppDownloadAndroidURL: strings.TrimSpace(settings["app_download_android_url"]),
 	}
 }
 

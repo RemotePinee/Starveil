@@ -48,7 +48,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	// v1.main/trailer 因此能一次返回"模式 + 每部片的 cutout"。
 	trailerSvc := service.NewTrailerService(
 		mysql.NewTrailerCutoutRepo(db), mysql.NewAdminHomeRepo(db), mysql.NewVodRepo(db))
-	handlers.NewHome(homeSvc).WithTrailer(trailerSvc).Register(d)
+	contentSvc := service.NewClientContentService(
+		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))
+	handlers.NewHome(homeSvc).WithTrailer(trailerSvc).WithVersions(contentSvc).Register(d)
 	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
 	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
 	gate := playGate(accountSvc)
@@ -71,8 +73,7 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		logger.Warn("试看未接 CDN，只靠客户端到点停播（抓包可绕过）",
 			"hint", "要服务端兜底请配置 cdn_enabled + cdn_sign_key", "setting", "trysee_minutes")
 	}
-	handlers.NewClientContent(accountHandler, service.NewClientContentService(
-		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))).Register(d)
+	handlers.NewClientContent(accountHandler, contentSvc).Register(d)
 
 	handlers.NewPayment(paySvc).Register(d)
 	// Web 播放页复用同一个 Vod handler：付费墙、线路/剧集选取与 App 完全同源，

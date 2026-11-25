@@ -5,15 +5,16 @@ package dto
 
 // SiteResp —— GET /api/v1.main/site
 //
-// 站点公开信息，给 Web 端与分享页用：后台「站点信息（Web）」六个字段一一对应。
+// 站点公开信息，给 Web 端与分享页用：与后台「站点信息（Web）」一一对应。
 // App 不读这些字段（App 的标题/Logo 在包内），所以不塞进 startup 以免旧客户端多收无关键。
 type SiteResp struct {
-	Name        string `json:"name"`
-	URL         string `json:"url"`
-	Logo        string `json:"logo"`
-	ICP         string `json:"icp"`
-	Keywords    string `json:"keywords"`
-	Description string `json:"description"`
+	Name                  string `json:"name"`
+	URL                   string `json:"url"`
+	Logo                  string `json:"logo"`
+	ICP                   string `json:"icp"`
+	Keywords              string `json:"keywords"`
+	Description           string `json:"description"`
+	AppDownloadAndroidURL string `json:"app_download_android_url"`
 }
 
 // StartupResp —— GET /api/v1.main/startup

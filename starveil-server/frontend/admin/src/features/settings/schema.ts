@@ -34,6 +34,7 @@ export type SettingField = {
   label: string;
   type?: FieldType;
   hint?: string;
+  placeholder?: string;
   /** type=textarea 的行数；协议全文这类长文本要更大的编辑区 */
   rows?: number;
   /** type=multi 的可选值：不填就没有胶囊，只能当普通文本改 */
@@ -60,12 +61,19 @@ export const SETTING_GROUPS: SettingGroup[] = [
     title: '站点信息（Web）',
     note: '只影响 C 端 Web；App 不读这一组。',
     fields: [
-      { key: 'site_name', label: '站点名称', hint: 'Web 标题、页脚与页面标题；App 不读' },
-      { key: 'site_url', label: '站点地址', hint: '只给 Go 的 canonical / robots / sitemap 使用，不显示在页面' },
-      { key: 'site_logo', label: '站点 Logo', type: 'image', hint: '替换 Web 页头和登录页的整个 Logo；App 用自己的启动图' },
-      { key: 'site_icp', label: '备案号', hint: 'Web 页脚' },
-      { key: 'site_keywords', label: '关键词', hint: 'Web 页面的 meta keywords' },
-      { key: 'site_description', label: '站点描述', type: 'textarea', hint: 'Web 页面的 meta description' },
+      { key: 'site_name', label: '站点名称', section: '站点基础', hint: 'Web 标题、页脚与页面标题；App 不读' },
+      { key: 'site_url', label: '站点地址', section: '站点基础', hint: '只给 Go 的 canonical / robots / sitemap 使用，不显示在页面' },
+      { key: 'site_logo', label: '站点 Logo', type: 'image', section: '站点基础', hint: '替换 Web 页头和登录页的整个 Logo；App 用自己的启动图' },
+      { key: 'site_icp', label: '备案号', section: '站点基础', hint: 'Web 页脚' },
+      { key: 'site_keywords', label: '关键词', section: '站点基础', hint: 'Web 页面的 meta keywords' },
+      { key: 'site_description', label: '站点描述', type: 'textarea', section: '站点基础', hint: 'Web 页面的 meta description' },
+      {
+        key: 'app_download_android_url',
+        label: 'Android 下载链接（可选覆盖）',
+        section: 'App 下载（Web 扫码）',
+        placeholder: '留空则同步「系统 → 版本下发」最新地址',
+        hint: '留空时 Web 顶栏二维码自动使用「系统 → 版本下发」最新已发布 Android 下载地址；仅当 Web 扫码需指向独立落地页或外部地址时填写（需 https:// 或 http:// 开头）。iOS 在 Web 端固定显示「计划中」',
+      },
     ],
   },
   {

@@ -349,7 +349,7 @@ function Field({
           type={type === 'secret' ? 'password' : 'text'}
           inputMode={type === 'number' ? 'numeric' : 'text'}
           value={value}
-          placeholder={type === 'secret' ? '留空表示不修改' : ''}
+          placeholder={type === 'secret' ? '留空表示不修改' : field.placeholder ?? ''}
           onChange={(e) => onChange(e.target.value)}
           className="h-(--sf-control-height) min-w-0 flex-1 rounded-control bg-tile2 px-2 text-sm text-fg outline-none"
         />
