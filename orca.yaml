@@ -1,0 +1,24 @@
+# Orca 工作区配置
+#
+# worktree.sharedDirectories：把主 checkout 里的 gitignored 大目录共享给每个新
+# worktree，避免每个工作区各存一份。共享方式是链接，不是复制。
+#
+# 硬约束（Orca 会校验，不满足就静默跳过）：
+#   1. 路径必须已存在于主 checkout
+#   2. 路径必须被 .gitignore 忽略
+#   3. 只写目录，不写文件（文件用 .worktreeinclude 复制）
+
+worktree:
+  sharedDirectories:
+    # 前端依赖，约 338M。npm 装完内容固定，共享后新 worktree 不用重装。
+    # 副作用：在 worktree 里跑 npm install <新包> 会写进主目录，装依赖要在主 checkout 做。
+    - starveil-server/frontend/node_modules
+
+# 以下目录刻意不共享，加进来会让构建互相污染：
+#
+#   .gradle                       项目级 Gradle 缓存，并发构建会抢锁
+#   build, app/build              增量构建产物，两个 worktree 共用会串味
+#   Go 的依赖产物                  Go 用全局 module cache（GOPATH），无需共享
+#
+# 依赖下载本身已经是全局的：Gradle 在 ~/.gradle，Go 在 ~/go/pkg/mod，
+# 所有 worktree 自动共用，不需要在这里配。

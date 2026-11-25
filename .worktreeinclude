@@ -1,0 +1,12 @@
+# Orca: 新建 worktree 时把这些 gitignored 文件复制进去（复制，不是链接，各自一份）
+#
+# 规则：
+#   - 只支持字面路径。* 通配和 ! 取反会被跳过并在日志里警告
+#   - 路径必须存在于主 checkout，且被 .gitignore 忽略，否则跳过
+#   - 大目录不要写这里，用 orca.yaml 的 worktree.sharedDirectories（链接）
+
+# Android SDK 路径。缺了它 ./gradlew 直接报 sdk.dir 未设置
+local.properties
+
+# 服务端本地环境变量（数据库连接、密钥等）
+starveil-server/.env
