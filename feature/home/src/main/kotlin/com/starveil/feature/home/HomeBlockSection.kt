@@ -36,9 +36,11 @@ fun HomeBlockSection(block: HomeBlock, onVodClick: (Vod) -> Unit) {
         return
     }
     Column(modifier = Modifier.fillMaxWidth()) {
+        // subtitle 是"标题下方的一句说明"，不是右上角的操作文案：
+        // 之前塞进 action，会渲染成一块可点的灰字，点了也没反应（onAction 默认空）。
         SectionTitle(
             title = block.title,
-            action = block.subtitle.takeIf { it.isNotBlank() },
+            subtitle = block.subtitle,
         )
         when (block.layout) {
             "grid2", "grid3" -> PosterRows(

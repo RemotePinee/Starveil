@@ -39,10 +39,16 @@ import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.Vod
 
-/** 区块标题：左侧主标题 + 右侧可选的"更多"。 */
+/**
+ * 区块标题：左侧主标题（可选副标题压在标题下方），右侧可选的"更多"。
+ *
+ * 副标题来自后台卡片位的 `subtitle`（编辑精选 / 热度榜 / 猜你喜欢共用这套结构）。
+ * 之前组件只接标题，接口下发了也会被丢掉——热度榜"有值却看不到"就是这么来的。
+ */
 @Composable
 fun SectionTitle(
     title: String,
+    subtitle: String? = null,
     action: String? = null,
     onAction: () -> Unit = {},
 ) {
@@ -52,20 +58,34 @@ fun SectionTitle(
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            // 空串按"没配"处理：后台字段 NOT NULL 默认空串，不能非 null 就占一行
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = starveilExtraColors.textFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = Spacing.xxs),
+                )
+            }
+        }
         if (action != null) {
             Text(
                 text = action,
                 style = MaterialTheme.typography.bodySmall,
                 color = starveilExtraColors.textFaint,
-                modifier = Modifier.clickable(onClick = onAction),
+                modifier = Modifier
+                    .padding(start = Spacing.sm)
+                    .clickable(onClick = onAction),
             )
         }
     }

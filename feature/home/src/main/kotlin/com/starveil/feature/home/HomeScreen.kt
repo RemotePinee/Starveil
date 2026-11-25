@@ -306,6 +306,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeModuleSection(
             item {
                 SectionTitle(
                     title = state.featured.title.ifBlank { "编辑精选" },
+                    subtitle = state.featured.subtitle,
                     action = "更多",
                     onAction = { actions.onShortcut(HomeShortcut.ALL) },
                 )
@@ -339,42 +340,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeModuleSection(
         HomeModule.HOT -> hotSection(state, actions)
 
         HomeModule.GUESS -> guessSection(state, actions)
-    }
-}
-
-/** 热度榜：优先用后台配置；为空（老后端）时沿用「列表从第四条起」的切片。 */
-private fun androidx.compose.foundation.lazy.LazyListScope.hotSection(
-    state: HomeUiState.Content,
-    actions: HomeActions,
-) {
-    val hotItems = state.hot.items.ifEmpty { state.items.drop(3) }
-    item { SectionTitle(title = state.hot.title.ifBlank { "热度榜" }) }
-    if (hotItems.isEmpty()) {
-        item { RankRowPlaceholder() }
-    } else {
-        item { RankRow(items = hotItems, onVodClick = actions.onVodClick) }
-    }
-}
-
-/** 猜你喜欢：同上，回退切片从第七条起。 */
-private fun androidx.compose.foundation.lazy.LazyListScope.guessSection(
-    state: HomeUiState.Content,
-    actions: HomeActions,
-) {
-    // 末行不留空位：回退切片是"主列表去掉前 6 部"，三列时除不尽要补齐。
-    val fallback = state.items.drop(GUESS_SKIP).ifEmpty { state.items }
-    val guessItems = gridFilled(state.guess.items.ifEmpty { fallback }, state.columns)
-    item { SectionTitle(title = state.guess.title.ifBlank { "猜你喜欢" }) }
-    if (guessItems.isEmpty()) {
-        item { PosterRowsPlaceholder(columns = state.columns) }
-    } else {
-        item {
-            PosterRows(
-                items = guessItems,
-                columns = state.columns,
-                onVodClick = actions.onVodClick,
-            )
-        }
     }
 }
 
@@ -428,18 +393,4 @@ private fun HomeBannerAd(creative: AdPlacement) {
         )
         Spacer(Modifier.height(Spacing.xl))
     }
-}
-
-/** 猜你喜欢回退切片从第几条起：前 6 部通常已经出现在轮播或推荐条里。 */
-private const val GUESS_SKIP = 6
-
-/**
- * 截到整行：末行不足一整行时丢掉尾部，网格最后一行才不会空出格子。
- *
- * 不足一整行时原样返回——这时候"少两个"比"什么都不显示"更糟。
- */
-private fun gridFilled(items: List<Vod>, columns: Int): List<Vod> {
-    val cols = columns.coerceAtLeast(1)
-    if (items.size < cols) return items
-    return items.take(items.size - items.size % cols)
 }
