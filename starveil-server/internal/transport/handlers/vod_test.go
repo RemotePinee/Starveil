@@ -211,3 +211,39 @@ func TestListExcludesFilterCategories(t *testing.T) {
 		t.Fatalf("type_ids 点名两个分类时都不该排除，实际 %+v", got)
 	}
 }
+
+func TestDetailIncludesBannerAndSlideImages(t *testing.T) {
+	reader := &fakeReader{
+		detail: vod.Detail{
+			Item: vod.Item{
+				ID:       44277,
+				Name:     "爱在无尽夏",
+				Poster:   "https://cdn.example.com/poster.jpg",
+				Backdrop: "https://cdn.example.com/backdrop.jpg",
+			},
+			BannerPic: "https://cdn.example.com/banner.jpg",
+		},
+	}
+	srv := newTestServer(t, reader)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1.vod/detail?vod_id=44277", nil))
+
+	env := decode(t, rec)
+	if env.Code != 200 {
+		t.Fatalf("code 应为 200，实际 %d", env.Code)
+	}
+	raw, _ := json.Marshal(env.Data)
+	var got struct {
+		VodPic       string `json:"vod_pic"`
+		VodPicSlide  string `json:"vod_pic_slide"`
+		VodPicBanner string `json:"vod_pic_banner"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("详情解析失败: %v (%s)", err, raw)
+	}
+	if got.VodPicSlide != "https://cdn.example.com/backdrop.jpg" ||
+		got.VodPicBanner != "https://cdn.example.com/banner.jpg" ||
+		got.VodPic != "https://cdn.example.com/poster.jpg" {
+		t.Fatalf("详情图字段不符: %+v", got)
+	}
+}

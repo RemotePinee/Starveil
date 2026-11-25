@@ -115,7 +115,19 @@ func (r *VodRepo) Detail(ctx context.Context, id int, relLimit int) (vod.Detail,
 	if err != nil {
 		return vod.Detail{}, err
 	}
-	return vod.Detail{Item: item, Sources: sources, Related: related}, nil
+	bannerPic := r.bannerPic(ctx, id)
+	return vod.Detail{Item: item, BannerPic: bannerPic, Sources: sources, Related: related}, nil
+}
+
+// bannerPic 查 banner 表中关联该影片的启用中幻灯片图；没配或查询失败返回空串，
+// 作为详情页横图与竖图之间的可选降级图，不阻塞详情主流程。
+func (r *VodRepo) bannerPic(ctx context.Context, vodID int) string {
+	var pic string
+	err := r.db.db.QueryRowContext(ctx, query(qVodBanner), vodID).Scan(&pic)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(pic)
 }
 
 // contentBlurb 把正文（HTML）压成一段纯文本，作为简介的兜底。

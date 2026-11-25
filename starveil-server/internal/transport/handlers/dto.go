@@ -47,6 +47,7 @@ func toItemsDTO(items []vod.Item) []dto.VodItem {
 // 这里只做映射，不判断能不能播——判定要账号与后台配置，dto 层拿不到也不该拿。
 func toDetailDTO(d vod.Detail, pi home.PlayerInfo) dto.VodItem {
 	out := toItemDTO(d.Item)
+	out.VodPicBanner = d.BannerPic
 	sources := make([]dto.PlaySource, 0, len(d.Sources))
 	for _, s := range d.Sources {
 		urls := make([]dto.PlayURL, 0, len(s.Episodes))

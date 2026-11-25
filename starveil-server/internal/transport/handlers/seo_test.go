@@ -100,3 +100,38 @@ func TestSEORobotsAndSitemap(t *testing.T) {
 		t.Fatalf("sitemap 内容不对: %s", sitemap.Body.String())
 	}
 }
+
+func TestHeroImagePriority(t *testing.T) {
+	cases := []struct {
+		name   string
+		detail vod.Detail
+		want   string
+	}{
+		{
+			name: "backdrop_first",
+			detail: vod.Detail{
+				Item:      vod.Item{Poster: "/vt.jpg", Backdrop: "/hz.jpg"},
+				BannerPic: "/banner.jpg",
+			},
+			want: "https://example.com/hz.jpg",
+		},
+		{
+			name: "banner_second",
+			detail: vod.Detail{
+				Item:      vod.Item{Poster: "/vt.jpg"},
+				BannerPic: "https://cdn.example.com/banner.jpg",
+			},
+			want: "https://cdn.example.com/banner.jpg",
+		},
+		{
+			name:   "poster_fallback",
+			detail: vod.Detail{Item: vod.Item{Poster: "img/vt.jpg"}},
+			want:   "https://example.com/img/vt.jpg",
+		},
+	}
+	for _, tc := range cases {
+		if got := heroImageOf("https://example.com", tc.detail); got != tc.want {
+			t.Fatalf("%s: got=%q want=%q", tc.name, got, tc.want)
+		}
+	}
+}

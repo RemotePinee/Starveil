@@ -100,8 +100,10 @@ type Source struct {
 // Detail 是详情页需要的全部字段。
 type Detail struct {
 	Item
-	Sources []Source
-	Related []Item
+	// BannerPic 是 banner 表里按 vod_id 匹配到的启用中幻灯片图；为空表示未配置。
+	BannerPic string
+	Sources   []Source
+	Related   []Item
 }
 
 // Category 是分类树节点。

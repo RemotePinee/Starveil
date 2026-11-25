@@ -25,15 +25,16 @@ type Page struct {
 
 // Vod 是页面展示所需的影片字段（不直接暴露领域模型，避免模板依赖仓储字段）。
 type Vod struct {
-	ID       int
-	Name     string
-	Poster   string
-	Year     string
-	Area     string
-	Score    string
-	Remarks  string
-	Blurb    string
-	Category string
+	ID        int
+	Name      string
+	Poster    string
+	HeroImage string
+	Year      string
+	Area      string
+	Score     string
+	Remarks   string
+	Blurb     string
+	Category  string
 }
 
 // Line 是一条播放线路及其选集。
@@ -184,7 +185,8 @@ h2{margin:0;font-size:22px;font-weight:700;line-height:32px}
 
 <main>
   <section class="hero">
-    {{if .Vod.Poster}}<img class="hero-bg" src="{{.Vod.Poster}}" alt="" loading="eager">{{else}}<div class="hero-fallback"></div>{{end}}
+    <div class="hero-fallback"></div>
+    {{if .Vod.HeroImage}}<img class="hero-bg" src="{{.Vod.HeroImage}}" alt="" loading="eager">{{else if .Vod.Poster}}<img class="hero-bg" src="{{.Vod.Poster}}" alt="" loading="eager">{{end}}
     <div class="hero-shade"></div>
     <div class="sf-page">
       <div class="copy">

@@ -169,6 +169,7 @@ func (h *SEO) vod(w http.ResponseWriter, r *http.Request) {
 	if base == "" {
 		base = requestBase(r)
 	}
+	hero := heroImageOf(base, detail)
 	page := vodpage.Page{
 		SiteName:    name,
 		Canonical:   fmt.Sprintf("%s/vod/%d", base, id),
@@ -176,14 +177,16 @@ func (h *SEO) vod(w http.ResponseWriter, r *http.Request) {
 		Description: descriptionOf(detail),
 		Accent:      accent,
 		Vod: vodpage.Vod{
-			ID: detail.ID, Name: detail.Name, Poster: absoluteImage(base, detail.Poster),
-			Year: detail.Year, Area: detail.Area, Score: detail.Score,
+			ID: detail.ID, Name: detail.Name,
+			Poster:    absoluteImage(base, detail.Poster),
+			HeroImage: hero,
+			Year:      detail.Year, Area: detail.Area, Score: detail.Score,
 			Remarks: detail.Remarks, Category: detail.Category,
 		},
 		Lines: linesOf(detail.ID, detail.Sources),
 	}
 	page.PlayHref = firstEpisodeHref(page.Lines)
-	page.OgImage = page.Vod.Poster
+	page.OgImage = hero
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=300")
 	w.Header().Set("Content-Security-Policy",
@@ -252,6 +255,16 @@ func absoluteImage(base, poster string) string {
 		return base + poster
 	}
 	return base + "/" + poster
+}
+
+// heroImageOf 按「横图 -> 幻灯片图 -> 竖图」顺序挑出首个非空绝对地址。
+func heroImageOf(base string, d vod.Detail) string {
+	for _, candidate := range []string{d.Backdrop, d.BannerPic, d.Poster} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			return absoluteImage(base, trimmed)
+		}
+	}
+	return ""
 }
 
 // firstEpisodeHref 取第一条线路的第一集；没有可播集时返回空串，模板不渲染按钮。
