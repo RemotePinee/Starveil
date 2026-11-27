@@ -31,7 +31,6 @@ export function RankPage() {
   }, []);
 
   const groups = rank.data?.list ?? [];
-  const updating = Boolean(rank.data) && rank.isFetching && rank.isPlaceholderData;
   const { containerRef: tabsRef, indicatorRef: tabIndicatorRef } = useSlidingIndicator<HTMLDivElement>(tab);
 
   return (
@@ -57,7 +56,6 @@ export function RankPage() {
                 </button>
               ))}
             </div>
-            {updating ? <span className="text-kicker text-tertiary">更新中…</span> : null}
           </div>
         </header>
 
@@ -73,14 +71,14 @@ export function RankPage() {
           </div>
         ) : null}
 
-        <div className={`transition-opacity duration-150${updating ? ' opacity-60' : ''}`}>
+        <div>
           {groups.map((group, groupIndex) => (
             <section key={group.vod_type_id} className="sf-section">
               <div className="sf-section-head">
                 <h2 className="sf-section-title">{group.vod_type_name}</h2>
                 <span className="text-micro text-tertiary">{group.vod_list.length} 部</span>
               </div>
-              <div className="sf-poster-grid">
+              <div className="sf-poster-grid is-two-rows">
                 {group.vod_list.slice(0, 14).map((vod, index) => (
                   <PosterCard
                     key={vod.vod_id}

@@ -11,7 +11,8 @@ export const watchKeys = {
   progress: (vodId: number) => [...watchKeys.all, 'progress', vodId] as const,
 };
 
-export const fetchVodDetail = (vodId: number) => api.get<VodDetail>('v1.vod/detail', { vod_id: vodId });
+export const fetchVodDetail = (vodId: number) =>
+  api.get<VodDetail>('v1.vod/detail', { vod_id: vodId, rel_limit: 20 });
 
 export const fetchPlayInfo = (vodId: number, sid: number, nid: number) =>
   api.get<PlayInfo>('v1.vod/playUrl', { vod_id: vodId, sid, nid });

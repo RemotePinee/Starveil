@@ -1,14 +1,14 @@
-import { useEffect } from 'react';
-import { useParams } from '@tanstack/react-router';
+import { useCallback, useEffect, useState } from 'react';
+import { useLocation, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { useStartup } from '@/shared/api/config';
 import { fetchVodDetail, watchKeys } from '@/shared/api/play';
 import { fetchVodPage } from '@/shared/api/vod';
-import { PosterCard } from '@/shared/ui/PosterCard';
 import type { PlaySource } from '@/shared/api/types';
-import { ErrorState } from '@/shared/ui/States';
 import { EpisodePager } from '@/shared/ui/EpisodePager';
-import { useLocation } from '@tanstack/react-router';
+import { PosterCard } from '@/shared/ui/PosterCard';
+import { ErrorState } from '@/shared/ui/States';
+import { useTwoRowGrid } from '@/shared/lib/useTwoRowGrid';
 import { DetailHero } from './DetailHero';
 
 function toId(raw: string | undefined): number {
@@ -35,6 +35,16 @@ export function DetailPage() {
   const startup = useStartup();
   const sections = startup.data?.detail_sections;
   const id = toId(vodId);
+  const [brokenRelatedIds, setBrokenRelatedIds] = useState<number[]>([]);
+
+  useEffect(() => {
+    setBrokenRelatedIds([]);
+  }, [id]);
+
+  const markRelatedBroken = useCallback((brokenId: number) => {
+    setBrokenRelatedIds((prev) => (prev.includes(brokenId) ? prev : [...prev, brokenId]));
+  }, []);
+
   const query = useQuery({
     queryKey: watchKeys.detail(id),
     queryFn: () => fetchVodDetail(id),
@@ -45,13 +55,22 @@ export function DetailPage() {
   const data = query.data;
   const source = data?.vod_play_list[0];
   const first = firstPlayable(source);
-  const related = useQuery({
+  const hasServerRelated = Boolean(data?.vod_related && data.vod_related.length > 0);
+  const relatedFallback = useQuery({
     queryKey: ['detail', 'related', data?.type_id],
-    queryFn: () => fetchVodPage({ type: data?.type_id, page: 1, limit: 7 }),
-    enabled: Boolean(data?.type_id) && sections?.recommend !== 0,
+    queryFn: () => fetchVodPage({ type: data?.type_id, page: 1, limit: 20 }),
+    enabled: Boolean(data?.type_id) && sections?.recommend !== 0 && !hasServerRelated,
     staleTime: 5 * 60 * 1000,
     retry: 1,
   });
+
+  const rawRelatedSource = hasServerRelated ? (data?.vod_related ?? []) : (relatedFallback.data?.list ?? []);
+  const relatedPool = data
+    ? rawRelatedSource.filter(
+        (item) => item.vod_id !== data.vod_id && Boolean(item.vod_pic) && !brokenRelatedIds.includes(item.vod_id),
+      )
+    : [];
+  const twoRow = useTwoRowGrid(relatedPool.length);
 
   useEffect(() => {
     document.title = data?.vod_name ? `${data.vod_name} · Starveil` : '影视详情 · Starveil';
@@ -73,6 +92,7 @@ export function DetailPage() {
 
   const meta = [data.vod_year, data.vod_area, data.type_name, data.vod_remarks].filter(Boolean);
   const showScore = Boolean(data.vod_score) && Number(data.vod_score) > 0 && sections?.score !== 0;
+  const visibleRelated = relatedPool.slice(0, twoRow.limit);
 
   return (
     <main>
@@ -94,18 +114,22 @@ export function DetailPage() {
           </div>
         ) : null}
 
-        {related.data && related.data.list.length > 0 && sections?.recommend !== 0 ? (
+        {visibleRelated.length > 0 && sections?.recommend !== 0 ? (
           <section className="detail-section">
             <div className="detail-section-head">
               <h2 className="detail-section-title">相关影片</h2>
             </div>
-            <div className="sf-poster-grid">
-              {related.data.list
-                .filter((item) => item.vod_id !== data.vod_id)
-                .slice(0, 7)
-                .map((item) => (
-                  <PosterCard key={item.vod_id} vod={item} ratio="card" className="w-full" />
-                ))}
+            <div className={twoRow.className} style={twoRow.style}>
+              {visibleRelated.map((item) => (
+                <PosterCard
+                  key={item.vod_id}
+                  vod={item}
+                  ratio="card"
+                  hideOnError
+                  onImageError={markRelatedBroken}
+                  className="w-full"
+                />
+              ))}
             </div>
           </section>
         ) : null}
@@ -117,23 +141,14 @@ export function DetailPage() {
 /**
  * 详情首帧：形状与真实 hero 完全一致，只是内容先用列表带过来的摘要。
  *
- * 为什么不能用"随便一块灰底 + 两根条"：那和真实 hero（整幅背景 + 左侧标题区 +
- * 右侧海报坞）结构差太远，数据一到位就从一种版式跳成另一种，观感就是"闪一下"。
- *
- * 现在复用 hero 自己的类名（detail-hero / detail-copy / detail-title …），
- * 尺寸、留白、层级都由同一套 CSS 决定：数据到达后只是把占位文字换成真的，
- * 位置不动。列表里已经有的封面/片名/年份/地区/简介直接显示，连"占位感"都没有。
+ * 复用 hero 自己的类名（detail-hero / detail-copy / detail-title …），
+ * 数据到达后只替换字段，位置与尺寸零跳动。
  */
 function DetailSkeleton({ state }: { state?: { poster?: string; name?: string; meta?: string[]; blurb?: string } }) {
   return (
     <section className="detail-hero" data-hero-status={state?.poster ? 'ready' : 'loading'}>
       <div className="detail-fallback" aria-hidden />
       {state?.poster ? (
-        /*
-         * 用 is-portrait：真实 hero 在只有竖版海报时走的就是「模糊 + 放大」那套
-         * （.detail-bg.is-portrait.is-ready）。这里直接按最终形态渲染，
-         * 数据到位后不再从"清晰大图"切成"模糊背景"，也就没有那一下闪。
-         */
         <img
           src={state.poster}
           alt=""
@@ -147,14 +162,14 @@ function DetailSkeleton({ state }: { state?: { poster?: string; name?: string; m
       <div className="page-shell detail-hero-grid">
         <div className="detail-copy">
           <p className="detail-kicker">影视详情 · Starveil</p>
-          <h1 className="detail-title">{state?.name ?? ' '}</h1>
+          <h1 className="detail-title">{state?.name ?? '\u00a0'}</h1>
           <ul className="detail-tags">
             {(state?.meta ?? []).map((item) => (
               <li key={item}>{item}</li>
             ))}
             {state?.meta?.length ? null : <li className="opacity-40">加载中</li>}
           </ul>
-          <p className="detail-desc">{state?.blurb || ' '}</p>
+          <p className="detail-desc">{state?.blurb || '\u00a0'}</p>
           <div className="detail-actions">
             <span className="detail-play opacity-40" aria-hidden>
               播放
@@ -162,10 +177,6 @@ function DetailSkeleton({ state }: { state?: { poster?: string; name?: string; m
           </div>
         </div>
 
-        {/*
-          右侧海报坞直接复用真实的 .detail-poster-dock / .detail-poster-img：
-          宽度、圆角、投影全由那一套 CSS 决定，数据到达后这一列不移动也不改尺寸。
-        */}
         {state?.poster ? (
           <figure className="detail-poster-dock" aria-hidden>
             <img src={state.poster} alt="" className="detail-poster-img" />

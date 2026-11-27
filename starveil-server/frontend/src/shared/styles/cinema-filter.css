@@ -358,10 +358,16 @@
   font-weight: 700;
 }
 
-@media (max-width: 991px) {
-  .sf-poster-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
+@media (max-width: 1359px) {
+  .sf-poster-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1139px) {
+  .sf-poster-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+@media (max-width: 899px) {
+  .sf-poster-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (max-width: 767px) {
@@ -401,7 +407,7 @@
   }
 
   .sf-poster-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 20px 12px;
     margin-top: 16px;
   }
@@ -410,6 +416,14 @@
     font-size: 13px;
     line-height: 24px;
   }
+}
+
+@media (max-width: 639px) {
+  .sf-poster-grid.is-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 479px) {
+  .sf-poster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* 列表页统一：标题区下面 32px 开始内容，工具条与内容 24px */

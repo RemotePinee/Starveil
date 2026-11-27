@@ -10,6 +10,7 @@ type Props = {
   active: number;
   cutouts: Record<string, string>;
   onSelect: (index: number) => void;
+  onItemBroken?: (vodId: number) => void;
 };
 
 /** 5 格居中循环窗口需要的槽位偏移（-4..+4 确保向左/右跨 2 格滑动时边缘不露空）。 */
@@ -24,9 +25,10 @@ const LOOP_OFFSETS = [-4, -3, -2, -1, 0, 1, 2, 3, 4] as const;
  * - 左 54.8572% 16:9 视频框 + 右侧透明主视觉（支持 1750×650 宽幅合成透明图，也兼容人物单图抠图）；
  * - 右下角 5 张居中循环缩略条（>=5 部开启 30%–70% 两侧渐隐聚焦，<5 部居中平铺）。
  */
-export function TrailerMattingStage({ title, list, active, cutouts, onSelect }: Props) {
+export function TrailerMattingStage({ title, list, active, cutouts, onSelect, onItemBroken }: Props) {
   const current = list[active];
   const [wideFlags, setWideFlags] = useState<Record<number, boolean>>({});
+  const [failedCutouts, setFailedCutouts] = useState<number[]>([]);
 
   // 预读所有透明主视觉的原始宽高比：
   // >=1.85 视作参考站同款 1750:650 全幅透明底图；<1.85 视作人物主体抠图（自动配氛围光斑并锚在右侧）。
@@ -41,6 +43,11 @@ export function TrailerMattingStage({ title, list, active, cutouts, onSelect }: 
         const wide = isWideCutout(img.naturalWidth, img.naturalHeight);
         setWideFlags((prev) => (prev[item.vod_id] === wide ? prev : { ...prev, [item.vod_id]: wide }));
       };
+      img.onerror = () => {
+        if (cancelled) return;
+        setFailedCutouts((prev) => (prev.includes(item.vod_id) ? prev : [...prev, item.vod_id]));
+        if (!item.vod_pic_slide && !item.vod_pic) onItemBroken?.(item.vod_id);
+      };
       img.src = url;
     }
     return () => {
@@ -54,7 +61,7 @@ export function TrailerMattingStage({ title, list, active, cutouts, onSelect }: 
     <section className="sf-section page-shell trailer-board is-matting">
       <div className="trailer-crs">
         {list.map((item, index) => {
-          const cutoutUrl = cutouts[String(item.vod_id)] || '';
+          const cutoutUrl = failedCutouts.includes(item.vod_id) ? '' : cutouts[String(item.vod_id)] || '';
           const fallbackUrl = item.vod_pic_slide || item.vod_pic || '';
           const isWideBanner = Boolean(cutoutUrl) && wideFlags[item.vod_id] === true;
 
@@ -83,6 +90,9 @@ export function TrailerMattingStage({ title, list, active, cutouts, onSelect }: 
                       alt=""
                       className="trailer-crs__bg-subject"
                       loading={index === active ? 'eager' : 'lazy'}
+                      onError={() =>
+                        setFailedCutouts((prev) => (prev.includes(item.vod_id) ? prev : [...prev, item.vod_id]))
+                      }
                     />
                   ) : fallbackUrl ? (
                     <div
@@ -125,7 +135,7 @@ export function TrailerMattingStage({ title, list, active, cutouts, onSelect }: 
           <div className="trailer-crs__right">
             <div className="trailer-crs__right-content">
               <div className="trailer-crs__spacer" aria-hidden />
-              <CrsThumbStrip list={list} active={active} onSelect={onSelect} />
+              <CrsThumbStrip list={list} active={active} onSelect={onSelect} onItemBroken={onItemBroken} />
             </div>
           </div>
         </div>
@@ -138,10 +148,12 @@ function CrsThumbStrip({
   list,
   active,
   onSelect,
+  onItemBroken,
 }: {
   list: VodItem[];
   active: number;
   onSelect: (index: number) => void;
+  onItemBroken?: (vodId: number) => void;
 }) {
   const n = list.length;
   const [shift, setShift] = useState(0);
@@ -215,7 +227,15 @@ function CrsThumbStrip({
             aria-current={idx === active}
             onClick={() => onSelect(idx)}
           >
-            <img src={item.vod_pic_slide || item.vod_pic} alt="" loading="lazy" />
+            <img
+              src={item.vod_pic_slide || item.vod_pic}
+              alt=""
+              loading="lazy"
+              onLoad={(event) => {
+                if (event.currentTarget.naturalWidth === 0) onItemBroken?.(item.vod_id);
+              }}
+              onError={() => onItemBroken?.(item.vod_id)}
+            />
           </button>
         ))}
       </div>
@@ -248,7 +268,15 @@ function CrsThumbStrip({
                 if (offset !== 0) jumpTo(offset);
               }}
             >
-              <img src={item.vod_pic_slide || item.vod_pic} alt="" loading="lazy" />
+              <img
+                src={item.vod_pic_slide || item.vod_pic}
+                alt=""
+                loading="lazy"
+                onLoad={(event) => {
+                  if (event.currentTarget.naturalWidth === 0) onItemBroken?.(item.vod_id);
+                }}
+                onError={() => onItemBroken?.(item.vod_id)}
+              />
             </button>
           );
         })}

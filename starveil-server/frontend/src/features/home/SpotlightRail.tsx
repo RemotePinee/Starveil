@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useCallback, useState, type ReactNode } from 'react';
 import type { Spotlight, VodItem } from '@/shared/api/types';
 import { useStartup } from '@/shared/api/config';
 import { FeedAdCard } from '@/shared/ads/FeedAdCard';
@@ -25,13 +25,24 @@ const FALLBACK_SUBTITLE: Record<SpotlightSlot, string> = {
 
 /** 后端 spotlight 模块：热度榜复用全景流光卡片横滑，编辑精选横向两行，猜你喜欢竖版横滑。 */
 export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotlight }) {
+  const [brokenIds, setBrokenIds] = useState<number[]>([]);
   const feedAd = activeAd(useStartup().data?.ads?.sdk_informationflow);
   const feedEvery = feedAd ? adInterval(feedAd) : 0;
-  if (data.vods.length === 0) return null;
+
+  const markBroken = useCallback((id: number) => {
+    setBrokenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
   const portrait = slot === 'guess';
   const isHot = slot === 'hot';
+  const visible = data.vods.filter((vod) => {
+    if (brokenIds.includes(vod.vod_id)) return false;
+    return portrait ? Boolean(vod.vod_pic) : Boolean(vod.vod_pic_slide || vod.vod_pic);
+  });
+  if (visible.length === 0) return null;
+
   const withSlots = (card: (vod: VodItem, index: number) => ReactNode, variant: 'poster' | 'landscape') =>
-    data.vods.map((vod, index) => (
+    visible.map((vod, index) => (
       <Fragment key={`${vod.vod_id}-${index}`}>
         {card(vod, index)}
         {feedAd && shouldInsertFeed(index, feedEvery) ? <FeedAdCard ad={feedAd} variant={variant} /> : null}
@@ -46,21 +57,49 @@ export function SpotlightRail({ slot, data }: { slot: SpotlightSlot; data: Spotl
       />
       {isHot ? (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}全景列表`}>
-          {withSlots((vod, index) => (
-            <BlockPanoramicCard key={vod.vod_id} vod={vod} priority={index < 6} />
-          ), 'landscape')}
+          {withSlots(
+            (vod, index) => (
+              <BlockPanoramicCard
+                key={vod.vod_id}
+                vod={vod}
+                priority={index < 6}
+                hideOnError
+                onImageError={markBroken}
+              />
+            ),
+            'landscape',
+          )}
         </ScrollRail>
       ) : portrait ? (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}横向列表`}>
-          {withSlots((vod, index) => (
-            <PosterCard key={vod.vod_id} vod={vod} ratio="card" priority={index < 7} />
-          ), 'poster')}
+          {withSlots(
+            (vod, index) => (
+              <PosterCard
+                key={vod.vod_id}
+                vod={vod}
+                ratio="card"
+                priority={index < 7}
+                hideOnError
+                onImageError={markBroken}
+              />
+            ),
+            'poster',
+          )}
         </ScrollRail>
       ) : (
         <ScrollRail label={`${data.title || FALLBACK_TITLE[slot]}横向两行列表`} layout="two-row">
-          {withSlots((vod, index) => (
-            <MediaCard key={vod.vod_id} vod={vod} priority={index < 6} />
-          ), 'landscape')}
+          {withSlots(
+            (vod, index) => (
+              <MediaCard
+                key={vod.vod_id}
+                vod={vod}
+                priority={index < 6}
+                hideOnError
+                onImageError={markBroken}
+              />
+            ),
+            'landscape',
+          )}
         </ScrollRail>
       )}
     </section>

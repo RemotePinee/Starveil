@@ -12,6 +12,7 @@ type Props = {
   list: VodItem[];
   active: number;
   onSelect: (index: number) => void;
+  onItemBroken?: (vodId: number) => void;
 };
 
 /**
@@ -21,7 +22,7 @@ type Props = {
  * - 左侧 55% 为 16:9 预告播放器，右侧上方留给剧照视觉呼吸，下方紧贴片名、简介与单行横版缩略条；
  * - 缩略条支持鼠标滚轮横向滚动，左右两侧带渐隐边缘，选中高亮框画在卡片内部，绝不裁边。
  */
-export function TrailerOpaqueStage({ title, subtitle, list, active, onSelect }: Props) {
+export function TrailerOpaqueStage({ title, subtitle, list, active, onSelect, onItemBroken }: Props) {
   const current = list[active];
   const stripRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
@@ -149,7 +150,19 @@ export function TrailerOpaqueStage({ title, subtitle, list, active, onSelect }: 
                       aria-current={isOn}
                       onClick={() => onSelect(idx)}
                     >
-                      {thumb ? <img src={thumb} alt="" loading="lazy" /> : <CoverFallback />}
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt=""
+                          loading="lazy"
+                          onLoad={(event) => {
+                            if (event.currentTarget.naturalWidth === 0) onItemBroken?.(item.vod_id);
+                          }}
+                          onError={() => onItemBroken?.(item.vod_id)}
+                        />
+                      ) : (
+                        <CoverFallback />
+                      )}
                       <span className="trailer-opaque__thumb-shade" aria-hidden />
                       <span className="trailer-opaque__thumb-name">{item.vod_name}</span>
                     </button>

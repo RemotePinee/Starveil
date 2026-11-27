@@ -13,12 +13,24 @@
   top: 0;
   left: 50%;
   z-index: 0;
-  width: min(74vw, 1060px);
+  width: min(76vw, 960px);
   height: auto;
-  opacity: 0.1;
+  opacity: 0.085;
   filter: grayscale(1);
   background: transparent;
   transform: translateX(-50%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--color-cinema) 0%,
+    var(--color-cinema) 48%,
+    transparent 96%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    var(--color-cinema) 0%,
+    var(--color-cinema) 48%,
+    transparent 96%
+  );
   pointer-events: none;
   user-select: none;
 }
@@ -31,8 +43,8 @@
 .sf-footer-quick {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 50px;
-  padding: clamp(120px, 13vw, 200px) 0 60px;
+  gap: clamp(18px, 2.8vw, 44px);
+  padding: clamp(56px, 6.5vw, 100px) 0 clamp(36px, 3.8vw, 52px);
   border-bottom: 1px solid var(--color-divider);
   font-weight: 500;
 }
@@ -42,9 +54,9 @@
 }
 
 .sf-footer-title {
-  margin: 0 0 21px;
-  color: color-mix(in srgb, var(--color-primary) 80%, transparent);
-  font-size: 16px;
+  margin: 0 0 16px;
+  color: color-mix(in srgb, var(--color-primary) 82%, transparent);
+  font-size: 15px;
   font-weight: 600;
   line-height: 22px;
   text-align: center;
@@ -52,151 +64,181 @@
 
 .sf-footer-card {
   position: relative;
-  display: flex;
-  min-height: 145px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: center;
-  padding: 24px 26px;
+  gap: 10px 8px;
+  padding: clamp(14px, 1.6vw, 22px) clamp(12px, 1.6vw, 22px);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: linear-gradient(
     to bottom right,
-    color-mix(in srgb, var(--color-onimage) 3%, transparent),
-    color-mix(in srgb, var(--color-surface) 12%, transparent)
+    color-mix(in srgb, var(--color-onimage) 3.5%, transparent),
+    color-mix(in srgb, var(--color-surface) 20%, transparent)
   );
-  box-shadow: 0 12px 28px -16px color-mix(in srgb, var(--color-cinema) 34%, transparent);
-  backdrop-filter: blur(10px) saturate(110%);
-  -webkit-backdrop-filter: blur(10px) saturate(110%);
-  row-gap: 28px;
+  box-shadow:
+    0 12px 28px -16px color-mix(in srgb, var(--color-cinema) 34%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 7%, transparent);
+  backdrop-filter: blur(12px) saturate(112%);
+  -webkit-backdrop-filter: blur(12px) saturate(112%);
 }
 
 :root[data-theme='light'] .sf-footer-card {
   background: linear-gradient(
     to bottom right,
-    color-mix(in srgb, var(--color-primary) 2%, transparent),
-    color-mix(in srgb, var(--color-surface) 16%, transparent)
+    color-mix(in srgb, var(--color-surface) 74%, transparent),
+    color-mix(in srgb, var(--color-raised) 56%, transparent)
   );
+  box-shadow:
+    var(--sf-shadow-card),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 7%, transparent);
 }
 
 .sf-footer-item {
   display: flex;
-  width: 50%;
+  min-height: 40px;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
   color: var(--color-secondary);
-  font-size: 16px;
-  line-height: 22px;
+  font-size: clamp(14px, 1.05vw, 15px);
+  line-height: 20px;
   white-space: nowrap;
-  transition: color 0.2s ease;
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease,
+    transform var(--duration-fast) var(--ease-out-quint);
 }
 
-.sf-footer-item:hover {
-  color: var(--color-primary);
+@media (hover: hover) {
+  .sf-footer-item:hover {
+    color: var(--color-primary);
+    background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+  }
+}
+
+.sf-footer-item:active {
+  transform: scale(0.98);
 }
 
 .sf-footer-icon {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   flex: none;
-  opacity: 0.8;
+  opacity: 0.82;
 }
 
 .sf-footer-bottom {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 40px 0 42px;
+  gap: 12px;
+  padding: clamp(24px, 3vw, 32px) 0 max(32px, env(safe-area-inset-bottom));
 }
 
 .sf-footer-help {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 40px;
+  justify-content: center;
+  gap: clamp(10px, 1.8vw, 24px);
   color: var(--color-secondary);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 22px;
 }
 
 .sf-footer-help-link {
+  padding: 4px 6px;
+  border-radius: var(--radius-control);
   color: inherit;
-  transition: color 0.2s ease;
+  transition:
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 .sf-footer-help-link:hover {
   color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 5%, transparent);
 }
 
 .sf-footer-separator {
   color: var(--color-tertiary);
-  transform: scale(0.7, 1);
+  opacity: 0.55;
 }
 
 .sf-footer-copy {
   margin: 0;
   color: var(--color-tertiary);
-  font-size: 16px;
-  line-height: 22px;
+  font-size: 13px;
+  line-height: 20px;
   text-align: center;
-}
-
-@media (max-width: 1329px) {
-  .sf-footer-quick {
-    gap: 40px;
-  }
-
-  .sf-footer-card {
-    padding-inline: 20px;
-  }
 }
 
 @media (max-width: 1024px) {
   .sf-footer-quick {
-    gap: 20px;
+    gap: 16px;
+  }
+
+  .sf-footer-card {
+    gap: 8px 4px;
+    padding: 16px 10px;
   }
 
   .sf-footer-item {
-    font-size: 15px;
+    gap: 6px;
+    padding: 6px 6px;
+    font-size: 14px;
   }
 
   .sf-footer-icon {
-    display: none;
+    width: 16px;
+    height: 16px;
   }
 }
 
 @media (max-width: 767px) {
+  .sf-footer-art {
+    top: 8px;
+    width: min(100vw, 440px);
+    opacity: 0.06;
+  }
+
   .sf-footer-quick {
     grid-template-columns: 1fr;
-    gap: 28px;
-    padding: 40px 0;
+    gap: 22px;
+    padding: 36px 0 32px;
   }
 
   .sf-footer-title {
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     text-align: left;
   }
 
   .sf-footer-card {
-    min-height: 0;
-    padding: 20px 14px;
+    gap: 8px;
+    padding: 14px 12px;
   }
 
   .sf-footer-item {
-    font-size: 14px;
+    justify-content: flex-start;
+    padding-inline: 12px;
   }
 
   .sf-footer-bottom {
-    gap: 18px;
-    padding: 28px 0 32px;
+    gap: 14px;
+    padding: 24px 0 max(28px, env(safe-area-inset-bottom));
   }
 
   .sf-footer-help {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 12px 18px;
+    gap: 8px 14px;
     font-size: 13px;
+  }
+
+  .sf-footer-separator {
+    display: none;
   }
 
   .sf-footer-copy {

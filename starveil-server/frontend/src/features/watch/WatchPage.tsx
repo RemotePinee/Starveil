@@ -10,7 +10,7 @@ import { fetchDanmu, sendDanmu, socialKeys } from '@/shared/api/social';
 import type { PlaySource } from '@/shared/api/types';
 import { safeFrameUrl } from '@/shared/lib/format';
 import { isShortPlayCategory } from '@/shared/lib/shortplay';
-import { ErrorState, PageLoading } from '@/shared/ui/States';
+import { ErrorState, WatchSkeleton } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 import { Player, type PlayerController, type PlayerDanmaku } from './Player';
 import { EpisodeRail } from './EpisodeRail';
@@ -221,7 +221,7 @@ export function WatchPage() {
       </main>
     );
   }
-  if (detail.isLoading) return <PageLoading />;
+  if (detail.isLoading) return <WatchSkeleton />;
   if (detail.isError || !detail.data) {
     return (
       <main className="screen-pad">
@@ -327,7 +327,12 @@ export function WatchPage() {
               ) : (
                 <div className="grid size-full place-items-center px-6 text-center">
                   {play.isLoading || session.isLoading || startup.isLoading || paywallOpen ? (
-                    <span className="size-12 animate-pulse rounded-pill bg-raised" />
+                    paywallOpen ? null : (
+                      <div className="flex flex-col items-center gap-3">
+                        <span className="size-10 animate-spin rounded-full border-2 border-primary/20 border-t-accent" />
+                        <span className="text-micro tracking-wide text-secondary">正在准备播放…</span>
+                      </div>
+                    )
                   ) : (
                     <div>
                       <WarningCircle className="mx-auto size-8 text-tertiary" aria-hidden />
@@ -422,6 +427,7 @@ export function WatchPage() {
         <WatchBelow
           vodId={vodId}
           typeId={detail.data.type_id}
+          relatedVods={detail.data.vod_related}
           showRelated={sections?.recommend !== 0}
           showComments={commentsOn}
         />

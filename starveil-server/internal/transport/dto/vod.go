@@ -25,6 +25,8 @@ type VodItem struct {
 	TypeName       string       `json:"type_name"`
 	TypeParentName string       `json:"type_parent_name"`
 	PlayList       []PlaySource `json:"vod_play_list"`
+	// VodRelated 是详情页优化后的相关影片；用 omitempty 兼容无相关数据时不改现有契约快照。
+	VodRelated []VodItem `json:"vod_related,omitempty"`
 	// GateDegraded 只可能在详情里出现：付费墙判定失败（查询报错，或判定条数与
 	// 集数对不上）时置真，此时所有集都按未解锁下发。
 	//

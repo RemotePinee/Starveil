@@ -1,82 +1,129 @@
+import { useCallback, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Progress, Topic } from '@/shared/api/types';
+import { useCoverImage } from '@/shared/lib/useCoverImage';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
-import { CoverFallback } from '@/shared/ui/CoverFallback';
 import { ScrollRail } from './ScrollRail';
 
 /**
  * Web 首页的两个发现模块：专题、继续观看。
  *
- * 与 App 首页的 topic/continue 对应；专题是公开数据，
- * 继续观看只对已登录用户请求。两块都使用与热度榜相同的 sf-rail，
- * 首页卡片尺寸保持一致。
+ * 与 App 首页的 topic/continue 对应；专题是公开数据，继续观看只对已登录用户请求。
+ * 封面缺失或加载失败的条目自动整卡隐藏，避免首页出现占位空框。
  */
 
+function TopicCard({ topic, onBroken }: { topic: Topic; onBroken: (id: string) => void }) {
+  const { imgRef, showImage, onError, onLoad } = useCoverImage(topic.topic_pic, undefined, () =>
+    onBroken(topic.topic_id),
+  );
+  if (!showImage) return null;
+  return (
+    <Link to="/topic/$topicId" params={{ topicId: topic.topic_id }} className="sf-card">
+      <div className="sf-card-inner">
+        <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-raised">
+          <img
+            ref={imgRef}
+            src={topic.topic_pic}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={onLoad}
+            onError={onError}
+            className="size-full object-cover"
+          />
+          <span className="sf-card-shade" aria-hidden />
+        </div>
+      </div>
+      <span className="sf-card-title">{topic.topic_name}</span>
+    </Link>
+  );
+}
+
 export function TopicRail({ topics }: { topics: Topic[] }) {
-  if (topics.length === 0) return null;
+  const [brokenIds, setBrokenIds] = useState<string[]>([]);
+  const markBroken = useCallback((id: string) => {
+    setBrokenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const visible = topics.filter((topic) => Boolean(topic.topic_pic) && !brokenIds.includes(topic.topic_id));
+  if (visible.length === 0) return null;
   return (
     <section className="sf-section page-shell">
       <SectionHeader title="专题" />
       <ScrollRail label="专题横向列表">
-        {topics.map((topic) => (
-          <Link
-            key={topic.topic_id}
-            to="/topic/$topicId"
-            params={{ topicId: topic.topic_id }}
-            className="sf-card"
-          >
-            <div className="sf-card-inner">
-              <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-raised">
-                {topic.topic_pic ? (
-                  <img src={topic.topic_pic} alt="" loading="lazy" className="size-full object-cover" />
-                ) : (
-                  <CoverFallback />
-                )}
-                <span className="sf-card-shade" aria-hidden />
-              </div>
-            </div>
-            <span className="sf-card-title">{topic.topic_name}</span>
-          </Link>
+        {visible.map((topic) => (
+          <TopicCard key={topic.topic_id} topic={topic} onBroken={markBroken} />
         ))}
       </ScrollRail>
     </section>
   );
 }
 
+function ContinueCard({
+  item,
+  onBroken,
+  onOpen,
+}: {
+  item: Progress;
+  onBroken: (vodId: number) => void;
+  onOpen: (href: string) => void;
+}) {
+  const { imgRef, showImage, onError, onLoad } = useCoverImage(item.vod_pic, undefined, () =>
+    onBroken(item.vod_id),
+  );
+  if (!showImage) return null;
+  const href = watchHref(item);
+  return (
+    <a
+      href={href}
+      onClick={(event) => {
+        event.preventDefault();
+        onOpen(href);
+      }}
+      className="sf-card"
+    >
+      <div className="sf-card-inner">
+        <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-raised">
+          <img
+            ref={imgRef}
+            src={item.vod_pic}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={onLoad}
+            onError={onError}
+            className="size-full object-cover"
+          />
+          <span className="sf-card-shade" aria-hidden />
+        </div>
+      </div>
+      <span className="sf-card-title">{item.vod_name}</span>
+      <span className="mt-1 block truncate text-micro text-tertiary">{progressLabel(item.progress_sec)}</span>
+    </a>
+  );
+}
+
 export function ContinueRail({ items }: { items: Progress[] }) {
   const navigate = useNavigate();
-  if (items.length === 0) return null;
+  const [brokenIds, setBrokenIds] = useState<number[]>([]);
+  const markBroken = useCallback((id: number) => {
+    setBrokenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const visible = items.filter((item) => Boolean(item.vod_pic) && !brokenIds.includes(item.vod_id));
+  if (visible.length === 0) return null;
   return (
     <section className="sf-section page-shell">
       <SectionHeader title="继续观看" />
       <ScrollRail label="继续观看横向列表">
-        {items.map((item) => {
-          const href = watchHref(item);
-          return (
-            <a
-              key={item.vod_id}
-              href={href}
-              onClick={(event) => {
-                event.preventDefault();
-                void navigate({ href });
-              }}
-              className="sf-card"
-            >
-              <div className="sf-card-inner">
-                <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-raised">
-                  {item.vod_pic ? (
-                    <img src={item.vod_pic} alt="" loading="lazy" className="size-full object-cover" />
-                  ) : (
-                    <CoverFallback />
-                  )}
-                  <span className="sf-card-shade" aria-hidden />
-                </div>
-              </div>
-              <span className="sf-card-title">{item.vod_name}</span>
-              <span className="mt-1 block truncate text-micro text-tertiary">{progressLabel(item.progress_sec)}</span>
-            </a>
-          );
-        })}
+        {visible.map((item) => (
+          <ContinueCard
+            key={item.vod_id}
+            item={item}
+            onBroken={markBroken}
+            onOpen={(href) => void navigate({ href })}
+          />
+        ))}
       </ScrollRail>
     </section>
   );

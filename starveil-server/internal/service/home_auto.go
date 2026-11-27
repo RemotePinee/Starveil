@@ -106,12 +106,13 @@ func (s *HomeService) buildAutoSpotlight(
 		}
 	}
 
+	perCat := autoSpotlightPerCat(len(tops))
 	mode := mysql.AutoModeHot
-	perTop := autoSpotlightPerTop
+	perTop := perCat
 	if slot == home.SlotGuess {
 		mode = mysql.AutoModeGuess
-		// 猜你喜欢取一个宽窗口再按天轮换：只用最新 3 条的话每人每天看到的都一样
-		perTop = autoSpotlightPerTop * 30
+		// 猜你喜欢取一个宽窗口再按天轮换：只用头部几位的话每人每天看到的都一样
+		perTop = maxInt(autoSpotlightPerTop*30, perCat*5)
 	}
 	day := time.Now().Unix() / 86400
 
@@ -132,8 +133,8 @@ func (s *HomeService) buildAutoSpotlight(
 			}
 			if slot == home.SlotGuess {
 				items = rotateVods(items, day, top)
-				if len(items) > autoSpotlightPerTop {
-					items = items[:autoSpotlightPerTop]
+				if len(items) > perCat {
+					items = items[:perCat]
 				}
 			}
 			lists[i] = items
@@ -189,6 +190,17 @@ func filterInts(in []int, keep func(int) bool) []int {
 		}
 	}
 	return out
+}
+
+// autoSpotlightPerCat 按参与轮转的分类数分配每类配额：
+// 首页多分类轮转时每类取 3 部，切到单个一级分类（电影/剧集/动漫/综艺）时直接拿满 12 部，
+// 否则分类 Tab 下的热度榜与猜你喜欢只剩 3 张卡片。
+func autoSpotlightPerCat(topCount int) int {
+	if topCount <= 0 {
+		return autoSpotlightPerTop
+	}
+	needed := (autoSpotlightLimit + topCount - 1) / topCount
+	return maxInt(autoSpotlightPerTop, needed)
 }
 
 // rotateVods 把窗口按「天 + 分类」平移：同一天顺序稳定，隔天整体换一批。

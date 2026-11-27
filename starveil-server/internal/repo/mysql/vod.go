@@ -142,7 +142,7 @@ func (r *VodRepo) Detail(ctx context.Context, id int, relLimit int) (vod.Detail,
 		return vod.Detail{}, err
 	}
 
-	related, err := r.related(ctx, item.CategoryID, id, relLimit)
+	related, err := r.smartRelated(ctx, id, relLimit)
 	if err != nil {
 		return vod.Detail{}, err
 	}
@@ -330,18 +330,6 @@ func (r *VodRepo) playerConfigs(ctx context.Context) (map[string]playerConfig, e
 		out[code] = cfg
 	}
 	return out, rows.Err()
-}
-
-func (r *VodRepo) related(ctx context.Context, categoryID, excludeID, limit int) ([]vod.Item, error) {
-	if categoryID <= 0 || limit <= 0 {
-		return nil, nil
-	}
-	rows, err := r.db.db.QueryContext(ctx, query(qVodRelated), categoryID, excludeID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询相关推荐失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	return scanItems(rows)
 }
 
 // scanner 兼容 *sql.Row 与 *sql.Rows 的单行读取。

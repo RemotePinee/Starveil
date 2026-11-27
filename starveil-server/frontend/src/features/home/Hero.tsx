@@ -16,7 +16,6 @@ function targetOf(banner: Banner): string {
 function HeroSlide({
   banner,
   active,
-  broken,
   onBreak,
   favorited,
   favoriteBusy,
@@ -25,31 +24,35 @@ function HeroSlide({
 }: {
   banner: Banner;
   active: boolean;
-  broken: boolean;
   onBreak: () => void;
   favorited: boolean;
   favoriteBusy: boolean;
   loggedIn: boolean;
   onFavorite: () => void;
 }) {
-  const showImage = Boolean(banner.pic) && !broken;
   const kind = banner.style?.trim();
   const target = targetOf(banner);
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth === 0) onBreak();
+  }, [banner.pic, onBreak]);
 
   return (
     <div className={`sf-hero-slide${active ? ' is-active' : ''}`} aria-hidden={!active} inert={!active}>
-      {showImage ? (
-        <img
-          src={banner.pic}
-          alt=""
-          draggable={false}
-          fetchPriority={active ? 'high' : 'auto'}
-          onError={onBreak}
-          className="sf-hero-media"
-        />
-      ) : (
-        <div className="sf-hero-fallback" aria-hidden />
-      )}
+      <img
+        ref={imgRef}
+        src={banner.pic}
+        alt=""
+        draggable={false}
+        fetchPriority={active ? 'high' : 'auto'}
+        onLoad={(event) => {
+          if (event.currentTarget.naturalWidth === 0) onBreak();
+        }}
+        onError={onBreak}
+        className="sf-hero-media"
+      />
 
       <div className="sf-hero-bottom">
         <div className="page-shell">
@@ -120,12 +123,16 @@ function HeroSlide({
  * 底部胶囊分页；文字/按钮跟随 slide 横向移动，并在当前页按参考站错峰进场。
  */
 export function Hero({ banners }: Props) {
-  const total = banners.length;
+  const [brokenIds, setBrokenIds] = useState<number[]>([]);
+  const visibleBanners = useMemo(
+    () => banners.filter((item) => Boolean(item.pic) && !brokenIds.includes(item.id)),
+    [banners, brokenIds],
+  );
+  const total = visibleBanners.length;
   const [position, setPosition] = useState(total > 1 ? 1 : 0);
   const [animate, setAnimate] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [dragX, setDragX] = useState(0);
-  const [brokenIds, setBrokenIds] = useState<number[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
   const [favoriteBusy, setFavoriteBusy] = useState<number | null>(null);
   const [favoriteNotice, setFavoriteNotice] = useState<{ text: string; error?: boolean } | null>(null);
@@ -169,8 +176,8 @@ export function Hero({ banners }: Props) {
   };
 
   const slides = useMemo(
-    () => (total > 1 ? [banners[total - 1]!, ...banners, banners[0]!] : banners),
-    [banners, total],
+    () => (total > 1 ? [visibleBanners[total - 1]!, ...visibleBanners, visibleBanners[0]!] : visibleBanners),
+    [visibleBanners, total],
   );
   const activeIndex = total > 0 ? (position - 1 + total) % total : 0;
 
@@ -279,7 +286,6 @@ export function Hero({ banners }: Props) {
               key={`${banner.id}-${index}`}
               banner={banner}
               active={index === position}
-              broken={brokenIds.includes(banner.id)}
               onBreak={() => setBrokenIds((ids) => (ids.includes(banner.id) ? ids : [...ids, banner.id]))}
               favorited={favoriteIds.includes(banner.vod_id)}
               favoriteBusy={favoriteBusy === banner.vod_id}
@@ -312,7 +318,7 @@ export function Hero({ banners }: Props) {
       ) : null}
 
       <div className="sf-hero-dots" aria-label="轮播进度">
-        {banners.map((item, index) => (
+        {visibleBanners.map((item, index) => (
           <button
             key={item.id}
             type="button"

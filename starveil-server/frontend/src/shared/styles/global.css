@@ -17,6 +17,7 @@
     /* 页面刷新/历史回退的滚动恢复必须瞬时完成；全局 smooth 会让
        “顶部 → 上次位置”的长距离恢复逐帧滚动，海报解码时就会卡顿。 */
     scroll-behavior: auto;
+    scroll-padding-top: 84px;
     overflow-y: auto;
   }
 
@@ -34,6 +35,7 @@
   body {
     margin: 0;
     min-width: 320px;
+    overflow-x: clip;
     background: var(--color-canvas);
     color: var(--color-primary);
   }
@@ -120,21 +122,14 @@
 @layer utilities {
   .page-shell {
     margin-inline: auto;
-    width: calc(100% - 120px);
+    width: calc(100% - var(--spacing-page) * 2);
     max-width: 1808px;
   }
 
   .page-shell-narrow {
     margin-inline: auto;
-    width: calc(100% - 120px);
+    width: calc(100% - var(--spacing-page) * 2);
     max-width: 1120px;
-  }
-
-  @media (max-width: 767px) {
-    .page-shell,
-    .page-shell-narrow {
-      width: calc(100% - 32px);
-    }
   }
 
   .section-stack {
@@ -144,14 +139,8 @@
   }
 
   .screen-pad {
-    padding-top: 100px;
+    padding-top: clamp(84px, 6.8vw, 100px);
     padding-bottom: var(--spacing-section);
-  }
-
-  @media (max-width: 767px) {
-    .screen-pad {
-      padding-top: 88px;
-    }
   }
 
   .eyebrow {
@@ -264,11 +253,6 @@
     transition: transform var(--duration-slow) var(--ease-out-quint);
   }
 
-  .media-zoom:hover img,
-  .media-zoom:hover video {
-    transform: scale(1.045);
-  }
-
   .hover-lift {
     transition:
       transform var(--duration-base) var(--ease-out-quint),
@@ -276,9 +260,10 @@
       background-color var(--duration-base) var(--ease-out-quint);
   }
 
-  .hover-lift:hover {
-    transform: translateY(-4px);
-    box-shadow: var(--sf-shadow-card);
+  @media (hover: hover) and (pointer: fine) {
+    .media-zoom:hover img,
+    .media-zoom:hover video { transform: scale(1.045); }
+    .hover-lift:hover { transform: translateY(-4px); box-shadow: var(--sf-shadow-card); }
   }
 
   .pressable {

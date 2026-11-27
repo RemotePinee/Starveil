@@ -20,6 +20,7 @@ type fakeHomeAutoRepo struct {
 
 	mu          sync.Mutex
 	askedTops   []int
+	lastLimit   int
 	lastExclude []int
 	lastCats    []int
 	lastMode    string
@@ -41,16 +42,21 @@ func (f *fakeHomeAutoRepo) PromotedVodIDs(context.Context, []string) ([]int, err
 }
 
 func (f *fakeHomeAutoRepo) AutoSpotlight(
-	_ context.Context, topID, _ int, mode string, excludeCats, excludeVods []int,
+	_ context.Context, topID, limit int, mode string, excludeCats, excludeVods []int,
 ) ([]vod.Item, error) {
 	f.mu.Lock()
 	f.calls++
+	f.lastLimit = limit
 	f.lastMode = mode
 	f.askedTops = append(f.askedTops, topID)
 	f.lastExclude = excludeVods
 	f.lastCats = excludeCats
 	f.mu.Unlock()
-	return f.items[topID], nil
+	list := f.items[topID]
+	if limit > 0 && len(list) > limit {
+		return list[:limit], nil
+	}
+	return list, nil
 }
 
 func newAutoRepo() *fakeHomeAutoRepo {
@@ -144,6 +150,35 @@ func TestSpotlightConfiguredBeatsAuto(t *testing.T) {
 	}
 	if repo.calls != 0 {
 		t.Fatalf("配了卡片位就不该再查自动切片，实际调用 %d 次", repo.calls)
+	}
+}
+
+// TestSpotlightAutoSingleCategoryFillsLimit 切到单个分类 Tab 时，热度榜与猜你喜欢都应给满 12 部而非只给 3 部。
+func TestSpotlightAutoSingleCategoryFillsLimit(t *testing.T) {
+	items := make([]vod.Item, 0, 20)
+	for id := 1; id <= 20; id++ {
+		items = append(items, vod.Item{ID: id})
+	}
+	repo := &fakeHomeAutoRepo{
+		tops:  []int{4, 5, 6},
+		items: map[int][]vod.Item{4: items},
+	}
+	svc := NewHomeService(repo)
+
+	hot, err := svc.Spotlight(context.Background(), home.SlotHot, 4)
+	if err != nil {
+		t.Fatalf("单分类热度榜失败: %v", err)
+	}
+	if len(hot.Vods) != autoSpotlightLimit {
+		t.Fatalf("单分类热度榜应给满 %d 部，实际 %d", autoSpotlightLimit, len(hot.Vods))
+	}
+
+	guess, err := svc.Spotlight(context.Background(), home.SlotGuess, 4)
+	if err != nil {
+		t.Fatalf("单分类猜你喜欢失败: %v", err)
+	}
+	if len(guess.Vods) != autoSpotlightLimit {
+		t.Fatalf("单分类猜你喜欢应给满 %d 部，实际 %d", autoSpotlightLimit, len(guess.Vods))
 	}
 }
 

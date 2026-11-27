@@ -86,7 +86,7 @@ export function RankSkeleton({ sections = 2, perSection = 14 }: { sections?: num
             <div className="sf-skeleton h-7 w-28 rounded-pill" />
             <div className="sf-skeleton h-3.5 w-10 rounded-pill" />
           </div>
-          <div className="sf-poster-grid">
+          <div className="sf-poster-grid is-two-rows">
             {Array.from({ length: perSection }, (_, cardIndex) => (
               <div key={cardIndex}>
                 <div className="sf-skeleton aspect-2/3 rounded-poster" />
@@ -110,5 +110,65 @@ export function PageLoading() {
         <RailSkeleton count={7} />
       </div>
     </div>
+  );
+}
+
+/** 播放页首帧骨架：按 16:9 舞台 + 工具栏 + 右侧选集栏的真实结构占位，消除进播前竖卡跳变。 */
+export function WatchSkeleton() {
+  return (
+    <main className="bg-canvas pt-19" aria-hidden>
+      <div className="watch-shell sf-skeleton-delay pb-20 pt-5">
+        <div className="watch-stage">
+          <div className="min-w-0 overflow-hidden rounded-xl bg-surface/40">
+            <div className="sf-skeleton aspect-video w-full" />
+            <div className="watch-toolbar justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <span className="sf-skeleton h-7 w-16 rounded-control" />
+                <span className="sf-skeleton h-7 w-16 rounded-control" />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="sf-skeleton h-8 w-28 rounded-control" />
+                <span className="sf-skeleton h-8 w-14 rounded-control" />
+              </div>
+            </div>
+          </div>
+
+          <aside className="watch-side min-w-0 overflow-hidden">
+            <div className="p-6">
+              <div className="flex items-center justify-between">
+                <span className="sf-skeleton h-5 w-24 rounded-pill" />
+                <span className="sf-skeleton h-3.5 w-12 rounded-pill" />
+              </div>
+              <div className="mt-5 grid grid-cols-4 gap-2">
+                {Array.from({ length: 16 }, (_, idx) => (
+                  <span key={idx} className="sf-skeleton watch-ep-card watch-ep-compact block" />
+                ))}
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <div className="mt-8">
+          <div className="sf-skeleton h-9 w-72 max-w-full rounded-card" />
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <span className="sf-skeleton h-5 w-14 rounded-pill" />
+            <span className="sf-skeleton h-5 w-16 rounded-pill" />
+            <span className="sf-skeleton h-5 w-20 rounded-pill" />
+          </div>
+          <div className="mt-4 space-y-2.5 max-w-4xl">
+            <span className="sf-skeleton block h-3.5 w-full rounded-pill" />
+            <span className="sf-skeleton block h-3.5 w-3/4 rounded-pill" />
+          </div>
+        </div>
+
+        <div className="watch-inline mt-6">
+          <div className="grid grid-cols-5 gap-2">
+            {Array.from({ length: 10 }, (_, idx) => (
+              <span key={idx} className="sf-skeleton watch-ep-card block" />
+            ))}
+          </div>
+        </div>
+      </div>
+    </main>
   );
 }

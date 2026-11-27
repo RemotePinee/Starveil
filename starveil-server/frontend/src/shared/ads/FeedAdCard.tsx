@@ -1,6 +1,7 @@
 import { ArrowUpRight } from '@phosphor-icons/react';
 import type { AdSlot } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
+import { useCoverImage } from '@/shared/lib/useCoverImage';
 import { adHref } from './ad';
 
 type Props = {
@@ -11,14 +12,24 @@ type Props = {
 
 /** 信息流广告卡：后台 `sdk_informationflow` 的 Web 出口。 */
 export function FeedAdCard({ ad, variant = 'poster' }: Props) {
+  const { imgRef, showImage, onError, onLoad } = useCoverImage(ad.image || undefined);
+  if (ad.image && !showImage) return null;
   const href = adHref(ad);
   const className = cn('sf-card sf-ad-card', variant === 'landscape' && 'is-landscape');
 
   const body = (
     <>
       <div className="sf-ad-card-media">
-        {ad.image ? (
-          <img src={ad.image} alt="" loading="lazy" decoding="async" />
+        {ad.image && showImage ? (
+          <img
+            ref={imgRef}
+            src={ad.image}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={onLoad}
+            onError={onError}
+          />
         ) : (
           <span className="sf-ad-fallback" aria-hidden>
             广告

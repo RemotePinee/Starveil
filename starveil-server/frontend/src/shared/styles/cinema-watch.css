@@ -1,7 +1,6 @@
 /* ---- 播放页：参照金牌影院播放页的内容宽度与右栏断点 ---- */
 .watch-shell {
-  width: calc(100% - 80px);
-  max-width: 1400px;
+  width: min(calc(100% - var(--spacing-page) * 2), 1400px);
   margin-inline: auto;
 }
 
@@ -16,12 +15,6 @@
 
 .watch-inline {
   display: block;
-}
-
-@media (max-width: 767px) {
-  .watch-shell {
-    width: calc(100% - 32px);
-  }
 }
 
 @media (min-width: 1351px) {

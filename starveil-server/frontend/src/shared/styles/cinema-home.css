@@ -3,9 +3,10 @@
   isolation: isolate;
   overflow: hidden;
   width: 100%;
-  /* 对齐 weishitv.xyz 桌面占比（1.92:1 / ~52vw），下方平滑渐隐融进页面背景 */
+  /* 对齐 weishitv.xyz 桌面占比（1.92:1 / ~52vw），同时限制超宽屏最大高度，下方平滑渐隐融进页面背景 */
   aspect-ratio: 1.92 / 1;
-  min-height: 52vw;
+  min-height: clamp(420px, 50vw, 760px);
+  max-height: clamp(460px, 78svh, 820px);
   background: var(--color-canvas);
   color: var(--color-onimage);
 }
@@ -354,11 +355,11 @@
 }
 
 .sf-hero-arrow.is-prev {
-  left: 60px;
+  left: var(--spacing-page);
 }
 
 .sf-hero-arrow.is-next {
-  right: 60px;
+  right: var(--spacing-page);
 }
 
 .sf-section {

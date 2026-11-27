@@ -14,10 +14,10 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
-// 相关推荐条数边界：客户端默认传 10，服务端再兜一层。
+// 相关推荐条数边界：桌面 7 列 × 2 行共 14 部 + 失效海报替补，服务端兜底到 20 部。
 const (
-	defaultRelated = 10
-	maxRelated     = 20
+	defaultRelated = 20
+	maxRelated     = 24
 
 	vodCategoriesCacheTTL     = 5 * time.Minute
 	vodCategoriesQueryTimeout = 20 * time.Second

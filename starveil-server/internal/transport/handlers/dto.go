@@ -84,6 +84,9 @@ func toDetailDTO(d vod.Detail, pi home.PlayerInfo) dto.VodItem {
 		})
 	}
 	out.PlayList = sources
+	if len(d.Related) > 0 {
+		out.VodRelated = toItemsDTO(d.Related)
+	}
 	return out
 }
 

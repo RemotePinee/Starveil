@@ -33,6 +33,7 @@
   display: flex;
   gap: 20px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
   /* 四边留出 hover 放大/阴影/焦点框的余量，并用负外边距完全抵消，保证所有首页模块上下间距严格对齐 .sf-section。 */
   padding: 20px 16px 6px;
@@ -41,23 +42,6 @@
 
 .sf-rail::-webkit-scrollbar {
   display: none;
-}
-
-/*
- * 普通横滑栏（row 模式）里的卡片宽度。
- *
- * .sf-rail 是 flex 且子项没有宽度约束，卡片会被内容撑开：后台只配一两部片时，
- * 一张竖版海报能铺到三百多像素，右边留一整片空白。这里给它一个固定档位，
- * 和「热度榜」的观感对齐。
- *
- * 必须写在 .sf-rail-two-rows > .sf-card 之前：两条规则特异性都是 0,2,0，
- * 后面的赢。两行横滑是 grid 列宽，不能被我这条压成固定像素。
- */
-.sf-rail > .sf-card {
-  flex: 0 0 clamp(148px, 11vw, 184px);
-  width: clamp(148px, 11vw, 184px);
-  margin-top: 0;
-  margin-bottom: 8px;
 }
 
 /* 横卡片固定两行：列宽按断点取，超出两行的内容横向翻，而不是按数量裁掉。 */
@@ -75,15 +59,21 @@
   padding-right: 0;
 }
 
-@media (max-width: 991px) {
+@media (max-width: 1139px) {
   .sf-rail-two-rows {
-    grid-auto-columns: calc((100% - 36px) / 4);
+    grid-auto-columns: calc((100% - 60px) / 4);
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 899px) {
   .sf-rail-two-rows {
-    grid-auto-columns: calc((100% - 12px) / 2);
+    grid-auto-columns: calc((100% - 24px) / 3);
+  }
+}
+
+@media (max-width: 639px) {
+  .sf-rail-two-rows {
+    grid-auto-columns: calc((100% - 24px) / 2.15);
   }
 }
 
@@ -146,29 +136,41 @@
   padding-right: 0;
 }
 
-@media (max-width: 1329px) {
+@media (max-width: 1359px) {
+  .sf-rail > .sf-card {
+    flex-basis: calc((100% - 100px) / 6);
+  }
+}
+
+@media (max-width: 1139px) {
   .sf-rail > .sf-card {
     flex-basis: calc((100% - 80px) / 5);
   }
 }
 
-@media (max-width: 991px) {
+@media (max-width: 959px) {
   .sf-rail {
-    gap: 12px;
+    gap: 14px;
   }
 
   .sf-rail > .sf-card {
-    flex-basis: calc((100% - 36px) / 4);
+    flex-basis: calc((100% - 42px) / 4);
   }
 }
 
 @media (max-width: 767px) {
   .sf-rail {
-    margin-top: -16px;
+    gap: 12px;
   }
 
   .sf-rail > .sf-card {
-    flex-basis: calc((100% - 12px) / 2);
+    flex-basis: calc((100% - 24px) / 3);
+  }
+}
+
+@media (max-width: 539px) {
+  .sf-rail > .sf-card {
+    flex-basis: calc((100% - 24px) / 2.25);
   }
 }
 

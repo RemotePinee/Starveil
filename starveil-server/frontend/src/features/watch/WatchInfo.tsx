@@ -1,5 +1,7 @@
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { PlaySource, VodDetail, VodItem } from '@/shared/api/types';
+import { useTwoRowGrid } from '@/shared/lib/useTwoRowGrid';
 import { PosterCard } from '@/shared/ui/PosterCard';
 
 type InfoProps = {
@@ -41,7 +43,20 @@ export function WatchInfo({ vodId, data, source, episodeName, showScore = true }
 }
 
 export function RelatedRail({ vodId, related }: { vodId: number; related: VodItem[] }) {
-  const list = related.filter((item) => item.vod_id !== vodId).slice(0, 12);
+  const [brokenIds, setBrokenIds] = useState<number[]>([]);
+  useEffect(() => {
+    setBrokenIds([]);
+  }, [vodId]);
+
+  const markBroken = useCallback((id: number) => {
+    setBrokenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const pool = related.filter(
+    (item) => item.vod_id !== vodId && Boolean(item.vod_pic) && !brokenIds.includes(item.vod_id),
+  );
+  const twoRow = useTwoRowGrid(pool.length);
+  const list = pool.slice(0, twoRow.limit);
   if (list.length === 0) return null;
 
   return (
@@ -50,9 +65,16 @@ export function RelatedRail({ vodId, related }: { vodId: number; related: VodIte
         <h2 className="text-xl font-semibold text-primary">猜你喜欢</h2>
         <Link to="/filter" className="text-micro text-secondary hover:text-primary">更多</Link>
       </div>
-      <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
+      <div className={twoRow.className} style={twoRow.style}>
         {list.map((item) => (
-          <PosterCard key={item.vod_id} vod={item} ratio="card" className="w-full" />
+          <PosterCard
+            key={item.vod_id}
+            vod={item}
+            ratio="card"
+            hideOnError
+            onImageError={markBroken}
+            className="w-full"
+          />
         ))}
       </div>
     </section>

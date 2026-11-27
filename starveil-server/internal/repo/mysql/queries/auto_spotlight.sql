@@ -10,3 +10,4 @@ JOIN category c ON c.id = v.category_id
 JOIN category p ON p.id = COALESCE(NULLIF(c.parent_id, 0), c.id)
 WHERE v.status = 'published'
   AND v.deleted_at IS NULL
+  AND v.poster <> ''

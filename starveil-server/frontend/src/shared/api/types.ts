@@ -440,4 +440,5 @@ export type VodDetail = VodItem & {
   /** 关联轮播/幻灯片图（banner.pic）；空时回退到 vod_pic。 */
   vod_pic_banner?: string;
   vod_play_list: PlaySource[];
+  vod_related?: VodItem[];
 };

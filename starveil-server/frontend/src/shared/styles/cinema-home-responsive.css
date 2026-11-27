@@ -1,29 +1,16 @@
 @media (max-width: 1329px) {
-  .sf-head {
-    padding: 0 40px;
-  }
-
   .sf-nav {
     margin-left: 34px;
   }
 
   .sf-nav a {
-    margin-right: 26px;
-  }
-
-  .sf-hero-arrow.is-prev {
-    left: 40px;
-  }
-
-  .sf-hero-arrow.is-next {
-    right: 40px;
+    margin-right: 24px;
   }
 }
 
 @media (max-width: 991px) {
   .sf-head {
     height: 68px;
-    padding: 0 24px;
   }
 
   .sf-head-inner {
@@ -35,7 +22,7 @@
   }
 
   .sf-head-actions {
-    gap: 16px;
+    gap: 14px;
   }
 
   .sf-mobile-menu {
@@ -44,7 +31,12 @@
 
   .sf-hero {
     aspect-ratio: 1.92 / 1;
-    min-height: 0;
+    min-height: clamp(360px, 46vw, 480px);
+  }
+
+  .sf-hero-bottom {
+    bottom: 16px;
+    padding: 36px 0 28px;
   }
 
   .sf-hero-arrow {
@@ -59,7 +51,6 @@
 @media (max-width: 767px) {
   .sf-head {
     height: 64px;
-    padding: 0 16px;
   }
 
   .sf-head-inner {
@@ -92,8 +83,9 @@
 
   .sf-hero {
     aspect-ratio: unset;
-    height: 68vh;
-    min-height: 480px;
+    height: clamp(420px, 64svh, 540px);
+    min-height: 0;
+    max-height: none;
   }
 
   .sf-hero-bottom {

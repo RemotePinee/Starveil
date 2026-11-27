@@ -38,8 +38,10 @@
   pointer-events: none;
 }
 
-.sf-card:hover::after {
-  opacity: 0.85;
+@media (hover: hover) and (pointer: fine) {
+  .sf-card:hover::after {
+    opacity: 0.85;
+  }
 }
 
 :root[data-theme='light'] .sf-card::after {

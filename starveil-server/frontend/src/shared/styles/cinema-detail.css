@@ -196,15 +196,15 @@
 
 @media (max-width: 991px) {
   .detail-hero {
-    min-height: 620px;
-    padding: 120px 0 40px;
+    min-height: clamp(500px, 68vh, 620px);
+    padding: 108px 0 40px;
   }
 }
 
 @media (max-width: 767px) {
   .detail-hero {
-    min-height: 580px;
-    padding: 100px 0 32px;
+    min-height: clamp(460px, 68svh, 560px);
+    padding: 96px 0 28px;
   }
 
   .detail-bg.is-ready,
@@ -218,6 +218,11 @@
     flex-direction: column-reverse;
     align-items: stretch;
     gap: 20px;
+  }
+
+  .detail-copy {
+    flex: 0 1 auto;
+    max-width: 100%;
   }
 
   .detail-title {
@@ -234,7 +239,7 @@
   }
 
   .detail-section {
-    padding-top: 38px;
+    padding-top: 32px;
   }
 }
 
@@ -251,3 +256,11 @@
     max-height: 176px;
   }
 }
+
+/* 固定两行展示的网格：在每个响应式列数断点下严格截断为 2 × 列数，绝不出现第 3 行或半行孤岛 */
+.sf-poster-grid.is-two-rows > :nth-child(n + 15) { display: none; }
+@media (max-width: 1359px) { .sf-poster-grid.is-two-rows > :nth-child(n + 13) { display: none; } }
+@media (max-width: 1139px) { .sf-poster-grid.is-two-rows > :nth-child(n + 11) { display: none; } }
+@media (max-width: 899px) { .sf-poster-grid.is-two-rows > :nth-child(n + 9) { display: none; } }
+@media (max-width: 679px) { .sf-poster-grid.is-two-rows > :nth-child(n + 7) { display: none; } }
+@media (max-width: 479px) { .sf-poster-grid.is-two-rows > :nth-child(n + 5) { display: none; } }

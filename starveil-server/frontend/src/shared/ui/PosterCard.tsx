@@ -4,6 +4,7 @@ import type { VodItem } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { useCardTilt } from '@/shared/lib/useCardTilt';
 import { useCardPress } from '@/shared/lib/useCardPress';
+import { useCoverImage } from '@/shared/lib/useCoverImage';
 import { CoverFallback } from './CoverFallback';
 
 type Props = {
@@ -13,14 +14,14 @@ type Props = {
   rank?: number;
   priority?: boolean;
   ratio?: 'poster' | 'card';
+  /** 首页与精选推荐在封面失效时直接整卡隐藏，不暴露占位灰块。 */
+  hideOnError?: boolean;
+  onImageError?: (vodId: number) => void;
 };
 
-/** 竖版海报卡：短剧、收藏与需要 2:3 画框的页面。 */
 /**
- * 卡片 → 详情页的附加状态（封面、片名）。
- *
- * 声明在 HistoryState 上而不是给 state 强转：TanStack 的 state 类型来自这个接口，
- * 全局声明一次，其它卡片也能复用，不用每处 `as any`。
+ * 竖版海报卡：短剧、收藏与需要 2:3 画框的页面。
+ * 卡片 → 详情页时携带基础摘要，让详情 hero 首帧无白屏跳动。
  */
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -31,11 +32,25 @@ declare module '@tanstack/react-router' {
   }
 }
 
-export function PosterCard({ vod, className, rank, priority = false, ratio = 'poster' }: Props) {
-  const [broken, setBroken] = useState(false);
+export function PosterCard({
+  vod,
+  className,
+  rank,
+  priority = false,
+  ratio = 'poster',
+  hideOnError = false,
+  onImageError,
+}: Props) {
+  const [hidden, setHidden] = useState(false);
   const { innerRef, tiltProps } = useCardTilt();
   const { cardRef, pressProps } = useCardPress();
-  const showImage = Boolean(vod.vod_pic) && !broken;
+  const { imgRef, showImage, onError, onLoad } = useCoverImage(vod.vod_pic, undefined, () => {
+    if (hideOnError) setHidden(true);
+    onImageError?.(vod.vod_id);
+  });
+
+  if (hideOnError && (hidden || !vod.vod_pic)) return null;
+
   const score = vod.vod_score && Number(vod.vod_score) > 0 ? vod.vod_score : '';
 
   return (
@@ -43,10 +58,6 @@ export function PosterCard({ vod, className, rank, priority = false, ratio = 'po
       <Link
         to="/detail/$vodId"
         params={{ vodId: String(vod.vod_id) }}
-        /*
-         * 把封面与片名一起带过去：详情接口还没回来时，hero 能先用这张图铺满，
-         * 不出现"点进去先白一块、图回来再跳"的闪动。
-         */
         state={{
           poster: vod.vod_pic,
           name: vod.vod_name,
@@ -61,11 +72,13 @@ export function PosterCard({ vod, className, rank, priority = false, ratio = 'po
           <div className={cn('relative overflow-hidden rounded-poster bg-raised', ratio === 'card' ? 'aspect-3/4' : 'aspect-2/3')}>
             {showImage ? (
               <img
+                ref={imgRef}
                 src={vod.vod_pic}
                 alt=""
                 loading={priority ? 'eager' : 'lazy'}
                 decoding="async"
-                onError={() => setBroken(true)}
+                onLoad={onLoad}
+                onError={onError}
                 className="sf-card-img"
               />
             ) : (

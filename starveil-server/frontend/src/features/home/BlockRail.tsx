@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Play, Star } from '@phosphor-icons/react';
 import type { HomeBlock, VodItem } from '@/shared/api/types';
@@ -8,7 +8,15 @@ import { activeAd, adInterval, shouldInsertFeed } from '@/shared/ads/ad';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { CoverFallback } from '@/shared/ui/CoverFallback';
 import { useCardTilt } from '@/shared/lib/useCardTilt';
+import { useCoverImage } from '@/shared/lib/useCoverImage';
 import { ScrollRail } from './ScrollRail';
+
+type CardProps = {
+  vod: VodItem;
+  priority?: boolean;
+  hideOnError?: boolean;
+  onImageError?: (vodId: number) => void;
+};
 
 /**
  * 首页栏目：由后台 block.layout 决定专属画框与高级策展排版：
@@ -17,16 +25,24 @@ import { ScrollRail } from './ScrollRail';
  * - row（横排/默认）：全景画廊（流光宽幅一体化卡片横滑，内嵌磨砂渐变与元数据）
  */
 export function BlockRail({ block }: { block: HomeBlock }) {
+  const [brokenIds, setBrokenIds] = useState<number[]>([]);
   const feedAd = activeAd(useStartup().data?.ads?.sdk_informationflow);
   const feedEvery = feedAd ? adInterval(feedAd) : 0;
-  if (block.vods.length === 0) return null;
+  const markBroken = useCallback((id: number) => {
+    setBrokenIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const visible = block.vods.filter(
+    (vod) => Boolean(vod.vod_pic_slide || vod.vod_pic) && !brokenIds.includes(vod.vod_id),
+  );
+  if (visible.length === 0) return null;
 
   const layout = block.layout;
   const isDuet = layout === 'grid2';
   const isTriptych = layout === 'grid3';
 
   const withSlots = (card: (vod: VodItem, index: number) => ReactNode) =>
-    block.vods.map((vod, index) => (
+    visible.map((vod, index) => (
       <Fragment key={`${vod.vod_id}-${index}`}>
         {card(vod, index)}
         {feedAd && shouldInsertFeed(index, feedEvery) ? <FeedAdCard ad={feedAd} variant="landscape" /> : null}
@@ -39,19 +55,31 @@ export function BlockRail({ block }: { block: HomeBlock }) {
       {isDuet ? (
         <div className="sf-block-grid-duet">
           {withSlots((vod, index) => (
-            <BlockDuetCard key={vod.vod_id} vod={vod} priority={index < 4} />
+            <BlockDuetCard key={vod.vod_id} vod={vod} priority={index < 4} hideOnError onImageError={markBroken} />
           ))}
         </div>
       ) : isTriptych ? (
         <div className="sf-block-grid-triptych">
           {withSlots((vod, index) => (
-            <BlockTriptychCard key={vod.vod_id} vod={vod} priority={index < 6} />
+            <BlockTriptychCard
+              key={vod.vod_id}
+              vod={vod}
+              priority={index < 6}
+              hideOnError
+              onImageError={markBroken}
+            />
           ))}
         </div>
       ) : (
         <ScrollRail label={`${block.title}全景画廊`}>
           {withSlots((vod, index) => (
-            <BlockPanoramicCard key={vod.vod_id} vod={vod} priority={index < 6} />
+            <BlockPanoramicCard
+              key={vod.vod_id}
+              vod={vod}
+              priority={index < 6}
+              hideOnError
+              onImageError={markBroken}
+            />
           ))}
         </ScrollRail>
       )}
@@ -72,36 +100,33 @@ function cleanBlurb(blurb?: string): string {
 }
 
 /** 形态一：双子巨幕卡片（两列画报级大画幅） */
-function BlockDuetCard({ vod, priority = false }: { vod: VodItem; priority?: boolean }) {
-  const [broken, setBroken] = useState(false);
-  const [slideBroken, setSlideBroken] = useState(false);
+function BlockDuetCard({ vod, priority = false, hideOnError = false, onImageError }: CardProps) {
+  const [hidden, setHidden] = useState(false);
   const { innerRef, tiltProps } = useCardTilt({ tilt: false });
-  const cover = !slideBroken && vod.vod_pic_slide ? vod.vod_pic_slide : vod.vod_pic;
-  const showImage = Boolean(cover) && !broken;
+  const { imgRef, cover, showImage, onError, onLoad } = useCoverImage(vod.vod_pic_slide, vod.vod_pic, () => {
+    if (hideOnError) setHidden(true);
+    onImageError?.(vod.vod_id);
+  });
+  if (hideOnError && (hidden || (!vod.vod_pic_slide && !vod.vod_pic))) return null;
+
   const score = formatScore(vod.vod_score);
   const blurb = cleanBlurb(vod.vod_blurb);
   const metaText = [vod.vod_year, vod.type_name, vod.vod_area].filter(Boolean).join(' · ');
 
   return (
     <article ref={innerRef} {...tiltProps} className="sf-block-card is-duet">
-      <Link
-        to="/detail/$vodId"
-        params={{ vodId: String(vod.vod_id) }}
-        className="sf-block-link"
-        aria-label={vod.vod_name}
-      >
+      <Link to="/detail/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-block-link" aria-label={vod.vod_name}>
         <div className="sf-block-media">
           {showImage ? (
             <img
+              ref={imgRef}
               src={cover}
               alt=""
               loading={priority ? 'eager' : 'lazy'}
               fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
-              onError={() => {
-                if (!slideBroken && vod.vod_pic_slide) setSlideBroken(true);
-                else setBroken(true);
-              }}
+              onLoad={onLoad}
+              onError={onError}
               className="sf-block-img"
             />
           ) : (
@@ -140,36 +165,33 @@ function BlockDuetCard({ vod, priority = false }: { vod: VodItem; priority?: boo
 }
 
 /** 形态二：三联策展卡片（三列黄金画幅） */
-function BlockTriptychCard({ vod, priority = false }: { vod: VodItem; priority?: boolean }) {
-  const [broken, setBroken] = useState(false);
-  const [slideBroken, setSlideBroken] = useState(false);
+function BlockTriptychCard({ vod, priority = false, hideOnError = false, onImageError }: CardProps) {
+  const [hidden, setHidden] = useState(false);
   const { innerRef, tiltProps } = useCardTilt({ tilt: false });
-  const cover = !slideBroken && vod.vod_pic_slide ? vod.vod_pic_slide : vod.vod_pic;
-  const showImage = Boolean(cover) && !broken;
+  const { imgRef, cover, showImage, onError, onLoad } = useCoverImage(vod.vod_pic_slide, vod.vod_pic, () => {
+    if (hideOnError) setHidden(true);
+    onImageError?.(vod.vod_id);
+  });
+  if (hideOnError && (hidden || (!vod.vod_pic_slide && !vod.vod_pic))) return null;
+
   const score = formatScore(vod.vod_score);
   const blurb = cleanBlurb(vod.vod_blurb);
   const metaText = [vod.vod_year, vod.type_name].filter(Boolean).join(' · ');
 
   return (
     <article ref={innerRef} {...tiltProps} className="sf-block-card is-triptych">
-      <Link
-        to="/detail/$vodId"
-        params={{ vodId: String(vod.vod_id) }}
-        className="sf-block-link"
-        aria-label={vod.vod_name}
-      >
+      <Link to="/detail/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-block-link" aria-label={vod.vod_name}>
         <div className="sf-block-media">
           {showImage ? (
             <img
+              ref={imgRef}
               src={cover}
               alt=""
               loading={priority ? 'eager' : 'lazy'}
               fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
-              onError={() => {
-                if (!slideBroken && vod.vod_pic_slide) setSlideBroken(true);
-                else setBroken(true);
-              }}
+              onLoad={onLoad}
+              onError={onError}
               className="sf-block-img"
             />
           ) : (
@@ -205,36 +227,33 @@ function BlockTriptychCard({ vod, priority = false }: { vod: VodItem; priority?:
 }
 
 /** 形态三：全景长卷横滑卡片（单行流光宽屏，供首页栏目与热度榜复用） */
-export function BlockPanoramicCard({ vod, priority = false }: { vod: VodItem; priority?: boolean }) {
-  const [broken, setBroken] = useState(false);
-  const [slideBroken, setSlideBroken] = useState(false);
+export function BlockPanoramicCard({ vod, priority = false, hideOnError = false, onImageError }: CardProps) {
+  const [hidden, setHidden] = useState(false);
   const { innerRef, tiltProps } = useCardTilt({ tilt: false });
-  const cover = !slideBroken && vod.vod_pic_slide ? vod.vod_pic_slide : vod.vod_pic;
-  const showImage = Boolean(cover) && !broken;
+  const { imgRef, cover, showImage, onError, onLoad } = useCoverImage(vod.vod_pic_slide, vod.vod_pic, () => {
+    if (hideOnError) setHidden(true);
+    onImageError?.(vod.vod_id);
+  });
+  if (hideOnError && (hidden || (!vod.vod_pic_slide && !vod.vod_pic))) return null;
+
   const score = formatScore(vod.vod_score);
   const metaText = [vod.vod_year, vod.type_name].filter(Boolean).join(' · ');
   const blurb = cleanBlurb(vod.vod_blurb);
 
   return (
     <article ref={innerRef} {...tiltProps} className="sf-block-card is-panoramic">
-      <Link
-        to="/detail/$vodId"
-        params={{ vodId: String(vod.vod_id) }}
-        className="sf-block-link"
-        aria-label={vod.vod_name}
-      >
+      <Link to="/detail/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-block-link" aria-label={vod.vod_name}>
         <div className="sf-block-media">
           {showImage ? (
             <img
+              ref={imgRef}
               src={cover}
               alt=""
               loading={priority ? 'eager' : 'lazy'}
               fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
-              onError={() => {
-                if (!slideBroken && vod.vod_pic_slide) setSlideBroken(true);
-                else setBroken(true);
-              }}
+              onLoad={onLoad}
+              onError={onError}
               className="sf-block-img"
             />
           ) : (
