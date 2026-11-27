@@ -7,8 +7,11 @@
 // 该前缀已由 router 用 http.FileServer 暴露。
 //
 // 不做原图落盘：手机截图动辄 3–8MB、海报常见 2160 宽，直接存会让首屏拖慢。
-// 策略：长边超过 maxLongEdge 就等比缩到该尺寸，带透明通道输出 PNG，
+// 策略：长边超过 maxLongEdge 就等比缩到该尺寸；带透明通道输出 WebP(q82，保留 alpha)，
 // 其余转 JPEG(q82)，同时丢弃 EXIF（重新编码即天然剥离，避免泄露拍摄位置）。
+//
+// 透明图曾经输出 PNG(BestCompression)：一张 1600×1600 的人物抠图 2–3MB，
+// 预告页一排 5 张就是 10MB+。WebP 有损保留 alpha，同样的图 0.2–0.5MB。
 package handlers
 
 import (
@@ -18,7 +21,7 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
-	"image/png"
+	_ "image/png" // 注册 PNG 解码：运营上传的素材大多是 PNG
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -27,6 +30,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/gen2brain/webp"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/transport"
@@ -45,6 +50,10 @@ const (
 	maxLongEdge = 1600
 	// jpegQuality 82：体积与观感的分界点，海报肉眼看不出差别。
 	jpegQuality = 82
+	// webpQuality / webpMethod：有损 WebP 的观感与耗时平衡点。
+	// Method 2 比 4 快一倍（~1.4s/张 vs ~3s），体积只差几个百分点。
+	webpQuality = 82
+	webpMethod  = 2
 
 	// maxListedUploads 图库最多回 300 条：选择器按 URL 倒序只用最新的，
 	// 目录攒几年也不至于把一次列表响应撑到几 MB。
@@ -73,13 +82,14 @@ func checkImagePixels(width, height int) error {
 	return nil
 }
 
-// isAllowedImageExt 判断扩展名是否在准入白名单内（jpg / png / gif）。
+// isAllowedImageExt 判断扩展名是否在准入白名单内（jpg / png / gif / webp）。
 //
 // 用 switch 而不是包级 map：这张表决定"什么能落盘"，
 // 全局可变等于运行时可被改写成允许任意扩展名。
+// webp 是给"已经压过的素材"留的入口：服务端注册了 webp 解码，能照常校验像素。
 func isAllowedImageExt(ext string) bool {
 	switch ext {
-	case ".jpg", ".jpeg", ".png", ".gif":
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
 		return true
 	}
 	return false
@@ -229,7 +239,7 @@ func (r *AdminRouter) acceptUpload(w http.ResponseWriter, req *http.Request) (mu
 // 像素判定必须在 image.Decode 之前：解码本身才是那 256MB 的来源。
 func checkUpload(file multipart.File, header *multipart.FileHeader, limit int64) error {
 	if !isAllowedImageExt(strings.ToLower(filepath.Ext(header.Filename))) {
-		return rejectUpload{"只支持 jpg / png / gif"}
+		return rejectUpload{"只支持 jpg / png / gif / webp"}
 	}
 	// 只读头部拿宽高：超大图在解码前就拒，不让它进 image.Decode
 	cfg, _, err := image.DecodeConfig(io.LimitReader(file, limit))
@@ -260,7 +270,8 @@ func writeUpload(img image.Image, month string) (string, int, int, error) {
 	}
 	outExt := ".jpg"
 	if hasAlpha(img) {
-		outExt = ".png"
+		// 透明通道用 WebP：有损但保留 alpha，同样的 1600px 抠图比 PNG 小 85%~90%
+		outExt = ".webp"
 	}
 	dst := filepath.Join(dir, base+outExt)
 	// dst 全由服务端拼成：month 取自 time.Now，base 是时分秒 + 8 字节随机，
@@ -287,12 +298,11 @@ func uploadBaseName() (string, error) {
 	return time.Now().Format("150405") + hex.EncodeToString(buf), nil
 }
 
-// encodeImage 按扩展名选编码器：带透明通道走 PNG，其余走 JPEG。
+// encodeImage 按扩展名选编码器：带透明通道走 WebP(q82)，其余走 JPEG(q82)。
 // 重新编码天然丢掉 EXIF，拍摄位置不会跟着图一起公开。
 func encodeImage(w io.Writer, img image.Image, ext string) error {
-	if ext == ".png" {
-		enc := png.Encoder{CompressionLevel: png.BestCompression}
-		return enc.Encode(w, img)
+	if ext == ".webp" {
+		return webp.Encode(w, img, webp.Options{Quality: webpQuality, Method: webpMethod})
 	}
 	return jpeg.Encode(w, img, &jpeg.Options{Quality: jpegQuality})
 }
