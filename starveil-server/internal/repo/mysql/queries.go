@@ -25,6 +25,10 @@ const (
 	qBlockVods  = "block_vods"
 	qLinkList   = "link_list"
 	qSettingAll = "setting_all"
+	// qAutoSpotlight 是未配置卡片位时自动切片的候选查询（排序片段在 Go 侧拼）。
+	qAutoSpotlight = "auto_spotlight"
+	qTopCategories = "top_categories"
+	qPromotedVods  = "promoted_vods"
 )
 
 // query 返回 queries/<name>.sql 的内容（已剥离注释）。

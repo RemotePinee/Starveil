@@ -203,6 +203,11 @@ func (h *Home) spotlight(slot home.Slot) transport.Handler {
 			transport.Fail(w, apierr.Internal)
 			return
 		}
+		// 自动切片失败时服务层会降级成空列表（页面不白屏），但这里必须留痕：
+		// 否则接口只是少了一排，日志里什么都看不到。
+		if len(sp.Vods) == 0 && (slot == home.SlotHot || slot == home.SlotGuess) {
+			applog.From(r.Context()).Warn("卡片位为空（自动切片没出结果）", "slot", string(slot))
+		}
 		transport.OK(w, toSpotlightDTO(sp))
 	}
 }

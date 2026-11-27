@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/home"
 )
@@ -24,10 +25,19 @@ type HomeReader interface {
 // HomeService 是首页运营域服务。
 type HomeService struct {
 	repo HomeReader
+	// autoCache 缓存「后台没配卡片位」时的自动切片，2 分钟一轮。
+	autoCache *ttlCache[autoSlotKey, home.Spotlight]
 }
 
 // NewHomeService 构造服务。
-func NewHomeService(repo HomeReader) *HomeService { return &HomeService{repo: repo} }
+func NewHomeService(repo HomeReader) *HomeService {
+	return &HomeService{
+		repo: repo,
+		autoCache: newTTLCache[autoSlotKey, home.Spotlight](
+			autoSpotlightTTL, autoSpotlightTimeout, time.Now,
+		),
+	}
+}
 
 // Banners 返回轮播。
 func (s *HomeService) Banners(ctx context.Context, categoryID int) ([]home.Banner, error) {
@@ -61,6 +71,12 @@ func (s *HomeService) Spotlight(ctx context.Context, slot home.Slot, categoryID 
 		return home.Spotlight{}, fmt.Errorf("service: 卡片位失败: %w", err)
 	}
 	if len(blocks) == 0 {
+		// 后台没配 hot/guess 时走自动切片（服务端算法），客户端不再自己从主列表硬切
+		if slot == home.SlotHot || slot == home.SlotGuess {
+			if auto, aerr := s.autoSpotlight(ctx, slot, maxInt(categoryID, 0)); aerr == nil && len(auto.Vods) > 0 {
+				return auto, nil
+			}
+		}
 		return home.Spotlight{Title: slot.DefaultTitle()}, nil
 	}
 	// 分类 Tab 优先用该分类自己的组；没有再回落到首页/全局组。
