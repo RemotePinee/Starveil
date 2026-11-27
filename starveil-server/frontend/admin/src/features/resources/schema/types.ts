@@ -118,6 +118,8 @@ export type RowAction = {
   when?: (row: Record<string, unknown>) => boolean;
   /** 需要二次确认时的提示文案 */
   confirm?: string;
+  /** 破坏性动作（硬删除）：按钮用警示色，和普通操作区分开 */
+  danger?: boolean;
 };
 
 export type ResourceConfig = {
@@ -182,10 +184,11 @@ export type ResourceConfig = {
    */
   review?: ReviewConfig;
   /**
-   * 批量删除：配置后批量操作条多一个「批量删除」。
+   * 批量删除：配置后表格出现选择列，批量操作条多一个「批量删除」。
    *
-   * 只给确实需要硬删的审核队列配（目前只有弹幕）。删除不可恢复，
+   * 用于必须真正删库的资源（弹幕刷屏、片库硬删）。删除不可恢复，
    * path 收 `{ids:[...]}` 并返回 `{applied:N}`；页面一律二次确认。
+   * noun 是确认文案里的量词（默认「记录」）。
    */
-  batchDelete?: { path: string };
+  batchDelete?: { path: string; noun?: string };
 };

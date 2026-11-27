@@ -313,7 +313,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	var accounts *handlers.Account
 	var webPlay http.Handler
 	var webSEO http.Handler
-	var onCategoryChange func()
+	var onContentChange func()
 	var paySvc *service.PaymentService
 	if a.db != nil {
 		ready = a.ready
@@ -325,7 +325,13 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 		})
 		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, cfg.AdminBase)
 		accounts, webPlay, webSEO = cw.accounts, cw.webPlay, cw.webSEO
-		onCategoryChange = cw.vod.InvalidateCategories
+		// 后台改分类 / 改片库（上下架、硬删除）后，前台的分类、列表、榜单缓存一起失效：
+		// 三份缓存 TTL 不同（分类 5min、列表 20s、榜单 60s），只清其中一份就会
+		// 出现"后台删了、首页还有"的窗口。
+		onContentChange = func() {
+			cw.vod.InvalidateCategories()
+			cw.content.InvalidateRanks()
+		}
 		startWarmup(ctx, logger, a, cw.vod, cw.content)
 	}
 	a.startQueue(ctx, cfg, logger)
@@ -333,7 +339,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	// 后台口令不该让关单、主动查单、补发、对账、cron 一起静默停摆（见 startScheduler）。
 	runner := a.startScheduler(ctx, logger, paySvc)
 	if a.db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner, onCategoryChange)
+		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner, onContentChange)
 		if err != nil {
 			return nil, nil, err
 		}

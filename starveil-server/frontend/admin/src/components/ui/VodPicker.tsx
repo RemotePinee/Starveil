@@ -6,10 +6,16 @@
  *
  * 数据走既有 `vods` 接口：有关键词按词搜，没关键词按热度给一页——不搜也能翻。
  * 点一项直接回调，调用方负责合并去重与落库。
+ *
+ * 尺寸由 Modal 钉死：搜索中 / 空结果 / 有结果三种状态占同一块地方。
+ * 换词时保留上一批结果（压暗），不清空——清空会把弹层从「一屏海报」抽成
+ * 「一行加载中」，视觉上就是弹窗缩了一下。
  */
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { Modal } from '@/components/ui/Modal';
+import { Skeleton } from '@/components/ui/Skeleton';
 
 type PickVod = { vod_id: number; vod_name: string; vod_pic?: string };
 
@@ -52,31 +58,24 @@ export function VodPicker({
     if (!open) return;
     setKeyword('');
     void search('');
-    inputRef.current?.focus();
   }, [open]);
 
-  // 弹层的键盘约定只有 Esc 关闭；焦点陷阱交给浏览器（浏览器对 role=dialog 已有约束）
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  const firstLoad = loading && list.length === 0;
 
-  if (!open) return null;
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-6" role="dialog" aria-modal="true">
-      <button type="button" aria-label="关闭" className="absolute inset-0 bg-ink/70" onClick={onClose} />
-      <div className="relative z-10 flex max-h-[82vh] w-full max-w-3xl flex-col overflow-hidden rounded-card bg-tile shadow-pop">
-        <div className="flex items-center gap-2 border-b border-soft px-4 py-3">
-          <b className="shrink-0 whitespace-nowrap text-sm font-semibold text-fg">从片库选片</b>
-          {/* .ctl 自带 width:100%，在 flex 行里会把两个按钮挤成竖排；min-w-0 + flex-1 才是「占满剩余」 */}
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="从片库选片"
+      size="lg"
+      initialFocusRef={inputRef}
+      bodyClassName="p-4"
+      toolbar={
+        <>
+          {/* .ctl 自带 width:100%，在 flex 行里会把按钮挤成竖排；min-w-0 + flex-1 才是「占满剩余」 */}
           <input
             ref={inputRef}
-            className="ctl ml-2 h-8 min-w-0 flex-1"
+            className="ctl h-8 min-w-0 flex-1"
             placeholder="搜片名，回车搜索"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
@@ -84,48 +83,64 @@ export function VodPicker({
               if (e.key === 'Enter') void search(keyword.trim());
             }}
           />
-          <button type="button" className="row-act shrink-0 whitespace-nowrap" disabled={loading} onClick={() => void search(keyword.trim())}>
+          <button
+            type="button"
+            className="row-act shrink-0 whitespace-nowrap"
+            disabled={loading}
+            onClick={() => void search(keyword.trim())}
+          >
             搜索
           </button>
-          <button type="button" className="row-act shrink-0 whitespace-nowrap" onClick={onClose}>关闭</button>
-        </div>
+        </>
+      }
+      footer={<>点封面即加入；已加入的会置灰。不搜也能翻当前热门的 {PAGE} 部。</>}
+    >
+      {error ? <p className="empty">{error}</p> : null}
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {error ? <p className="empty">{error}</p> : null}
-          {!error && loading ? <p className="empty">加载中…</p> : null}
-          {!error && !loading && list.length === 0 ? <p className="empty">没搜到片子，换个词试试</p> : null}
-          {!error && !loading && list.length > 0 ? (
-            <div className="grid grid-cols-6 gap-3">
-              {list.map((v) => {
-                const used = picked.includes(v.vod_id);
-                return (
-                  <button
-                    key={v.vod_id}
-                    type="button"
-                    disabled={used}
-                    onClick={() => onPick(v)}
-                    title={`${v.vod_name}${used ? '（已加入）' : ''}`}
-                    className={`group text-left ${used ? 'cursor-not-allowed opacity-35' : ''}`}
-                  >
-                    {/* 缺图就给一块底色，不要在这里画品牌占位——后台只需要看得出这里有一格 */}
-                    <span className="relative block aspect-2/3 overflow-hidden rounded-poster bg-raised">
-                      {v.vod_pic ? (
-                        <img src={v.vod_pic} alt="" loading="lazy" className="size-full object-cover" />
-                      ) : null}
-                    </span>
-                    <span className="mt-1 block truncate text-kicker text-fg2">{v.vod_name}</span>
-                  </button>
-                );
-              })}
+      {/* 首屏没有旧结果可留，用等量骨架撑住；有旧结果时压暗它们，不换骨架 */}
+      {firstLoad && !error ? (
+        <div className="grid grid-cols-6 gap-3" aria-hidden>
+          {Array.from({ length: PAGE }, (_, i) => (
+            <div key={i}>
+              <Skeleton className="aspect-2/3 w-full rounded-poster" />
+              <Skeleton className="mt-1 h-3 w-3/4 rounded-pill" />
             </div>
-          ) : null}
+          ))}
         </div>
+      ) : null}
 
-        <div className="border-t border-soft px-4 py-2 text-kicker text-fg3">
-          点封面即加入；已加入的会置灰。不搜也能翻当前热门的 {PAGE} 部。
+      {!error && list.length > 0 ? (
+        <div
+          className={cn(
+            'grid grid-cols-6 gap-3 transition-opacity duration-150',
+            loading && 'opacity-50',
+          )}
+        >
+          {list.map((v) => {
+            const used = picked.includes(v.vod_id);
+            return (
+              <button
+                key={v.vod_id}
+                type="button"
+                disabled={used || loading}
+                onClick={() => onPick(v)}
+                title={`${v.vod_name}${used ? '（已加入）' : ''}`}
+                className={`group text-left ${used ? 'cursor-not-allowed opacity-35' : ''}`}
+              >
+                {/* 缺图就给一块底色，不要在这里画品牌占位——后台只需要看得出这里有一格 */}
+                <span className="relative block aspect-2/3 overflow-hidden rounded-poster bg-raised">
+                  {v.vod_pic ? (
+                    <img src={v.vod_pic} alt="" loading="lazy" className="size-full object-cover" />
+                  ) : null}
+                </span>
+                <span className="mt-1 block truncate text-kicker text-fg2">{v.vod_name}</span>
+              </button>
+            );
+          })}
         </div>
-      </div>
-    </div>,
-    document.body,
+      ) : null}
+
+      {!error && !loading && list.length === 0 ? <p className="empty">没搜到片子，换个词试试</p> : null}
+    </Modal>
   );
 }

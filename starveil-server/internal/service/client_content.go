@@ -77,8 +77,19 @@ func NewClientContentService(repo ClientContentRepo, guard *ContentGuard) *Clien
 	}
 }
 
-// rankCatalogCategories 是分类榜最多出几组分类。
+// InvalidateRanks 在后台硬删/下架影片后清空榜单缓存，让改动立刻生效。
 //
+// 榜单是 play_log 的聚合，硬删影片会连带删掉它的播放记录；缓存不清的话，
+// 榜单在 TTL（60s）内还会把它算在里面，点进去就是 404。
+func (s *ClientContentService) InvalidateRanks() {
+	if s == nil {
+		return
+	}
+	s.rankCatalogCache.invalidateAll()
+	s.rankBoardCache.invalidateAll()
+}
+
+// rankCatalogCategories 是分类榜最多出几组分类。
 // 榜单标签条是横向可滚动的，20 组足够覆盖一个站点的末级分类；
 // 组数固定由服务端给，不接受客户端传（传大了就是一次拉全站影片）。
 const rankCatalogCategories = 12

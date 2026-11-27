@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
+import { Modal } from '@/components/ui/Modal';
 import { api } from '@/lib/api';
 
 type Uploaded = { url: string; size: number; time: string };
@@ -19,9 +20,6 @@ const MAX_EDGE = 1600;
 /** 原始像素上限：再大就是误传（截图拼接/PSD 导出），浏览器也解不动。 */
 const MAX_PIXELS = 10000;
 const ACCEPT = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-/** 弹层里可被 Tab 命中的元素；隐藏的 file input 由 offsetParent 过滤掉。 */
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function MediaPicker({
   open,
@@ -44,16 +42,8 @@ export function MediaPicker({
   const [deleting, setDeleting] = useState('');
   const confirm = useConfirm();
   const fileRef = useRef<HTMLInputElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
-  /*
-   * onClose 是父组件里的内联箭头函数，每次渲染都换身份。放进 ref，
-   * 下面的焦点 effect 才能只依赖 open：否则父组件一重渲染就重跑 effect，
-   * 焦点会被反复搬回第一个按钮。
-   */
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
+  // 打开时先把焦点放进直链输入框：头部第一个可聚焦的是「上传新图」，那不是主路径
+  const linkRef = useRef<HTMLInputElement>(null);
 
   const reload = () => {
     void api
@@ -66,50 +56,6 @@ export function MediaPicker({
     if (!open) return;
     setError('');
     reload();
-  }, [open]);
-
-  // 弹层的键盘约定：Esc 关闭、Tab 在层内循环、开合时搬焦点
-  useEffect(() => {
-    if (!open) return;
-    // 记住是谁打开的：关闭后焦点要还回去，否则键盘用户被丢回页面顶部
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const items = () => {
-      const found = dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [];
-      // 隐藏的 file input、禁用按钮不算可聚焦
-      return [...found].filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
-    };
-
-    items()[0]?.focus();
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeRef.current();
-        return;
-      }
-      if (e.key !== 'Tab') return;
-      const focusable = items();
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (!first || !last) return;
-      if (!dialog.current?.contains(document.activeElement)) {
-        // 焦点还在层外时先拉回第一个
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      opener?.focus();
-    };
   }, [open]);
 
   /*
@@ -162,37 +108,30 @@ export function MediaPicker({
     }
   }
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6">
-      <div
-        ref={dialog}
-        role="dialog"
-        aria-modal="true"
-        aria-label="选择图片"
-        className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-tile bg-tile shadow-pop"
-      >
-        <div className="pane-head">
-          <h3 className="text-sm font-bold text-fg">选择图片</h3>
-          <span className="ml-2 font-mono text-kicker text-fg3">{list.length}</span>
-          <span className="flex-1" />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-            className="btn btn-primary btn-sm"
-          >
-            {busy ? '上传中…' : '上传新图'}
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-            关闭
-          </button>
-        </div>
-
-        {/* 直链优先：图库没有的图（外站图床、CDN 地址）不该逼着先下载再上传 */}
-        <div className="flex items-center gap-2 border-b border-soft px-3 py-2">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="选择图片"
+      meta={list.length}
+      size="lg"
+      initialFocusRef={linkRef}
+      bodyClassName="p-3"
+      actions={
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+          className="btn btn-primary btn-sm"
+        >
+          {busy ? '上传中…' : '上传新图'}
+        </button>
+      }
+      toolbar={
+        <>
+          {/* 直链优先：图库没有的图（外站图床、CDN 地址）不该逼着先下载再上传 */}
           <input
+            ref={linkRef}
             className="ctl h-8 min-w-0 flex-1"
             placeholder="图片直链，回车确认"
             value={link}
@@ -216,62 +155,59 @@ export function MediaPicker({
           >
             使用直链
           </button>
-        </div>
-
-        <div className="scroll-stable pane-body p-3">
-          {list.length === 0 ? (
-            <p className="empty">还没有上传过图片，点右上角「上传新图」</p>
-          ) : (
-            <div className="grid grid-cols-4 gap-2 xl:grid-cols-6">
-              {list.map((f) => (
-                <div key={f.url} className="group relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onPick(f.url);
-                      onClose();
-                    }}
-                    className="flex w-full flex-col gap-1 rounded-control p-1 text-left transition-colors hover:bg-tile2"
-                  >
-                    <img
-                      src={f.url}
-                      alt=""
-                      className="aspect-square w-full rounded-tiny bg-tile2 object-cover"
-                      onError={(e) => {
-                        e.currentTarget.style.visibility = 'hidden';
-                      }}
-                    />
-                    <span className="truncate font-mono text-kicker text-fg3">
-                      {(f.size / 1024).toFixed(0)}KB · {f.time}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="删除这张图片"
-                    disabled={deleting === f.url}
-                    onClick={() => void remove(f.url)}
-                    className="absolute top-1.5 right-1.5 rounded-pill bg-ink/70 px-2 py-0.5 text-kicker text-fg opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
-                  >
-                    {deleting === f.url ? '…' : '删除'}
-                  </button>
-                </div>
-              ))}
+          <input
+            ref={fileRef}
+            type="file"
+            accept={ACCEPT.join(',')}
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void upload(f);
+            }}
+          />
+        </>
+      }
+    >
+      {list.length === 0 ? (
+        <p className="empty">还没有上传过图片，点右上角「上传新图」</p>
+      ) : (
+        <div className="grid grid-cols-4 gap-2 xl:grid-cols-6">
+          {list.map((f) => (
+            <div key={f.url} className="group relative">
+              <button
+                type="button"
+                onClick={() => {
+                  onPick(f.url);
+                  onClose();
+                }}
+                className="flex w-full flex-col gap-1 rounded-control p-1 text-left transition-colors hover:bg-tile2"
+              >
+                <img
+                  src={f.url}
+                  alt=""
+                  className="aspect-square w-full rounded-tiny bg-tile2 object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.visibility = 'hidden';
+                  }}
+                />
+                <span className="truncate font-mono text-kicker text-fg3">
+                  {(f.size / 1024).toFixed(0)}KB · {f.time}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="删除这张图片"
+                disabled={deleting === f.url}
+                onClick={() => void remove(f.url)}
+                className="absolute top-1.5 right-1.5 rounded-pill bg-ink/70 px-2 py-0.5 text-kicker text-fg opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none"
+              >
+                {deleting === f.url ? '…' : '删除'}
+              </button>
             </div>
-          )}
+          ))}
         </div>
-
-        <input
-          ref={fileRef}
-          type="file"
-          accept={ACCEPT.join(',')}
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void upload(f);
-          }}
-        />
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }
 

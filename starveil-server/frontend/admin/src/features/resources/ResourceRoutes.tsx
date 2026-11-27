@@ -1,4 +1,5 @@
 import { ResourcePage } from './ResourcePage';
+import { VodCategoryAction } from './VodCategoryAction';
 
 /*
  * 通用资源页的薄包装：一份 schema 覆盖多个列表，但路由级懒加载需要
@@ -6,7 +7,15 @@ import { ResourcePage } from './ResourcePage';
  * schema 与页面全打进首包）。
  */
 export function ContentRoute() {
-  return <ResourcePage name="content" />;
+  return (
+    <ResourcePage
+      name="content"
+      // 片库专属：换分类。schema 是纯数据，组件从路由这层注入。
+      rowExtras={(row, afterChange) => (
+        <VodCategoryAction key="cat" row={row} afterChange={afterChange} />
+      )}
+    />
+  );
 }
 
 export function TopicsRoute() {

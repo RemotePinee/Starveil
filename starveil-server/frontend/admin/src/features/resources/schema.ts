@@ -89,7 +89,18 @@ export const RESOURCES: Record<string, ResourceConfig> = {
         when: (row) => String(row.status) === 'offline',
         confirm: '确认重新上架？上架后立刻在客户端可见。',
       },
+      {
+        label: '删除',
+        path: 'vods/delete',
+        // 单条也走批量形状：后端只有一条 {ids} 解析路径，不用为单条再开一套。
+        body: (row) => ({ ids: [Number(row.id)] }),
+        danger: true,
+        confirm:
+          '永久删除这部影片？会同时清掉它的剧集、收藏、弹幕、评论与播放记录，数据库里的这一行直接删掉，删完无法恢复。',
+      },
     ],
+    // 片库的删除是硬删除（清引用 + 删 vod 行），批量入口必须和单条同一套确认文案
+    batchDelete: { path: 'vods/delete', noun: '部影片' },
   },
   topics: {
     title: '专题',

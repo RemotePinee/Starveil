@@ -162,7 +162,7 @@ func assertPlayGate(ctx context.Context, logger *slog.Logger, gate handlers.Play
 // runner 由 startScheduler 创建并已启动，这里只把它交给 cron 面板的"立即执行"：
 // 再 new 一个就是两个调度器实例，cron 任务会被跑两遍。
 func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
-	a *app, paySvc *service.PaymentService, runner *schedule.Runner, onCategoryChange func()) (http.Handler, error) {
+	a *app, paySvc *service.PaymentService, runner *schedule.Runner, onContentChange func()) (http.Handler, error) {
 	authStore := mysql.NewAdminAuthStore(a.db)
 	auth := admin.NewAuth(authStore)
 	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
@@ -176,7 +176,7 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 	opsRepo := mysql.NewAdminOpsRepo(a.db)
 	backdrop := startBackdropWorker(ctx, logger, a)
 	router := handlers.NewAdminRouter(auth, logger,
-		adminDeps(a, opsRepo, authStore, runner, auth, paySvc, backdrop, onCategoryChange), cfg.AdminBase)
+		adminDeps(a, opsRepo, authStore, runner, auth, paySvc, backdrop, onContentChange), cfg.AdminBase)
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
 	return router, nil
 }
@@ -184,14 +184,16 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 // adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
 func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
 	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService,
-	backdrop *service.BackdropService, onCategoryChange func()) handlers.AdminDeps {
+	backdrop *service.BackdropService, onContentChange func()) handlers.AdminDeps {
 	catalogSvc := service.NewAdminCatalogService(opsRepo)
-	catalogSvc.SetOnCategoryChange(onCategoryChange)
+	catalogSvc.SetOnCategoryChange(onContentChange)
+	manageSvc := service.NewAdminManageService(opsRepo)
+	manageSvc.SetOnVodChange(onContentChange)
 	return handlers.AdminDeps{
 		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
 		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
 		Ops:    handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
-		Manage: handlers.NewAdminManage(service.NewAdminManageService(opsRepo)),
+		Manage: handlers.NewAdminManage(manageSvc),
 		// 分类拉取与连通性测试要发真实 HTTP 请求，用与 worker 同配置的 Fetcher；
 		// 启动期 new 一次，开销可忽略。
 		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo), newCollectFetcher(context.Background(), a.db)),

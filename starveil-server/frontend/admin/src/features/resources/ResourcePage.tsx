@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { buildColumns } from './resource-columns';
@@ -34,7 +34,18 @@ import {
 const EMPTY_FORM: Row = {};
 
 /** 通用资源页：左侧表格 + 右侧编辑面板，全部走真接口。 */
-export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
+export function ResourcePage({
+  name,
+  rowExtras,
+}: {
+  name: keyof typeof RESOURCES;
+  /**
+   * 行内追加动作：schema 是纯数据（.ts），放不了组件；
+   * 页面专属的行编辑器（例如片库的「换分类」弹窗）从这里注入。
+   * afterChange 会作废本资源的列表缓存，调用方保存成功后必须调一次。
+   */
+  rowExtras?: (row: Row, afterChange: () => void) => ReactNode;
+}) {
   const confirm = useConfirm();
   const cfg = RESOURCES[name] as ResourceConfig;
   const queryClient = useQueryClient();
@@ -212,7 +223,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
     const ids = [...picked].map(Number).filter(Number.isFinite);
     if (ids.length === 0) return;
     const ok = await confirm({
-      title: `永久删除选中的 ${ids.length} 条${cfg.review?.noun ?? '记录'}？删除后不可恢复。`,
+      title: `永久删除选中的 ${ids.length} ${del.noun ?? cfg.review?.noun ?? '条记录'}？删除后不可恢复。`,
       okText: '永久删除',
       danger: true,
     });
@@ -306,14 +317,14 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
         />
 
         {/* 勾选后才出现：审核队列要能一把刷掉一批，而不是逐行点 */}
-        {cfg.review && picked.size > 0 ? (
+        {(cfg.review || cfg.batchDelete) && picked.size > 0 ? (
           <ReviewBar
             count={picked.size}
-            approve={cfg.review.approve.label}
-            reject={cfg.review.reject.label}
+            approve={cfg.review?.approve.label}
+            reject={cfg.review?.reject.label}
             busy={batchBusy}
-            onApprove={() => void runBatch('approve')}
-            onReject={() => void runBatch('reject')}
+            onApprove={cfg.review ? () => void runBatch('approve') : undefined}
+            onReject={cfg.review ? () => void runBatch('reject') : undefined}
             // 只有配了 batchDelete 的资源才画「批量删除」
             onDelete={cfg.batchDelete ? () => void runBatchDelete() : undefined}
           />
@@ -322,7 +333,7 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
         <div className="pane-body">
           <DataTable
             idKey={cfg.idKey}
-            selectable={cfg.review ? { selected: picked, onChange: setPicked } : undefined}
+            selectable={cfg.review || cfg.batchDelete ? { selected: picked, onChange: setPicked } : undefined}
             rows={ordered.map((n) => ({ ...n.row, __depth: n.depth })) as Record<string, unknown>[]}
             loading={query.isPending}
             columns={buildColumns(cfg.columns, {
@@ -345,13 +356,15 @@ export function ResourcePage({ name }: { name: keyof typeof RESOURCES }) {
                     <button
                       key={a.label}
                       type="button"
-                      className="row-act"
+                      className={`row-act${a.danger ? ' row-act-danger' : ''}`}
 
                       onClick={() => void runRowAction(a, row)}
                     >
                       {a.label}
                     </button>
                   ))}
+                  {/* 页面注入的行内编辑器（片库换分类）：和普通动作同一列，排在详情前 */}
+                  {rowExtras?.(row, () => void reload())}
                   {cfg.detailPath ? (
                     <button
                       type="button"

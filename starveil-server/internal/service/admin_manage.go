@@ -55,6 +55,8 @@ type AdminManageRepo interface {
 	AdminUserDetail(ctx context.Context, id int64) (mysql.UserDetail, error)
 	AdminVodDetail(ctx context.Context, id int) (mysql.VodDetail, error)
 	AdminUpdateVod(ctx context.Context, id, categoryID int, status, poster, backdrop string) error
+	// AdminDeleteVods 硬删除影片：清掉所有 vod_id 引用后删 vod 行，返回实际删除的条数。
+	AdminDeleteVods(ctx context.Context, ids []int) (int, error)
 }
 
 const (
@@ -69,6 +71,9 @@ type AdminManageService struct {
 	now           func() time.Time
 	overviewCache *ttlCache[struct{}, mysql.AdminOverviewRow]
 	trendCache    *ttlCache[int, []mysql.TrendPoint]
+	// onVodChange 在片库写操作（改状态/删除）后触发，用来清前台的列表与榜单缓存。
+	// 不设时前台最多晚一个 TTL（列表 20s、榜单 60s）才看到这次改动。
+	onVodChange func()
 }
 
 // NewAdminManageService 构造服务。
@@ -82,6 +87,11 @@ func NewAdminManageService(repo AdminManageRepo) *AdminManageService {
 		overviewCacheTTL, overviewQueryTimeout, clock,
 	)
 	return s
+}
+
+// SetOnVodChange 注册片库变更回调（前台列表/榜单缓存失效）。
+func (s *AdminManageService) SetOnVodChange(fn func()) {
+	s.onVodChange = fn
 }
 
 // Vods 分页查片库。
@@ -279,7 +289,50 @@ func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, 
 	if err := s.repo.AdminUpdateVod(ctx, id, categoryID, status, poster, backdrop); err != nil {
 		return fmt.Errorf("service: 更新影片失败: %w", err)
 	}
+	// 上/下架与换分类都会改变前台列表的命中结果，写完立刻让缓存失效。
+	s.invalidateVodViews()
 	return nil
+}
+
+// maxVodDeleteBatch 是单次硬删除的上限。
+//
+// 后台一页最多 100 行，再多就说明调用方在绕过界面直接打接口；
+// 一次事务里清 14 张表的引用，条数不收口会把行锁与 binlog 放大到不可控。
+const maxVodDeleteBatch = 100
+
+// DeleteVods 硬删除影片（不可恢复），返回实际删掉的条数。
+//
+// 校验放在这里而不是 handler：ids 可能来自批量选择，混进 0/负数时
+// 应该按"去掉坏 id、照删好 id"处理；全是坏 id 才算参数错误。
+func (s *AdminManageService) DeleteVods(ctx context.Context, ids []int) (int, error) {
+	clean := make([]int, 0, len(ids))
+	for _, id := range ids {
+		if id > 0 {
+			clean = append(clean, id)
+		}
+	}
+	if len(clean) == 0 {
+		return 0, invalidInput("service: 没有要删除的影片 id")
+	}
+	if len(clean) > maxVodDeleteBatch {
+		return 0, invalidInput("service: 一次最多删除 %d 部影片", maxVodDeleteBatch)
+	}
+	n, err := s.repo.AdminDeleteVods(ctx, clean)
+	if err != nil {
+		return 0, fmt.Errorf("service: 删除影片失败: %w", err)
+	}
+	if n > 0 {
+		// 删掉的片必须立刻从前台列表/榜单消失，否则缓存窗口内点进去就是 404。
+		s.invalidateVodViews()
+	}
+	return n, nil
+}
+
+// invalidateVodViews 让前台的片库列表与榜单缓存立即失效。
+func (s *AdminManageService) invalidateVodViews() {
+	if s.onVodChange != nil {
+		s.onVodChange()
+	}
 }
 
 // Trend 返回最近 N 天入库趋势（与 Overview 同享 20 秒 TTL + 并发合并）。

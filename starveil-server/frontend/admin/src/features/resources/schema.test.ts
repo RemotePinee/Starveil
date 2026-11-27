@@ -89,9 +89,31 @@ describe('审核行内动作', () => {
     expect(RESOURCES.danmaku?.review).toMatchObject({ path: 'danmaku/status', noun: '弹幕' });
     expect(RESOURCES.danmaku?.review?.approve.label).toBe('通过');
     expect(RESOURCES.danmaku?.review?.reject.label).toBe('拒绝');
-    // 批量删除是弹幕独有的入口
     expect(RESOURCES.danmaku?.batchDelete?.path).toBe('danmaku/delete');
-    expect(RESOURCES.danmaku?.batchDelete?.path).toBe('danmaku/delete');
+  });
+});
+
+describe('片库的硬删除', () => {
+  const acts = RESOURCES.content?.rowActions ?? [];
+  const del = acts.find((a) => a.label === '删除');
+
+  it('单行删除走 vods/delete，body 是批量形状 {ids}', () => {
+    expect(del?.path).toBe('vods/delete');
+    expect(del?.body({ id: 443 })).toEqual({ ids: [443] });
+  });
+
+  it('删除不设 when：在架与已下线都能删', () => {
+    // 下架只是 status=offline，行还在库里；硬删除才是真正清走的那一步
+    expect(del?.when).toBeUndefined();
+  });
+
+  it('是破坏性动作：警示色 + 确认文案写明不可恢复', () => {
+    expect(del?.danger).toBe(true);
+    expect(del?.confirm).toContain('无法恢复');
+  });
+
+  it('批量删除与单行同一条后端路径，量词是「部影片」', () => {
+    expect(RESOURCES.content?.batchDelete).toEqual({ path: 'vods/delete', noun: '部影片' });
   });
 });
 describe('弹幕状态编辑是中文下拉', () => {

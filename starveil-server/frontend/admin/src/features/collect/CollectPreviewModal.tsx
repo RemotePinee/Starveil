@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { Select } from '@/components/ui/Select';
+import { Modal } from '@/components/ui/Modal';
 
 /**
  * 采集预览弹窗：先看源站目录，再决定采什么。
@@ -89,29 +90,93 @@ export function CollectPreviewModal({
           + (typeID > 0 ? `&source_type_id=${typeID}` : '')
           + (keyword ? `&wd=${encodeURIComponent(keyword)}` : ''),
       ),
+    // 翻页/搜索时保留上一页：弹窗高度是固定的，但表格整块消失再长回来
+    // 仍然是一下闪白，和"变矮"是同一类观感问题。旧数据压暗即可。
+    placeholderData: (prev) => prev,
   });
 
   const data = query.data;
   const pageCount = Math.max(1, data?.pagecount ?? 1);
+  const wdRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="采集预览"
-        className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-tile bg-tile shadow-pop"
-      >
-        <div className="pane-head">
-          <h3 className="text-sm font-bold text-fg">采集预览 · {sourceName}</h3>
-          <span className="flex-1" />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            关闭
-          </button>
-        </div>
+    <Modal
+      open
+      onClose={onClose}
+      title={`采集预览 · ${sourceName}`}
+      size="xl"
+      initialFocusRef={wdRef}
+      bodyClassName="px-4"
+      footer={
+        <>
+          {/* 页数不再让运营填：他脑子里的单位是「这批/全部」，不是「第几页到第几页」。
+              后端按 scope 决定：采当天/本周只取该时段，采全部一直取到源站末尾
+              （1000 页硬上限，见 collect.MaxPagesPerJob）。 */}
+          <span className="shrink-0 text-xs whitespace-nowrap text-fg3">
+            {data
+              ? data.list.length !== data.pagesize && data.pagesize > 0
+                ? `源站共 ${pageCount} 页 · 本页 ${data.list.length} 条（源声明每页 ${data.pagesize} 条）`
+                : `源站共 ${pageCount} 页 · 本页 ${data.list.length} 条`
+              : ''}
+          </span>
 
-        <div className="flex items-center gap-2 border-b border-line/60 px-4 py-3">
+          <span className="flex-1" />
+
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={page <= 1}
+            onClick={() => setPage(page - 1)}
+          >
+            上一页
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={page >= pageCount}
+            onClick={() => setPage(page + 1)}
+          >
+            下一页
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy || picked.size === 0}
+            onClick={() => onCollect(0, 'all', [...picked], typeID)}
+          >
+            采选中（{picked.size}）
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() => onCollect(0, 'day', undefined, typeID)}
+          >
+            采当天
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() => onCollect(0, 'week', undefined, typeID)}
+          >
+            采本周
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => onCollect(0, 'all', undefined, typeID)}
+          >
+            {busy ? '提交中…' : '采全部'}
+          </button>
+        </>
+      }
+      toolbar={
+        <>
           <input
+            ref={wdRef}
             className="ctl flex-1"
             placeholder="按片名搜索源站（留空看全部）"
             value={wd}
@@ -139,13 +204,14 @@ export function CollectPreviewModal({
               onChange={(v) => setTypeID(Number(v) || 0)}
             />
           </div>
-          <span className="text-xs text-fg3">
+          <span className="shrink-0 text-xs whitespace-nowrap text-fg3">
             {data ? `共 ${data.total} 条` : '加载中…'}
           </span>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4">
-          {query.isPending ? (
+        </>
+      }
+    >
+      <div className={query.isFetching && !query.isPending ? 'opacity-50 transition-opacity' : undefined}>
+        {query.isPending ? (
             // 弹窗里不用 PageSkeleton：那是概览页的 12 列栅格，放进来是几块大方块
             <p className="p-6 text-center text-xs text-fg3">正在拉取源站目录…</p>
           ) : query.error ? (
@@ -213,61 +279,6 @@ export function CollectPreviewModal({
             </table>
           )}
         </div>
-
-        <div className="flex items-center gap-2 border-t border-line/60 px-4 py-3">
-          {/* 页数不再让运营填：他脑子里的单位是「这批/全部」，不是「第几页到第几页」。
-              后端按 scope 决定：采当天/本周只取该时段，采全部一直取到源站末尾
-              （1000 页硬上限，见 collect.MaxPagesPerJob）。 */}
-          <span className="shrink-0 text-xs whitespace-nowrap text-fg3">
-            {data
-              ? data.list.length !== data.pagesize && data.pagesize > 0
-                ? `源站共 ${pageCount} 页 · 本页 ${data.list.length} 条（源声明每页 ${data.pagesize} 条）`
-                : `源站共 ${pageCount} 页 · 本页 ${data.list.length} 条`
-              : ''}
-          </span>
-
-          <span className="flex-1" />
-
-          <button
-            type="button" className="btn btn-ghost"
-            disabled={page <= 1} onClick={() => setPage(page - 1)}
-          >
-            上一页
-          </button>
-          <button
-            type="button" className="btn btn-ghost"
-            disabled={page >= pageCount} onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </button>
-
-          <button
-            type="button" className="btn btn-ghost"
-            disabled={busy || picked.size === 0}
-            onClick={() => onCollect(0, 'all', [...picked], typeID)}
-          >
-            采选中（{picked.size}）
-          </button>
-          <button
-            type="button" className="btn btn-ghost"
-            disabled={busy} onClick={() => onCollect(0, 'day', undefined, typeID)}
-          >
-            采当天
-          </button>
-          <button
-            type="button" className="btn btn-ghost"
-            disabled={busy} onClick={() => onCollect(0, 'week', undefined, typeID)}
-          >
-            采本周
-          </button>
-          <button
-            type="button" className="btn btn-primary"
-            disabled={busy} onClick={() => onCollect(0, 'all', undefined, typeID)}
-          >
-            {busy ? '提交中…' : '采全部'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

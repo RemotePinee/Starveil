@@ -190,8 +190,32 @@ func (h *AdminManage) UpdateVod(w http.ResponseWriter, r *http.Request) {
 	transport.OKMsg(w, "已更新", nil)
 }
 
-// ExportOrders 导出订单 CSV。
+// DeleteVods 硬删除影片：{id} 单条或 {ids:[...]} 批量，直接从库里删（不可恢复）。
 //
+// 与 danmaku/delete 同形：回 {applied:N}，前端据此提示删了几条。
+// 删除范围包括所有 vod_id 引用（收藏、弹幕、评论、播放记录、剧集、榜单日聚合…），
+// 不清引用就会在客户端留下打不开的 id。
+func (h *AdminManage) DeleteVods(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID  int   `json:"id"`
+		IDs []int `json:"ids"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	ids := in.IDs
+	if in.ID > 0 {
+		ids = append(ids, in.ID)
+	}
+	applied, err := h.svc.DeleteVods(r.Context(), ids)
+	if err != nil {
+		failValidateOrInternal(w, r, "删除影片失败", err)
+		return
+	}
+	transport.OK(w, map[string]int{"applied": applied})
+}
+
+// ExportOrders 导出订单 CSV。
 // 走 OrdersForExport 而不是列表用的 Orders：后者把 limit 压到 20，
 // 导出的就只是 20 行，运营对账会直接对错。
 func (h *AdminManage) ExportOrders(w http.ResponseWriter, r *http.Request) {

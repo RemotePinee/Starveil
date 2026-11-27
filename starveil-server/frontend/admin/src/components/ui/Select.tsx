@@ -13,6 +13,7 @@
  * - 连续输入字符走 typeahead，同一字母连按在候选之间轮转。
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 
 export type SelectOption = { value: string; label: string };
 
@@ -35,9 +36,23 @@ const NATIVE_FOCUSABLE = 'input, textarea, select, button, a[href], [contentedit
 /** 两次按键间隔超过这个时间就重新拼前缀（和系统下拉的行为一致）。 */
 const TYPEAHEAD_RESET_MS = 500;
 
+/** 展开层的最大高度：与原来的 max-h-56 一致。 */
+const LIST_MAX_HEIGHT = 224;
+
+/**
+ * 展开层的位置（视口坐标）。
+ *
+ * 展开层用 portal 挂到 body、position: fixed：
+ * 弹窗内容区是 overflow:auto、面板本身是 overflow:hidden，
+ * 以前下拉用 absolute 挂在触发器里，选项一多就被裁掉半截——
+ * 在「换分类」弹窗里最明显：列表直接消失在下边框。
+ */
+type ListBox = { left: number; width: number; top?: number; bottom?: number; maxHeight: number };
+
 export function Select({ value, options, onChange, ariaLabel, id, className, placeholder, compact }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [boxRect, setBoxRect] = useState<ListBox | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
@@ -50,6 +65,38 @@ export function Select({ value, options, onChange, ariaLabel, id, className, pla
   const current = options.find((o) => o.value === value);
 
   const optionId = (i: number) => `${listId}-opt-${i}`;
+
+  /*
+   * 展开层的定位：每次展开、滚动（含弹窗内的滚动容器）、窗口缩放都重新量一次。
+   * 下方放不下 180px 且上方更宽裕时向上展开，避免贴到视口底边。
+   */
+  useEffect(() => {
+    if (!open) {
+      setBoxRect(null);
+      return;
+    }
+    const measure = () => {
+      const r = trigger.current?.getBoundingClientRect();
+      if (!r) return;
+      const below = window.innerHeight - r.bottom - 8;
+      const above = r.top - 8;
+      const up = below < 180 && above > below;
+      const maxHeight = Math.max(120, Math.min(LIST_MAX_HEIGHT, up ? above : below));
+      setBoxRect(
+        up
+          ? { left: r.left, width: r.width, bottom: window.innerHeight - r.top + 4, maxHeight }
+          : { left: r.left, width: r.width, top: r.bottom + 4, maxHeight },
+      );
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    // capture：弹窗内容区自己滚，不冒泡到 window
+    window.addEventListener('scroll', measure, true);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
+  }, [open]);
 
   // 焦点只在 open 翻转时搬一次；之前写成 ref={(el) => el?.focus()} 是每次渲染都抢
   useEffect(() => {
@@ -73,6 +120,8 @@ export function Select({ value, options, onChange, ariaLabel, id, className, pla
     const onDown = (e: MouseEvent) => {
       const target = e.target instanceof Element ? e.target : null;
       if (box.current?.contains(target)) return;
+      // 展开层已经 portal 到 body：点在选项上不算「点外部」
+      if (list.current?.contains(target)) return;
       keepOutsideFocus.current = Boolean(target?.closest(NATIVE_FOCUSABLE));
       setOpen(false);
     };
@@ -181,7 +230,8 @@ export function Select({ value, options, onChange, ariaLabel, id, className, pla
         </span>
       </button>
 
-      {open ? (
+      {open && boxRect
+        ? createPortal(
         <ul
           role="listbox"
           id={listId}
@@ -193,9 +243,15 @@ export function Select({ value, options, onChange, ariaLabel, id, className, pla
           // 按下选项时不把焦点丢给 body，否则 listbox 的键盘上下文会断掉
           onMouseDown={(e) => e.preventDefault()}
           ref={list}
-          className={`absolute left-0 right-0 z-40 max-h-56 overflow-auto rounded-control bg-tile2 p-1 shadow-pop ${
-            compact ? 'top-8' : 'top-9'
-          }`}
+          style={{
+            position: 'fixed',
+            left: boxRect.left,
+            width: boxRect.width,
+            top: boxRect.top,
+            bottom: boxRect.bottom,
+            maxHeight: boxRect.maxHeight,
+          }}
+          className="z-[70] overflow-auto rounded-control bg-tile2 p-1 shadow-pop"
         >
           {options.map((o, i) => (
             // 选项不可聚焦是 listbox 的规范要求：键盘交互统一在 ul 上处理，
@@ -228,8 +284,10 @@ export function Select({ value, options, onChange, ariaLabel, id, className, pla
               {o.value === value ? <span className="ml-auto text-kicker text-lime">●</span> : null}
             </li>
           ))}
-        </ul>
-      ) : null}
+        </ul>,
+          document.body,
+        )
+        : null}
     </div>
   );
 }

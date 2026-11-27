@@ -48,19 +48,4 @@ func (r *AdminOpsRepo) AdminDeleteCategory(ctx context.Context, id int, force bo
 	return nil
 }
 
-// vodRefTables 是所有带 vod_id 列的表（按 information_schema 核对过）。
-// 硬删分类时先清这些，再删 vod 本身。
-var vodRefTables = []string{
-	"home_block_vod",
-	"topic_vod",
-	"banner",
-	"favorite",
-	"danmaku",
-	"comment",
-	"play_log",
-	"episode_unlock",
-	"vod_episode",
-	"vod_facet_tag",
-	"vod_play_daily",
-	"ad_session",
-}
+// vodRefTables 在 admin_vod_delete.go：分类硬删除与影片硬删除共用同一份引用表清单。
