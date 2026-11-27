@@ -35,12 +35,19 @@ type Job struct {
 	// SourceTypeID 只采该源站分类（苹果CMS 的 t 参数）。
 	// 与 IDs 互斥：给了 IDs 就按 id 取详情，不再按分类翻页。
 	SourceTypeID int `json:"source_type_id,omitempty"`
-	// PageFrom 起始页码（1 起）。运营想「从上次断的地方接着采」时用；
-	// 0 与 1 等价，都从第一页开始。
+	// PageFrom 起始页码（1 起）。断点续采/重试时会推到下一页游标（next_page）；
+	// OrigFrom 与 PageLimit 保留最初入队的边界，续采有页数上限的任务时不会多跑。
 	PageFrom   int       `json:"page_from,omitempty"`
+	OrigFrom   int       `json:"orig_from,omitempty"`
+	PageLimit  int       `json:"page_limit,omitempty"`
 	Pages      int       `json:"pages"`
 	Attempts   int       `json:"attempts"`
 	EnqueuedAt time.Time `json:"enqueued_at"`
+	// SplitMode 标记这条任务怎么拆出来的：types（按源分类）/ range（按页码区间）/ 空（单条）。
+	//
+	// 必须记下来：两种拆法扫的是同一批片，同时跑只会重复 upsert 同一批行，
+	// 白烧源站配额还容易撞死锁。入队时用它拦住「两套一起开」。
+	SplitMode string `json:"split_mode,omitempty"`
 }
 
 // Encode 序列化为队列元素。
@@ -90,4 +97,7 @@ type CurrentJob struct {
 	SourceID  int       `json:"source_id"`
 	Pages     int       `json:"pages"`
 	StartedAt time.Time `json:"started_at"`
+	// SplitMode 与 Job.SplitMode 同义：正在跑的这条是怎么拆出来的。
+	// 入队要判「另一套拆法是否还在跑」，光看队列不够——跑到一半的任务已经出队了。
+	SplitMode string `json:"split_mode,omitempty"`
 }

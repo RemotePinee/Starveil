@@ -1,7 +1,19 @@
+import { useCallback, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/shared/api/auth';
-import { fetchPlayInfo, fetchTrySee, fetchVodDetail, fetchWatchProgress, watchKeys } from '@/shared/api/play';
+import {
+  addViewSeconds,
+  fetchPlayInfo,
+  fetchTrySee,
+  fetchVodDetail,
+  fetchWatchProgress,
+  recordVodPlay,
+  saveWatchProgress,
+  watchKeys,
+} from '@/shared/api/play';
+import type { VodDetail } from '@/shared/api/types';
 
+const REPORT_INTERVAL = 15_000;
 const shared = { retry: 1, staleTime: 30 * 1000 } as const;
 
 /** 详情：线路与选集，播放页的骨架数据。 */
@@ -58,6 +70,52 @@ export function useResumePoint(vodId: number, sid: number, nid: number): number 
   const stored = query.data;
   if (!stored || stored.source_index !== sid || stored.episode_index !== nid) return 0;
   return stored.progress_sec > 0 ? stored.progress_sec : 0;
+}
+
+/** 节流上报观看进度与观影时长，并在组件卸载时兜底上报一次当前进度。 */
+export function useProgressReporter(vodId: number, sid: number, nid: number, detail?: VodDetail) {
+  const session = useSession();
+  const timeRef = useRef(0);
+  const reportRef = useRef({ wall: 0 });
+
+  const report = (position: number, force = false) => {
+    if (!session.data || !detail) return;
+    const now = Date.now();
+    const last = reportRef.current;
+    if (!force && now - last.wall < REPORT_INTERVAL) return;
+    const watched = Math.min(20, Math.max(0, Math.round((now - last.wall) / 1000)));
+    reportRef.current = { wall: now };
+    void saveWatchProgress({
+      vodId,
+      sid,
+      nid,
+      positionSec: position,
+      vodName: detail.vod_name,
+      vodPic: detail.vod_pic,
+    }).catch(() => undefined);
+    if (watched > 0) void addViewSeconds(watched).catch(() => undefined);
+  };
+
+  // 离开页面补一次：浏览器不保证异步请求完成，失败就算了，下一集还会覆盖进度。
+  const reportRefFn = useRef(report);
+  useEffect(() => {
+    reportRefFn.current = report;
+  });
+  useEffect(() => () => reportRefFn.current(timeRef.current, true), []);
+
+  return { timeRef, report };
+}
+
+/** 同一次播放会话（同一影片+线路+集数）仅在真正起播时上报一次，避免暂停续播重复计数。 */
+export function useReportVodPlay(vodId: number, sid: number, nid: number) {
+  const reportedKeyRef = useRef('');
+  return useCallback(() => {
+    if (vodId <= 0) return;
+    const key = `${vodId}-${sid}-${nid}`;
+    if (reportedKeyRef.current === key) return;
+    reportedKeyRef.current = key;
+    void recordVodPlay(vodId).catch(() => undefined);
+  }, [vodId, sid, nid]);
 }
 
 /** 参数校验：路由里的数字串统一在这里转，非法值回 0。 */

@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
 import { Shell } from '@/components/shell/Shell';
 import { AdminError } from '@/components/shell/AdminError';
+import { RoutePending } from '@/components/shell/RoutePending';
 
 const rootRoute = createRootRoute({ errorComponent: AdminError });
 
@@ -276,7 +277,21 @@ export const router = createRouter({
   // 只改一边的表现是：外壳与顶栏正常渲染，内容区却是 Not Found——因为路由表里
   // 根本没有 /admin 这条路径，浏览器地址永远不会命中 '/'。
   basepath: '/admin',
+  /*
+   * 导航即时感的三个开关，缺一不可（TanStack Router 官方 data-loading 指南的推荐组合）：
+   *  1. defaultPreload: 'intent'      —— 悬停/触摸即预取该路由的 chunk 与 loader
+   *  2. defaultPreloadStaleTime 无限  —— 预取到的 chunk 不会「过期重下」，白费流量
+   *  3. defaultPendingMs: 120         —— 超过 120ms 没就位才出骨架；再快就压根不出，
+   *                                      避免"骨架闪一下就没"（那种闪比等待更廉价）
+   *  defaultPendingMinMs: 300：骨架一旦出现就至少留 300ms，不会闪一下就消失。
+   */
   defaultPreload: 'intent',
+  defaultPreloadDelay: 40,
+  defaultPreloadStaleTime: 999_999,
+  defaultPendingMs: 120,
+  defaultPendingMinMs: 300,
+  // 骨架替掉「旧页面挂在那儿直到加载完」的默认行为，点下去就有反馈
+  defaultPendingComponent: RoutePending,
 });
 
 declare module '@tanstack/react-router' {

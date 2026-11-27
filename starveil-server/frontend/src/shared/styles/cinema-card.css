@@ -10,12 +10,7 @@
   margin: 18px 0 25px;
   padding-right: 16px;
   perspective: 1000px;
-  transition:
-    transform 0.08s ease,
-    filter 0.12s ease,
-    box-shadow 0.12s ease,
-    z-index 0.3s;
-  will-change: transform;
+  transition: transform 0.12s ease;
 }
 
 .sf-card:hover {
@@ -34,15 +29,12 @@
   background: radial-gradient(
     ellipse at center,
     var(--sf-card-ground) 0%,
-    color-mix(in srgb, var(--sf-card-ground) 72%, var(--sf-card-ground-fade)) 35%,
-    var(--sf-card-ground-fade) 70%
+    color-mix(in srgb, var(--sf-card-ground) 64%, var(--sf-card-ground-fade)) 40%,
+    var(--sf-card-ground-fade) 75%
   );
-  filter: blur(8px);
   opacity: 0;
   transform: translateX(-50%);
-  transition:
-    opacity 0.18s ease,
-    transform 0.12s ease;
+  transition: opacity 0.14s ease;
   pointer-events: none;
 }
 
@@ -84,10 +76,10 @@
   border: 0;
   border-radius: var(--radius-card);
   box-shadow: none;
-  transform-style: preserve-3d;
-  transition: box-shadow 0.3s cubic-bezier(0.23, 1, 0.32, 1);
-  will-change: transform, box-shadow;
-  -webkit-mask-image: -webkit-radial-gradient(white, black);
+}
+
+.sf-card-inner.is-tilting {
+  will-change: transform;
 }
 
 /* 统一全站竖卡/横卡圆角，并在画面内缘叠加细腻玻璃内边框（无底部脏阴影） */
@@ -106,7 +98,7 @@
     inset 0 0 0 1px color-mix(in srgb, var(--color-onimage) 10%, transparent),
     inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 24%, transparent),
     inset 0 -1px 0 0 color-mix(in srgb, var(--color-cinema) 45%, transparent);
-  transition: box-shadow var(--duration-base) var(--ease-out-quint);
+  transition: box-shadow var(--duration-fast) var(--ease-out-quint);
 }
 
 .sf-card:hover .sf-card-inner {
@@ -134,7 +126,7 @@
     inset 0 0 0 2px color-mix(in srgb, var(--color-onimage) 30%, transparent);
 }
 
-/* 参考站的两层镜面高光：模糊光斑 + 斜向高光带。 */
+/* 镜面高光：柔和径向光斑 + 斜向微光带，直接跟随 rAF 弹簧坐标（不叠加二次 CSS 过渡）。 */
 .sf-card-inner::after {
   position: absolute;
   inset: 0;
@@ -142,62 +134,50 @@
   content: "";
   background: radial-gradient(
     circle at var(--lx, 50%) var(--ly, 50%),
-    color-mix(in srgb, var(--color-onimage) 28%, transparent) 0%,
-    color-mix(in srgb, var(--color-onimage) 14%, transparent) 12%,
-    color-mix(in srgb, var(--color-onimage) 6%, transparent) 28%,
-    var(--color-canvas-fade) 50%
+    color-mix(in srgb, var(--color-onimage) 24%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 10%, transparent) 18%,
+    color-mix(in srgb, var(--color-onimage) 4%, transparent) 36%,
+    var(--color-canvas-fade) 58%
   );
-  filter: blur(32px);
-  mix-blend-mode: screen;
   opacity: var(--glow, 0);
-  transition: opacity 0.25s ease;
-  transform: translateZ(21px);
+  transition: opacity 0.14s ease;
   border-radius: inherit;
   pointer-events: none;
-  will-change: background, opacity;
 }
 
 .sf-card-inner::before {
   position: absolute;
   inset: -20%;
+  z-index: 4;
   content: "";
   background: linear-gradient(
     130deg,
     var(--color-canvas-fade) 40%,
-    color-mix(in srgb, var(--color-onimage) 14%, transparent) 50%,
+    color-mix(in srgb, var(--color-onimage) 12%, transparent) 50%,
     var(--color-canvas-fade) 60%
   );
-  filter: blur(6px);
-  mix-blend-mode: screen;
   opacity: calc(var(--glow, 0) * 0.85);
-  transform: translate(calc((var(--lx, 50%) - 50%) * 0.35), calc((var(--ly, 50%) - 50%) * 0.35))
-    translateZ(0);
-  transition:
-    opacity 0.2s ease,
-    transform 0.12s ease-out;
+  transform: translate3d(calc((var(--lx, 50%) - 50%) * 0.35), calc((var(--ly, 50%) - 50%) * 0.35), 0);
+  transition: opacity 0.14s ease;
   pointer-events: none;
-  will-change: transform, opacity;
 }
 
-/* 浅色图片上 screen 混合会把白光吃掉，改成 normal 并提高中心亮度。 */
+/* 浅色模式下提高镜面高光可见度。 */
 :root[data-theme='light'] .sf-card-inner::after {
-  filter: blur(24px);
-  mix-blend-mode: normal;
   background: radial-gradient(
     circle at var(--lx, 50%) var(--ly, 50%),
-    color-mix(in srgb, var(--color-onimage) 52%, transparent) 0%,
-    color-mix(in srgb, var(--color-onimage) 24%, transparent) 16%,
-    color-mix(in srgb, var(--color-onimage) 10%, transparent) 34%,
-    var(--color-canvas-fade) 58%
+    color-mix(in srgb, var(--color-onimage) 44%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 20%, transparent) 18%,
+    color-mix(in srgb, var(--color-onimage) 8%, transparent) 38%,
+    var(--color-canvas-fade) 60%
   );
 }
 
 :root[data-theme='light'] .sf-card-inner::before {
-  mix-blend-mode: normal;
   background: linear-gradient(
     130deg,
     var(--color-canvas-fade) 35%,
-    color-mix(in srgb, var(--color-onimage) 24%, transparent) 50%,
+    color-mix(in srgb, var(--color-onimage) 22%, transparent) 50%,
     var(--color-canvas-fade) 65%
   );
   opacity: calc(var(--glow, 0) * 0.9);
@@ -218,12 +198,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transform: translateZ(0) scale(1);
-  transition: transform var(--duration-base) var(--ease-out-quint);
-}
-
-.sf-card:hover .sf-card-img {
-  transform: translateZ(20px) scale(1.03);
 }
 
 .sf-card-shade {
@@ -250,14 +224,13 @@
   min-width: 38px;
   border-radius: var(--radius-pill);
   border: 1px solid color-mix(in srgb, var(--color-onimage) 14%, transparent);
-  background: color-mix(in srgb, var(--color-cinema) 48%, transparent);
+  background: color-mix(in srgb, var(--color-cinema) 76%, transparent);
   padding: 2px 9px;
   color: var(--color-onimage);
   font-size: 12px;
   font-weight: 600;
   line-height: 16px;
   text-align: center;
-  backdrop-filter: blur(10px);
 }
 
 .sf-card-score.is-rank {

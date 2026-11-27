@@ -5,6 +5,7 @@ import { ArrowLeft, Play } from '@phosphor-icons/react';
 import { useStartup } from '@/shared/api/config';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
+import { shortplayTypeIds } from '@/shared/lib/shortplay';
 import { fetchShortPlayDetail } from './api';
 
 export function ShortPlayDetailPage() {
@@ -38,15 +39,8 @@ export function ShortPlayDetailPage() {
 
   // 与列表页同口径：没配短剧分类就不该有短剧详情；
   // 直接拿普通影片的 id 拼 /shortplay/xxx 打开时，也要挡掉而不是当短剧渲染。
-  const configuredIds = new Set<number>();
-  if (startup.data) {
-    if (startup.data.shortplay_type_id > 0) configuredIds.add(startup.data.shortplay_type_id);
-    for (const item of startup.data.shortplay_types) configuredIds.add(item.type_id);
-    for (const parent of startup.data.shortplay_categories ?? []) {
-      configuredIds.add(parent.id);
-      for (const child of parent.children ?? []) configuredIds.add(child.id);
-    }
-  }
+  // 与播放页共用同一份判定（shared/lib/shortplay），避免两处口径漂移
+  const configuredIds = shortplayTypeIds(startup.data);
   if (startup.isSuccess && configuredIds.size === 0) {
     return (
       <main className="screen-pad">

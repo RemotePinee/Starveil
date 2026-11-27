@@ -91,6 +91,9 @@ func (p *workerPool) grow(ctx context.Context, n int) {
 
 // Run 起初始并发，然后按设置周期复查。
 func (p *workerPool) Run(ctx context.Context, initial int) {
+	if n, err := mysql.NewAdminOpsRepo(p.db).InterruptStaleJobs(ctx, 0); err == nil && n > 0 {
+		p.log.Warn("启动时收尾上次重启中断的采集任务", slog.Int64("count", n))
+	}
 	p.grow(ctx, initial)
 	p.log.Info("采集 worker 已启动", slog.Int("concurrency", initial))
 

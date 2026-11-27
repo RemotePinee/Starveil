@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	drivermysql "github.com/go-sql-driver/mysql" // 注册驱动 + 识别唯一键冲突
@@ -29,7 +30,10 @@ const (
 
 // DB 包一层 *sql.DB，便于以后挂 metrics / 慢查询日志。
 type DB struct {
-	db *sql.DB
+	db                 *sql.DB
+	facetTagsReady     atomic.Bool
+	facetTagsCheckedAt atomic.Int64
+	facetTableChecked  atomic.Int32 // 0=未探测 1=存在 2=不存在
 }
 
 // Open 建立连接池并做一次健康检查。

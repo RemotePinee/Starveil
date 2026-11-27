@@ -415,3 +415,28 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * 页面切换入场：淡入 + 6px 上浮，只播入场。
+ *
+ * 为什么不做左右滑动：Web 端顶部导航是常驻的，整屏横向位移会和固定顶栏打架，
+ * 观感像"页面在顶栏下面擦过去"。位移压到 6px + 只动 transform/opacity，
+ * 走合成器、不触发重排；时长用 --duration-base 的一半档（--duration-fast），
+ * 因为切页是高频动作，慢了会拖住下一步操作。
+ *
+ * 想关掉的话：系统开启了"减少动态效果"时，global.css 末尾的媒体查询会把它降到 0.01ms。
+ */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: page-enter var(--duration-fast) var(--ease-out-quint) both;
+}

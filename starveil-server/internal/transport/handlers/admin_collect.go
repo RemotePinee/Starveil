@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -40,13 +39,14 @@ func (h *AdminCollect) Status(w http.ResponseWriter, r *http.Request) {
 		failInternal(w, r, "采集队列状态查询失败", err)
 		return
 	}
-	var last map[string]any
-	if st.Last != "" {
-		_ = json.Unmarshal([]byte(st.Last), &last)
+	last := h.latestLast(r.Context(), st.Last)
+	checkpoints, err := h.svc.Checkpoints(r.Context())
+	if err != nil {
+		checkpoints = []mysql.CollectCheckpointRow{}
 	}
 	payload := map[string]any{
 		"enabled": true, "queued": st.Queued, "dead": st.Dead, "last": last,
-		"paused": st.Paused,
+		"paused": st.Paused, "checkpoints": checkpoints,
 	}
 	// 正在采什么：状态标签用它区分「就绪」与「采集中」
 	payload["current"] = h.queue.Current()
@@ -84,19 +84,26 @@ func (h *AdminCollect) Enqueue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	from := max(in.PageFrom, 1)
 	job := collect.Job{
 		ID:           time.Now().Format("20060102150405"),
 		SourceID:     in.SourceID,
 		SourceURL:    in.SourceURL,
 		Pages:        in.Pages,
+		PageLimit:    in.Pages,
+		OrigFrom:     from,
 		RecentHours:  in.RecentHours,
 		Keyword:      in.Keyword,
-		PageFrom:     in.PageFrom,
+		PageFrom:     from,
 		IDs:          in.IDs,
 		SourceTypeID: in.SourceTypeID,
 		APIType:      in.APIType,
 		Param:        in.Param,
 		EnqueuedAt:   time.Now(),
+	}
+	// 手动发起新采集时覆盖清理该采集源的旧断点：后续完成就不显示，再次中断才覆写新断点
+	if in.SourceID > 0 {
+		_ = h.svc.ClearCheckpoint(r.Context(), in.SourceID)
 	}
 	if err := h.queue.Enqueue(job); err != nil {
 		failInternal(w, r, "入队失败", err)
@@ -347,35 +354,6 @@ func (h *AdminCollect) PauseQueue(w http.ResponseWriter, r *http.Request) {
 		msg = "已暂停消费，队列里的任务保持不变"
 	}
 	transport.OKMsg(w, msg, map[string]bool{"paused": paused})
-}
-
-// ClearQueue 清空队列：body {"dead": true} 清死信，否则清待采。
-//
-// 走 POST 而不是 DELETE：后台的 DELETE 分发要求路径里带资源 id
-// （DELETE resource/{id}），而「清空整个队列」没有 id 可给，
-// 硬塞一个假 id 只会在路由层被 id<=0 拦成「接口不存在」。
-func (h *AdminCollect) ClearQueue(w http.ResponseWriter, r *http.Request) {
-	if h.queue == nil {
-		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
-		return
-	}
-	var in struct {
-		Dead bool `json:"dead"`
-	}
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	dead := in.Dead
-	n, err := h.queue.Clear(r.Context(), dead)
-	if err != nil {
-		failInternal(w, r, "清空队列失败", err)
-		return
-	}
-	msg := fmt.Sprintf("已清空 %d 个待采任务", n)
-	if dead {
-		msg = fmt.Sprintf("已清空 %d 条死信", n)
-	}
-	transport.OKMsg(w, msg, map[string]int{"cleared": n})
 }
 
 func (h *AdminCollect) ListSources(w http.ResponseWriter, r *http.Request) {

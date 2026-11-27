@@ -5,10 +5,11 @@ import { WarningCircle } from '@phosphor-icons/react';
 import { useSession, sessionKeys } from '@/shared/api/auth';
 import { useStartup } from '@/shared/api/config';
 import { ApiError } from '@/shared/api/client';
-import { addViewSeconds, saveWatchProgress, unlockEpisode, watchKeys } from '@/shared/api/play';
+import { unlockEpisode, watchKeys } from '@/shared/api/play';
 import { fetchDanmu, sendDanmu, socialKeys } from '@/shared/api/social';
 import type { PlaySource } from '@/shared/api/types';
 import { safeFrameUrl } from '@/shared/lib/format';
+import { isShortPlayCategory } from '@/shared/lib/shortplay';
 import { ErrorState, PageLoading } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 import { Player, type PlayerController, type PlayerDanmaku } from './Player';
@@ -19,10 +20,16 @@ import { UnlockPanel } from './UnlockPanel';
 import { WatchActionBar } from './WatchActionBar';
 import { WatchBelow } from './WatchBelow';
 import { NeedsApp, ParseUnavailable } from './WatchFallbacks';
-import { toId, usePlayInfo, useResumePoint, useTrySee, useWatchDetail } from './useWatch';
+import {
+  toId,
+  usePlayInfo,
+  useProgressReporter,
+  useReportVodPlay,
+  useResumePoint,
+  useTrySee,
+  useWatchDetail,
+} from './useWatch';
 import { buildPlayerStandby, isDetailAutoplayEnabled } from './watchPlayback';
-
-const REPORT_INTERVAL = 15_000;
 
 export function WatchPage() {
   const params = useParams({ from: '/watch/$vodId/$sid/$nid' });
@@ -35,11 +42,11 @@ export function WatchPage() {
   const play = usePlayInfo(vodId, sid, nid);
   const trySee = useTrySee(vodId, nid);
   const resumeAt = useResumePoint(vodId, sid, nid);
+  const reportPlay = useReportVodPlay(vodId, sid, nid);
+  const { timeRef, report } = useProgressReporter(vodId, sid, nid, detail.data);
   const session = useSession();
   const startup = useStartup();
   const queryClient = useQueryClient();
-  const timeRef = useRef(0);
-  const reportRef = useRef({ wall: 0 });
   const expiredTries = useRef(0);
 
   const [paywall, setPaywall] = useState(false);
@@ -79,8 +86,7 @@ export function WatchPage() {
   const mediaURL = info?.url ?? '';
   const trialSecs = info?.locked ? info.try_see_seconds : 0;
   const isParseLine = (source?.need_parse ?? 0) === 1;
-  // 红果中转 MP4 由 App 的 DataSource 解密；浏览器没有解密器，直接播只会黑屏。
-  // 命中后台配置的规则就明确提示，不把加密流塞进 <video>。
+  // 红果中转 MP4 要 App 的 DataSource 解密；浏览器没有解密器，塞进 <video> 只会黑屏。
   const hongguoPatterns = (source?.player_info?.hongguo_match ?? '')
     .split(',')
     .map((item) => item.trim())
@@ -91,9 +97,11 @@ export function WatchPage() {
   const needsAppDecrypt =
     source?.player_info?.hongguo === '1' &&
     hongguoPatterns.some((pattern) => (episodeURL || mediaURL).includes(pattern));
-  // 锁着且完全没有地址（或试看到点）：面板常驻，直到解锁或换集。
-  // 红果源在网页端即使解锁也播不了，不弹付费墙，直接给去 App 的提示。
-  const paywallOpen = (paywall || (Boolean(info?.locked) && !mediaURL)) && !isParseLine && !needsAppDecrypt;
+  // 短剧一律引导到 App：按后台配置的分类判定，不看线路与片源（河马源其实能播，但不开先例）
+  const shortplayOnly = isShortPlayCategory(detail.data?.type_id, startup.data);
+  const needsApp = needsAppDecrypt || shortplayOnly;
+  // 锁着且没有地址（或试看到点）：面板常驻；要去 App 的两种情形不弹付费墙。
+  const paywallOpen = (paywall || (Boolean(info?.locked) && !mediaURL)) && !isParseLine && !needsApp;
 
   useEffect(() => {
     const name = detail.data?.vod_name;
@@ -110,31 +118,6 @@ export function WatchPage() {
     setPaywall(false);
     setUnlockNotice('');
   }, [vodId, sid, nid]);
-
-  const report = (position: number, force = false) => {
-    if (!session.data || !detail.data) return;
-    const now = Date.now();
-    const last = reportRef.current;
-    if (!force && now - last.wall < REPORT_INTERVAL) return;
-    const watched = Math.min(20, Math.max(0, Math.round((now - last.wall) / 1000)));
-    reportRef.current = { wall: now };
-    void saveWatchProgress({
-      vodId,
-      sid,
-      nid,
-      positionSec: position,
-      vodName: detail.data.vod_name,
-      vodPic: detail.data.vod_pic,
-    }).catch(() => undefined);
-    if (watched > 0) void addViewSeconds(watched).catch(() => undefined);
-  };
-
-  // 离开页面补一次：浏览器不保证异步请求完成，失败就算了，下一集还会覆盖进度。
-  const reportRefFn = useRef(report);
-  useEffect(() => {
-    reportRefFn.current = report;
-  });
-  useEffect(() => () => reportRefFn.current(timeRef.current, true), []);
 
   const unlock = useMutation({
     mutationFn: () => unlockEpisode(vodId, nid),
@@ -308,8 +291,8 @@ export function WatchPage() {
                 />
               ) : isParseLine ? (
                 <ParseUnavailable vodId={vodId} />
-              ) : needsAppDecrypt ? (
-                <NeedsApp name={detail.data.vod_name} />
+              ) : needsApp ? (
+                <NeedsApp name={detail.data.vod_name} kind={shortplayOnly ? 'shortplay' : 'hongguo'} />
               ) : mediaURL && !session.isLoading && !startup.isLoading ? (
                 <Player
                   key={`${sid}-${nid}`}
@@ -334,6 +317,7 @@ export function WatchPage() {
                     timeRef.current = seconds;
                     report(seconds, true);
                   }}
+                  onPlay={reportPlay}
                   onLimit={() => {
                     report(timeRef.current, true);
                     setPaywall(true);
@@ -441,7 +425,6 @@ export function WatchPage() {
           showRelated={sections?.recommend !== 0}
           showComments={commentsOn}
         />
-
       </div>
     </main>
   );

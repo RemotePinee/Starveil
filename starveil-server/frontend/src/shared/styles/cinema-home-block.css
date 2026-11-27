@@ -89,17 +89,14 @@
   content: "";
   background: radial-gradient(
     circle at var(--lx, 50%) var(--ly, 50%),
-    color-mix(in srgb, var(--color-onimage) 28%, transparent) 0%,
-    color-mix(in srgb, var(--color-onimage) 14%, transparent) 12%,
-    color-mix(in srgb, var(--color-onimage) 6%, transparent) 28%,
-    var(--color-canvas-fade) 50%
+    color-mix(in srgb, var(--color-onimage) 24%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 10%, transparent) 18%,
+    color-mix(in srgb, var(--color-onimage) 4%, transparent) 36%,
+    var(--color-canvas-fade) 58%
   );
-  filter: blur(32px);
-  mix-blend-mode: screen;
   opacity: var(--glow, 0);
-  transition: opacity 0.25s ease;
+  transition: opacity 0.14s ease;
   pointer-events: none;
-  will-change: background, opacity;
 }
 
 .sf-block-card::before {
@@ -110,39 +107,31 @@
   background: linear-gradient(
     130deg,
     var(--color-canvas-fade) 40%,
-    color-mix(in srgb, var(--color-onimage) 14%, transparent) 50%,
+    color-mix(in srgb, var(--color-onimage) 12%, transparent) 50%,
     var(--color-canvas-fade) 60%
   );
-  filter: blur(6px);
-  mix-blend-mode: screen;
   opacity: calc(var(--glow, 0) * 0.85);
-  transform: translate(calc((var(--lx, 50%) - 50%) * 0.35), calc((var(--ly, 50%) - 50%) * 0.35));
-  transition:
-    opacity 0.2s ease,
-    transform 0.12s ease-out;
+  transform: translate3d(calc((var(--lx, 50%) - 50%) * 0.35), calc((var(--ly, 50%) - 50%) * 0.35), 0);
+  transition: opacity 0.14s ease;
   pointer-events: none;
-  will-change: transform, opacity;
 }
 
 /* 浅色图片与浅色模式下高光对比度优化（与其它模块完全同款） */
 :root[data-theme='light'] .sf-block-card::after {
-  filter: blur(24px);
-  mix-blend-mode: normal;
   background: radial-gradient(
     circle at var(--lx, 50%) var(--ly, 50%),
-    color-mix(in srgb, var(--color-onimage) 52%, transparent) 0%,
-    color-mix(in srgb, var(--color-onimage) 24%, transparent) 16%,
-    color-mix(in srgb, var(--color-onimage) 10%, transparent) 34%,
-    var(--color-canvas-fade) 58%
+    color-mix(in srgb, var(--color-onimage) 44%, transparent) 0%,
+    color-mix(in srgb, var(--color-onimage) 20%, transparent) 18%,
+    color-mix(in srgb, var(--color-onimage) 8%, transparent) 38%,
+    var(--color-canvas-fade) 60%
   );
 }
 
 :root[data-theme='light'] .sf-block-card::before {
-  mix-blend-mode: normal;
   background: linear-gradient(
     130deg,
     var(--color-canvas-fade) 35%,
-    color-mix(in srgb, var(--color-onimage) 24%, transparent) 50%,
+    color-mix(in srgb, var(--color-onimage) 22%, transparent) 50%,
     var(--color-canvas-fade) 65%
   );
   opacity: calc(var(--glow, 0) * 0.9);

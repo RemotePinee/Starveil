@@ -13,6 +13,7 @@ export type FilterRow = {
   label: string;
   options: FilterOption[];
   selected: string;
+  emptyHint?: string;
 };
 
 function unique(values: string[] | undefined): string[] {
@@ -33,8 +34,10 @@ function extendOf(types: VodType[], selected: number): VodType['extend'] {
 }
 
 /**
- * 把类型树与当前选值转成筛选行。规则与 Android FilterUiState 一致：
- * 分类行 → 二级 → 地区 → 年份 → 题材 → 语言 → 排序；候选为空的行不渲染。
+ * 把类型树与当前选值转成结构恒定的筛选行。
+ *
+ * 固定输出 5 个筛选维度行（频道 / 类型 / 地区 / 年份 / 语言）+ 排序元数据行：
+ * 无论切到哪个分类或子分类，行数永远保持 5 行，切换维度时下方排序条与海报墙零跳动。
  */
 export function buildFilterRows(types: VodType[], search: CatalogSearch, selectedType: number): FilterRow[] {
   const current = types.find((item) => item.type_id === selectedType);
@@ -42,30 +45,42 @@ export function buildFilterRows(types: VodType[], search: CatalogSearch, selecte
   const rootSelected = current ? (current.type_pid > 0 ? current.type_pid : current.type_id) : 0;
   const children = rootSelected > 0 ? types.filter((item) => item.type_pid === rootSelected) : [];
   const extend = extendOf(types, selectedType);
-  const showClass = selectedType > 0;
+  const classOptions = selectedType > 0 ? unique(extend?.class) : [];
 
   const rows: FilterRow[] = [];
   if (roots.length > 0) {
     rows.push({
       kind: 'type',
-      label: '分类',
+      label: '频道',
       options: [
         { label: '全部', value: ALL_TYPE_VALUE },
         ...roots.map((item) => ({ label: item.type_name, value: String(item.type_id) })),
       ],
       selected: String(rootSelected),
     });
-  }
 
-  if (children.length > 0) {
+    const subtypeOptions: FilterOption[] = [
+      { label: '全部', value: String(rootSelected) },
+      ...children.map((item) => ({ label: item.type_name, value: String(item.type_id) })),
+      ...classOptions.map((value) => ({ label: value, value: `class:${value}` })),
+    ];
+    const subtypeSelected = search.class
+      ? `class:${search.class}`
+      : selectedType > 0 && current && current.type_pid > 0
+        ? String(selectedType)
+        : String(rootSelected);
+
     rows.push({
       kind: 'subtype',
-      label: '细分',
-      options: [
-        { label: '全部', value: String(rootSelected) },
-        ...children.map((item) => ({ label: item.type_name, value: String(item.type_id) })),
-      ],
-      selected: String(selectedType || rootSelected),
+      label: '类型',
+      options: subtypeOptions,
+      selected: subtypeSelected,
+      emptyHint:
+        subtypeOptions.length <= 1
+          ? rootSelected === 0
+            ? '选择上方频道可按细分类型筛选'
+            : '当前频道暂无细分类型'
+          : undefined,
     });
   }
 
@@ -74,11 +89,8 @@ export function buildFilterRows(types: VodType[], search: CatalogSearch, selecte
     ['year', '年份', extend?.year, search.year ?? ALL_VALUE],
     ['lang', '语言', extend?.lang, search.lang ?? ALL_VALUE],
   ];
-  if (showClass) extendRows.push(['class', '题材', extend?.class, search.class ?? ALL_VALUE]);
-
   for (const [kind, label, values, selected] of extendRows) {
     const options = unique(values);
-    if (options.length === 0) continue;
     rows.push({
       kind,
       label,

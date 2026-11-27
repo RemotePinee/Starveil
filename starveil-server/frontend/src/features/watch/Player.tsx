@@ -152,7 +152,19 @@ export function Player({
       width: '100%',
       height: '100%',
       fluid: false,
-      fitVideoSize: 'fixWidth',
+      /*
+       * 不要 fitVideoSize: 'fixWidth'。
+       *
+       * 它让 xgplayer 按"容器宽度 × 视频比例"自己算高度，并且只在初始化时算一次：
+       * 页面里播放器外层是 aspect-video（高度由宽度决定），而 xgplayer 第一次测量时
+       * 右栏还没占位、宽度只有 ~1085px，于是把自己定成 610px 高；布局稳定后外层是
+       * 890px，播放器不再重算 —— 视频被裁成上面一条、下面空出一大片，控制条也跟着上移。
+       *
+       * 待播态之所以正常，是因为 .watch-standby 是 absolute inset-0，不看播放器尺寸。
+       *
+       * 现在让播放器老老实实 100%×100% 填满外层，画面比例交给 videoFillMode: contain
+       * （黑边在容器内居中，而不是在容器里留一块空白）。
+       */
       videoFillMode: 'contain',
       autoplay: autoplayRef.current,
       volume: 0.7,

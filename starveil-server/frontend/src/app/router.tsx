@@ -3,6 +3,7 @@ import { rootRoute } from '@/routes/rootRoute';
 import { homeRoute } from '@/routes/web/home';
 import { rankRoute } from '@/routes/web/rank';
 import { detailRoute } from '@/routes/web/detail';
+import { catalogRoute } from '@/routes/web/catalog';
 import { filterRoute } from '@/routes/web/filter';
 import { typeRoute } from '@/routes/web/type';
 import { aboutRoute } from '@/routes/web/about';
@@ -29,8 +30,7 @@ import { watchRoute } from '@/routes/web/watch';
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
-  filterRoute,
-  typeRoute,
+  catalogRoute.addChildren([filterRoute, typeRoute]),
   rankRoute,
   detailRoute,
   aboutRoute,

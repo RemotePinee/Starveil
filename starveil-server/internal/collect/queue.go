@@ -130,11 +130,66 @@ func (q *Queue) Pause(paused bool) bool {
 	return paused
 }
 
+/*
+ * 取消信号。
+ *
+ * 「暂停」只让 worker 不再取新任务，管不住正在跑的那一个：运营看到的是
+ * "已暂停但入库还在涨"，页面上也没有任何手段能停它。取消信号补上这一环：
+ * 后台写一个按任务 id 的 Redis 键，worker 每处理完一页检查一次，命中就优雅退出。
+ *
+ * 为什么放 Redis 而不是 DB 字段：它是控制面、要立即可见，且允许丢
+ * （进程重启后那个任务本来就不再跑，键一小时自动过期）。任务状态仍然只写在 collect_job。
+ */
+func cancelKey(jobID int64) string { return fmt.Sprintf("starveil:collect:cancel:%d", jobID) }
+
+// RequestCancel 请求停止某个任务。
+func (q *Queue) RequestCancel(jobID int64) error {
+	cmdCtx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	if _, err := q.client.Do(cmdCtx, "SETEX", cancelKey(jobID), "3600", "1"); err != nil {
+		return fmt.Errorf("collect: 写入取消信号失败: %w", err)
+	}
+	return nil
+}
+
+// CancelRequested 判断任务是否被请求停止。
+func (q *Queue) CancelRequested(jobID int64) bool {
+	cmdCtx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	out, err := q.client.Do(cmdCtx, "GET", cancelKey(jobID))
+	if err != nil {
+		return false // Redis 抖动时不误杀任务：宁可多采一页
+	}
+	v, _ := out.(string)
+	return v == "1"
+}
+
+// ClearCancel 清掉取消信号（任务结束或重入队时）。
+func (q *Queue) ClearCancel(jobID int64) {
+	cmdCtx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
+	defer cancel()
+	_, _ = q.client.Do(cmdCtx, "DEL", cancelKey(jobID))
+}
+
 // Current 返回正在执行的任务；空闲时为 nil。
 func (q *Queue) Current() *CurrentJob { return q.current.Load() }
 
 // setCurrent 记录 / 清除当前任务，只由 worker 调用。
 func (q *Queue) setCurrent(c *CurrentJob) { q.current.Store(c) }
+
+// setCurrentPages 在首次知道「采全部」总页数时刷新运行指针上的 Pages。
+func (q *Queue) setCurrentPages(pages int) {
+	if q == nil || pages <= 0 {
+		return
+	}
+	cur := q.current.Load()
+	if cur == nil || cur.Pages == pages {
+		return
+	}
+	next := *cur
+	next.Pages = pages
+	q.current.Store(&next)
+}
 
 // Paused 返回当前是否暂停。
 func (q *Queue) Paused() bool { return q.paused.Load() }

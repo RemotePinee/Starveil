@@ -20,6 +20,7 @@ const (
 )
 
 type facetDim struct {
+	dim        uint8
 	column     string
 	byValueAsc bool // false: 按数量倒序、值正序；true: 年份按值倒序
 	limit      int
@@ -31,38 +32,97 @@ type facetItem struct {
 	count int
 }
 
-// CategoryFacets 按分类聚合库内真实的四维取值分布（兼容 MySQL 5.7 与 8.0）。
-//
-// 数据库层只按 (category_id, *_list) 去重计数，把各维度的 JSON 数组展开、排序与
-// 截断放在 Go 侧完成，不再依赖 MySQL 8.0.4+ 专属的 JSON_TABLE。
-func (r *VodRepo) CategoryFacets(ctx context.Context) (map[int]vod.CategoryExtend, error) {
-	dims := []facetDim{
+func defaultFacetDims() []facetDim {
+	return []facetDim{
 		{
+			dim:    facetDimArea,
 			column: "area_list",
 			limit:  facetLimit,
 			add:    func(e *vod.CategoryExtend, v string) { e.Area = append(e.Area, v) },
 		},
 		{
+			dim:        facetDimYear,
 			column:     "year_list",
 			byValueAsc: true,
 			limit:      facetLimitYear,
 			add:        func(e *vod.CategoryExtend, v string) { e.Year = append(e.Year, v) },
 		},
 		{
+			dim:    facetDimClass,
 			column: "class_list",
 			limit:  facetLimit,
 			add:    func(e *vod.CategoryExtend, v string) { e.Class = append(e.Class, v) },
 		},
 		{
+			dim:    facetDimLang,
 			column: "lang_list",
 			limit:  facetLimit,
 			add:    func(e *vod.CategoryExtend, v string) { e.Lang = append(e.Lang, v) },
 		},
 	}
+}
+
+// CategoryFacets 按分类聚合库内真实的四维取值分布（兼容 MySQL 5.7 与 8.0）。
+//
+// vod_facet_tag 就绪后直接走单条紧凑索引聚合（毫秒级）；未就绪时退回按列分组聚合。
+func (r *VodRepo) CategoryFacets(ctx context.Context) (map[int]vod.CategoryExtend, error) {
+	dims := defaultFacetDims()
+	if facetTagsReady(ctx, r.db) {
+		return r.categoryFacetsFromTags(ctx, dims)
+	}
 	out := make(map[int]vod.CategoryExtend, 64)
 	for _, d := range dims {
 		if err := r.fillFacet(ctx, d, out); err != nil {
 			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (r *VodRepo) categoryFacetsFromTags(ctx context.Context, dims []facetDim) (map[int]vod.CategoryExtend, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT v.category_id, vt.dim, vt.val, COUNT(*) AS n
+FROM vod_facet_tag vt
+JOIN vod v ON v.id = vt.vod_id
+WHERE vt.dim > 0 AND v.status = 'published' AND v.deleted_at IS NULL AND v.category_id > 0
+GROUP BY v.category_id, vt.dim, vt.val`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 从维度索引聚合失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	byDim := make(map[uint8]map[int]map[string]int, 4)
+	for rows.Next() {
+		var (
+			catID, n int
+			dim      uint8
+			val      string
+		)
+		if err := rows.Scan(&catID, &dim, &val, &n); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描维度索引失败: %w", err)
+		}
+		if catID <= 0 || val == "" || n <= 0 {
+			continue
+		}
+		dimMap := byDim[dim]
+		if dimMap == nil {
+			dimMap = make(map[int]map[string]int, 32)
+			byDim[dim] = dimMap
+		}
+		bucket := dimMap[catID]
+		if bucket == nil {
+			bucket = make(map[string]int, 16)
+			dimMap[catID] = bucket
+		}
+		bucket[val] += n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历维度索引失败: %w", err)
+	}
+
+	out := make(map[int]vod.CategoryExtend, 64)
+	for _, d := range dims {
+		if counts := byDim[d.dim]; len(counts) > 0 {
+			applyFacetDim(d, counts, out)
 		}
 	}
 	return out, nil

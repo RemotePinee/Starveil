@@ -93,6 +93,53 @@ func (r *CollectRepo) ClearCollectBinds(ctx context.Context, sourceID int) (int6
 // BoundTypeIDs 返回该源已绑定的源分类 id 集合。
 //
 // 预览页用它给每条打「已绑/未绑」，一条 SQL 换掉逐条查询。
+/*
+ * BindStats 返回每个源分类的绑定情况与已入库数量。
+ *
+ * 已入库数量按「绑定的本地分类里的影片数」统计：数据库里没存 vod 对应的源分类 id，
+ * 只能走 collect_bind 的 local_type_id 反推。多个源分类绑到同一个本地分类时会重复计，
+ * 所以这个数字是**量级参考**，不是精确对账；要精确得在导入时把 source_type_id 落到 vod 上。
+ *
+ * 一条 SQL 出全部结果：89 个分类逐个 COUNT 会变成 89 次往返，面板打开就是几秒。
+ */
+type BindStat struct {
+	SourceTypeID int `json:"source_type_id"`
+	LocalTypeID  int `json:"local_type_id"`
+	Imported     int `json:"imported"`
+}
+
+func (r *CollectRepo) BindStats(ctx context.Context, sourceID int) ([]BindStat, error) {
+	return bindStats(ctx, r.db, sourceID)
+}
+
+// BindStats 见 CollectRepo.BindStats。
+func (r *AdminOpsRepo) BindStats(ctx context.Context, sourceID int) ([]BindStat, error) {
+	return bindStats(ctx, r.db, sourceID)
+}
+
+func bindStats(ctx context.Context, db *DB, sourceID int) ([]BindStat, error) {
+	rows, err := db.db.QueryContext(ctx, `
+SELECT b.source_type_id, b.local_type_id, COUNT(v.id)
+FROM collect_bind b
+LEFT JOIN vod v ON v.category_id = b.local_type_id AND v.deleted_at IS NULL
+WHERE b.source_id = ?
+GROUP BY b.source_type_id, b.local_type_id`, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询分类绑定统计失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]BindStat, 0, 96)
+	for rows.Next() {
+		var st BindStat
+		if err := rows.Scan(&st.SourceTypeID, &st.LocalTypeID, &st.Imported); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类绑定统计失败: %w", err)
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
 func (r *CollectRepo) BoundTypeIDs(ctx context.Context, sourceID int) (map[int]bool, error) {
 	rows, err := r.db.db.QueryContext(ctx,
 		"SELECT source_type_id FROM collect_bind WHERE source_id = ?", sourceID)

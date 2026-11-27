@@ -105,11 +105,20 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/queue":       {http.MethodGet: r.collect.QueueLog},
 		"collect/queue/pause": {http.MethodPost: r.collect.PauseQueue},
 		"collect/queue/clear": {http.MethodPost: r.collect.ClearQueue},
+		// 当前任务 / 停止 / 日志 / 断点续采：状态一律读 collect_job，Redis 只提供队列长度与暂停位。
+		"collect/current":      {http.MethodGet: r.collect.Current},
+		"collect/active":       {http.MethodGet: r.collect.Active},
+		"collect/queue/cancel": {http.MethodPost: r.collect.CancelQueue},
+		"collect/resume":       {http.MethodPost: r.collect.ResumeJob},
+		"collect/logs":         {http.MethodGet: r.collect.JobLogs},
 		// 连通性测试：探测源站支持的格式（JSON / XML）并回一份分类预览。
 		// 单独一条路由而不是塞进 collect/sources，是因为它要打外网、
 		// 会被运营反复点，语义上属于"操作"而不是"读资源"。
 		"collect/sources/test": {http.MethodPost: r.collect.TestSource},
 		"collect/status":       {http.MethodGet: r.collectStatus},
 		"collect/enqueue":      {http.MethodPost: r.collectEnqueue},
+		// 批量入队：按源分类逐个入队 / 按页码区间分片，供并发采集使用
+		"collect/enqueue-types": {http.MethodPost: r.collect.EnqueueByTypes},
+		"collect/enqueue-range": {http.MethodPost: r.collect.EnqueueRange},
 	}
 }

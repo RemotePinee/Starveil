@@ -20,18 +20,26 @@ export function ParseUnavailable({ vodId }: { vodId: number }) {
   );
 }
 
-/** 红果加密源只能由 App 解密，Web 明确说明而不是丢给播放器黑屏。 */
-export function NeedsApp({ name }: { name: string }) {
+/**
+ * 网页端播不了、只能去 App 的两种情形。
+ *
+ * - shortplay：短剧分类（按后台配置判定）。产品要求短剧一律引导到 App，
+ *   哪怕其中某些线路在网页其实能播，也不在这里开先例。
+ * - hongguo：红果加密源，App 端才有解密器，浏览器直接播只会黑屏/一直转圈。
+ */
+export function NeedsApp({ name, kind = 'hongguo' }: { name: string; kind?: 'hongguo' | 'shortplay' }) {
+  const title = kind === 'shortplay' ? '短剧请在 App 观看' : '这条线路需要 App 播放';
+  const hint = kind === 'shortplay'
+    ? `短剧只在 Starveil App 内播放。请打开 App 搜索「${name}」继续观看。`
+    : `红果片源在 App 端解密播放，网页播放器不支持。请打开 Starveil App，搜索片名「${name}」继续观看。`;
   return (
     <div className="grid size-full place-items-center px-6 text-center">
       <div className="max-w-md">
         <span className="mx-auto grid size-14 place-items-center rounded-pill bg-accent-soft text-accent">
           <DeviceMobile className="size-6" aria-hidden />
         </span>
-        <p className="mt-4 text-title font-medium text-primary">这条线路需要 App 播放</p>
-        <p className="mt-2 text-kicker leading-6 text-secondary">
-          红果片源在 App 端解密播放，网页播放器不支持。请打开 Starveil App，搜索片名「{name}」继续观看。
-        </p>
+        <p className="mt-4 text-title font-medium text-primary">{title}</p>
+        <p className="mt-2 text-kicker leading-6 text-secondary">{hint}</p>
         <p className="mt-4 text-micro text-tertiary">同一账号的收藏与进度在 App 上会接着走。</p>
       </div>
     </div>

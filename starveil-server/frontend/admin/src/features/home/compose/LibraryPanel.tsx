@@ -98,11 +98,22 @@ export function LibraryPanel({
         {results.length === 0 ? <p className="empty">搜一下片名，回车</p> : null}
         {results.map((v) => (
           <div key={v.id} className="flex items-center gap-2 rounded-control px-1.5 py-1.5 hover:bg-tile2">
-            <span
-              className="h-8 w-6 shrink-0 rounded-tiny"
-              style={{ background: `var(--sf-poster-${(v.id % 5) + 1})` }}
-              aria-hidden
-            />
+            {/* 有封面就显示真图：选片全靠认脸，色块只能告诉运营"这里有个东西" */}
+            {v.pic ? (
+              <img
+                src={v.pic}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="h-8 w-6 shrink-0 rounded-tiny bg-tile2 object-cover"
+              />
+            ) : (
+              <span
+                className="h-8 w-6 shrink-0 rounded-tiny"
+                style={{ background: `var(--sf-poster-${(v.id % 5) + 1})` }}
+                aria-hidden
+              />
+            )}
             <div className="min-w-0 flex-1">
               <div className="truncate text-mini font-semibold text-fg">{v.name}</div>
               <div className="font-mono text-kicker text-fg3">#{v.id}</div>

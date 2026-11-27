@@ -100,6 +100,13 @@ var (
 	// 成对的括号内容：年份、别名、清晰度、演员表都塞在里面。
 	// 全角半角混用是常态，四种括号一起处理。
 	backdropBracketRe = regexp.MustCompile(`[【\[（(][^】\]）)]*[】\]）)]`)
+	/*
+	 * 片名末尾直接粘着的年份：采集站把「打歌2026」「歌手2026」整成一个片名，
+	 * 而 TMDB 条目名只有「打歌」「歌手」，不去掉这一截就永远"完全不等"。
+	 *
+	 * 只剥末尾四位，且剥完为空就还原——《2012》这类片名整个就是年份。
+	 */
+	backdropTrailingYearRe = regexp.MustCompile(`(?:19|20)\d{2}$`)
 )
 
 // backdropNoiseReplacer 是噪声词表：语言、字幕、清晰度、剪辑版本。
@@ -130,7 +137,12 @@ func cleanBackdropTitle(raw string) string {
 	s = backdropBracketRe.ReplaceAllString(s, " ")
 	s = strings.ToLower(s)
 	s = backdropNoiseReplacer.Replace(s)
-	return strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(s), " ")
+	// 末尾粘着的年份：只有在剥完还剩下内容时才接受，否则《2012》会被清成空串
+	if stripped := strings.TrimSpace(backdropTrailingYearRe.ReplaceAllString(s, "")); stripped != "" {
+		s = stripped
+	}
+	return s
 }
 
 // normalizeBackdropTitle 把片名压到"只比字符"：忽略空格、标点、符号与大小写。
@@ -174,7 +186,32 @@ func matchBackdrop(cands []tmdbCandidate, title, year string) (tmdbCandidate, bo
 			best, bestVotes = c, c.VoteCount
 		}
 	}
-	return best, bestVotes >= 0
+	if bestVotes >= 0 {
+		return best, true
+	}
+	/*
+	 * 第二步：年份对不上、但片名**完全相等且只有一个候选**时，收下它。
+	 *
+	 * 综艺/剧集在 TMDB 上的首播年份是"第一季"的年份，而采集站标的是一集一季的
+	 * 播出年（《密室大逃脱 第八季》库内 2026，TMDB 剧集首播 2019），差 7 年。
+	 * 这种情况自动匹配原来永远失败，只能人工。
+	 *
+	 * 只在"唯一命中"时才接受：同名片子（翻拍、续集）一旦有两个候选，
+	 * 就交回人工判断——补错图会一直挂在首页，比补不到更糟。
+	 */
+	var only tmdbCandidate
+	matched := 0
+	for _, c := range cands {
+		if c.MediaType == "person" || !backdropNameMatches(c, target) {
+			continue
+		}
+		only = c
+		matched++
+	}
+	if matched == 1 {
+		return only, true
+	}
+	return tmdbCandidate{}, false
 }
 
 // backdropNameMatches 要求四个名字里任意一个与目标**完全相等**（规范化后）。
@@ -240,4 +277,93 @@ func tmdbRef(c tmdbCandidate) string {
 		kind = "movie"
 	}
 	return kind + ":" + strconv.Itoa(c.ID)
+}
+
+/*
+ * 手动指定条目：运营把 TMDB 页面链接粘进来，直接按 id 取横图。
+ *
+ * 为什么要这条路：自动匹配靠"片名 + 年份"完全相等，而采集站的片名末尾常年
+ * 挂着季数、年份、语言版本（「打歌2026」「密室大逃脱第八季」），这类条目
+ * 自动匹配基本命中不了；反过来放宽成前缀匹配又会补到续集的海报上。
+ * 与其把匹配规则越调越脆，不如给一条"人工点名"的通道。
+ */
+
+// tmdbPageRefRe 从 TMDB 页面链接里取 (类型, id)。
+//
+// 支持这几种形态（前后空格与 query 都容忍）：
+//
+//	https://www.themoviedb.org/movie/12345-xxx
+//	https://www.themoviedb.org/tv/1399-game-of-thrones/season/2
+//	tmdb.org/tv/1399
+//
+// 也接受已经算好的 "tv:1399" / "movie:12345"。
+var tmdbPageRefRe = regexp.MustCompile(`(?i)(?:themoviedb\.org/)?(movie|tv)/(\d+)`)
+
+// ParseTMDBRef 把手填的链接或 `tv:1399` 解析成 (kind, id)。
+func ParseTMDBRef(raw string) (string, int, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", 0, false
+	}
+	if m := tmdbPageRefRe.FindStringSubmatch(s); m != nil {
+		id, err := strconv.Atoi(m[2])
+		if err != nil || id <= 0 {
+			return "", 0, false
+		}
+		return strings.ToLower(m[1]), id, true
+	}
+	if kind, idText, ok := strings.Cut(s, ":"); ok {
+		kind = strings.ToLower(strings.TrimSpace(kind))
+		if kind != "movie" && kind != "tv" {
+			return "", 0, false
+		}
+		id, err := strconv.Atoi(strings.TrimSpace(idText))
+		if err != nil || id <= 0 {
+			return "", 0, false
+		}
+		return kind, id, true
+	}
+	return "", 0, false
+}
+
+// detail 按 id 取单条详情（含 backdrop_path）。
+//
+// 用详情而不是"搜索后取第一条"：运营点名的是具体条目，同名片子很多，
+// 再走一次搜索等于把他的人工判断又交回给自动匹配。
+func (t *tmdbSearch) detail(ctx context.Context, apiKey, kind string, id int) (tmdbCandidate, error) {
+	if kind != "movie" && kind != "tv" {
+		return tmdbCandidate{}, fmt.Errorf("tmdb: 不支持的类型 %q", kind)
+	}
+	params := url.Values{}
+	params.Set("language", "zh-CN")
+	params.Set("api_key", apiKey)
+
+	endpoint := tmdbAPIBase + "/" + kind + "/" + strconv.Itoa(id) + "?" + params.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return tmdbCandidate{}, fmt.Errorf("tmdb: 构造请求失败: %w", err)
+	}
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return tmdbCandidate{}, fmt.Errorf("tmdb: 请求失败: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return tmdbCandidate{}, errBackdropKeyRejected
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return tmdbCandidate{}, fmt.Errorf("tmdb: 该链接指向的条目不存在（%s/%d）", kind, id)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return tmdbCandidate{}, fmt.Errorf("tmdb: 响应状态 %d", resp.StatusCode)
+	}
+
+	var c tmdbCandidate
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c); err != nil {
+		return tmdbCandidate{}, fmt.Errorf("tmdb: 解析响应失败: %w", err)
+	}
+	c.MediaType = kind
+	c.ID = id
+	return c, nil
 }

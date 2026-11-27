@@ -401,7 +401,8 @@ async function fetchDashboard(): Promise<DashboardData> {
  */
 async function fetchRegions(): Promise<{ list: RegionSlice[]; total: number }> {
   try {
-    return await api.get<{ list: RegionSlice[]; total: number }>('overview/regions');
+    // 跟随 fetchDashboard 轮询触发，必须走 silent，避免每次后台刷新触发顶部进度条
+    return await api.get<{ list: RegionSlice[]; total: number }>('overview/regions', undefined, { silent: true });
   } catch (error) {
     if (error instanceof AuthError) throw error;
     return { list: [], total: 0 };

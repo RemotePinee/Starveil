@@ -1,10 +1,9 @@
-import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
+import { createRoute } from '@tanstack/react-router';
 import { validateCatalogSearch } from '@/features/catalog/searchParams';
-import { rootRoute } from '@/routes/rootRoute';
+import { catalogRoute } from './catalog';
 
 export const filterRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => catalogRoute,
   path: '/filter',
   validateSearch: validateCatalogSearch,
-  component: lazyRouteComponent(() => import('@/features/catalog/FilterPage'), 'FilterPage'),
 });

@@ -68,11 +68,20 @@ func TestResolveCategoryRootsAndRankBuilders(t *testing.T) {
 	}
 
 	catSQL, catArgs := buildRankRootVodsQuery(childs, 10, 7)
-	if !strings.Contains(catSQL, "LEFT JOIN vod_play_daily d ON d.vod_id = v.id AND d.day > CURDATE() - INTERVAL ? DAY") {
-		t.Fatalf("时间窗条件必须放在 LEFT JOIN ON 中以保留零播放分类: %s", catSQL)
+	for _, forbidden := range []string{"WITH RECURSIVE", "ROW_NUMBER", "OVER(", "LEFT JOIN"} {
+		if strings.Contains(strings.ToUpper(catSQL), forbidden) {
+			t.Fatalf("RankRootVods 不应包含慢/高版本语法 %s: %s", forbidden, catSQL)
+		}
 	}
-	if len(catArgs) != 5 {
-		t.Fatalf("RankRootVods 参数个数不对: %+v", catArgs)
+	if !strings.Contains(catSQL, "d.day > CURDATE() - INTERVAL ? DAY") || len(catArgs) != 5 {
+		t.Fatalf("RankRootVods 时间窗或参数不对: args=%+v sql=%s", catArgs, catSQL)
+	}
+
+	latestSQL, latestArgs := buildRankFallbackVodsQuery(childs, 36, 70)
+	if !strings.Contains(latestSQL, "UNION ALL") ||
+		!strings.Contains(latestSQL, "ORDER BY hits DESC, score DESC, year DESC, id DESC") ||
+		len(latestArgs) != len(childs)*2+1 {
+		t.Fatalf("多分类补齐 SQL 不符预期: args=%+v sql=%s", latestArgs, latestSQL)
 	}
 }
 

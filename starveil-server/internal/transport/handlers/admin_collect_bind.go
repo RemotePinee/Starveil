@@ -9,6 +9,7 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/collect"
@@ -118,7 +119,34 @@ func (h *AdminCollect) SourceTypes(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "源站返回了 0 个分类：检查采集地址是否指向 api.php/provide/vod/")
 		return
 	}
-	transport.OK(w, map[string]any{"list": types, "count": len(types)})
+	/*
+	 * 顺带把「这个分类绑没绑 / 已入库多少」带回去。
+	 *
+	 * 批量入队面板要一次拿到，之前前端是 types + binds 两个请求，
+	 * 还要自己拼；数据量一大（89 个分类 × 每次打开）就白多一次往返。
+	 */
+	stats, serr := h.svc.BindStats(r.Context(), sourceID)
+	if serr != nil {
+		// 统计失败不影响分类列表本身：运营至少要能看到分类、能绑定
+		stats = nil
+	}
+	imported := make(map[int]int, len(stats))
+	bound := make(map[int]int, len(stats))
+	for _, st := range stats {
+		imported[st.SourceTypeID] = st.Imported
+		bound[st.SourceTypeID] = st.LocalTypeID
+	}
+	enriched := make([]map[string]any, 0, len(types))
+	for _, t := range types {
+		id := int(t.ID)
+		enriched = append(enriched, map[string]any{
+			"type_id":   strconv.Itoa(id),
+			"type_name": t.Name,
+			"bound":     bound[id] > 0,
+			"imported":  imported[id],
+		})
+	}
+	transport.OK(w, map[string]any{"list": enriched, "count": len(enriched)})
 }
 
 // TestSource 探测采集源是否可用，并回报它实际支持哪种格式。

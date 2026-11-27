@@ -1,4 +1,5 @@
 import { useIsFetching } from '@tanstack/react-query';
+import { useRouterState } from '@tanstack/react-router';
 import { useSyncExternalStore } from 'react';
 import { getInFlight, subscribeInFlight } from '@/lib/api';
 
@@ -25,7 +26,13 @@ export function TopProgress() {
    */
   const querying = useIsFetching({ predicate: (q) => q.meta?.silent !== true });
   const inflight = useSyncExternalStore(subscribeInFlight, getInFlight, () => 0);
-  const active = querying > 0 || inflight > 0;
+  /*
+   * 路由切换也走这条条，不再另画一套加载态：
+   * 后台已经有全局顶部进度条，页面里再出一条细线/骨架就是同一件事的两个指示器，
+   * 用户会看到"两条一起动"。所以这里把 router 的导航中状态并进来，全局只有一个。
+   */
+  const routing = useRouterState({ select: (s) => s.isLoading });
+  const active = querying > 0 || inflight > 0 || routing;
 
   return (
     <div

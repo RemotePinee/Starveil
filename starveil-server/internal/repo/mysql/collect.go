@@ -48,13 +48,13 @@ func (r *CollectRepo) CategoryID(ctx context.Context, name string) (int, error) 
 	return int(newID), nil
 }
 
-// UpsertVod 按 (source_site_id, source_vod_id) 幂等写入影片，返回本地 id。
-func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, error) {
+// UpsertVod 按 (source_site_id, source_vod_id) 幂等写入影片，返回 (本地 id, 是否首次新增, 错误)。
+func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, bool, error) {
 	if in.SourceSiteID > 0 && in.SourceVodID > 0 {
 		if id, ok, err := r.findBySourceID(ctx, in); err != nil {
-			return 0, err
+			return 0, false, err
 		} else if ok {
-			return id, nil
+			return id, false, nil
 		}
 	}
 	// area_list / year_list / class_list / lang_list 是多值字段的规范化副本（JSON 数组
@@ -74,10 +74,13 @@ func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, error) 
 		vod.ValueList(in.Class), vod.ValueList(in.Lang),
 		in.SourceSiteID, nullableID(in.SourceVodID))
 	if err != nil {
-		return 0, fmt.Errorf("mysql: 新增影片失败: %w", err)
+		return 0, false, fmt.Errorf("mysql: 新增影片失败: %w", err)
 	}
 	id, _ := res.LastInsertId()
-	return int(id), nil
+	if err := syncVodFacetTags(ctx, r.db, int(id), in.Area, in.Year, in.Class, in.Lang); err != nil {
+		return 0, false, err
+	}
+	return int(id), true, nil
 }
 
 // findBySourceID 命中已有影片时就地更新并返回 id。
@@ -119,6 +122,9 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 		vod.ValueList(in.Area), vod.ValueList(in.Year), vod.ValueList(in.Class),
 		vod.ValueList(in.Lang), in.Score, in.Content, in.Hits, id); err != nil {
 		return 0, false, fmt.Errorf("mysql: 更新影片失败: %w", err)
+	}
+	if err := syncVodFacetTags(ctx, r.db, id, in.Area, in.Year, in.Class, in.Lang); err != nil {
+		return 0, false, err
 	}
 	return id, true, nil
 }
@@ -171,22 +177,58 @@ type VodUpsert struct {
 // 宁可让进度错位（用户点一下就能修正），也不要每次采集都把整张表删空重建。
 func (r *CollectRepo) ReplaceEpisodes(ctx context.Context, vodID int, sources []vod.Source) error {
 	rows := flattenEpisodes(vodID, sources)
-	tx, err := r.db.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("mysql: 开启事务失败: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
+	// 死锁是并发写同一部片的分集时 InnoDB 主动回滚一方，官方建议就是重开事务。
+	// 不重试的话，一条死锁会把整次采集打断，重试三次后进死信。
+	return retryLockConflict(ctx, func() error {
+		tx, err := r.db.db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("mysql: 开启事务失败: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
 
-	if err := upsertEpisodes(ctx, tx, rows); err != nil {
-		return err
+		if err := upsertEpisodes(ctx, tx, rows); err != nil {
+			return err
+		}
+		if err := deleteStaleEpisodes(ctx, tx, vodID, rows); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("mysql: 提交剧集失败: %w", err)
+		}
+		return nil
+	})
+}
+
+// retryLockConflict 对 InnoDB 死锁（1213）/ 锁等待超时（1205）做有限重试。
+//
+// 只重试这两类：它们由并发顺序决定，重放一次多半就过；
+// 数据类错误重试多少次都一样，重试反而把真正的 bug 掩盖成"偶发失败"。
+func retryLockConflict(ctx context.Context, op func() error) error {
+	const attempts = 4
+	delay := 40 * time.Millisecond
+	var err error
+	for i := 0; i < attempts; i++ {
+		err = op()
+		if err == nil || !isLockConflict(err) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+		}
+		delay *= 2
 	}
-	if err := deleteStaleEpisodes(ctx, tx, vodID, rows); err != nil {
-		return err
+	return err
+}
+
+// isLockConflict 判断是否为死锁或锁等待超时（MySQL 错误码 1213 / 1205）。
+func isLockConflict(err error) bool {
+	if err == nil {
+		return false
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("mysql: 提交剧集失败: %w", err)
-	}
-	return nil
+	msg := err.Error()
+	return strings.Contains(msg, "Error 1213") || strings.Contains(msg, "Error 1205")
 }
 
 // episodeBatch 是单条多值 INSERT / DELETE 的最大行数。
@@ -358,11 +400,11 @@ func nullableTime(t time.Time) any {
 }
 
 // CreateJob / FinishJob / ListJobs 让采集 worker 复用后台的历史记录方法。
-func (r *CollectRepo) CreateJob(ctx context.Context, sourceID int, url string, pages int) (int64, error) {
-	return NewAdminOpsRepo(r.db).CreateCollectJob(ctx, sourceID, url, pages)
+func (r *CollectRepo) CreateJob(ctx context.Context, in CollectJobSpec) (int64, error) {
+	return NewAdminOpsRepo(r.db).CreateCollectJob(ctx, in)
 }
 
 // FinishJob 落任务结果。
-func (r *CollectRepo) FinishJob(ctx context.Context, id int64, imported, skipped, attempts int, status, errText string) error {
-	return NewAdminOpsRepo(r.db).FinishCollectJob(ctx, id, imported, skipped, attempts, status, errText)
+func (r *CollectRepo) FinishJob(ctx context.Context, id int64, in CollectJobOutcome) error {
+	return NewAdminOpsRepo(r.db).FinishCollectJob(ctx, id, in)
 }

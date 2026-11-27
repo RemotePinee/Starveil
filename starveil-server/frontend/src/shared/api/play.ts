@@ -49,3 +49,7 @@ export const saveWatchProgress = (input: SaveProgressInput) =>
 /** 观看秒数是增量口径，重复提交累计值会被当成新增时长。 */
 export const addViewSeconds = (seconds: number) =>
   api.post<{ score: string }>('v1.user/viewSeconds', { view_seconds: Math.max(0, Math.floor(seconds)) });
+
+/** 起播上报一次（累计进 vod_play_daily，榜单热度来源）。 */
+export const recordVodPlay = (vodId: number) =>
+  api.post<{ ok: boolean }>('v1.vod/play', { vod_id: vodId });

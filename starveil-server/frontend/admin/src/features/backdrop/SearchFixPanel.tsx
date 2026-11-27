@@ -38,6 +38,13 @@ export function SearchFixPanel({ onDone }: { onDone: () => void }) {
   const [busyID, setBusyID] = useState(0);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  /*
+   * 人工点名：自动匹配靠"片名+年份完全相等"，采集站片名带季数/年份（打歌2026、
+   * 密室大逃脱第八季）时基本命中不了。这里让运营把 TMDB 页面链接粘进来，
+   * 后端按链接里的 id 直接取横图，绕开匹配规则。
+   */
+  const [linkFor, setLinkFor] = useState(0);
+  const [linkText, setLinkText] = useState('');
 
   // 点浮层外部收起；Esc 也收。搜索框失焦但还在点分页时不该关，所以绑在容器上。
   useEffect(() => {
@@ -90,6 +97,36 @@ export function SearchFixPanel({ onDone }: { onDone: () => void }) {
     }
   }
 
+  /**
+   * 按 TMDB 链接补一条。
+   *
+   * 自动匹配失败时用：运营在 TMDB 搜到目标页，把地址栏链接粘进来，
+   * 后端从链接里取 movie/tv + id 直接拉横图，不再过片名与年份的校验。
+   */
+  async function fixByLink(id: number) {
+    const ref = linkText.trim();
+    if (!ref) {
+      toast.info('先粘贴 TMDB 页面链接');
+      return;
+    }
+    setBusyID(id);
+    try {
+      const res = await api.post<OneResult>('backdrop/one', { vod_id: id, tmdb: ref });
+      if (res.hit) {
+        toast.success(`已按链接补：${res.title ?? ''} ${res.tmdb ?? ''}`);
+        setLinkFor(0);
+        setLinkText('');
+        onDone();
+      } else {
+        toast.info(res.why || '这个条目没有横图');
+      }
+    } catch (err) {
+      toast.error(errorText(err, '按链接补图失败'));
+    } finally {
+      setBusyID(0);
+    }
+  }
+
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const view = rows.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
 
@@ -135,7 +172,8 @@ export function SearchFixPanel({ onDone }: { onDone: () => void }) {
           ) : (
             <>
               {view.map((v) => (
-                <div key={v.vod_id} className="flex items-center gap-2 border-b border-soft/60 px-3 py-2 last:border-b-0">
+                <div key={v.vod_id} className="border-b border-soft/60 last:border-b-0">
+                <div className="flex items-center gap-2 px-3 py-2">
                   {/* id 与片名同字号同层高：kicker 是 10px、xs 是 12px，混用会看出基线错位 */}
                   <span className="w-9 shrink-0 font-mono text-xs leading-4 tabular-nums text-fg3">{v.vod_id}</span>
                   <span className="min-w-0 flex-1 truncate text-xs leading-4 text-fg">{v.vod_name}</span>
@@ -146,11 +184,44 @@ export function SearchFixPanel({ onDone }: { onDone: () => void }) {
                   <button
                     type="button"
                     className="row-act shrink-0"
+                    title="自动匹配不到时，去 TMDB 找到该片页面，把链接粘进来"
+                    onClick={() => {
+                      setLinkFor(linkFor === v.vod_id ? 0 : v.vod_id);
+                      setLinkText('');
+                    }}
+                  >
+                    {linkFor === v.vod_id ? '收起' : '按链接'}
+                  </button>
+                  <button
+                    type="button"
+                    className="row-act shrink-0"
                     disabled={busyID === v.vod_id}
                     onClick={() => void fixOne(v.vod_id)}
                   >
                     {busyID === v.vod_id ? '补图中…' : '立即补'}
                   </button>
+                </div>
+                {linkFor === v.vod_id ? (
+                  <div className="flex items-center gap-2 pb-2 pl-12 pr-3">
+                    <input
+                      className="ctl flex-1"
+                      placeholder="粘贴 TMDB 链接，如 https://www.themoviedb.org/tv/1399-… 或 tv:1399"
+                      value={linkText}
+                      onChange={(e) => setLinkText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void fixByLink(v.vod_id);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary shrink-0"
+                      disabled={busyID === v.vod_id}
+                      onClick={() => void fixByLink(v.vod_id)}
+                    >
+                      按链接补
+                    </button>
+                  </div>
+                ) : null}
                 </div>
               ))}
               <div className="flex items-center gap-2 border-t border-soft px-3 py-2">

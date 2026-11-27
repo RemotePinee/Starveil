@@ -254,3 +254,25 @@ func TestSourceTypeFlexID(t *testing.T) {
 		}
 	}
 }
+
+// TestProgressAddPageLinear 回归保护：addPage 只能传入本页增量，不能按 O(N^2) 二次累加。
+func TestProgressAddPageLinear(t *testing.T) {
+	p := &progress{jobID: 1, id: "t1", nextPage: 1}
+	p.addPage(10, 50, 2, 2)
+	p.addPage(5, 55, 1, 3)
+	p.addPage(0, 60, 0, 4)
+	if p.pages != 3 || p.added != 15 || p.updated != 165 || p.skip != 3 || p.nextPage != 4 {
+		t.Fatalf("进度计数错误: pages=%d next=%d added=%d updated=%d skip=%d",
+			p.pages, p.nextPage, p.added, p.updated, p.skip)
+	}
+	if got := pageTarget(Job{Pages: 0, PageFrom: 1}, 7500); got != 7500 {
+		t.Fatalf("pageTarget(0, 7500) = %d, want 7500", got)
+	}
+	if got := jobEndPage(Job{OrigFrom: 10, PageLimit: 20, PageFrom: 16}, 16); got != 29 {
+		t.Fatalf("jobEndPage(orig=10,limit=20,from=16) = %d, want 29", got)
+	}
+	wantLog := "第 2/7500 页：新增 5 部，更新 55 部，跳过 1 部（累计新增 15 部 · 更新 165 部）"
+	if got := formatPageLog(2, 7500, 5, 55, 1, 15, 165); got != wantLog {
+		t.Fatalf("formatPageLog = %q", got)
+	}
+}

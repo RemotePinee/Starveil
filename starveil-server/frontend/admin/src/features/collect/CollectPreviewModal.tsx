@@ -219,7 +219,11 @@ export function CollectPreviewModal({
               后端按 scope 决定：采当天/本周只取该时段，采全部一直取到源站末尾
               （1000 页硬上限，见 collect.MaxPagesPerJob）。 */}
           <span className="shrink-0 text-xs whitespace-nowrap text-fg3">
-            {data ? `源站共 ${pageCount} 页 · 每页 ${data.pagesize} 条` : ''}
+            {data
+              ? data.list.length !== data.pagesize && data.pagesize > 0
+                ? `源站共 ${pageCount} 页 · 本页 ${data.list.length} 条（源声明每页 ${data.pagesize} 条）`
+                : `源站共 ${pageCount} 页 · 本页 ${data.list.length} 条`
+              : ''}
           </span>
 
           <span className="flex-1" />

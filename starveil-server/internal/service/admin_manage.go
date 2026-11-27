@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -56,16 +57,31 @@ type AdminManageRepo interface {
 	AdminUpdateVod(ctx context.Context, id, categoryID int, status, poster, backdrop string) error
 }
 
+const (
+	overviewCacheTTL     = 20 * time.Second
+	overviewQueryTimeout = 25 * time.Second
+)
+
 // AdminManageService 承载后台管理查询与审核。
 type AdminManageService struct {
 	repo AdminManageRepo
 	// now 是注入的时钟：后台改单的时间要能被单测固定，别在逻辑里直接 time.Now。
-	now func() time.Time
+	now           func() time.Time
+	overviewCache *ttlCache[struct{}, mysql.AdminOverviewRow]
+	trendCache    *ttlCache[int, []mysql.TrendPoint]
 }
 
 // NewAdminManageService 构造服务。
 func NewAdminManageService(repo AdminManageRepo) *AdminManageService {
-	return &AdminManageService{repo: repo, now: time.Now}
+	s := &AdminManageService{repo: repo, now: time.Now}
+	clock := func() time.Time { return s.now() }
+	s.overviewCache = newTTLCache[struct{}, mysql.AdminOverviewRow](
+		overviewCacheTTL, overviewQueryTimeout, clock,
+	)
+	s.trendCache = newTTLCache[int, []mysql.TrendPoint](
+		overviewCacheTTL, overviewQueryTimeout, clock,
+	)
+	return s
 }
 
 // Vods 分页查片库。
@@ -209,11 +225,18 @@ func (s *AdminManageService) UpdateUser(ctx context.Context, id int64, groupID i
 	return nil
 }
 
-// Overview 返回总览统计。
+// Overview 返回总览统计（20 秒 TTL + 并发合并：千万级 vod_episode 计数不再被轮询打爆）。
 func (s *AdminManageService) Overview(ctx context.Context) (mysql.AdminOverviewRow, error) {
-	row, err := s.repo.AdminOverview(ctx)
+	// getStale：请求路径只读内存，重算在后台跑（概览的 COUNT 在采集期间会到秒级）
+	row, err := s.overviewCache.getStale(ctx, struct{}{}, func(c context.Context) (mysql.AdminOverviewRow, error) {
+		r, err := s.repo.AdminOverview(c)
+		if err != nil {
+			return mysql.AdminOverviewRow{}, fmt.Errorf("service: 总览统计失败: %w", err)
+		}
+		return r, nil
+	})
 	if err != nil {
-		return mysql.AdminOverviewRow{}, fmt.Errorf("service: 总览统计失败: %w", err)
+		return mysql.AdminOverviewRow{}, err
 	}
 	return row, nil
 }
@@ -259,13 +282,22 @@ func (s *AdminManageService) UpdateVod(ctx context.Context, id, categoryID int, 
 	return nil
 }
 
-// Trend 返回最近 N 天入库趋势。
+// Trend 返回最近 N 天入库趋势（与 Overview 同享 20 秒 TTL + 并发合并）。
 func (s *AdminManageService) Trend(ctx context.Context, days int) ([]mysql.TrendPoint, error) {
-	out, err := s.repo.AdminTrend(ctx, days)
-	if err != nil {
-		return nil, fmt.Errorf("service: 入库趋势失败: %w", err)
+	if days <= 0 || days > 60 {
+		days = 14
 	}
-	return out, nil
+	out, err := s.trendCache.getStale(ctx, days, func(c context.Context) ([]mysql.TrendPoint, error) {
+		pts, err := s.repo.AdminTrend(c, days)
+		if err != nil {
+			return nil, fmt.Errorf("service: 入库趋势失败: %w", err)
+		}
+		return pts, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(out), nil
 }
 
 // OrdersTrend 返回最近 N 天已支付订单趋势（概览面积图用）。

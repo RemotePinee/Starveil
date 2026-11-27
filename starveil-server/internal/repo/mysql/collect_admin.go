@@ -70,10 +70,13 @@ func (r *AdminOpsRepo) SaveCollectSource(ctx context.Context, s CollectSourceRow
 	})
 }
 
-// DeleteCollectSource 删除采集源。
+// DeleteCollectSource 删除采集源，同时清理该源遗留的断点续采槽位。
 func (r *AdminOpsRepo) DeleteCollectSource(ctx context.Context, id int) error {
 	if _, err := r.db.db.ExecContext(ctx, "DELETE FROM collect_source WHERE id = ?", id); err != nil {
 		return fmt.Errorf("mysql: 删除采集源失败: %w", err)
+	}
+	if _, err := r.db.db.ExecContext(ctx, "DELETE FROM collect_checkpoint WHERE source_id = ?", id); err != nil {
+		return fmt.Errorf("mysql: 清理采集源断点失败: %w", err)
 	}
 	return nil
 }
@@ -117,6 +120,21 @@ type CollectSourceBrief struct {
 	Param   string
 }
 
+// CollectJobSpec 是新建采集任务时要落库的完整参数快照（断点续采靠它恢复条件）。
+type CollectJobSpec struct {
+	SourceID     int
+	SourceURL    string
+	PageFrom     int
+	PageLimit    int
+	Pages        int
+	RecentHours  int
+	Keyword      string
+	SourceTypeID int
+	APIType      int
+	CollectParam string
+	IDsJSON      string
+}
+
 // CollectJobRow 是任务历史。
 type CollectJobRow struct {
 	ID         int64  `json:"id"`
@@ -124,41 +142,68 @@ type CollectJobRow struct {
 	SourceURL  string `json:"source_url"`
 	Pages      int    `json:"pages"`
 	Imported   int    `json:"imported"`
+	Updated    int    `json:"updated"`
 	Skipped    int    `json:"skipped"`
 	Attempts   int    `json:"attempts"`
 	Status     string `json:"status"`
 	Error      string `json:"error"`
 	StartedAt  string `json:"started_at"`
 	FinishedAt string `json:"finished_at"`
+	// PagesDone / NextPage / HeartbeatAt 是运行期状态：每翻一页回写一次，
+	// 页面与断点续采都以此为准。
+	PagesDone    int    `json:"pages_done"`
+	NextPage     int    `json:"next_page"`
+	PageFrom     int    `json:"page_from"`
+	PageLimit    int    `json:"page_limit"`
+	RecentHours  int    `json:"recent_hours"`
+	Keyword      string `json:"keyword"`
+	SourceTypeID int    `json:"source_type_id"`
+	APIType      int    `json:"api_type"`
+	CollectParam string `json:"collect_param"`
+	IDsJSON      string `json:"ids_json,omitempty"`
+	HeartbeatAt  string `json:"heartbeat_at"`
 }
 
 // CreateCollectJob 建任务记录，返回 id。
-func (r *AdminOpsRepo) CreateCollectJob(ctx context.Context, sourceID int, sourceURL string, pages int) (int64, error) {
+func (r *AdminOpsRepo) CreateCollectJob(ctx context.Context, in CollectJobSpec) (int64, error) {
+	from := max(in.PageFrom, 1)
 	res, err := r.db.db.ExecContext(ctx, `INSERT INTO collect_job
- (source_id, source_url, pages, status, started_at) VALUES (?,?,?, 'running', NOW(3))`,
-		sourceID, sourceURL, pages)
+ (source_id, source_url, pages, page_from, page_limit, next_page, recent_hours,
+  keyword, source_type_id, api_type, collect_param, ids_json, status, started_at)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'running', NOW(3))`,
+		in.SourceID, in.SourceURL, in.Pages, from, in.PageLimit, from, in.RecentHours,
+		in.Keyword, in.SourceTypeID, in.APIType, in.CollectParam, in.IDsJSON)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 建采集任务失败: %w", err)
 	}
 	return res.LastInsertId()
 }
 
+// CollectJobOutcome 是任务结束/中断时落库的计数与终态。
+type CollectJobOutcome struct {
+	Imported int
+	Updated  int
+	Skipped  int
+	Attempts int
+	Status   string
+	ErrText  string
+}
+
 // FinishCollectJob 落任务结果。
-func (r *AdminOpsRepo) FinishCollectJob(ctx context.Context, id int64, imported, skipped, attempts int, status, errText string) error {
+func (r *AdminOpsRepo) FinishCollectJob(ctx context.Context, id int64, in CollectJobOutcome) error {
+	errText := in.ErrText
 	if len(errText) > 500 {
 		errText = errText[:500]
 	}
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE collect_job SET imported=?, skipped=?, attempts=?,
- status=?, error=?, finished_at=NOW(3) WHERE id=?`, imported, skipped, attempts, status, errText, id); err != nil {
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE collect_job SET imported=?, updated=?, skipped=?, attempts=?,
+ status=?, error=?, finished_at=NOW(3) WHERE id=?`,
+		in.Imported, in.Updated, in.Skipped, in.Attempts, in.Status, errText, id); err != nil {
 		return fmt.Errorf("mysql: 更新采集任务失败: %w", err)
 	}
 	return nil
 }
 
-// ListCollectJobs 返回一页采集任务与总条数。
-//
-// 两个 Query 各自构建：macCMS 的教训在这里同样成立——先 count 再 select
-// 共用同一个 Query 会让参数绑定互相污染。
+// CollectJobsTotal 返回采集任务总条数，供分页用。
 func (r *AdminOpsRepo) CollectJobsTotal(ctx context.Context) (int, error) {
 	var n int
 	if err := r.db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM collect_job").Scan(&n); err != nil {
@@ -167,15 +212,20 @@ func (r *AdminOpsRepo) CollectJobsTotal(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+const collectJobSelectCols = `id, source_id, source_url, pages, imported, updated, skipped, attempts,
+ status, error, COALESCE(DATE_FORMAT(started_at,'%Y-%m-%d %H:%i'),''),
+ COALESCE(DATE_FORMAT(finished_at,'%Y-%m-%d %H:%i'),''),
+ pages_done, next_page, page_from, page_limit, recent_hours,
+ keyword, source_type_id, api_type, collect_param, ids_json,
+ COALESCE(DATE_FORMAT(heartbeat_at,'%Y-%m-%d %H:%i:%s'),'')`
+
 // ListCollectJobs 返回最近任务。
 func (r *AdminOpsRepo) ListCollectJobs(ctx context.Context, limit, offset int) ([]CollectJobRow, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 10
 	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT id, source_id, source_url, pages, imported, skipped, attempts,
- status, error, COALESCE(DATE_FORMAT(started_at,'%Y-%m-%d %H:%i'),''),
- COALESCE(DATE_FORMAT(finished_at,'%Y-%m-%d %H:%i'),'')
-FROM collect_job ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
+	rows, err := r.db.db.QueryContext(ctx,
+		`SELECT `+collectJobSelectCols+` FROM collect_job ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询采集任务失败: %w", err)
 	}
@@ -185,8 +235,10 @@ FROM collect_job ORDER BY id DESC LIMIT ? OFFSET ?`, limit, offset)
 // scanCollectJob 把一行 collect_job 映射成 CollectJobRow。
 func scanCollectJob(rows *sql.Rows) (CollectJobRow, error) {
 	var j CollectJobRow
-	if err := rows.Scan(&j.ID, &j.SourceID, &j.SourceURL, &j.Pages, &j.Imported, &j.Skipped, &j.Attempts,
-		&j.Status, &j.Error, &j.StartedAt, &j.FinishedAt); err != nil {
+	if err := rows.Scan(&j.ID, &j.SourceID, &j.SourceURL, &j.Pages, &j.Imported, &j.Updated, &j.Skipped, &j.Attempts,
+		&j.Status, &j.Error, &j.StartedAt, &j.FinishedAt, &j.PagesDone, &j.NextPage,
+		&j.PageFrom, &j.PageLimit, &j.RecentHours, &j.Keyword, &j.SourceTypeID,
+		&j.APIType, &j.CollectParam, &j.IDsJSON, &j.HeartbeatAt); err != nil {
 		return CollectJobRow{}, fmt.Errorf("mysql: 扫描采集任务失败: %w", err)
 	}
 	return j, nil

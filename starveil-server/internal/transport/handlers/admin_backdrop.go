@@ -92,8 +92,20 @@ func (h *AdminBackdrop) Reset(w http.ResponseWriter, r *http.Request) {
 func (h *AdminBackdrop) Once(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		VodID int `json:"vod_id"`
+		// TMDB 非空表示"人工点名"：填 themoviedb.org 的页面链接（或 tv:1399），
+		// 直接按 id 取横图，不走片名/年份匹配。
+		TMDB string `json:"tmdb"`
 	}
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.TMDB != "" {
+		res, err := h.svc.MatchOneRef(r.Context(), in.VodID, in.TMDB)
+		if err != nil {
+			transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+			return
+		}
+		transport.OK(w, res)
 		return
 	}
 	res, err := h.svc.MatchOne(r.Context(), in.VodID)

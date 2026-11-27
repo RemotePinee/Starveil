@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/collect"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -22,9 +24,22 @@ type AdminCollectRepo interface {
 	DeleteCollectSource(ctx context.Context, id int) error
 	ListCollectJobs(ctx context.Context, limit, offset int) ([]mysql.CollectJobRow, error)
 	CollectJobsTotal(ctx context.Context) (int, error)
+	// 运行期状态与断点续采（进度/心跳/日志）：与 collect_job / collect_checkpoint 同源。
+	RunningJob(ctx context.Context) (*mysql.CollectJobRow, error)
+	RunningJobs(ctx context.Context, limit int) ([]mysql.CollectJobRow, error)
+	JobLogs(ctx context.Context, jobID int64, limit int) ([]mysql.CollectLogRow, error)
+	LogJob(ctx context.Context, jobID int64, level, msg string) error
+	MarkJobStatus(ctx context.Context, id int64, status, errText string) error
+	InterruptStaleJobs(ctx context.Context, staleAfter time.Duration) (int64, error)
+	ClaimResumeJob(ctx context.Context, id int64) (mysql.CollectJobRow, error)
+	RevertQueuedJob(ctx context.Context, id int64, status, errText string) error
+	CancelQueuedJobs(ctx context.Context) error
+	ClearCheckpoint(ctx context.Context, sourceID int) error
+	ListCheckpoints(ctx context.Context) ([]mysql.CollectCheckpointRow, error)
 
 	ListCollectBinds(ctx context.Context, sourceID int) ([]mysql.CollectBindRow, error)
 	BoundTypeIDs(ctx context.Context, sourceID int) (map[int]bool, error)
+	BindStats(ctx context.Context, sourceID int) ([]mysql.BindStat, error)
 	SaveCollectBind(ctx context.Context, b mysql.CollectBindRow) error
 	DeleteCollectBind(ctx context.Context, sourceID, sourceTypeID int) error
 	ClearCollectBinds(ctx context.Context, sourceID int) (int64, error)
@@ -195,6 +210,114 @@ func (s *AdminCollectService) ClearBinds(ctx context.Context, sourceID int) (int
 		return 0, fmt.Errorf("service: 清空采集绑定失败: %w", err)
 	}
 	return n, nil
+}
+
+// staleRunningAfter 是判定"任务已中断"的静默时长。
+//
+// 比两次心跳间隔宽很多：单页抓取最坏 20s 加一次重试，取 5 分钟足够，
+// 又不会把真的慢任务误杀。
+const staleRunningAfter = 5 * time.Minute
+
+// RunningJob 返回当前运行中的采集任务；没有则 nil。
+//
+// 采集页的"当前任务 / 进度"只读这一处：Redis 里那份 last 快照只在任务结束时写，
+// 运行期间读它永远是上一次的结果（页面表现为"入库 0"，和实际差几千条）。
+// 顺手把"心跳早就停了却还挂着 running"的任务收尾，避免页面显示幽灵任务。
+func (s *AdminCollectService) RunningJob(ctx context.Context) (*mysql.CollectJobRow, error) {
+	if _, err := s.repo.InterruptStaleJobs(ctx, staleRunningAfter); err != nil {
+		return nil, fmt.Errorf("service: 收尾中断任务失败: %w", err)
+	}
+	job, err := s.repo.RunningJob(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 查询运行中任务失败: %w", err)
+	}
+	return job, nil
+}
+
+// RunningJobs 返回所有运行中的任务，供日志标签并行查看。
+func (s *AdminCollectService) RunningJobs(ctx context.Context, limit int) ([]mysql.CollectJobRow, error) {
+	out, err := s.repo.RunningJobs(ctx, limit)
+	if err != nil {
+		return nil, fmt.Errorf("service: 查询运行中任务失败: %w", err)
+	}
+	return out, nil
+}
+
+// BindStats 返回每个源分类的绑定与已入库数量（供批量入队面板展示）。
+func (s *AdminCollectService) BindStats(ctx context.Context, sourceID int) ([]mysql.BindStat, error) {
+	out, err := s.repo.BindStats(ctx, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("service: 查询分类绑定统计失败: %w", err)
+	}
+	return out, nil
+}
+
+// JobLogs 返回某个任务的日志（与 collect_job 状态同源）。
+func (s *AdminCollectService) JobLogs(ctx context.Context, jobID int64, limit int) ([]mysql.CollectLogRow, error) {
+	out, err := s.repo.JobLogs(ctx, jobID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("service: 读取采集日志失败: %w", err)
+	}
+	return out, nil
+}
+
+// LogJob 追加一条操作或运行日志。
+func (s *AdminCollectService) LogJob(ctx context.Context, jobID int64, level, msg string) error {
+	return s.repo.LogJob(ctx, jobID, level, msg)
+}
+
+// Checkpoints 返回当前所有活跃断点（已自动排除删除源与完成任务）。
+func (s *AdminCollectService) Checkpoints(ctx context.Context) ([]mysql.CollectCheckpointRow, error) {
+	out, err := s.repo.ListCheckpoints(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: 读取采集断点失败: %w", err)
+	}
+	return out, nil
+}
+
+// ClearCheckpoint 手动重采时清理该源的旧断点。
+func (s *AdminCollectService) ClearCheckpoint(ctx context.Context, sourceID int) error {
+	if sourceID <= 0 {
+		return nil
+	}
+	return s.repo.ClearCheckpoint(ctx, sourceID)
+}
+
+// ClaimResumeJob 原子锁定并校验一条可续采任务，越界或状态不符时返回 InvalidInput。
+func (s *AdminCollectService) ClaimResumeJob(ctx context.Context, jobID int64) (mysql.CollectJobRow, error) {
+	if jobID <= 0 {
+		return mysql.CollectJobRow{}, invalidInput("非法任务 id")
+	}
+	row, err := s.repo.ClaimResumeJob(ctx, jobID)
+	if errors.Is(err, mysql.ErrNotFound) {
+		return mysql.CollectJobRow{}, invalidInput("采集任务不存在")
+	}
+	if errors.Is(err, mysql.ErrResumeNotAllowed) {
+		return mysql.CollectJobRow{}, invalidInput("仅已失败或已取消的任务支持断点续采")
+	}
+	if err != nil {
+		return mysql.CollectJobRow{}, fmt.Errorf("service: 锁定续采任务失败: %w", err)
+	}
+	if row.PageLimit > 0 && row.NextPage > max(row.PageFrom, 1)+row.PageLimit-1 {
+		_ = s.repo.RevertQueuedJob(ctx, row.ID, "done", "")
+		_ = s.repo.ClearCheckpoint(ctx, row.SourceID)
+		return mysql.CollectJobRow{}, invalidInput("该任务目标页数已全部完成，无需续采")
+	}
+	if err := collect.ValidateSourceURL(row.SourceURL); err != nil {
+		_ = s.repo.RevertQueuedJob(ctx, row.ID, "failed", err.Error())
+		return mysql.CollectJobRow{}, invalidInput("%v", err)
+	}
+	return row, nil
+}
+
+// RevertQueuedJob 入队失败时回滚 queued 状态。
+func (s *AdminCollectService) RevertQueuedJob(ctx context.Context, jobID int64, status, reason string) error {
+	return s.repo.RevertQueuedJob(ctx, jobID, status, reason)
+}
+
+// CancelQueuedJobs 清空待采队列时同步把库里 queued 行标记为 canceled。
+func (s *AdminCollectService) CancelQueuedJobs(ctx context.Context) error {
+	return s.repo.CancelQueuedJobs(ctx)
 }
 
 // 编译期断言。

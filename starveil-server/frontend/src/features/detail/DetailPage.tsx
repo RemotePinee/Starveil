@@ -8,6 +8,7 @@ import { PosterCard } from '@/shared/ui/PosterCard';
 import type { PlaySource } from '@/shared/api/types';
 import { ErrorState } from '@/shared/ui/States';
 import { EpisodePager } from '@/shared/ui/EpisodePager';
+import { useLocation } from '@tanstack/react-router';
 import { DetailHero } from './DetailHero';
 
 function toId(raw: string | undefined): number {
@@ -27,6 +28,10 @@ function firstPlayable(source: PlaySource | undefined) {
  */
 export function DetailPage() {
   const { vodId } = useParams({ from: '/detail/$vodId' });
+  // 列表卡片会把封面带进来（见 PosterCard 的 state）：详情接口回来之前先用它铺 hero
+  const navState = useLocation({
+    select: (s) => s.state as { poster?: string; name?: string; meta?: string[]; blurb?: string } | undefined,
+  });
   const startup = useStartup();
   const sections = startup.data?.detail_sections;
   const id = toId(vodId);
@@ -63,13 +68,7 @@ export function DetailPage() {
   }
 
   if (query.isLoading || !data) {
-    return (
-      <main className="screen-pad">
-        <div className="page-shell">
-          <div className="h-80 animate-pulse rounded-panel bg-raised" />
-        </div>
-      </main>
-    );
+    return <DetailSkeleton state={navState} />;
   }
 
   const meta = [data.vod_year, data.vod_area, data.type_name, data.vod_remarks].filter(Boolean);
@@ -112,5 +111,67 @@ export function DetailPage() {
         ) : null}
       </div>
     </main>
+  );
+}
+
+/**
+ * 详情首帧：形状与真实 hero 完全一致，只是内容先用列表带过来的摘要。
+ *
+ * 为什么不能用"随便一块灰底 + 两根条"：那和真实 hero（整幅背景 + 左侧标题区 +
+ * 右侧海报坞）结构差太远，数据一到位就从一种版式跳成另一种，观感就是"闪一下"。
+ *
+ * 现在复用 hero 自己的类名（detail-hero / detail-copy / detail-title …），
+ * 尺寸、留白、层级都由同一套 CSS 决定：数据到达后只是把占位文字换成真的，
+ * 位置不动。列表里已经有的封面/片名/年份/地区/简介直接显示，连"占位感"都没有。
+ */
+function DetailSkeleton({ state }: { state?: { poster?: string; name?: string; meta?: string[]; blurb?: string } }) {
+  return (
+    <section className="detail-hero" data-hero-status={state?.poster ? 'ready' : 'loading'}>
+      <div className="detail-fallback" aria-hidden />
+      {state?.poster ? (
+        /*
+         * 用 is-portrait：真实 hero 在只有竖版海报时走的就是「模糊 + 放大」那套
+         * （.detail-bg.is-portrait.is-ready）。这里直接按最终形态渲染，
+         * 数据到位后不再从"清晰大图"切成"模糊背景"，也就没有那一下闪。
+         */
+        <img
+          src={state.poster}
+          alt=""
+          decoding="async"
+          fetchPriority="high"
+          className="detail-bg is-ready is-portrait"
+        />
+      ) : null}
+      <div className="detail-shade" />
+
+      <div className="page-shell detail-hero-grid">
+        <div className="detail-copy">
+          <p className="detail-kicker">影视详情 · Starveil</p>
+          <h1 className="detail-title">{state?.name ?? ' '}</h1>
+          <ul className="detail-tags">
+            {(state?.meta ?? []).map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+            {state?.meta?.length ? null : <li className="opacity-40">加载中</li>}
+          </ul>
+          <p className="detail-desc">{state?.blurb || ' '}</p>
+          <div className="detail-actions">
+            <span className="detail-play opacity-40" aria-hidden>
+              播放
+            </span>
+          </div>
+        </div>
+
+        {/*
+          右侧海报坞直接复用真实的 .detail-poster-dock / .detail-poster-img：
+          宽度、圆角、投影全由那一套 CSS 决定，数据到达后这一列不移动也不改尺寸。
+        */}
+        {state?.poster ? (
+          <figure className="detail-poster-dock" aria-hidden>
+            <img src={state.poster} alt="" className="detail-poster-img" />
+          </figure>
+        ) : null}
+      </div>
+    </section>
   );
 }

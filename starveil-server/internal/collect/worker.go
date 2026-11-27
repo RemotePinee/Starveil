@@ -2,8 +2,8 @@ package collect
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -128,187 +128,111 @@ func (w *Worker) handle(ctx context.Context, raw string) {
 	if !ok {
 		return
 	}
+	prog := newProgress(w, job)
+	w.seedProgress(&job, prog)
 	// 记录「正在采什么」：采集页的状态标签读它。
-	// 放在 Queue 上是因为后台处理器只持有 Queue；defer 保证成功失败都会清，
-	// 否则一次失败的采集会让状态永远停在「采集中」。
 	w.queue.setCurrent(&CurrentJob{
-		ID: job.ID, SourceID: job.SourceID, Pages: job.Pages, StartedAt: time.Now(),
+		ID: job.ID, SourceID: job.SourceID, Pages: prog.totalPages, StartedAt: time.Now(),
+		SplitMode: job.SplitMode,
 	})
 	defer w.queue.setCurrent(nil)
-	imported, skipped, ferr := w.run(ctx, job)
-	retry, dead := decideRetry(job.Attempts, ferr)
-	w.record(ctx, job, imported, skipped, ferr, dead)
-	if ferr == nil {
-		w.log.Info("collect 完成", "id", job.ID, "job_id", job.JobID,
-			"imported", imported, "attempts", job.Attempts)
+
+	if job.PageFrom > 1 {
+		prog.event("info", fmt.Sprintf("断点续采开始：id=%s 从第 %d 页继续（已累计新增 %d 部 · 更新 %d 部）",
+			job.ID, job.PageFrom, prog.added, prog.updated))
+	} else {
+		prog.event("info", "任务开始：id="+job.ID)
+	}
+	ferr := w.run(ctx, job, prog)
+	imported, updated, skipped := prog.totals()
+	// 后台点了「停止当前任务」：不重试、不进死信，落成 canceled 并保存断点（覆盖同源旧断点）
+	if errors.Is(ferr, errCanceled) {
+		prog.event("warn", fmt.Sprintf("任务已取消（后台手动停止，新增 %d 部 · 更新 %d 部，断点第 %d 页）",
+			imported, updated, prog.nextPage))
+		if err := w.repo.FinishJob(ctx, job.JobID, mysql.CollectJobOutcome{
+			Imported: imported, Updated: updated, Skipped: skipped, Attempts: job.Attempts,
+			Status: "canceled", ErrText: "后台手动停止",
+		}); err != nil {
+			w.log.Warn("标记取消失败", "id", job.ID, "err", err)
+		}
+		if len(job.IDs) == 0 {
+			_ = w.repo.SaveCheckpoint(ctx, job.SourceID, job.JobID)
+		}
+		w.queue.ClearCancel(job.JobID)
+		w.log.Info("collect 已取消", "id", job.ID, "job_id", job.JobID,
+			"imported", imported, "updated", updated, "next_page", prog.nextPage)
 		return
+	}
+	// 服务本身重启或关闭导致的取消：收尾为中断并保存断点，不把关闭信号当源站故障或塞进死信
+	if ctx.Err() != nil {
+		pCtx, cancel := persistCtx(ctx)
+		defer cancel()
+		prog.event("warn", fmt.Sprintf("服务重启或关闭，任务中断（新增 %d 部 · 更新 %d 部，断点第 %d 页）",
+			imported, updated, prog.nextPage))
+		if err := w.repo.FinishJob(pCtx, job.JobID, mysql.CollectJobOutcome{
+			Imported: imported, Updated: updated, Skipped: skipped, Attempts: job.Attempts,
+			Status: statusFailed, ErrText: "服务重启中断，可点击断点续采继续",
+		}); err != nil {
+			w.log.Warn("标记服务中断失败", "id", job.ID, "err", err)
+		}
+		if len(job.IDs) == 0 {
+			_ = w.repo.SaveCheckpoint(pCtx, job.SourceID, job.JobID)
+		}
+		return
+	}
+	retry, dead := decideRetry(job.Attempts, ferr)
+	outcome := mysql.CollectJobOutcome{
+		Imported: imported, Updated: updated, Skipped: skipped, Attempts: job.Attempts, Status: statusRunning,
+	}
+	if ferr == nil {
+		outcome.Status = statusDone
+	} else {
+		outcome.ErrText = ferr.Error()
+		if dead {
+			outcome.Status = statusFailed
+		}
+	}
+	w.record(ctx, job, outcome, ferr)
+	if ferr == nil {
+		if err := w.repo.ClearCheckpoint(ctx, job.SourceID, job.JobID); err != nil {
+			w.log.Warn("清理已完成任务断点失败", "job_id", job.JobID, "err", err)
+		}
+		prog.event("info", fmt.Sprintf("任务完成：新增 %d 部，更新 %d 部，跳过 %d 部", imported, updated, skipped))
+		w.log.Info("collect 完成", "id", job.ID, "job_id", job.JobID,
+			"imported", imported, "updated", updated, "attempts", job.Attempts)
+		return
+	}
+	prog.event("error", fmt.Sprintf("%s（断点留在第 %d 页）", ferr.Error(), prog.nextPage))
+	if dead && len(job.IDs) == 0 {
+		_ = w.repo.SaveCheckpoint(ctx, job.SourceID, job.JobID)
+	}
+	if retry {
+		// 自动重试也从断点页继续，避免第 7000 页抖动又从第 1 页重扫一遍
+		job.PageFrom = max(prog.nextPage, 1)
 	}
 	w.fail(ctx, job, ferr, retry, dead)
 }
 
-// prepare 解析任务、拿到 collect_job 行 id，并把本次 attempt 计入次数。
-// 返回 false 表示任务原文已进死信，本次无需再执行。
-func (w *Worker) prepare(ctx context.Context, raw string) (Job, bool) {
-	job, err := DecodeJob(raw)
-	if err != nil {
-		w.log.Warn("collect 任务解析失败，进死信", "err", err)
-		w.toDeadLetter(ctx, raw)
-		return Job{}, false
-	}
-	w.openJob(ctx, &job)
-	job.Attempts++
-	return job, true
-}
-
-// fail 处理失败任务的去向：还有次数就重入队，否则进死信。
-func (w *Worker) fail(ctx context.Context, job Job, ferr error, retry, dead bool) {
-	if retry {
-		w.log.Warn("collect 失败，重入队", "id", job.ID, "attempts", job.Attempts, "err", ferr)
-		w.requeue(ctx, job)
-		return
-	}
-	if dead {
-		w.log.Error("collect 重试耗尽，进死信", "id", job.ID, "err", ferr)
-		w.toDeadLetter(ctx, job.Encode())
-	}
-}
-
-// requeue 重新入队。
-//
-// 走 persistCtx：重试记录不能因为进程正在关停而消失，但仍受 cmdTimeout 约束。
-func (w *Worker) requeue(ctx context.Context, job Job) {
-	retryCtx, cancel := persistCtx(ctx)
-	defer cancel()
-	if err := w.queue.EnqueueContext(retryCtx, job); err != nil {
-		w.log.Error("collect 重入队失败，任务丢失", "id", job.ID, "err", err)
-	}
-}
-
-// toDeadLetter 写死信；失败只记日志，任务原文已在上一条日志里可查。
-func (w *Worker) toDeadLetter(ctx context.Context, raw string) {
-	if err := w.queue.deadLetter(ctx, raw); err != nil {
-		w.log.Error("collect 写死信失败", "err", err)
-	}
-}
-
-// openJob 给本次采集拿到 collect_job 的行 id：第一次 attempt 建行，
-// 之后随队列元素带回来的 id 直接复用（见 Job.JobID）。
-func (w *Worker) openJob(ctx context.Context, job *Job) {
-	if job.JobID > 0 {
-		return
-	}
-	id, err := w.repo.CreateJob(ctx, job.SourceID, job.SourceURL, job.Pages)
-	if err != nil {
-		// 建行失败只影响历史展示，影片该入还得入：降级成日志，不中断采集
-		w.log.Warn("collect 建任务记录失败", "id", job.ID, "err", err)
-		return
-	}
-	job.JobID = id
-}
-
-// record 写"最近一次任务"快照与同一行任务的进度。
-//
-// FinishJob 落到 job.JobID 指定的那一行：重试期间状态保持 running，
-// attempts 已经累加到这一行上，后台看到的是"这份采集第 2 次在跑"而不是多出一行。
-func (w *Worker) record(ctx context.Context, job Job, imported, skipped int, ferr error, dead bool) {
-	w.writeLast(ctx, job, imported, skipped, ferr)
-	if job.JobID <= 0 {
-		return
-	}
-	status := statusRunning
-	errText := ""
-	switch {
-	case ferr == nil:
-		status = statusDone
-	case dead:
-		status = statusFailed
-		errText = ferr.Error()
-	default:
-		// 还有次数：状态留在 running，只有 attempts 往前走
-		errText = ferr.Error()
-	}
-	if err := w.repo.FinishJob(ctx, job.JobID, imported, skipped, job.Attempts, status, errText); err != nil {
-		// 关停时 ctx 已取消：写不进去是预期行为，不是缺陷；
-		// 其它错误（连接断、SQL 错）必须留痕，否则历史表静默缺记录。
-		if errors.Is(err, context.Canceled) {
-			w.log.Debug("collect 关停中，任务记录未写入", "job_id", job.JobID)
-			return
-		}
-		w.log.Warn("collect 更新任务记录失败", "job_id", job.JobID, "err", err)
-	}
-}
-
-// writeLast 写后台"最近一次任务"的 JSON 快照。
-func (w *Worker) writeLast(ctx context.Context, job Job, imported, skipped int, ferr error) {
-	record := map[string]any{
-		"id": job.ID, "source": job.SourceURL, "pages": job.Pages,
-		"imported": imported, "skipped": skipped, "attempts": job.Attempts, "at": time.Now().Format(time.DateTime),
-	}
-	if ferr != nil {
-		record["error"] = ferr.Error()
-	}
-	b, err := json.Marshal(record)
-	if err != nil {
-		// 值全是基础类型，正常不会发生；留痕以防将来有人塞进不可序列化的东西
-		w.log.Warn("collect 序列化任务快照失败", "err", err)
-		return
-	}
-	writeCtx, cancel := persistCtx(ctx)
-	defer cancel()
-	if _, err := w.queue.client.Do(writeCtx, "SET", LastKey, string(b)); err != nil {
-		w.log.Warn("collect 写任务快照失败", "err", err)
-	}
-}
-
-// shouldDeadLetter 判断第 attempts 次失败之后是否还要重试。
-//
-// 抽成纯函数是为了让次数边界（1/2/3/4）能被单测直接覆盖，
-// 不必为了测一个 `>=` 去搭 Redis 与 MySQL。
-func shouldDeadLetter(attempts int) bool { return attempts >= MaxAttempts }
-
-// decideRetry 把失败后的去向收成一个判定：重入队，还是进死信。
-//
-// 抽出来是为了让 handle 保持线性：执行 → 记录 → 按判定落地；
-// 重试与死信的次数边界只在上面的 shouldDeadLetter 一处判断。
-func decideRetry(attempts int, err error) (retry, dead bool) {
-	if err == nil {
-		return false, false
-	}
-	dead = shouldDeadLetter(attempts)
-	return !dead, dead
-}
-
-// run 抓取并写库，返回成功入库的影片数。
-func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err error) {
+// run 抓取并写库，进度与累计部数通过 prog 实时落库。
+func (w *Worker) run(ctx context.Context, job Job, prog *progress) error {
 	// 指定了 ids 就是「只采这几部」，不走分页条件
 	if len(job.IDs) > 0 {
-		var items []SourceItem
-		items, err = w.fetcher.FetchByIDs(ctx, job.SourceURL, job.APIType, job.IDs, job.Param)
+		items, err := w.fetcher.FetchByIDs(ctx, job.SourceURL, job.APIType, job.IDs, job.Param)
 		if err != nil {
-			return 0, 0, err
+			return err
 		}
-		imported, skipped, err = w.importList(ctx, job.SourceID, items)
-		return imported, skipped, err
+		added, updated, skipped, err := w.importList(ctx, job.SourceID, items, prog)
+		prog.addPage(added, updated, skipped, 2)
+		prog.event("info", fmt.Sprintf("指定 %d 部完成：新增 %d 部，更新 %d 部，跳过 %d 部",
+			len(job.IDs), added, updated, skipped))
+		return err
 	}
-	/*
-	 * 从 PageFrom 开始翻（1 起，0 与 1 等价）。
-	 *
-	 * 采集中断后不用从头再来：队列日志里能看到采到第几页，
-	 * 下一次从那里接着采即可，省得把前几百页重复写一遍库。
-	 */
-	from := job.PageFrom
-	if from < 1 {
-		from = 1
-	}
-	for page := from; page < from+pageCount(job); page++ {
-		var items []SourceItem
-		var pg SourcePage
-		/*
-		 * 四个条件一起传：页号、时段（h）、关键字（wd）、源附加参数。
-		 * 之前只传了页号和时段，关键字与起始页在 Job 里躺着但没人用——
-		 * 于是「按关键字采」搜得到却采不到，入队后照样从头全量翻。
-		 */
-		items, pg, err = w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, FetchQuery{
+	from := max(job.PageFrom, 1)
+	endPage := jobEndPage(job, from)
+	// 聚合源的 pagecount 经常按总条数算，末尾很多页实际返回 0 条；连续空 3 页提前结束
+	emptyStreak := 0
+	for page := from; page <= endPage; page++ {
+		items, pg, err := w.fetcher.FetchPageWith(ctx, job.SourceURL, job.APIType, FetchQuery{
 			Page:         page,
 			RecentHours:  job.RecentHours,
 			Keyword:      job.Keyword,
@@ -316,94 +240,57 @@ func (w *Worker) run(ctx context.Context, job Job) (imported, skipped int, err e
 			Extra:        job.Param,
 		})
 		if err != nil {
-			return imported, skipped, err
+			return err
 		}
-		var added, pageSkipped int
-		added, pageSkipped, err = w.importList(ctx, job.SourceID, items)
-		imported += added
-		skipped += pageSkipped
+		if len(items) == 0 {
+			emptyStreak++
+		} else {
+			emptyStreak = 0
+		}
+		added, updated, pageSkipped, err := w.importList(ctx, job.SourceID, items, prog)
 		if err != nil {
-			return imported, skipped, err
+			return err
 		}
-		if page >= pg.PageCount && pg.PageCount > 0 {
+		if pg.PageCount > 0 && prog.totalPages == 0 {
+			prog.setPages(pageTarget(job, pg.PageCount))
+		}
+		prog.addPage(added, updated, pageSkipped, page+1)
+		totalAdded, totalUpdated, _ := prog.totals()
+		prog.event("info", formatPageLog(page, prog.totalPages, added, updated, pageSkipped, totalAdded, totalUpdated))
+		if prog.canceled() {
+			return errCanceled
+		}
+		if (page >= pg.PageCount && pg.PageCount > 0) || emptyStreak >= 3 {
 			break
 		}
-		/*
-		 * 翻页间隔：对外部源站连续打请求会被限流，而运营看到只是"采得慢"。
-		 * 放在 lastPage 判断之后——最后一页之后不必再等。
-		 */
 		if w.pageInterval > 0 && !w.sleep(ctx, w.pageInterval) {
-			return imported, skipped, ctx.Err()
+			return ctx.Err()
 		}
 	}
-	if skipped > 0 {
-		w.log.Warn("采集跳过未绑定分类的条目", "source_id", job.SourceID, "skipped", skipped)
-	}
-	return imported, skipped, nil
+	return nil
 }
 
-// importList 逐条转换并写库；单条脏数据与未绑定分类只跳过这一条，不整批失败。
-func (w *Worker) importList(ctx context.Context, sourceID int, list []SourceItem) (added, skipped int, err error) {
-	for _, item := range list {
-		converted, cerr := Convert(item)
-		if cerr != nil {
-			continue // 单条脏数据跳过，不整批失败
-		}
-		serr := w.save(ctx, sourceID, converted)
-		if serr == nil {
-			added++
-			continue
-		}
-		// 分类未绑定：按苹果 CMS 的做法拒收这一条，而不是猜个分类塞进去
-		if !errors.Is(serr, errUnbound) {
-			return added, skipped, serr
-		}
-		skipped++
-	}
-	return added, skipped, nil
-}
-
-// pageCount 返回本次要遍历的页数上限。
-//
-// Pages = 0 表示「采到源站没有下一页为止」：循环里靠源站回的 pagecount
-// 提前 break（见 run），这里只给一个足够大的上界。
-//
-// 上界不是摆设：源站分了近万页，误点「采全部」会拉二十万条。
-// 截断后运营可以在队列日志里看到实际采了多少页，再决定要不要接着采。
-func pageCount(job Job) int {
-	if job.Pages > 0 {
-		return job.Pages
-	}
-	return MaxPagesPerJob
-}
-
-// maxPagesPerJob 是单次采集的页数硬上限（一页 20 条 ≈ 2 万条）。
-//
-// 不设上限的话「采全部」会跑满源站的近万页，一次跑几个小时、
-// 把队列堵死，而运营通常只需要最近那一段。
-const MaxPagesPerJob = 1000
+// MaxPagesPerJob 是单次采集的页数硬上限。
+const MaxPagesPerJob = 40000
 
 // errUnbound 表示源分类没有绑定本地分类：按苹果 CMS 的做法整条跳过。
 var errUnbound = errors.New("collect: 分类未绑定")
 
-// save 写一条影片与它的剧集。
-//
-// 分类只认显式绑定（collect_bind）：苹果 CMS 也是 `bind["cjflag_tid"]`，
-// 查不到就判为未绑定直接拒收；按 type_name 猜会让运营看到"采进来了但分类是错的"。
-func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) error {
+// save 写一条影片与它的剧集，返回是否为首次新增。
+func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) (bool, error) {
 	categoryID, ok, err := w.repo.BoundCategory(ctx, sourceID, v.SourceTypeID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !ok {
-		return errUnbound
+		return false, errUnbound
 	}
 	/*
 	 * SourceSiteID 必须带上：vod 的唯一键是 (source_site_id, source_vod_id)，
 	 * 不传就是 0，于是 UpsertVod 里 `SourceSiteID > 0` 的去重判断永远不成立，
 	 * 第二次采到同一部片直接 1062 Duplicate entry——整批采集因此重试到死信。
 	 */
-	vodID, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
+	vodID, created, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
 		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Backdrop: v.Backdrop, Remarks: v.Remarks,
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
 		SubName: v.SubName, Class: v.Class, Lang: v.Lang, Actor: v.Actor,
@@ -412,10 +299,10 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) error {
 		SourceSiteID: sourceID, SourceVodID: v.SourceVodID,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(v.PlaySources) == 0 {
-		return w.repo.TouchVodUpdated(ctx, vodID)
+		return created, w.repo.TouchVodUpdated(ctx, vodID)
 	}
-	return w.repo.ReplaceEpisodes(ctx, vodID, v.PlaySources)
+	return created, w.repo.ReplaceEpisodes(ctx, vodID, v.PlaySources)
 }

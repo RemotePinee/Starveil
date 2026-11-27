@@ -350,7 +350,7 @@ type ConvertedVod struct {
 // 时间解析失败留零值，不拿 time.Now() 兜底：源站没给时间就是「不知道」，
 // 用采集时间冒充会让每次重采都把老片顶到「最近更新」最前面。
 func Convert(item SourceItem) (ConvertedVod, error) {
-	name := strings.TrimSpace(item.VodName)
+	name := clip(item.VodName, maxName)
 	if name == "" {
 		return ConvertedVod{}, fmt.Errorf("collect: 影片名为空")
 	}
@@ -363,19 +363,19 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 	sources := vod.ParsePlaySources(item.VodPlayFrom, item.VodPlayURL)
 	return ConvertedVod{
 		Name:            name,
-		SubName:         strings.TrimSpace(item.VodSub),
+		SubName:         clip(item.VodSub, maxSubName),
 		SourceTypeID:    int(item.TypeID),
-		CategoryName:    strings.TrimSpace(item.TypeName),
-		Class:           strings.TrimSpace(item.VodClass),
-		Lang:            strings.TrimSpace(item.VodLang),
-		Poster:          item.VodPic,
-		Backdrop:        strings.TrimSpace(item.VodPicSlide),
-		Remarks:         item.VodRemarks,
-		Year:            item.VodYear,
-		Area:            item.VodArea,
-		Actor:           strings.TrimSpace(item.VodActor),
-		Director:        strings.TrimSpace(item.VodDirector),
-		Blurb:           item.VodBlurb,
+		CategoryName:    clip(item.TypeName, maxName),
+		Class:           clip(item.VodClass, maxClass),
+		Lang:            clip(item.VodLang, maxLang),
+		Poster:          clip(item.VodPic, maxURL),
+		Backdrop:        clip(item.VodPicSlide, maxURL),
+		Remarks:         clip(item.VodRemarks, maxRemarks),
+		Year:            clip(item.VodYear, maxYear),
+		Area:            clip(item.VodArea, maxArea),
+		Actor:           clip(item.VodActor, maxPerson),
+		Director:        clip(item.VodDirector, maxPerson),
+		Blurb:           clip(item.VodBlurb, maxBlurb),
 		IsFinished:      item.VodIsEnd != 0,
 		Score:           score,
 		Content:         item.VodContent,
@@ -385,6 +385,47 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 		SourceVodID:     int(item.VodID),
 		PlaySources:     sources,
 	}, nil
+}
+
+/*
+ * 文本字段上限，与 migrations/0079_widen_vod_text.sql 的列宽一一对应。
+ *
+ * 为什么必须有这一层：聚合源的 lang 见过「国语,英语,粤语,日语,韩语,泰语…」一整串，
+ * 而 vod.lang 只有 32 字符。MySQL 严格模式（5.7 与 8.0 默认都是）遇到超长直接
+ * 1406 拒收整条 —— 不是"这条少个字段"，是这条片永远进不去，采集任务在它身上
+ * 重试三次进死信，后面的页全都不再处理（线上就停在 5515 部）。
+ *
+ * 苹果CMS 看起来"没这个限制"，是因为它的列更窄（vod_lang varchar(10)）
+ * 且常跑在非严格模式下：超长被静默截断，而不是报错。我们不接受静默丢数据，
+ * 所以显式截断 + 加宽列，两边任一条都能兜住。
+ */
+const (
+	maxName    = 128
+	maxSubName = 255
+	maxClass   = 128
+	maxLang    = 128
+	maxArea    = 64
+	maxYear    = 16
+	maxRemarks = 128
+	maxPerson  = 255
+	maxBlurb   = 1024
+	maxURL     = 512
+)
+
+// clip 先 TrimSpace，再按**字符**截断到上限。
+//
+// 按 rune 而不是 byte：中文一个字 3 字节，按字节切会切出半个字，
+// 写进 utf8mb4 列要么报错要么变成替换符。
+func clip(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
 
 // macTime 解析苹果CMS 的时间串；解析不出来返回零值。

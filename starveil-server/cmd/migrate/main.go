@@ -36,7 +36,8 @@ func run() error {
 	}
 	defer func() { _ = db.Close() }()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	// 给足千万级表（如 vod_episode）在线建索引的时间，避免中途超时把迁移卡在 running。
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
 	applied, err := migrate.Apply(ctx, db, migrations.FS)

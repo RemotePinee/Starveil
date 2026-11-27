@@ -38,6 +38,26 @@ const queryClient = new QueryClient({
  * 只有 dev 会双跑，生产构建没有这个行为——但保留 StrictMode 就得让地球上不了线，
  * 取舍放在这里说明清楚，而不是默默删掉。
  */
+/*
+ * 空闲时把后台几个高频页的 chunk 先下好。
+ *
+ * 后台是路由级 code splitting：每个页面一个独立 JS。用户第一次点「采集」「概览」
+ * 时才开始下载，表现为"点了一两秒没反应"。这里在首屏渲染完、浏览器空闲时预热，
+ * 代价是几十 KB 的后台带宽，换来的是点击即渲染（配合 router 的 pendingMs: 0）。
+ *
+ * 不用 requestIdleCallback 兜底 400ms：Safari 至今没有这个 API。
+ */
+const idle: (cb: () => void) => void =
+  typeof window.requestIdleCallback === 'function'
+    ? (cb) => window.requestIdleCallback(cb, { timeout: 1500 })
+    : (cb) => void window.setTimeout(cb, 400);
+
+idle(() => {
+  for (const to of ['/', '/collect', '/home', '/release', '/push', '/trailer'] as const) {
+    void router.preloadRoute({ to });
+  }
+});
+
 createRoot(document.getElementById('root')!).render(
   /*
    * 图标统一 `bold`：后台信息密度高、字号小，细线图标在 14~16px 下容易糊成灰点；

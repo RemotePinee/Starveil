@@ -51,8 +51,10 @@ func (r *AdminOpsRepo) AdminListVods(ctx context.Context, f AdminVodFilter) ([]A
 	where := []string{"v.deleted_at IS NULL"}
 	args := make([]any, 0, 6)
 	if f.Keyword != "" {
-		where = append(where, "v.name LIKE ?")
-		args = append(args, "%"+f.Keyword+"%")
+		// 中文 >=2 字走 ngram 全文索引，单字回退 LIKE（详见 vod_search.go）
+		cond, arg := nameSearch("v", f.Keyword, wantFulltext(f.Keyword) && fulltextReady(ctx, r.db))
+		where = append(where, cond)
+		args = append(args, arg)
 	}
 	if f.CategoryID > 0 {
 		where = append(where, "v.category_id = ?")

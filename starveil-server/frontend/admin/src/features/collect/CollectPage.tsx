@@ -8,6 +8,7 @@ import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { BindPanel } from './BindPanel';
+import { BatchEnqueuePanel } from './BatchEnqueuePanel';
 
 type LastJob = {
   id?: string;
@@ -20,7 +21,20 @@ type LastJob = {
   error?: string;
 };
 
-type Status = { enabled: boolean; paused?: boolean; queued?: number; dead?: number; last?: LastJob };
+type Checkpoint = {
+  source_id: number;
+  source_name: string;
+  job_id: number;
+  pages: number;
+  pages_done: number;
+  next_page: number;
+  imported: number;
+  updated: number;
+  status: string;
+  error: string;
+};
+
+type Status = { enabled: boolean; paused?: boolean; queued?: number; dead?: number; last?: LastJob; checkpoints?: Checkpoint[] };
 type Source = { id: number; name: string; api_url: string; status: string };
 
 /**
@@ -124,7 +138,25 @@ export function CollectPage() {
     }
   }
 
+  async function resumeCheckpoint(jobID: number, nextPage: number) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.post('collect/resume', { job_id: jobID });
+      setNotice(`已恢复断点任务，将从第 ${nextPage} 页继续采集`);
+      await load();
+    } catch (err) {
+      setError(errorText(err, '断点续采失败'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useAuthGuard(authed);
+
+  const activeCheckpoint = (status.checkpoints ?? []).find((c) => String(c.source_id) === sourceID)
+    ?? (sourceID === '' ? status.checkpoints?.[0] : undefined);
 
   return (
     <>
@@ -180,9 +212,39 @@ export function CollectPage() {
               <p className="text-xs text-fg3">
                 {sourceID === ''
                   ? '手填地址只能直接入队；要预览目录与绑定状态，请先在上面选中已保存的采集源。'
-                  : '点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部。'}
+                  : '点「预览并采集」可以浏览源站目录、按关键字搜索，再选采当天 / 采本周 / 采全部（发起新采集会覆盖该源旧断点）。'}
               </p>
 
+              {activeCheckpoint ? (
+                <div className="flex flex-col gap-2 rounded-control border border-line/40 bg-tile2 p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="badge badge-warn">有可续采断点</span>
+                    <span className="text-xs font-semibold text-fg">{activeCheckpoint.source_name}</span>
+                  </div>
+                  <p className="font-mono text-mini text-fg2">
+                    上次停在第 {activeCheckpoint.next_page} 页（已完成 {activeCheckpoint.pages_done}
+                    {activeCheckpoint.pages > 0 ? `/${activeCheckpoint.pages}` : ''} 页 · 新增 {activeCheckpoint.imported} 部 · 更新 {activeCheckpoint.updated ?? 0} 部）
+                  </p>
+                  {activeCheckpoint.error ? (
+                    <p className="truncate text-mini text-tomato" title={activeCheckpoint.error}>
+                      原因：{activeCheckpoint.error}
+                    </p>
+                  ) : null}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={busy || !status.enabled}
+                      onClick={() => void resumeCheckpoint(activeCheckpoint.job_id, activeCheckpoint.next_page)}
+                    >
+                      从第 {activeCheckpoint.next_page} 页断点续采
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* 放在带 p-4 的内容列里，跟上面的断点卡同一个左边界；放外面会贴容器边 */}
+              {sourceID !== '' ? <BatchEnqueuePanel sourceID={sourceID} /> : null}
             </div>
           </div>
 

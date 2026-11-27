@@ -24,15 +24,21 @@ func NewVodRepo(db *DB) *VodRepo { return &VodRepo{db: db} }
 // List 返回一页影片与总数。
 func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, error) {
 	f = r.expandFilter(ctx, f)
-	where, args := vodWhere(f)
+	joins, joinArgs, where, whereArgs := vodFilterSQL(ctx, r.db, f)
+	args := make([]any, 0, len(joinArgs)+len(whereArgs)+2)
+	args = append(args, joinArgs...)
+	args = append(args, whereArgs...)
 
-	total, err := r.count(ctx, where, args)
+	total, err := r.count(ctx, joins, where, args)
 	if err != nil {
 		return nil, 0, err
 	}
+	if total == 0 || f.Offset() >= total {
+		return nil, total, nil
+	}
 
 	//nolint:gosec // 拼接的只有常量列名与白名单排序，值全部走占位符
-	sqlText := query(qVodList) + where + " ORDER BY " + orderClause(f.Order) + " LIMIT ? OFFSET ?"
+	sqlText := injectJoins(query(qVodList), joins) + where + " ORDER BY " + orderClause(f.Order) + " LIMIT ? OFFSET ?"
 	rows, err := r.db.db.QueryContext(ctx, sqlText, append(args, f.Limit, f.Offset())...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询列表失败: %w", err)
@@ -44,6 +50,13 @@ func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, erro
 		return nil, 0, err
 	}
 	return items, total, nil
+}
+
+func injectJoins(sqlText, joins string) string {
+	if joins == "" {
+		return sqlText
+	}
+	return strings.Replace(sqlText, "WHERE ", joins+"\nWHERE ", 1)
 }
 
 // ByIDs 按 id 批量取影片，用于后台选片与预览回显。
@@ -204,9 +217,10 @@ func (r *VodRepo) Categories(ctx context.Context) ([]vod.Category, error) {
 	return out, nil
 }
 
-func (r *VodRepo) count(ctx context.Context, where string, args []any) (int, error) {
+func (r *VodRepo) count(ctx context.Context, joins, where string, args []any) (int, error) {
 	var total int
-	err := r.db.db.QueryRowContext(ctx, query(qVodCount)+where, args...).Scan(&total)
+	//nolint:gosec // joins/where 仅含常量 SQL 片段，用户输入全部走参数
+	err := r.db.db.QueryRowContext(ctx, injectJoins(query(qVodCount), joins)+where, args...).Scan(&total)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 统计列表失败: %w", err)
 	}

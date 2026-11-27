@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"fmt"
+	"time"
 )
 
 // AdminOverviewRow 是总览页的统计数据。
@@ -27,7 +28,11 @@ func (r *AdminOpsRepo) AdminOverview(ctx context.Context) (AdminOverviewRow, err
  (SELECT COUNT(*) FROM vod WHERE deleted_at IS NULL) AS vod_total,
  (SELECT COUNT(*) FROM vod WHERE deleted_at IS NULL
    AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY) AS vod_today,
- (SELECT COUNT(*) FROM vod_episode) AS episode_total,
+ -- 集数用 information_schema 的估算值，不做精确 COUNT：
+ -- vod_episode 已经 1100 万行，COUNT(*) 要扫完整棵索引（1~4 秒，采集中更久），
+ -- 而它只是概览上的一个展示数字。精确值在需要时用「内容 → 片库」筛。
+ (SELECT COALESCE(TABLE_ROWS, 0) FROM information_schema.TABLES
+   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'vod_episode') AS episode_total,
  (SELECT COUNT(*) FROM account WHERE deleted_at IS NULL) AS account_total,
  (SELECT COUNT(*) FROM account WHERE deleted_at IS NULL
    AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY) AS account_today,
@@ -52,36 +57,93 @@ type TrendPoint struct {
 	Episodes int    `json:"episodes"`
 }
 
-// AdminTrend 返回最近 N 天每日入库量（概览柱状图用）。
-func (r *AdminOpsRepo) AdminTrend(ctx context.Context, days int) ([]TrendPoint, error) {
-	if days <= 0 || days > 60 {
-		days = 14
+const (
+	defaultTrendDays = 14
+	maxTrendDays     = 60
+)
+
+func normalizeTrendDays(days int) int {
+	if days <= 0 || days > maxTrendDays {
+		return defaultTrendDays
 	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT DATE_FORMAT(d.day,'%m-%d') AS label,
- COALESCE((SELECT COUNT(*) FROM vod v WHERE v.deleted_at IS NULL
-   AND v.created_at >= d.day AND v.created_at < d.day + INTERVAL 1 DAY), 0),
- COALESCE((SELECT COUNT(*) FROM vod_episode e
-   WHERE e.created_at >= d.day AND e.created_at < d.day + INTERVAL 1 DAY), 0)
-FROM (
-  SELECT DATE_SUB(CURDATE(), INTERVAL seq DAY) AS day
-  FROM (SELECT 0 seq UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
-        UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8 UNION ALL SELECT 9
-        UNION ALL SELECT 10 UNION ALL SELECT 11 UNION ALL SELECT 12 UNION ALL SELECT 13) t
-) d ORDER BY d.day`)
+	return days
+}
+
+/*
+ * 入库趋势只统计 vod，用一条 GROUP BY 拿全窗口。
+ *
+ * 之前是"每天一对子查询"（vod 一天一对、vod_episode 一天一对）。vod_episode 上
+ * 每对区间 COUNT 要 6.5 秒——采集是批量写的，1100 万行的 created_at 几乎全落在
+ * 当天，等于每格都全表扫一遍，14 天累计直接把接口拖到超时。
+ * 而概览图只画 vod 的入库量（前端取的是 t.vods），episodes 这条曲线没人用。
+ *
+ * 现在：一次范围扫 + GROUP BY 日期，返回的缺失日期由 Go 补零。
+ */
+func buildAdminTrendQuery(days int) string {
+	days = normalizeTrendDays(days)
+	return fmt.Sprintf(`SELECT DATE(created_at) AS day, COUNT(*) AS vods
+ FROM vod
+ WHERE deleted_at IS NULL AND created_at >= DATE_SUB(CURDATE(), INTERVAL %d DAY)
+ GROUP BY day ORDER BY day`, days-1)
+}
+
+func assembleTrendPoints(todayStr string, days int, vods, eps []int) ([]TrendPoint, error) {
+	today, err := time.Parse("2006-01-02", todayStr)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 解析趋势基准日期 %q 失败: %w", todayStr, err)
+	}
+	out := make([]TrendPoint, days)
+	for i := range days {
+		offset := days - 1 - i
+		out[i] = TrendPoint{
+			Day:      today.AddDate(0, 0, -offset).Format("01-02"),
+			Vods:     vods[i],
+			Episodes: eps[i],
+		}
+	}
+	return out, nil
+}
+
+// AdminTrend 返回最近 N 天每日入库量（概览柱状图用）。
+//
+// 只查 vod：episodes 在概览里没有使用方，而它在 1100 万行上是这条接口唯一的瓶颈。
+func (r *AdminOpsRepo) AdminTrend(ctx context.Context, days int) ([]TrendPoint, error) {
+	days = normalizeTrendDays(days)
+	rows, err := r.db.db.QueryContext(ctx, buildAdminTrendQuery(days))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询入库趋势失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := make([]TrendPoint, 0, days)
+	counts := make(map[string]int, days)
 	for rows.Next() {
-		var p TrendPoint
-		if err := rows.Scan(&p.Day, &p.Vods, &p.Episodes); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描入库趋势失败: %w", err)
+		var day time.Time
+		var n int
+		if err := rows.Scan(&day, &n); err != nil {
+			return nil, fmt.Errorf("mysql: 查询入库趋势失败: %w", err)
 		}
-		out = append(out, p)
+		counts[day.Format("2006-01-02")] = n
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 查询入库趋势失败: %w", err)
+	}
+
+	// 基准日期取库里今天，避免应用与数据库时区不一致导致错一格
+	var todayStr string
+	if err := r.db.db.QueryRowContext(ctx, "SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d')").Scan(&todayStr); err != nil {
+		return nil, fmt.Errorf("mysql: 查询入库趋势失败: %w", err)
+	}
+	today, err := time.Parse("2006-01-02", todayStr)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 解析趋势基准日期 %q 失败: %w", todayStr, err)
+	}
+	vods := make([]int, days)
+	eps := make([]int, days) // 集数曲线已下线：前端只用 vods
+	for i := range days {
+		day := today.AddDate(0, 0, -(days - 1 - i)).Format("2006-01-02")
+		vods[i] = counts[day]
+	}
+	return assembleTrendPoints(todayStr, days, vods, eps)
 }
 
 // OrderTrendPoint 是单日已支付订单趋势。

@@ -49,12 +49,18 @@ type AdminCatalogRepo interface {
 
 // AdminCatalogService 承载目录类校验。
 type AdminCatalogService struct {
-	repo AdminCatalogRepo
+	repo             AdminCatalogRepo
+	onCategoryChange func()
 }
 
 // NewAdminCatalogService 构造服务。
 func NewAdminCatalogService(repo AdminCatalogRepo) *AdminCatalogService {
 	return &AdminCatalogService{repo: repo}
+}
+
+// SetOnCategoryChange 注册分类变更回调，供前台分类与筛选缓存主动失效。
+func (s *AdminCatalogService) SetOnCategoryChange(fn func()) {
+	s.onCategoryChange = fn
 }
 
 // Categories 返回分类列表。
@@ -81,6 +87,9 @@ func (s *AdminCatalogService) SaveCategory(ctx context.Context, c mysql.Category
 	if err != nil {
 		return 0, fmt.Errorf("service: 保存分类失败: %w", err)
 	}
+	if s.onCategoryChange != nil {
+		s.onCategoryChange()
+	}
 	return id, nil
 }
 
@@ -91,6 +100,9 @@ func (s *AdminCatalogService) DeleteCategory(ctx context.Context, id int, force 
 	}
 	if err := s.repo.AdminDeleteCategory(ctx, id, force); err != nil {
 		return fmt.Errorf("service: 删除分类失败: %w", err)
+	}
+	if s.onCategoryChange != nil {
+		s.onCategoryChange()
 	}
 	return nil
 }

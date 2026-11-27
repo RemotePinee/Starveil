@@ -60,6 +60,7 @@ var vodRefTables = []string{
 	"play_log",
 	"episode_unlock",
 	"vod_episode",
+	"vod_facet_tag",
 	"vod_play_daily",
 	"ad_session",
 }

@@ -313,6 +313,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	var accounts *handlers.Account
 	var webPlay http.Handler
 	var webSEO http.Handler
+	var onCategoryChange func()
 	var paySvc *service.PaymentService
 	if a.db != nil {
 		ready = a.ready
@@ -322,14 +323,17 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 			PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
 			NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
 		})
-		accounts, webPlay, webSEO = newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, cfg.AdminBase)
+		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, cfg.AdminBase)
+		accounts, webPlay, webSEO = cw.accounts, cw.webPlay, cw.webSEO
+		onCategoryChange = cw.vod.InvalidateCategories
+		startWarmup(ctx, logger, a, cw.vod, cw.content)
 	}
 	a.startQueue(ctx, cfg, logger)
 	// 调度器无条件启动，ADMIN_PASSWORD 只决定下面这段后台路由挂不挂：删掉一个
 	// 后台口令不该让关单、主动查单、补发、对账、cron 一起静默停摆（见 startScheduler）。
 	runner := a.startScheduler(ctx, logger, paySvc)
 	if a.db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner)
+		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner, onCategoryChange)
 		if err != nil {
 			return nil, nil, err
 		}

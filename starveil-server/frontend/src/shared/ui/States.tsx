@@ -3,12 +3,12 @@ import { buttonClass } from './Button';
 
 export function RailSkeleton({ count = 6, landscape = false }: { count?: number; landscape?: boolean }) {
   return (
-    <div className="flex gap-gutter overflow-hidden" aria-hidden>
+    <div className="sf-skeleton-delay flex gap-gutter overflow-hidden" aria-hidden>
       {Array.from({ length: count }, (_, index) => (
         <div key={index} className={landscape ? 'w-70 shrink-0' : 'w-poster-sm shrink-0 md:w-poster-lg'}>
-          <div className={landscape ? 'aspect-video animate-pulse rounded-poster bg-raised' : 'aspect-2/3 animate-pulse rounded-poster bg-raised'} />
-          <div className="mt-3 h-3 w-2/3 animate-pulse rounded-pill bg-raised" />
-          <div className="mt-2 h-2.5 w-1/3 animate-pulse rounded-pill bg-raised" />
+          <div className={landscape ? 'sf-skeleton aspect-video rounded-poster' : 'sf-skeleton aspect-2/3 rounded-poster'} />
+          <div className="sf-skeleton mt-3 h-3 w-2/3 rounded-pill" />
+          <div className="sf-skeleton mt-2 h-2.5 w-1/3 rounded-pill" />
         </div>
       ))}
     </div>
@@ -64,18 +64,37 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-export function PosterGridSkeleton({ count = 12 }: { count?: number }) {
+export function PosterGridSkeleton({ count = 21 }: { count?: number }) {
   return (
-    <div
-      className="grid grid-cols-2 gap-x-gutter gap-y-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5"
-      aria-hidden
-    >
+    <div className="sf-poster-grid sf-skeleton-delay" aria-hidden>
       {Array.from({ length: count }, (_, index) => (
         <div key={index}>
-          <div className="aspect-2/3 animate-pulse rounded-poster bg-raised" />
-          <div className="mt-3 h-3 w-2/3 animate-pulse rounded-pill bg-raised" />
-          <div className="mt-2 h-2.5 w-1/3 animate-pulse rounded-pill bg-raised" />
+          <div className="sf-skeleton aspect-2/3 rounded-poster" />
+          <div className="sf-skeleton mt-3 h-3.5 w-3/4 rounded-pill" />
         </div>
+      ))}
+    </div>
+  );
+}
+
+export function RankSkeleton({ sections = 2, perSection = 14 }: { sections?: number; perSection?: number }) {
+  return (
+    <div className="sf-skeleton-delay" aria-hidden>
+      {Array.from({ length: sections }, (_, sectionIndex) => (
+        <section key={sectionIndex} className="sf-section">
+          <div className="sf-section-head">
+            <div className="sf-skeleton h-7 w-28 rounded-pill" />
+            <div className="sf-skeleton h-3.5 w-10 rounded-pill" />
+          </div>
+          <div className="sf-poster-grid">
+            {Array.from({ length: perSection }, (_, cardIndex) => (
+              <div key={cardIndex}>
+                <div className="sf-skeleton aspect-2/3 rounded-poster" />
+                <div className="sf-skeleton mt-3 h-3.5 w-3/4 rounded-pill" />
+              </div>
+            ))}
+          </div>
+        </section>
       ))}
     </div>
   );
@@ -84,9 +103,9 @@ export function PosterGridSkeleton({ count = 12 }: { count?: number }) {
 export function PageLoading() {
   return (
     <div className="page-shell screen-pad">
-      <div className="h-3 w-24 animate-pulse rounded-pill bg-raised" />
-      <div className="mt-5 h-12 w-72 max-w-full animate-pulse rounded-card bg-raised" />
-      <div className="mt-5 h-3 w-96 max-w-full animate-pulse rounded-pill bg-raised" />
+      <div className="sf-skeleton h-3 w-24 rounded-pill" />
+      <div className="sf-skeleton mt-5 h-12 w-72 max-w-full rounded-card" />
+      <div className="sf-skeleton mt-5 h-3 w-96 max-w-full rounded-pill" />
       <div className="mt-14">
         <RailSkeleton count={7} />
       </div>

@@ -12,5 +12,5 @@ export const vodKeys = {
   all: ['vod'] as const,
   list: (params: Record<string, unknown>) => [...vodKeys.all, 'list', params] as const,
   types: () => [...vodKeys.all, 'types'] as const,
-  rank: () => [...vodKeys.all, 'rank'] as const,
+  rank: (tab = 'list') => [...vodKeys.all, 'rank', tab] as const,
 };

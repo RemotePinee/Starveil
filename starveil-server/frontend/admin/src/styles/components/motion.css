@@ -142,3 +142,32 @@
     animation: none !important;
   }
 }
+
+/*
+ * 页面切换：卡片绕 Y 轴翻正 + 轻微右移 + 淡入，只播入场。
+ *
+ * 依据（Material 3 的进出场不对称原则 + 大面移动手则）：
+ *  - 大面积的位移靠 transform/opacity，走合成器，不触发布局；
+ *  - 旋转角度压到 6°：再大就像 3D 演示，不像"换了一页"；
+ *  - 只播入场。出场要让旧页停在半空等它转完，而数据请求已经开始，
+ *    观感是卡住；组件级浮层仍按 enter/exit 成对写在各自的类里；
+ *  - 时长/曲线取 tokens.css 的 --sf-motion-page + --sf-ease-out（280ms 减速落位）；
+ *  - 不写 will-change：一次性动画，长期挂着只会常驻一层合成。
+ *
+ * 挂在路由出口的包裹层，key 换成 pathname 才会重新挂载（见 Shell.tsx）。
+ */
+@keyframes sf-page-enter {
+  from {
+    opacity: 0;
+    transform: perspective(1600px) rotateY(-6deg) translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1600px) rotateY(0deg) translateX(0);
+  }
+}
+
+.sf-page-flip {
+  animation: sf-page-enter var(--sf-motion-page) var(--sf-ease-out) both;
+  transform-origin: left center;
+}

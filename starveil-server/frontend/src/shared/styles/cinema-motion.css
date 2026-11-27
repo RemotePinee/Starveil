@@ -196,4 +196,54 @@
   .sf-anim-num__reel {
     transition: none !important;
   }
+
+  .sf-skeleton::after {
+    animation: none !important;
+  }
+
+  .sf-skeleton-delay {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
+
+/* 6. 生产级骨架流光 & 无闪烁延迟显现（先占位零跳动，超过 90ms 再平滑显形） */
+.sf-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-raised);
+}
+
+.sf-skeleton::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-overlay) 72%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: sf-shimmer 1.4s var(--ease-in-out-soft) infinite;
+  pointer-events: none;
+}
+
+.sf-skeleton-delay {
+  animation: sf-skeleton-reveal 180ms ease 90ms both;
+}
+
+@keyframes sf-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes sf-skeleton-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }

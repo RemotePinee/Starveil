@@ -5,15 +5,15 @@ import (
 	"database/sql"
 	"fmt"
 	"sort"
+	"time"
 )
 
 // 客户端榜单：热度 = **时间窗内的播放次数**（`vod_play_daily` 按天累计求和）。
 //
-// 不再读 `vod.hits`：那是采集带来的累计值，没有时间维度，日/周/月榜无法区分，
-// 而且客户端从来没上报过点击，永远是 0。榜单的语义就是"这段时间谁被看得多"。
-//
-// 兼容 MySQL 5.7 与 8.0：分类树展开与跨分类截断在 Go 侧或普通 GROUP BY / LIMIT 中完成，
-// 不依赖 WITH RECURSIVE 与窗口函数。
+// 兼容 MySQL 5.7 与 8.0：分类树展开与跨分类截断在 Go 侧完成，不依赖 WITH RECURSIVE 与窗口函数。
+// 同时禁止对 32 万行 vod 做 `LEFT JOIN vod_play_daily ... GROUP BY ... ORDER BY SUM(...)`：
+// 改为「只统计 vod_play_daily 里真有播放的影片 + 用分类覆盖索引按 hits/score/year/id 倒序补齐 0 播放条目」，
+// 让全站分类榜从 15 秒超时降到几毫秒。
 
 // RankRow 是榜单条目；Hits 是**该时间窗内的播放次数**（总榜即全量求和）。
 type RankRow struct {
@@ -46,11 +46,6 @@ type rankRootBucket struct {
 
 const maxCategoryTreeDepth = 32
 
-// heatSinceSQL 把时间窗换成 SQL 片段，0 表示不限时间（总榜）。
-//
-// **日期一律由数据库算**（`CURDATE()`），不在 Go 侧格式化：
-// 进程是 Asia/Shanghai、MySQL 会话是 UTC，我们在 Go 里算"今天"会差一天，
-// 表现就是日榜永远为空、播放却记到了昨天。
 func heatSinceSQL(column string, days int) (string, []any) {
 	if days <= 0 {
 		return "", nil
@@ -160,8 +155,8 @@ func buildTopByHeatQuery(catIDs []int, days, limit, offset int) (string, []any) 
 
 	//nolint:gosec // 只拼常量片段与 placeholders，实际值全部走参数
 	sqlText := `SELECT v.id, v.name, v.poster, v.remarks, v.score, SUM(d.plays) AS heat
-FROM vod v
-JOIN vod_play_daily d ON d.vod_id = v.id
+FROM vod_play_daily d
+JOIN vod v ON v.id = d.vod_id
 WHERE ` + where + `
 GROUP BY v.id, v.name, v.poster, v.remarks, v.score
 ORDER BY heat DESC, v.id DESC LIMIT ? OFFSET ?`
@@ -181,9 +176,6 @@ func scanTopHeatRows(rows *sql.Rows, limit int) ([]RankRow, error) {
 }
 
 // RankCatalog 返回按**一级分类**分组的榜单：每组下取播放次数前 perCategory 部。
-//
-// 只列有已发布影片的根分类，按窗口热度排序；没热度的分类排在后面、组内为空，
-// 客户端显示空态——标签不会因为"这两天没人点"而消失。
 func (r *VodRepo) RankCatalog(
 	ctx context.Context, categoryLimit, perCategory, days int,
 ) ([]RankGroupRow, error) {
@@ -213,37 +205,69 @@ func (r *VodRepo) RankCatalog(
 	return out, nil
 }
 
+// rankCategoryTotals 分两步汇总「有已发布影片的分类 → 窗口内播放量」：
+//  1. 遍历 category（几十行），用 EXISTS(... LIMIT 1) 探测哪些分类有已发布影片；
+//  2. 从 vod_play_daily 内联聚合播放量（只触达真正有播放记录的行）。
+//
+// 这样即使 vod 有几十万行、vod_play_daily 为空，也只需几十次点查 + 零全表扫。
 func (r *VodRepo) rankCategoryTotals(ctx context.Context, days int) (map[int]int, error) {
-	heatWhere := "1 = 1"
+	totals := make(map[int]int, 64)
+	rows, err := r.db.db.QueryContext(ctx, `SELECT c.id FROM category c
+WHERE EXISTS (
+ SELECT 1 FROM vod v
+ WHERE v.status = 'published' AND v.deleted_at IS NULL AND v.category_id = c.id
+ LIMIT 1
+)`)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询有效分类失败: %w", err)
+	}
+	for rows.Next() {
+		var catID int
+		if err := rows.Scan(&catID); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("mysql: 扫描有效分类失败: %w", err)
+		}
+		totals[catID] = 0
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, fmt.Errorf("mysql: 遍历有效分类失败: %w", err)
+	}
+	_ = rows.Close()
+
+	playSQL, playArgs := buildRankPlayTotalsQuery(days)
+	playRows, err := r.db.db.QueryContext(ctx, playSQL, playArgs...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询分类播放汇总失败: %w", err)
+	}
+	defer func() { _ = playRows.Close() }()
+
+	for playRows.Next() {
+		var catID, plays int
+		if err := playRows.Scan(&catID, &plays); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描分类榜汇总失败: %w", err)
+		}
+		if _, ok := totals[catID]; ok {
+			totals[catID] += plays
+		}
+	}
+	return totals, playRows.Err()
+}
+
+func buildRankPlayTotalsQuery(days int) (string, []any) {
+	where := "v.deleted_at IS NULL AND v.status = 'published'"
 	var args []any
 	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
-		heatWhere += clause
+		where += clause
 		args = append(args, sinceArgs...)
 	}
 	//nolint:gosec // 只拼常量时间窗片段，时间窗参数走占位符
-	sqlText := `SELECT v.category_id, COALESCE(SUM(h.plays), 0) AS cat_plays
-FROM vod v
-LEFT JOIN (
- SELECT d.vod_id, SUM(d.plays) AS plays FROM vod_play_daily d
- WHERE ` + heatWhere + ` GROUP BY d.vod_id
-) h ON h.vod_id = v.id
-WHERE v.deleted_at IS NULL AND v.status = 'published'
+	sqlText := `SELECT v.category_id, SUM(d.plays) AS cat_plays
+FROM vod_play_daily d
+JOIN vod v ON v.id = d.vod_id
+WHERE ` + where + `
 GROUP BY v.category_id`
-	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
-	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询分类榜失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	totals := make(map[int]int, 32)
-	for rows.Next() {
-		var catID, plays int
-		if err := rows.Scan(&catID, &plays); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描分类榜汇总失败: %w", err)
-		}
-		totals[catID] = plays
-	}
-	return totals, rows.Err()
+	return sqlText, args
 }
 
 func topRootBuckets(
@@ -284,51 +308,89 @@ func (r *VodRepo) rankRootVods(ctx context.Context, catIDs []int, perCategory, d
 	if len(catIDs) == 0 {
 		return []RankRow{}, nil
 	}
+	vods, seen, err := r.queryPlayedRootVods(ctx, catIDs, perCategory, days)
+	if err != nil {
+		return nil, err
+	}
+	if len(vods) >= perCategory {
+		return vods[:perCategory], nil
+	}
+	return r.fillZeroPlayRootVods(ctx, catIDs, perCategory, vods, seen)
+}
+
+func (r *VodRepo) queryPlayedRootVods(
+	ctx context.Context, catIDs []int, perCategory, days int,
+) ([]RankRow, map[int]bool, error) {
 	sqlText, args := buildRankRootVodsQuery(catIDs, perCategory, days)
 	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
 	if err != nil {
-		return nil, fmt.Errorf("mysql: 查询分类榜失败: %w", err)
+		return nil, nil, fmt.Errorf("mysql: 查询分类榜失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	vods := make([]RankRow, 0, perCategory)
+	seen := make(map[int]bool, perCategory)
 	for rows.Next() {
 		var it RankRow
-		if err := rows.Scan(&it.VodID, &it.Name, &it.Poster, &it.Remarks, &it.Hits); err != nil {
-			return nil, fmt.Errorf("mysql: 扫描分类榜失败: %w", err)
+		if err := rows.Scan(&it.VodID, &it.Name, &it.Poster, &it.Remarks, &it.Score, &it.Hits); err != nil {
+			return nil, nil, fmt.Errorf("mysql: 扫描分类榜失败: %w", err)
 		}
+		seen[it.VodID] = true
 		vods = append(vods, it)
 	}
-	return vods, rows.Err()
+	return vods, seen, rows.Err()
 }
 
+func (r *VodRepo) fillZeroPlayRootVods(
+	ctx context.Context, catIDs []int, perCategory int, vods []RankRow, seen map[int]bool,
+) ([]RankRow, error) {
+	need := perCategory - len(vods)
+	if need <= 0 {
+		return vods, nil
+	}
+	// 每条子分类多取若干倍候选用以跳过极少数异常年份（如 2066/209）与无海报条目，
+	// 仍只命中 (category_id, status, deleted_at, hits, score, year, id) 索引尾部几十行。
+	branchLimit := max(perCategory*3, 36)
+	outerLimit := max(perCategory*5, 70)
+	sqlText, args := buildRankFallbackVodsQuery(catIDs, branchLimit, outerLimit)
+	rows, err := r.db.db.QueryContext(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 补齐分类榜失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	candidates, err := scanFallbackCandidates(rows, outerLimit)
+	if err != nil {
+		return nil, err
+	}
+	return pickFallbackRankVods(candidates, vods, seen, perCategory, time.Now().Year()), nil
+}
+
+// buildRankRootVodsQuery 只查 vod_play_daily 里真有播放记录的片子，避免 LEFT JOIN 全表扫。
 func buildRankRootVodsQuery(catIDs []int, perCategory, days int) (string, []any) {
 	args := make([]any, 0, len(catIDs)+2)
-	joinCond := "d.vod_id = v.id"
-	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
-		joinCond += clause
-		args = append(args, sinceArgs...)
-	}
+	where := "v.deleted_at IS NULL AND v.status = 'published' AND v.category_id IN (" + placeholders(len(catIDs)) + ")"
 	for _, cid := range catIDs {
 		args = append(args, cid)
+	}
+	if clause, sinceArgs := heatSinceSQL("d.day", days); clause != "" {
+		where += clause
+		args = append(args, sinceArgs...)
 	}
 	args = append(args, perCategory)
 
 	//nolint:gosec // 只拼常量片段与 placeholders，实际值全部走参数
-	sqlText := `SELECT v.id, v.name, v.poster, v.remarks, COALESCE(SUM(d.plays), 0) AS plays
-FROM vod v
-LEFT JOIN vod_play_daily d ON ` + joinCond + `
-WHERE v.deleted_at IS NULL AND v.status = 'published'
-  AND v.category_id IN (` + placeholders(len(catIDs)) + `)
-GROUP BY v.id, v.name, v.poster, v.remarks
+	sqlText := `SELECT v.id, v.name, v.poster, v.remarks, v.score, SUM(d.plays) AS plays
+FROM vod_play_daily d
+JOIN vod v ON v.id = d.vod_id
+WHERE ` + where + `
+GROUP BY v.id, v.name, v.poster, v.remarks, v.score
+HAVING plays > 0
 ORDER BY plays DESC, v.id DESC LIMIT ?`
 	return sqlText, args
 }
 
 // RecordPlay 把一次播放记到当天（榜单热度的唯一来源）。
-//
-// 一天一行、按片累计：日/周/月榜都是对这张表求和，不需要定时清零，
-// 也不会因为"重置任务没跑"让日榜变成总榜。
 func (r *VodRepo) RecordPlay(ctx context.Context, vodID int) error {
 	if vodID <= 0 {
 		return fmt.Errorf("mysql: vod_id 非法")

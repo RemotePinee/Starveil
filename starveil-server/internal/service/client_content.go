@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -36,15 +37,44 @@ type ClientContentRepo interface {
 	UnreadMessages(ctx context.Context, accountID int64) (int, error)
 }
 
+const (
+	rankCacheTTL     = 60 * time.Second
+	rankQueryTimeout = 15 * time.Second
+	rankCacheMax     = 128
+)
+
+type rankCatalogKey struct {
+	perCategory int
+	days        int
+}
+
+type rankBoardKey struct {
+	categoryID int
+	limit      int
+	page       int
+	days       int
+}
+
 // ClientContentService 聚合榜单 / 专题 / 直播 / 消息 / 版本。
 type ClientContentService struct {
-	repo  ClientContentRepo
-	guard *ContentGuard
+	repo             ClientContentRepo
+	guard            *ContentGuard
+	rankCatalogCache *ttlCache[rankCatalogKey, []mysql.RankGroupRow]
+	rankBoardCache   *ttlCache[rankBoardKey, []mysql.RankRow]
 }
 
 // NewClientContentService 构造服务；guard 为 nil 时不限频（单测用）。
 func NewClientContentService(repo ClientContentRepo, guard *ContentGuard) *ClientContentService {
-	return &ClientContentService{repo: repo, guard: guard}
+	return &ClientContentService{
+		repo:  repo,
+		guard: guard,
+		rankCatalogCache: newBoundedTTLCache[rankCatalogKey, []mysql.RankGroupRow](
+			rankCacheTTL, rankQueryTimeout, rankCacheMax, time.Now,
+		),
+		rankBoardCache: newBoundedTTLCache[rankBoardKey, []mysql.RankRow](
+			rankCacheTTL, rankQueryTimeout, rankCacheMax, time.Now,
+		),
+	}
 }
 
 // rankCatalogCategories 是分类榜最多出几组分类。
@@ -61,11 +91,18 @@ func (s *ClientContentService) Rank(ctx context.Context, categoryID, limit, page
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	list, err := s.repo.TopByHeat(ctx, categoryID, limit, (page-1)*limit, days)
+	key := rankBoardKey{categoryID: categoryID, limit: limit, page: page, days: days}
+	list, err := s.rankBoardCache.getStale(ctx, key, func(c context.Context) ([]mysql.RankRow, error) {
+		rows, qerr := s.repo.TopByHeat(c, categoryID, limit, (page-1)*limit, days)
+		if qerr != nil {
+			return nil, fmt.Errorf("service: 榜单查询失败: %w", qerr)
+		}
+		return rows, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("service: 榜单查询失败: %w", err)
+		return nil, err
 	}
-	return list, nil
+	return slices.Clone(list), nil
 }
 
 // RecordPlay 记一次播放（榜单热度来源）。
@@ -88,11 +125,28 @@ func (s *ClientContentService) RecordPlay(ctx context.Context, vodID int) error 
 func (s *ClientContentService) RankCatalog(
 	ctx context.Context, perCategory, days int,
 ) ([]mysql.RankGroupRow, error) {
-	list, err := s.repo.RankCatalog(ctx, rankCatalogCategories, perCategory, days)
+	key := rankCatalogKey{perCategory: perCategory, days: days}
+	list, err := s.rankCatalogCache.getStale(ctx, key, func(c context.Context) ([]mysql.RankGroupRow, error) {
+		rows, qerr := s.repo.RankCatalog(c, rankCatalogCategories, perCategory, days)
+		if qerr != nil {
+			return nil, fmt.Errorf("service: 分类榜查询失败: %w", qerr)
+		}
+		return rows, nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("service: 分类榜查询失败: %w", err)
+		return nil, err
 	}
-	return list, nil
+	return slices.Clone(list), nil
+}
+
+// WarmRank 在启动期预热榜单缓存（总榜/周榜/日榜），避免首个访问者等待。
+func (s *ClientContentService) WarmRank(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	for _, days := range []int{0, 7, 1} {
+		_, _ = s.RankCatalog(ctx, 14, days)
+	}
 }
 
 // Topics 返回专题列表。
