@@ -40,6 +40,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.lerp
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.component.horizontalEdgeFade
 import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
@@ -324,6 +325,8 @@ private fun ShortPlayCategoryChip(
         label = "shortplay-chip-text",
     )
     val interaction = remember { MutableInteractionSource() }
+    // 触感复用 design system 的封装：分类条要自己画指示线，所以不用 hapticClick 修饰符
+    val onChipClick = rememberHapticClick(onClick)
     Box(
         modifier = modifier
             .height(layout.height)
@@ -332,7 +335,7 @@ private fun ShortPlayCategoryChip(
                 indication = null,
                 enabled = enabled,
                 onClickLabel = "切换分类",
-                onClick = onClick,
+                onClick = onChipClick,
             )
             .padding(horizontal = Spacing.xs)
             .semantics { this.selected = selected },

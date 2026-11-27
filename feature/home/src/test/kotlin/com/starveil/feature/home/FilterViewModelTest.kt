@@ -51,6 +51,17 @@ class FilterViewModelTest {
     }
 
     @Test
+    fun `first entry honors initial order passed from home more action`() {
+        val repository = FakeFilterRepository(firstPage = AppResult.Success(listOf(vod(1))))
+
+        val state = FilterViewModel(repository, initialTypeId = 4, initialOrder = VodOrder.HITS).state.value
+
+        assertEquals(4, state.selection.typeId)
+        assertEquals(VodOrder.HITS, state.selection.order)
+        assertEquals(VodOrder.HITS, repository.calls.single().order)
+    }
+
+    @Test
     fun `switching type requests page one again and clears the extend selections`() {
         val repository = FakeFilterRepository(firstPage = AppResult.Success(listOf(vod(1))))
         val viewModel = FilterViewModel(repository, initialTypeId = 0)

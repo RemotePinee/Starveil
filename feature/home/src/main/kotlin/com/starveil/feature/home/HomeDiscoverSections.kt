@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.PosterImage
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
@@ -72,10 +73,11 @@ private fun DiscoverCard(
     cover: String?,
     onClick: () -> Unit,
 ) {
+    val broken = LocalHomeBrokenImages.current
     Column(
         modifier = Modifier
             .width(DISCOVER_CARD_WIDTH)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         PosterImage(
             url = cover,
@@ -84,6 +86,7 @@ private fun DiscoverCard(
                 .fillMaxWidth()
                 .aspectRatio(DISCOVER_CARD_RATIO),
             shape = AppShape.medium,
+            onError = { broken?.markFailed(cover) },
         )
         Spacer(Modifier.height(Spacing.xs))
         Text(

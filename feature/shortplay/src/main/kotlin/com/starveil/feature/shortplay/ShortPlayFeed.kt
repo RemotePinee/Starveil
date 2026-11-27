@@ -108,7 +108,7 @@ internal fun ShortPlayFeed(
      * 第三个参数由 [rememberFeedVideoAnchor] 决定：只有画面归属的那一页为真，
      * 其余页只铺自己的封面。视频由页面自己画，画面与页面因此是同一个布局节点。
      */
-    playerContent: @Composable (ShortPlay, Boolean, Boolean) -> Unit,
+    playerContent: @Composable (ShortPlay, Boolean, Boolean, Boolean) -> Unit,
     presentation: ShortPlayPresentation = ShortPlayPresentation(),
     /** 当前停的这页是不是广告屏：外层据此收掉顶部菜单/分类/搜索。 */
     onAdVisible: (Boolean) -> Unit = {},
@@ -175,35 +175,61 @@ internal fun ShortPlayFeed(
         ) { page ->
             FeedPageContent(
                 page = pages[page],
-                playing = canPlay && page == pager.settledPage,
+                /*
+                 * playing：停稳且可播的那页才驱动播放。
+                 * preparing：越过一半（currentPage 指向它）就先装载数据。不这么做，
+                 * 上滑切走之后画面上仍是上一部剧的标题与集数——共享播放器的 state
+                 * 还没换，观感就是"切了没反应"。这一路只驱动 load()，不启动播放。
+                 * hostsVideo：画面归锚点页，滑页全程它继续画自己那一台视频。
+                 */
+                playback = PagePlayback(
+                    playing = canPlay && page == pager.settledPage,
+                    preparing = page == preparingPage(pager, synchronized, visible),
+                    hostsVideo = page == anchorPage,
+                ),
                 adLock = AdLock(lockedAdKey) { key ->
                     if (lockedAdState.value == key) lockedAdState.value = null
                 },
                 playerContent = playerContent,
-                // 画面归锚点页：滑页全程它继续画自己那一台视频，松手落定才交给新页。
-                hostsVideo = page == anchorPage,
             )
         }
         ShortPlayFeedStatus(state, actions.onRetry, Modifier.align(Alignment.TopCenter))
     }
 }
 
+/** 一页的三种状态位。打包成一个参数，避免 FeedPageContent 顶到 detekt 的参数上限。 */
+private data class PagePlayback(
+    /** 停稳且可播：驱动播放。 */
+    val playing: Boolean,
+    /** 已越过一半：允许提前装载数据，不启动播放。 */
+    val preparing: Boolean,
+    /** 画面归本页：这一屏画视频，其余屏只铺自己的封面。 */
+    val hostsVideo: Boolean,
+)
+
+/**
+ * 允许提前装载数据的那一页；返回 -1 表示当前不允许。
+ *
+ * 单独抽出来是因为内联写在 [ShortPlayFeed] 里会把那个函数的圈复杂度顶到阈值上
+ * （detekt 的上限是 10，加这两个条件正好 10）。
+ */
+private fun preparingPage(pager: PagerState, synchronized: Boolean, visible: Boolean): Int =
+    if (synchronized && visible) pager.currentPage else -1
+
 /** 一屏内容：正片交给 app 注入的播放器，广告屏画自己的整屏。 */
 @Composable
 private fun FeedPageContent(
     page: FeedPage,
-    playing: Boolean,
+    playback: PagePlayback,
     adLock: AdLock,
-    playerContent: @Composable (ShortPlay, Boolean, Boolean) -> Unit,
-    /** 画面归本页时这一屏画视频；其余屏只铺自己的封面。 */
-    hostsVideo: Boolean = false,
+    playerContent: @Composable (ShortPlay, Boolean, Boolean, Boolean) -> Unit,
 ) {
     when (page) {
         is FeedPage.Play -> Box(Modifier.fillMaxSize()) {
             // 每一页无条件先铺自己的封面：页面从此没有"挖空"，滑页时无论画面在不在，
             // 露出来的都是这一页的模糊封面，不可能是 feed 的根容器底色。
             ShortPlayBackdrop(page.play)
-            playerContent(page.play, playing, hostsVideo)
+            playerContent(page.play, playback.playing, playback.preparing, playback.hostsVideo)
         }
 
         is FeedPage.Ad -> ShortPlayAdPage(

@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.horizontalEdgeFade
 import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
@@ -95,7 +96,7 @@ private fun FilterChip(
             color = MaterialTheme.colorScheme.primary,
             modifier = modifier
                 .clip(AppShape.full)
-                .clickable(onClick = onClick),
+                .hapticClick(onClick = onClick),
         ) {
             ChipLabel(label = label, selected = true)
         }
@@ -103,7 +104,7 @@ private fun FilterChip(
         Box(
             modifier = modifier
                 .clip(AppShape.full)
-                .clickable(onClick = onClick),
+                .hapticClick(onClick = onClick),
         ) {
             ChipLabel(label = label, selected = false)
         }

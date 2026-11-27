@@ -37,6 +37,7 @@ import com.adamglin.phosphoricons.fill.ChatCircleDots
 import com.adamglin.phosphoricons.fill.Heart
 import com.adamglin.phosphoricons.fill.ShareFat
 import com.adamglin.phosphoricons.fill.Speedometer
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.component.StarveilLoading
 import com.starveil.core.designsystem.interaction.HapticKind
 import com.starveil.core.designsystem.interaction.rememberHaptics
@@ -150,13 +151,15 @@ private fun RailItem(
     tint: Color? = null,
 ) {
     val contentColor = tint ?: starveilExtraColors.onImage
+    // 右栏（收藏/评论/分享/倍速）统一走 design system 的触感入口
+    val onPress = rememberHapticClick(onClick)
     Column(
         modifier = Modifier
             .width(SIDE_RAIL_WIDTH)
             .heightIn(min = Spacing.rowHeight)
             .clip(AppShape.full)
             .semantics { stateDescription = if (busy) "处理中" else label }
-            .verticalPress(onClick = onClick, enabled = enabled)
+            .verticalPress(onClick = onPress, enabled = enabled)
             .padding(vertical = Spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
@@ -184,13 +187,14 @@ private fun RailItem(
 @Composable
 private fun SpeedItem(speed: Float, onClick: () -> Unit) {
     val label = railSpeedLabel(speed)
+    val onPress = rememberHapticClick(onClick)
     Column(
         modifier = Modifier
             .width(SIDE_RAIL_WIDTH)
             .heightIn(min = Spacing.rowHeight)
             .clip(AppShape.full)
             .semantics(mergeDescendants = true) { contentDescription = "倍速，当前$label" }
-            .verticalPress(onClick = onClick)
+            .verticalPress(onClick = onPress)
             .padding(vertical = Spacing.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),

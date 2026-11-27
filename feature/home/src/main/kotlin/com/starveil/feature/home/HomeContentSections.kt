@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -59,6 +60,7 @@ import coil3.compose.SubcomposeAsyncImageContent
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.FilmStrip
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.prefetchBlurredCover
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
@@ -82,6 +84,12 @@ fun BannerHero(
     // 首页宿主已经把 pager 提到了外层（顶部底色要跟着同一页走）；单独复用本组件时才自建。
     val own = rememberPagerState(pageCount = { pages.size })
     val pager = LocalHomeBannerPager.current ?: own
+    val broken = LocalHomeBrokenImages.current
+    LaunchedEffect(pages.size) {
+        if (pager.currentPage >= pages.size) {
+            pager.scrollToPage(pages.lastIndex)
+        }
+    }
     // 自动轮播：到点翻下一页，回到第一页时不留白。
     // 只在页面真的在前台时跑：否则离开首页后它还在后台每 3 秒滚一次整个 pager，
     // 切回首页时正好撞上这一拍，转场就卡住。
@@ -137,7 +145,12 @@ fun BannerHero(
                 state = pager,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                BannerCard(banner = pages[page], onClick = { onClick(pages[page]) })
+                val bannerItem = pages[page]
+                BannerCard(
+                    banner = bannerItem,
+                    onClick = { onClick(bannerItem) },
+                    onError = { broken?.markFailed(bannerItem.pic) },
+                )
             }
         }
         BannerTitles(
@@ -243,7 +256,7 @@ fun BannerPlaceholder(
                     1f to starveilExtraColors.surfaceCard,
                 ),
             )
-            .clickable(enabled = onClick != null) { onClick?.invoke() },
+            .hapticClick(enabled = onClick != null) { onClick?.invoke() },
     ) {
         BannerEmptyState()
     }
@@ -293,12 +306,14 @@ fun HomeLinksRow(
 /** 快捷入口卡片：背景图铺满，底部压一层渐变保证标题可读。 */
 @Composable
 private fun LinkCard(link: HomeLink, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val broken = LocalHomeBrokenImages.current
+    val currentBroken by rememberUpdatedState(broken)
     Box(
         modifier = modifier
             .aspectRatio(LINK_RATIO)
             .clip(AppShape.medium)
             .background(starveilExtraColors.chipBackground)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         if (link.bg.isNotBlank()) {
             SubcomposeAsyncImage(
@@ -308,6 +323,11 @@ private fun LinkCard(link: HomeLink, onClick: () -> Unit, modifier: Modifier = M
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val imageState by painter.state.collectAsState()
+                LaunchedEffect(link.bg, imageState) {
+                    if (imageState is AsyncImagePainter.State.Error) {
+                        currentBroken?.markFailed(link.bg)
+                    }
+                }
                 if (imageState is AsyncImagePainter.State.Success) {
                     SubcomposeAsyncImageContent()
                 }

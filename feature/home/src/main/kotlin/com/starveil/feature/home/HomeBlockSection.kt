@@ -30,8 +30,13 @@ import com.starveil.core.model.Vod
  * 专区：横滑时只露一张半提示可滑；网格复用海报网格。
  */
 @Composable
-fun HomeBlockSection(block: HomeBlock, onVodClick: (Vod) -> Unit) {
-    val vods = block.vods
+fun HomeBlockSection(
+    block: HomeBlock,
+    onVodClick: (Vod) -> Unit,
+    onMore: () -> Unit = {},
+) {
+    val broken = LocalHomeBrokenImages.current
+    val vods = if (broken != null) visibleVods(block.vods, broken) else block.vods
     if (vods.isEmpty()) {
         return
     }
@@ -41,6 +46,8 @@ fun HomeBlockSection(block: HomeBlock, onVodClick: (Vod) -> Unit) {
         SectionTitle(
             title = block.title,
             subtitle = block.subtitle,
+            action = HOME_MORE_LABEL,
+            onAction = onMore,
         )
         when (block.layout) {
             "grid2", "grid3" -> PosterRows(
@@ -57,6 +64,7 @@ fun HomeBlockSection(block: HomeBlock, onVodClick: (Vod) -> Unit) {
 /** 专区横滑条：一屏露两张半；宽度与海报比例跟真实卡片共用一套常量。 */
 @Composable
 private fun BlockStripe(vods: List<Vod>, onVodClick: (Vod) -> Unit) {
+    val broken = LocalHomeBrokenImages.current
     LazyRow(
         contentPadding = PaddingValues(horizontal = Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -74,6 +82,7 @@ private fun BlockStripe(vods: List<Vod>, onVodClick: (Vod) -> Unit) {
                         .fillMaxWidth()
                         .aspectRatio(BLOCK_RATIO),
                     shape = AppShape.small,
+                    onError = { broken?.markFailed(vod.poster) },
                 )
                 Spacer(Modifier.height(Spacing.xs))
                 Text(

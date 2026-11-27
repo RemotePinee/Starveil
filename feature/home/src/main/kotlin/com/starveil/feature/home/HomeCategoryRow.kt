@@ -39,6 +39,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.component.horizontalEdgeFade
 import com.starveil.core.designsystem.component.rememberEdgeFade
 import com.starveil.core.designsystem.starveilExtraColors
@@ -157,10 +158,11 @@ private fun CategoryChip(
         label = "category-chip-text",
     )
     val interaction = remember { MutableInteractionSource() }
+    val onChipClick = rememberHapticClick(onClick)
     Box(
         modifier = modifier
             .height(CHIP_HEIGHT)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onChipClick)
             .padding(horizontal = Spacing.xs)
             .graphicsLayer { scaleX = scale; scaleY = scale },
         contentAlignment = Alignment.Center,

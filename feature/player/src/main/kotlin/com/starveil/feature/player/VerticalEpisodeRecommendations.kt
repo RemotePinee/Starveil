@@ -25,6 +25,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.FilmSlate
 import coil3.compose.AsyncImage
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.component.StarveilLoading
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
@@ -98,7 +99,7 @@ private fun RecommendationGrid(items: List<Vod>, onSelect: (Int) -> Unit) {
 @Composable
 private fun RecommendationPoster(vod: Vod, onSelect: (Int) -> Unit, modifier: Modifier) {
     Column(
-        modifier = modifier.clip(AppShape.medium).verticalPress(onClick = { onSelect(vod.id) }),
+        modifier = modifier.clip(AppShape.medium).verticalPress(onClick = rememberHapticClick({ onSelect(vod.id) })),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Box(

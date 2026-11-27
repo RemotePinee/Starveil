@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.PosterImage
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
@@ -46,7 +47,7 @@ internal fun ShortPlayPosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.clickable(onClick = onClick)) {
+    Column(modifier = modifier.hapticClick(onClick = onClick)) {
         PosterImage(
             url = play.cover,
             contentDescription = play.title,

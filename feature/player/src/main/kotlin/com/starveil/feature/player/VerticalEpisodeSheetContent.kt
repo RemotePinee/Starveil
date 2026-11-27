@@ -36,6 +36,7 @@ import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretUp
 import com.adamglin.phosphoricons.regular.FilmSlate
 import coil3.compose.AsyncImage
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.component.PlayingBars
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
@@ -122,7 +123,7 @@ internal fun EpisodeSheetDescription(state: VerticalPlayUiState, modifier: Modif
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.rowHeight).clip(AppShape.small)
                 .semantics { stateDescription = if (expanded) "简介已展开" else "简介已收起" }
-                .verticalPress(onClick = { expanded = !expanded }),
+                .verticalPress(onClick = rememberHapticClick({ expanded = !expanded })),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -189,7 +190,7 @@ private fun EpisodeCell(episode: VerticalEpisode, stage: VerticalPlayStage, modi
                 selected = current
                 stateDescription = if (playing) "正在播放第${episode.number}集" else "第${episode.number}集"
             }
-            .verticalPress(onClick = { stage.actions.onEpisodeSelect(episode.index) })
+            .verticalPress(onClick = rememberHapticClick({ stage.actions.onEpisodeSelect(episode.index) }))
             .padding(horizontal = Spacing.xxs),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xxs, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,

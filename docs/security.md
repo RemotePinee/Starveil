@@ -115,12 +115,13 @@ WAKE_LOCK                     (白名单上限；当前 manifest 未声明)
 REQUEST_INSTALL_PACKAGES      (应用内更新拉起系统安装器)
 CAMERA                        (扫码登录；只读二维码，不录像/不存图)
 SYSTEM_ALERT_WINDOW           (全局悬浮小窗/画中画播放，方案 B)
+VIBRATE                       (点击触感：卡片/按钮/选集，走 Vibrator 预置 EFFECT_CLICK)
 ```
 
 **这只是上限，不等于全部已声明。** `AndroidManifest.xml` 当前实际声明了：
 `INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE`、
 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_MEDIA_PLAYBACK`、`POST_NOTIFICATIONS`、
-`REQUEST_INSTALL_PACKAGES`、`CAMERA`、`SYSTEM_ALERT_WINDOW`，以及 `com.google.android.gms.permission.AD_ID`。
+`REQUEST_INSTALL_PACKAGES`、`CAMERA`、`SYSTEM_ALERT_WINDOW`、`VIBRATE`，以及 `com.google.android.gms.permission.AD_ID`。
 
 白名单之外还有一项由 SDK manifest 合并进来、本仓库 manifest 也显式声明的
 `com.google.android.gms.permission.AD_ID`（Google 广告 ID，境外广告源必需）。

@@ -47,6 +47,7 @@ fun AdCreativeCard(
      * 用户看到的第一帧已经只剩一半时间。
      */
     onArtworkLoaded: () -> Unit = {},
+    onArtworkError: () -> Unit = {},
 ) {
     val colors = starveilExtraColors
     Box(
@@ -62,6 +63,7 @@ fun AdCreativeCard(
             contentDescription = creative.title.ifBlank { "广告" },
             contentScale = ContentScale.Crop,
             onSuccess = { onArtworkLoaded() },
+            onError = { onArtworkError() },
             modifier = Modifier.fillMaxSize(),
         )
         AdBadge(modifier = Modifier.align(Alignment.TopStart).padding(Spacing.sm))

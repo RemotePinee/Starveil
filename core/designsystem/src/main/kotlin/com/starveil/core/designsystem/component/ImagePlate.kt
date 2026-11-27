@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,21 +87,15 @@ public fun PosterImage(
     modifier: Modifier = Modifier,
     shape: Shape = AppShape.small,
     contentScale: ContentScale = ContentScale.Crop,
+    onError: () -> Unit = {},
 ) {
-    val context = LocalContext.current
-    // 显式设 INEXACT：内存缓存键是 URL（Coil 的 UriKeyer 只取 data），
-    // 预热时按格子尺寸解好的位图能被卡片直接复用，只要它不比卡片要的小。
-    val request = remember(context, url) {
-        url?.takeIf(String::isNotBlank)?.let { link ->
-            ImageRequest.Builder(context)
-                .data(link)
-                .precision(Precision.INEXACT)
-                .build()
-        }
-    }
+    val request = rememberPosterRequest(url)
+    val currentOnError by rememberUpdatedState(onError)
     var loaded by remember(request) { mutableStateOf(false) }
-    // 图到了也先留着占位：crossfade 是叠在它上面的，立刻撤掉会露出半透明的底
     var placeholder by remember(request) { mutableStateOf(true) }
+    LaunchedEffect(request) {
+        if (request == null) currentOnError()
+    }
     LaunchedEffect(loaded) {
         if (!loaded) return@LaunchedEffect
         delay(PLACEHOLDER_HOLD_MS)
@@ -109,15 +104,57 @@ public fun PosterImage(
     Box(modifier = modifier.clip(shape)) {
         if (placeholder) PosterPlaceholder(shape = shape)
         if (request != null) {
-            AsyncImage(
-                model = request,
+            PosterAsyncLayer(
+                request = request,
                 contentDescription = contentDescription,
                 contentScale = contentScale,
-                onState = { state -> if (state is AsyncImagePainter.State.Success) loaded = true },
-                modifier = Modifier.matchParentSize(),
+                onSuccess = { loaded = true },
+                onError = currentOnError,
             )
         }
     }
+}
+
+@Composable
+private fun rememberPosterRequest(url: String?): ImageRequest? {
+    val context = LocalContext.current
+    // 显式设 INEXACT：内存缓存键是 URL（Coil 的 UriKeyer 只取 data），
+    // 预热时按格子尺寸解好的位图能被卡片直接复用，只要它不比卡片要的小。
+    return remember(context, url) {
+        url?.takeIf(String::isNotBlank)?.let { link ->
+            ImageRequest.Builder(context)
+                .data(link)
+                .precision(Precision.INEXACT)
+                .build()
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.PosterAsyncLayer(
+    request: ImageRequest,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    onSuccess: () -> Unit = {},
+    onError: () -> Unit = {},
+) {
+    var failed by remember(request) { mutableStateOf(false) }
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        contentScale = contentScale,
+        onState = { state ->
+            when (state) {
+                is AsyncImagePainter.State.Success -> onSuccess()
+                is AsyncImagePainter.State.Error -> if (!failed) {
+                    failed = true
+                    onError()
+                }
+                else -> Unit
+            }
+        },
+        modifier = Modifier.matchParentSize(),
+    )
 }
 
 /** 品牌占位：卡片底 + 水印标 + 斜向扫光。 */

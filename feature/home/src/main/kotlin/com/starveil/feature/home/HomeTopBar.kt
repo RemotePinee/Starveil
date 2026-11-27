@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
@@ -319,7 +320,7 @@ private fun SearchPill(
                 // 圆角就没了（上一版就是把胶囊弄成方块的）。
                 .clip(AppShape.full)
                 .then(pillBackdrop(coverProgress))
-                .clickable(onClick = onSearch),
+                .hapticClick(onClick = onSearch),
             shape = AppShape.full,
             color = Color.Transparent,
             contentColor = pillContent(coverProgress),
@@ -357,7 +358,7 @@ private fun FilterButton(onClick: () -> Unit, coverProgress: Float) {
             // 同搜索胶囊：先裁圆，再让分层底色画在裁剪层里
             .clip(AppShape.full)
             .then(pillBackdrop(coverProgress))
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
         shape = AppShape.full,
         color = Color.Transparent,
         contentColor = pillContent(coverProgress),

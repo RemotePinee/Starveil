@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.PosterImage
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
@@ -41,13 +42,15 @@ import com.starveil.core.model.Vod
 fun ContinueWatchingSection(
     items: List<ContinueWatching>,
     onVodClick: (Vod) -> Unit,
+    onMore: () -> Unit = {},
 ) {
-    val entries = items
+    val broken = LocalHomeBrokenImages.current
+    val entries = if (broken != null) visibleContinueWatching(items, broken) else items
     if (entries.isEmpty()) {
         return
     }
     Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle(title = "继续观看")
+        SectionTitle(title = "继续观看", action = HOME_MORE_LABEL, onAction = onMore)
         LazyRow(
             contentPadding = PaddingValues(horizontal = Spacing.lg),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -68,10 +71,12 @@ private fun ContinueWatchingCard(
     onClick: () -> Unit,
 ) {
     val percent = ContinueWatchingRules.percent(item.progressSec)
+    val broken = LocalHomeBrokenImages.current
+    val coverUrl = continueCoverUrl(item)
     Column(
         modifier = Modifier
             .width(CONTINUE_CARD_WIDTH)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         Box(
             modifier = Modifier
@@ -81,10 +86,11 @@ private fun ContinueWatchingCard(
         ) {
             PosterImage(
                 // 1.6 横卡：横图优先，没有横图才退回竖图（会被裁，但不至于空着）。
-                url = item.vodPicSlide ?: item.vodPic,
+                url = coverUrl,
                 contentDescription = item.vodName,
                 modifier = Modifier.fillMaxSize(),
                 shape = AppShape.small,
+                onError = { broken?.markFailed(coverUrl) },
             )
             Box(
                 modifier = Modifier

@@ -268,8 +268,9 @@ private fun rememberVerticalPlayViewModel(
     )
     // 换剧 = 原地换数据。只让落页那一屏驱动：手势期间的邻居页只做滑动，滑回来不会把
     // 已装好的剧换掉；同一个 id 重复调用在 load() 里直接返回，不会重复拉详情。
-    LaunchedEffect(viewModel, request.vodId, request.options.active) {
-        if (request.options.active) {
+    LaunchedEffect(viewModel, request.vodId, request.options.active, request.options.prepare) {
+        // prepare：滑到一半就先换数据（标题/集数/剧集列表），播放仍由 active 决定。
+        if (request.options.active || request.options.prepare) {
             viewModel.load(request.vodId, request.episodeNumber, request.resumeMs, request.initialMetadata)
         }
     }

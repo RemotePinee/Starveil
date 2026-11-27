@@ -44,6 +44,19 @@ import com.starveil.feature.shortplay.ShortPlayCategoryRoute
 import com.starveil.feature.shortplay.ShortPlayCategoryViewModel
 import com.starveil.feature.shortplay.shortPlayCategoryRoute
 
+/**
+ * 一页在 feed 里的两个状态位，打包成一个参数。
+ *
+ * 分开传会让 [shortPlayPreviewRequest] 顶到 detekt 的参数上限（5），
+ * 而且这两个值语义上同属"这一页现在处于什么状态"，合起来更清楚。
+ */
+private data class ShortPlayPageFlags(
+    /** 这一页是当前落页且可播：驱动播放。 */
+    val active: Boolean,
+    /** 已经越过一半但还没停稳：只预载数据，不播放。 */
+    val preparing: Boolean,
+)
+
 /** 推荐与直属全集共享 origin feed 的同剧 VM；外部入口仍由自己的导航 entry 持有。 */
 internal fun NavGraphBuilder.shortPlayDestination(
     nav: NavHostController,
@@ -60,11 +73,6 @@ internal fun NavGraphBuilder.shortPlayDestination(
                 defaultValue = 0
             },
         ),
-        // 与详情页同一套 push 转场：从剧场页推进来，返回时向右退出
-        enterTransition = { pushEnter() },
-        exitTransition = { pushExit() },
-        popEnterTransition = { pushPopEnter() },
-        popExitTransition = { pushPopExit() },
     ) { entry ->
         val initialTypeId = entry.arguments?.getInt(SHORT_PLAY_CATEGORY_ARG_TYPE_ID) ?: 0
         ShortPlayCategoryEntry(container = container, nav = nav, initialTypeId = initialTypeId)
@@ -157,10 +165,10 @@ private fun ShortPlayEntry(container: AppContainer, nav: NavHostController, orig
             // 不按 play.id 包 key：这一屏的组合身份已由 VerticalPager 的 page key 决定，
             // 再套一层 key 只会让换剧时整屏（背景 / 入口条 / 选集 pager）一起重建；
             // 页面内的换剧本来就是 load(vodId) 原地换数据，不需要新的组合身份。
-            playerContent = { play, active, hostsVideo ->
+            playerContent = { play, active, preparing, hostsVideo ->
                 VerticalPlayEntry(
                     container, nav,
-                    origin.shortPlayPreviewRequest(play, active, nav, inlineMode),
+                    origin.shortPlayPreviewRequest(play, ShortPlayPageFlags(active, preparing), nav, inlineMode),
                     feedPlayback = feedPlayback,
                     hostsVideo = hostsVideo,
                 )
@@ -174,7 +182,7 @@ private fun ShortPlayEntry(container: AppContainer, nav: NavHostController, orig
 @Composable
 private fun NavBackStackEntry.shortPlayPreviewRequest(
     play: ShortPlay,
-    active: Boolean,
+    flags: ShortPlayPageFlags,
     nav: NavHostController,
     inlineMode: ShortPlayInlineMode,
 ): VerticalPlayRequest {
@@ -203,7 +211,9 @@ private fun NavBackStackEntry.shortPlayPreviewRequest(
 
         options = VerticalPlayOptions(
             preview = !expanded,
-            active = active,
+            active = flags.active,
+            // 越过一半但还没停稳：只装载新剧数据，播放仍等 active
+            prepare = flags.preparing,
             seriesExpansion = if (expanded) expansion else 0f,
             transitioning = expanded && session.transitioning,
         ),

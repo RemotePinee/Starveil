@@ -18,7 +18,9 @@ data class HomeActions(
     val onMenu: () -> Unit = {},
     val onSearch: () -> Unit = {},
     val onFilter: () -> Unit = {},
+    val onFilterType: ((Int) -> Unit)? = null,
     val onShortcut: (HomeShortcut) -> Unit = {},
+    val onMore: (HomeMoreTarget) -> Unit = {},
     val onVodClick: (Vod) -> Unit = {},
     val onRetry: () -> Unit = {},
     /** 下拉刷新。与 [onRetry] 分开：错误态的重试会先落回 Loading 骨架，下拉刷新只更新内容。 */
@@ -32,6 +34,25 @@ data class HomeActions(
     /** 直播卡片点击；同上。 */
     val onLiveClick: (LiveChannel) -> Unit = {},
 )
+
+/** 首页模块标题右侧「更多」的跳转目标，由 `:app` 映射到对应目的地。 */
+sealed interface HomeMoreTarget {
+    val typeId: Int
+
+    data class Featured(override val typeId: Int) : HomeMoreTarget
+    data class Hot(override val typeId: Int) : HomeMoreTarget
+    data class Guess(override val typeId: Int) : HomeMoreTarget
+    data class Block(override val typeId: Int, val title: String) : HomeMoreTarget
+    data object Topic : HomeMoreTarget {
+        override val typeId: Int = 0
+    }
+    data object Live : HomeMoreTarget {
+        override val typeId: Int = 0
+    }
+    data object Continue : HomeMoreTarget {
+        override val typeId: Int = 0
+    }
+}
 
 /** 首页快捷入口，对应截图里搜索栏下方那一排胶囊。 */
 enum class HomeShortcut {

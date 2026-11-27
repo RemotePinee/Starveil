@@ -5,6 +5,7 @@ import androidx.navigation.NavHostController
 import com.starveil.core.designsystem.LoginPrompt
 import com.starveil.core.designsystem.LoginReason
 import com.starveil.feature.home.HomeShortcut
+import com.starveil.feature.home.filterRoute
 import com.starveil.feature.live.LIVE_ROUTE
 import com.starveil.feature.pay.payRoute
 import com.starveil.feature.player.PlayerEvent
@@ -34,7 +35,7 @@ internal fun NavHostController.openHomeShortcut(
             if (memberEnabled) navigateSingleTop(payRoute()) else context.showMemberClosed()
 
         HomeShortcut.USER -> navigateSingleTop(UserNavigation.USER_CENTER_ROUTE)
-        HomeShortcut.ALL -> Unit
+        HomeShortcut.ALL -> navigate(filterRoute())
     }
 }
 

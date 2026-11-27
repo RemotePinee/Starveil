@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
@@ -70,7 +71,7 @@ private fun EpisodeChip(number: Int, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clip(AppShape.small)
             .background(background)
-            .clickable(onClick = onClick)
+            .hapticClick(onClick = onClick)
             .padding(horizontal = Spacing.md, vertical = Spacing.xs),
         contentAlignment = Alignment.Center,
     ) {

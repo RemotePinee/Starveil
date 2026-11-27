@@ -7,7 +7,7 @@ import androidx.navigation.NavHostController
 import com.starveil.core.model.AppMessage
 import com.starveil.core.model.MessageAction
 import com.starveil.feature.detail.detailRoute
-import com.starveil.feature.home.FILTER_ROUTE
+import com.starveil.feature.home.filterRoute
 
 /**
  * 点一条消息之后去哪，由后台配置的 `action_type + action_value` 决定。
@@ -23,8 +23,7 @@ internal fun NavHostController.openMessageAction(context: Context, message: AppM
     when (val action = message.action) {
         is MessageAction.None -> Unit
         is MessageAction.Vod -> navigate(detailRoute(action.id))
-        // 片库路由不带参数（分类 id 目前固定传 0），所以这里只能打开"全部"。
-        is MessageAction.Type -> navigate(FILTER_ROUTE)
+        is MessageAction.Type -> navigate(filterRoute(typeId = action.id))
         is MessageAction.Url -> openExternal(context, action.url)
     }
 }

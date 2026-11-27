@@ -7,6 +7,15 @@ import com.starveil.core.designsystem.token.Spacing
 data class VerticalPlayOptions(
     val preview: Boolean = false,
     val active: Boolean = true,
+    /**
+     * 只装载数据、不启动播放。
+     *
+     * 短剧 feed 上滑切到下一部时，pager 越过一半 `settledPage` 就指向新页了，
+     * 但手势/惯性还没结束（[active] 仍为 false）。这时如果什么都不做，
+     * 画面上的标题与集数会一直是上一部剧的——用户看到的是"切了没反应"。
+     * 置 true 让目的地先 `load()` 新剧的详情与元数据，播放仍等 [active]。
+     */
+    val prepare: Boolean = false,
     val onOpenSeries: (Int, Long) -> Unit = { _, _ -> },
     val onAction: (String) -> Unit = {},
     val isFavorite: Boolean = false,

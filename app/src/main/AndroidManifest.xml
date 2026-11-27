@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- 权限白名单见 docs/security.md 第 6 节，超出范围会被 verifySecurityBaseline 拦截 -->
     <uses-permission android:name="android.permission.INTERNET" />

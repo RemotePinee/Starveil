@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.PosterImage
 import com.starveil.core.designsystem.component.SkeletonBlock
 import com.starveil.core.designsystem.starveilExtraColors
@@ -85,7 +86,7 @@ fun SectionTitle(
                 color = starveilExtraColors.textFaint,
                 modifier = Modifier
                     .padding(start = Spacing.sm)
-                    .clickable(onClick = onAction),
+                    .hapticClick(onClick = onAction),
             )
         }
     }
@@ -119,7 +120,7 @@ private fun RowScope.EditorialCard(vod: Vod, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .weight(1f)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         PosterWithTitle(
             vod = vod,
@@ -167,7 +168,7 @@ private fun RankCard(vod: Vod, rank: Int, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .width(RANK_CARD_WIDTH)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         Box {
             PosterWithTitle(
@@ -229,10 +230,11 @@ fun PosterRows(
 /** 海报网格的一格：海报 + 片名，比例与圆角跟真实海报一致。 */
 @Composable
 private fun RowScope.PosterCell(vod: Vod, onClick: () -> Unit) {
+    val broken = LocalHomeBrokenImages.current
     Column(
         modifier = Modifier
             .weight(1f)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         PosterImage(
             url = vod.poster,
@@ -241,6 +243,7 @@ private fun RowScope.PosterCell(vod: Vod, onClick: () -> Unit) {
                 .fillMaxWidth()
                 .aspectRatio(POSTER_RATIO),
             shape = AppShape.small,
+            onError = { broken?.markFailed(vod.poster) },
         )
         Spacer(Modifier.height(Spacing.xs))
         Text(
@@ -260,6 +263,7 @@ private fun PosterWithTitle(
     titleStyle: TextStyle,
     showTitle: Boolean = true,
 ) {
+    val broken = LocalHomeBrokenImages.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -271,6 +275,7 @@ private fun PosterWithTitle(
             contentDescription = vod.name,
             modifier = Modifier.fillMaxSize(),
             shape = AppShape.medium,
+            onError = { broken?.markFailed(vod.poster) },
         )
         if (showTitle) {
             // 压暗层只为托住底部片名：没有片名的卡片（榜单）不该有一道黑色渐变

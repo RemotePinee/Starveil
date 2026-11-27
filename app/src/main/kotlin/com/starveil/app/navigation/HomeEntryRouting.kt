@@ -5,11 +5,23 @@ import android.content.Intent
 import android.net.Uri
 import androidx.navigation.NavHostController
 import android.widget.Toast
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.starveil.app.AppContainer
 import com.starveil.core.model.HomeBanner
 import com.starveil.core.model.HomeLink
+import com.starveil.core.model.VodOrder
 import com.starveil.feature.detail.detailRoute
+import com.starveil.feature.home.FILTER_ALL
+import com.starveil.feature.home.FILTER_ARG_ORDER
+import com.starveil.feature.home.FILTER_ARG_TYPE_ID
+import com.starveil.feature.home.HomeMoreTarget
+import com.starveil.feature.home.filterRoute
 import com.starveil.feature.pay.payRoute
 import com.starveil.feature.live.LIVE_ROUTE
+import com.starveil.feature.rank.RANK_ROUTE
+import com.starveil.feature.shortplay.shortPlayCategoryRoute
 import com.starveil.feature.topic.TOPIC_LIST_ROUTE
 import com.starveil.feature.user.UserNavigation
 
@@ -73,6 +85,49 @@ internal fun Context.openPaymentUrl(url: String) {
  * 入口可能还在（我的页会员卡保留、历史深链、旧底栏缓存），但购买通道不可达；
  * 直接 Toast，不跳会员页、不假装开通成功。
  */
+/** 首页「更多」与消息类型跳转到片库时共用的导航参数表。 */
+internal fun filterNavArguments(): List<NamedNavArgument> = listOf(
+    navArgument(FILTER_ARG_TYPE_ID) { type = NavType.IntType; defaultValue = 0 },
+    navArgument(FILTER_ARG_ORDER) { type = NavType.StringType; defaultValue = FILTER_ALL },
+)
+
+internal data class HomeMoreRoute(val route: String, val singleTop: Boolean = false)
+
+/** 首页模块「更多」的路由决策（纯函数，便于单测验证所有模块）。 */
+internal fun resolveHomeMoreRoute(
+    target: HomeMoreTarget,
+    shortplayIds: Set<Int> = emptySet(),
+): HomeMoreRoute = when (target) {
+    is HomeMoreTarget.Featured -> categoryFilterRoute(target.typeId, VodOrder.SCORE, shortplayIds)
+    is HomeMoreTarget.Hot -> if (target.typeId == 0) {
+        HomeMoreRoute(RANK_ROUTE, singleTop = true)
+    } else {
+        categoryFilterRoute(target.typeId, VodOrder.HITS, shortplayIds)
+    }
+
+    is HomeMoreTarget.Guess -> categoryFilterRoute(target.typeId, VodOrder.SCORE, shortplayIds)
+    is HomeMoreTarget.Block -> categoryFilterRoute(target.typeId, FILTER_ALL, shortplayIds)
+    HomeMoreTarget.Topic -> HomeMoreRoute(TOPIC_LIST_ROUTE, singleTop = true)
+    HomeMoreTarget.Live -> HomeMoreRoute(LIVE_ROUTE, singleTop = true)
+    HomeMoreTarget.Continue -> HomeMoreRoute(UserNavigation.HISTORY_ROUTE)
+}
+
+private fun categoryFilterRoute(
+    typeId: Int,
+    order: String,
+    shortplayIds: Set<Int>,
+): HomeMoreRoute = if (typeId > 0 && typeId in shortplayIds) {
+    HomeMoreRoute(shortPlayCategoryRoute(typeId))
+} else {
+    HomeMoreRoute(filterRoute(typeId = typeId, order = order))
+}
+
+internal fun NavHostController.openHomeMore(target: HomeMoreTarget, container: AppContainer) {
+    val shortplayIds = container.startupRepository.cached()?.shortplayTypeIds.orEmpty()
+    val resolved = resolveHomeMoreRoute(target, shortplayIds)
+    if (resolved.singleTop) navigateSingleTop(resolved.route) else navigate(resolved.route)
+}
+
 internal fun Context.showMemberClosed() {
     Toast.makeText(this, "会员开通已关闭", Toast.LENGTH_SHORT).show()
 }

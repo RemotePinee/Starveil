@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -21,6 +23,7 @@ import coil3.compose.SubcomposeAsyncImageContent
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.FilmStrip
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.model.HomeBanner
@@ -33,13 +36,18 @@ import com.starveil.core.model.HomeBanner
  * 渐变层看着写了其实没画出来，这是之前怎么调都没有过渡的原因。
  */
 @Composable
-internal fun BannerCard(banner: HomeBanner, onClick: () -> Unit) {
+internal fun BannerCard(
+    banner: HomeBanner,
+    onClick: () -> Unit,
+    onError: () -> Unit = {},
+) {
     val pageBackground = MaterialTheme.colorScheme.background
+    val currentOnError by rememberUpdatedState(onError)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(starveilExtraColors.surfaceCard)
-            .clickable(onClick = onClick),
+            .hapticClick(onClick = onClick),
     ) {
         SubcomposeAsyncImage(
             model = banner.pic,
@@ -48,6 +56,11 @@ internal fun BannerCard(banner: HomeBanner, onClick: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
         ) {
             val imageState by painter.state.collectAsState()
+            LaunchedEffect(banner.pic, imageState) {
+                if (imageState is AsyncImagePainter.State.Error) {
+                    currentOnError()
+                }
+            }
             if (imageState is AsyncImagePainter.State.Success) {
                 SubcomposeAsyncImageContent()
             } else {

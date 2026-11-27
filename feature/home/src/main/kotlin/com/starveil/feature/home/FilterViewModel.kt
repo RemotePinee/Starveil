@@ -29,14 +29,26 @@ import kotlinx.coroutines.launch
 class FilterViewModel(
     private val repository: VodRepository,
     initialTypeId: Int,
+    initialOrder: String = FILTER_ALL,
 ) : ViewModel() {
 
     private val cached = repository.cachedFilter()
 
-    private val _state = MutableStateFlow(
-        // 上次的默认条件首屏直接铺出来：进筛选页先看到片库，再进去挑条件
-        cached?.let { snap ->
-            val selection = FilterSelection(typeId = initialTypeId.coerceAtLeast(0))
+    // 分类优先用仓库里首页已经拉过的那份：拿到就能在首帧铺出筛选条，
+    // 不用再排一次网络请求（那次要 147ms，正好落在进场动画里）。
+    private var types: List<VodType> = repository.cachedTypes().ifEmpty { cached?.types.orEmpty() }
+
+    private val _state = MutableStateFlow(initialUiState(initialTypeId, initialOrder))
+    val state: StateFlow<FilterUiState> = _state.asStateFlow()
+
+    private fun initialUiState(initialTypeId: Int, initialOrder: String): FilterUiState {
+        val safeOrder = if (initialOrder in SELECTABLE_ORDERS) initialOrder else FILTER_ALL
+        val selection = FilterSelection(
+            typeId = initialTypeId.coerceAtLeast(0),
+            order = safeOrder,
+        )
+        val snap = if (selection.typeId == 0 && safeOrder == FILTER_ALL) cached else null
+        return if (snap != null) {
             FilterUiState(
                 selection = selection,
                 rows = buildFilterRows(snap.types, selection),
@@ -45,13 +57,13 @@ class FilterViewModel(
                 isLoading = false,
                 hasMore = snap.items.size >= VodRepository.DEFAULT_PAGE_SIZE,
             )
-        } ?: FilterUiState(selection = FilterSelection(typeId = initialTypeId.coerceAtLeast(0))),
-    )
-    val state: StateFlow<FilterUiState> = _state.asStateFlow()
-
-    // 分类优先用仓库里首页已经拉过的那份：拿到就能在首帧铺出筛选条，
-    // 不用再排一次网络请求（那次要 147ms，正好落在进场动画里）。
-    private var types: List<VodType> = repository.cachedTypes().ifEmpty { cached?.types.orEmpty() }
+        } else {
+            FilterUiState(
+                selection = selection,
+                rows = buildFilterRows(types, selection),
+            )
+        }
+    }
     private var job: Job? = null
 
     init {
@@ -145,12 +157,19 @@ class FilterViewModel(
 
         private const val FIRST_PAGE = 1
 
+        private val SELECTABLE_ORDERS = setOf(VodOrder.HITS, VodOrder.SCORE, VodOrder.HITS_MONTH)
+
         fun factory(
             repository: VodRepository,
             initialTypeId: Int = 0,
+            initialOrder: String = FILTER_ALL,
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
-                FilterViewModel(repository = repository, initialTypeId = initialTypeId)
+                FilterViewModel(
+                    repository = repository,
+                    initialTypeId = initialTypeId,
+                    initialOrder = initialOrder,
+                )
             }
         }
     }

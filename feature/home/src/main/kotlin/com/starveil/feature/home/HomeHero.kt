@@ -39,6 +39,7 @@ import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Motion
@@ -99,7 +100,7 @@ private fun HeroCard(vod: Vod, onClick: () -> Unit) {
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick,
+                onClick = rememberHapticClick(onClick),
             ),
     ) {
         val heroStart = remember(vod.poster) { android.os.SystemClock.elapsedRealtime() }

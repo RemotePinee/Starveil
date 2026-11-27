@@ -83,6 +83,8 @@ internal fun ShortPlaySearchBar(
     onExpandedChange: (Boolean) -> Unit,
     onSubmit: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** 展开/收起被按下时通知调用方（触感反馈），默认无副作用。 */
+    onPressed: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     var query by rememberSaveable { mutableStateOf("") }
@@ -110,7 +112,7 @@ internal fun ShortPlaySearchBar(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClickLabel = "展开搜索",
-                onClick = { onExpandedChange(true) },
+                onClick = { onPressed(); onExpandedChange(true) },
             ),
         contentAlignment = Alignment.CenterEnd,
     ) {
@@ -144,7 +146,7 @@ internal fun ShortPlaySearchBar(
                 query = query,
                 onQueryChange = { query = it },
                 onSubmit = { onSubmit(query) },
-                onCollapse = { onExpandedChange(false) },
+                onCollapse = { onPressed(); onExpandedChange(false) },
             )
         }
     }

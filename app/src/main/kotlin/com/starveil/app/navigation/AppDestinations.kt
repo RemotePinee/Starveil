@@ -39,9 +39,12 @@ import com.starveil.feature.home.SearchRoute
 import com.starveil.feature.home.SearchViewModel
 import com.starveil.feature.home.HomeViewModel
 import com.starveil.feature.home.homeViewModelFactory
-import com.starveil.feature.home.FILTER_ROUTE
+import com.starveil.feature.home.FILTER_ARG_ORDER
+import com.starveil.feature.home.FILTER_ARG_TYPE_ID
+import com.starveil.feature.home.FILTER_ROUTE_PATTERN
 import com.starveil.feature.home.FilterRoute
 import com.starveil.feature.home.FilterViewModel
+import com.starveil.feature.home.filterRoute
 import com.starveil.feature.live.LIVE_ROUTE
 import com.starveil.feature.live.LivePlayerViewModel
 import com.starveil.feature.live.LiveRoute
@@ -146,19 +149,24 @@ private fun NavGraphBuilder.searchEntry(nav: NavHostController, container: AppCo
 }
 
 private fun NavGraphBuilder.filterEntry(nav: NavHostController, container: AppContainer) {
-    // 片库筛选页：首页顶部「筛选」入口进来。`initialTypeId` 先固定 0（全部）——
-    // 首页目前没有把选中的分类 id 透出来，等 `HomeActions` 带上它再换这一行。
     composable(
-        route = FILTER_ROUTE,
+        route = FILTER_ROUTE_PATTERN,
+        arguments = filterNavArguments(),
         // 与详情页同一套 push 转场：从首页推进来，返回时向右退出
         enterTransition = { pushEnter() },
         exitTransition = { pushExit() },
         popEnterTransition = { pushPopEnter() },
         popExitTransition = { pushPopExit() },
-    ) {
+    ) { entry ->
+        val initialTypeId = entry.arguments?.getInt(FILTER_ARG_TYPE_ID) ?: 0
+        val initialOrder = entry.arguments?.getString(FILTER_ARG_ORDER).orEmpty()
         FilterRoute(
             viewModel = viewModel(
-                factory = FilterViewModel.factory(container.vodRepository, initialTypeId = 0),
+                factory = FilterViewModel.factory(
+                    repository = container.vodRepository,
+                    initialTypeId = initialTypeId,
+                    initialOrder = initialOrder,
+                ),
             ),
             onBack = { nav.popBackStack() },
             onVodClick = { vod -> nav.openVod(container, vod) },
@@ -209,8 +217,12 @@ private fun homeActions(
     onVodClick = { vod -> nav.openVod(container, vod) },
     onBannerClick = { banner -> nav.openHomeBanner(banner, context) },
     onLinkClick = { link -> nav.openHomeLink(link, context) },
+    onTopicClick = { topic -> nav.navigate(topicDetailRoute(topic.id)) },
+    onLiveClick = { nav.navigateSingleTop(LIVE_ROUTE) },
     onSearch = { nav.navigate("search") },
-    onFilter = { nav.navigate(FILTER_ROUTE) },
+    onFilter = { nav.navigate(filterRoute()) },
+    onFilterType = { typeId -> nav.navigate(filterRoute(typeId = typeId)) },
+    onMore = { target -> nav.openHomeMore(target, container) },
     onShortcut = { shortcut -> nav.openHomeShortcut(shortcut, memberEnabled, context) },
 )
 

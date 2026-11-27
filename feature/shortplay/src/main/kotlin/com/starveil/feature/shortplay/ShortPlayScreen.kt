@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.core.designsystem.component.StarveilLoading
+import com.starveil.core.designsystem.interaction.HapticKind
+import com.starveil.core.designsystem.interaction.rememberHaptics
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.AppShape
@@ -51,7 +53,7 @@ fun ShortPlayRoute(
     viewModel: ShortPlayViewModel,
     modifier: Modifier = Modifier,
     /** 一屏的播放器内容：(短剧, 本屏可播, 本屏画视频)；第三位只对画面归属的那页为真。 */
-    playerContent: @Composable (ShortPlay, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    playerContent: @Composable (ShortPlay, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     navigation: ShortPlayNavigation = ShortPlayNavigation(),
     presentation: ShortPlayPresentation = ShortPlayPresentation(),
     /** 当前落页被整屏广告盖住：外层据此还掉解码器（不释放播放器）。 */
@@ -102,7 +104,7 @@ fun ShortPlayScreen(
     /** 顶部横滑条的分类（后台单独配的一小组）；空则由顶部退回 [state] 的全量分类。 */
     tabs: List<ShortPlayType> = emptyList(),
     /** 一屏的播放器内容：(短剧, 本屏可播, 本屏画视频)；第三位只对画面归属的那页为真。 */
-    playerContent: @Composable (ShortPlay, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    playerContent: @Composable (ShortPlay, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     navigation: ShortPlayNavigation = ShortPlayNavigation(),
     presentation: ShortPlayPresentation = ShortPlayPresentation(),
     /** 当前落页被整屏广告盖住：外层据此还掉解码器（不释放播放器）。 */
@@ -198,7 +200,7 @@ fun ShortPlayScreen(
 internal data class ShortPlayPageUi(
     val state: ShortPlayUiState,
     val actions: ShortPlayActions,
-    val playerContent: @Composable (ShortPlay, Boolean, Boolean) -> Unit,
+    val playerContent: @Composable (ShortPlay, Boolean, Boolean, Boolean) -> Unit,
     val presentation: ShortPlayPresentation,
     val onAdVisible: (Boolean) -> Unit,
     val onCoveredChange: (Boolean) -> Unit,
@@ -261,6 +263,8 @@ internal data class ShortPlayHeaderUi(
  */
 @Composable
 private fun ShortPlayHeader(ui: ShortPlayHeaderUi, modifier: Modifier = Modifier) {
+    // 复用 design system 的触感封装（与后台、其它页同一套降级规则），不再另写 View 调用
+    val haptics = rememberHaptics()
     Row(
         modifier = modifier.fillMaxWidth()
             .graphicsLayer {
@@ -279,7 +283,10 @@ private fun ShortPlayHeader(ui: ShortPlayHeaderUi, modifier: Modifier = Modifier
             modifier = Modifier
                 .size(IconSize.xl)
                 .clip(AppShape.small)
-                .clickable(enabled = !ui.locked, onClickLabel = "打开短剧分类", onClick = ui.onMenu),
+                .clickable(enabled = !ui.locked, onClickLabel = "打开短剧分类") {
+                    haptics(HapticKind.Tick)
+                    ui.onMenu()
+                },
             contentAlignment = Alignment.Center,
         ) {
             // 红果那种「上长、中短、下长」的三条圆头横线：图标库里的 List/Rows 都是
@@ -328,6 +335,7 @@ private fun ShortPlayHeader(ui: ShortPlayHeaderUi, modifier: Modifier = Modifier
             onExpandedChange = ui.search.onExpandedChange,
             onSubmit = ui.search.onSubmit,
             modifier = Modifier.width(barWidth),
+            onPressed = { haptics(HapticKind.Tick) },
         )
     }
 }

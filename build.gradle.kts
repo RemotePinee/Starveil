@@ -254,6 +254,8 @@ val verifySecurityBaseline by tasks.registering {
         "android.permission.CAMERA",
         // 全局悬浮小窗/画中画播放（方案 B）：支持应用内任意页面与退到桌面继续播放
         "android.permission.SYSTEM_ALERT_WINDOW",
+        // 点击触感：卡片 / 按钮 / 选集统一走 Vibrator 的预置 EFFECT_CLICK
+        "android.permission.VIBRATE",
     )
 
     // 扫描范围：Android 工程内的源码与配置。Go 服务端由 starveil-server/tools/gate 自己扫。

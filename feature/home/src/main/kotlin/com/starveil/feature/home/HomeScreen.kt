@@ -79,10 +79,6 @@ fun HomeRoute(
                 onRetry = viewModel::retry,
                 onRefresh = viewModel::refresh,
                 onSelectType = viewModel::selectType,
-                // 专题/直播卡片先落到对应 Tab：:app 目前只接了 onShortcut，
-                // 给出可用的默认跳转，等接线方补 onTopicClick/onLiveClick 再覆盖。
-                onTopicClick = { actions.onShortcut(HomeShortcut.TOPIC) },
-                onLiveClick = { actions.onShortcut(HomeShortcut.LIVE) },
             ),
         )
         // 刷新失败等一次性提示：内容不动，只在底部弹一条 Snackbar
@@ -100,7 +96,13 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     // 轮播 pager 提到外层：切页时列表与顶部栏共用同一个状态。
-    val banners = (state as? HomeUiState.Content)?.banners.orEmpty()
+    val brokenImages = remember { HomeBrokenImages() }
+    val refreshing = (state as? HomeUiState.Content)?.isRefreshing == true
+    LaunchedEffect(refreshing, state is HomeUiState.Loading) {
+        if (refreshing || state is HomeUiState.Loading) brokenImages.clear()
+    }
+    val rawBanners = (state as? HomeUiState.Content)?.banners.orEmpty()
+    val banners = visibleBanners(rawBanners, brokenImages)
     LaunchedEffect(Unit) { HomeTiming.mark("home-compose") }
     val bannerPager = rememberPagerState(pageCount = { banners.size.coerceAtLeast(1) })
     val listState = rememberLazyListState()
@@ -128,7 +130,10 @@ fun HomeScreen(
         )
         // 状态栏那一条由顶栏自己往上多画一截（见 HomeTopBar.topBarBackdrop）：
         // 只有一处画，才不会出现"上黑下白"的两截。
-        CompositionLocalProvider(LocalHomeBannerPager provides bannerPager) {
+        CompositionLocalProvider(
+            LocalHomeBannerPager provides bannerPager,
+            LocalHomeBrokenImages provides brokenImages,
+        ) {
             Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                 when (state) {
                     is HomeUiState.Loading -> StarveilLoadingScreen()
@@ -169,7 +174,10 @@ private fun HomeFeed(
 ) {
     val categorySwitch = rememberCategorySwitch(state.selectedTypeId, actions.onSelectType)
     // 顶栏与横滑手势都走这个带淡入淡出的动作，两条路径的过渡才一致
-    val feedActions = actions.copy(onSelectType = categorySwitch.select)
+    val feedActions = actions.copy(
+        onSelectType = categorySwitch.select,
+        onFilter = { actions.onFilterType?.invoke(state.selectedTypeId) ?: actions.onFilter() },
+    )
     Column(modifier = Modifier.fillMaxSize()) {
         HomeTopBar(
             hotWord = state.searchHot.firstOrNull().orEmpty(),
@@ -208,6 +216,8 @@ private fun HomeFeedList(
     coverProgress: Float,
 ) {
     val banner = LocalAdPlacements.current.banner
+    val brokenImages = LocalHomeBrokenImages.current ?: remember { HomeBrokenImages() }
+    val sectionParams = HomeSectionParams(state, actions, coverProgress, brokenImages)
     val categoryIds = remember(state.types) { listOf(0) + state.types.map { it.id } }
     LaunchedEffect(state.selectedTypeId) { listState.scrollToItem(0) }
     if (state.isSwitching) {
@@ -222,7 +232,7 @@ private fun HomeFeedList(
             // dock 铺在列表之上：底部留住它的高度，最后一条才滚得出来。
             contentPadding = PaddingValues(bottom = LocalDockInset.current),
         ) {
-            homeSections(state, actions, banner, coverProgress)
+            homeSections(sectionParams, banner)
         }
     }
 }
@@ -277,69 +287,36 @@ private const val SKELETON_COLUMNS = 3
  * 编辑精选也是模块之一（`featured`），后台没开就不出这一块。
  */
 private fun androidx.compose.foundation.lazy.LazyListScope.homeSections(
-    state: HomeUiState.Content,
-    actions: HomeActions,
+    params: HomeSectionParams,
     banner: AdPlacement,
-    coverProgress: Float,
 ) {
-    state.modules.forEach { module -> homeModuleSection(module, state, actions, coverProgress) }
+    params.state.modules.forEach { module -> homeModuleSection(module, params) }
     item { Spacer(Modifier.height(Spacing.xl)) }
-    if (banner.drawable) {
-        item { HomeBannerAd(creative = banner) }
+    if (banner.drawable && params.broken.isUsable(banner.imageUrl)) {
+        item {
+            HomeBannerAd(
+                creative = banner,
+                onError = { params.broken.markFailed(banner.imageUrl) },
+            )
+        }
     }
 }
 
 /** 一个模块一段；顺序由调用方按 `home_modules` 决定，这里只管怎么画。 */
 private fun androidx.compose.foundation.lazy.LazyListScope.homeModuleSection(
     module: HomeModule,
-    state: HomeUiState.Content,
-    actions: HomeActions,
-    coverProgress: Float,
+    params: HomeSectionParams,
 ) {
     when (module) {
-        HomeModule.BANNER -> if (state.banners.isNotEmpty()) {
-            item { BannerHero(state.banners, actions.onBannerClick, coverProgress) }
-            item { Spacer(Modifier.height(Spacing.xs)) }
-        }
-
-        HomeModule.FEATURED -> if (state.featured.items.isNotEmpty()) {
-            item {
-                SectionTitle(
-                    title = state.featured.title.ifBlank { "编辑精选" },
-                    subtitle = state.featured.subtitle,
-                    action = "更多",
-                    onAction = { actions.onShortcut(HomeShortcut.ALL) },
-                )
-            }
-            item { EditorialRow(items = state.featured.items, onVodClick = actions.onVodClick) }
-        }
-
-        HomeModule.LINKS -> if (state.links.isNotEmpty()) {
-            item { Spacer(Modifier.height(Spacing.md)) }
-            item { HomeLinksRow(links = state.links, onClick = actions.onLinkClick) }
-        }
-
-        HomeModule.CONTINUE -> if (state.continueWatching.isNotEmpty()) {
-            item { ContinueWatchingSection(state.continueWatching, actions.onVodClick) }
-        }
-
-        HomeModule.BLOCKS -> items(state.blocks, key = { it.id }) { block ->
-            HomeBlockSection(block = block, onVodClick = actions.onVodClick)
-        }
-
-        HomeModule.TOPIC -> if (state.topics.isNotEmpty()) {
-            item { SectionTitle(title = "专题") }
-            item { TopicRow(items = state.topics, onClick = actions.onTopicClick) }
-        }
-
-        HomeModule.LIVE -> if (state.lives.isNotEmpty()) {
-            item { SectionTitle(title = "直播") }
-            item { LiveRow(items = state.lives, onClick = actions.onLiveClick) }
-        }
-
-        HomeModule.HOT -> hotSection(state, actions)
-
-        HomeModule.GUESS -> guessSection(state, actions)
+        HomeModule.BANNER -> bannerSection(params)
+        HomeModule.FEATURED -> featuredSection(params)
+        HomeModule.LINKS -> linksSection(params)
+        HomeModule.CONTINUE -> continueSection(params)
+        HomeModule.BLOCKS -> blocksSection(params)
+        HomeModule.TOPIC -> discoverTopicSection(params)
+        HomeModule.LIVE -> discoverLiveSection(params)
+        HomeModule.HOT -> hotSection(params.state, params.actions, params.broken)
+        HomeModule.GUESS -> guessSection(params.state, params.actions, params.broken)
     }
 }
 
@@ -381,7 +358,7 @@ private fun Centered(content: @Composable () -> Unit) {
  * 调用方已按 [AdPlacement.drawable] 过滤，这里不画空态。
  */
 @Composable
-private fun HomeBannerAd(creative: AdPlacement) {
+private fun HomeBannerAd(creative: AdPlacement, onError: () -> Unit) {
     val openLanding = LocalAdClick.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(Spacing.lg))
@@ -390,6 +367,7 @@ private fun HomeBannerAd(creative: AdPlacement) {
             onClick = { if (creative.clickUrl.isNotBlank()) openLanding(creative.clickUrl) },
             modifier = Modifier.padding(horizontal = Spacing.pageHorizontal),
             aspectRatio = AD_WIDE_RATIO,
+            onArtworkError = onError,
         )
         Spacer(Modifier.height(Spacing.xl))
     }

@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.feature.player.PLAYER_ROUTE
 import com.starveil.feature.player.VERTICAL_PLAY_ROUTE
+import com.starveil.feature.shortplay.SHORT_PLAY_CATEGORY_ROUTE_PATTERN
 import com.starveil.feature.shortplay.SHORT_PLAY_ROUTE
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,8 +113,17 @@ class AppNavGraphTest {
         assertTrue(dockOnTopFor(SHORT_PLAY_ROUTE, HOME_ROUTE, tabRoutes))
         assertTrue(dockOnTopFor(HOME_ROUTE, SHORT_PLAY_ROUTE, tabRoutes))
         assertTrue(dockOnTopFor(SHORT_PLAY_ROUTE, SHORT_PLAY_ROUTE, tabRoutes))
-        // 另一端是二级页：那一页铺满整屏，本来就该盖住 dock。
-        assertFalse(dockOnTopFor(SHORT_PLAY_ROUTE, "history", tabRoutes))
+        // 从二级页退回短剧：当前页第一帧就是短剧，dock 必须立刻压上去。
+        // 之前这里要求 settledRoute 也回到短剧才显示，导致退回后底部栏要等一档
+        // DOCK_SETTLE_MS（300ms）才从页面下面冒出来。
+        assertTrue(dockOnTopFor(SHORT_PLAY_ROUTE, "history", tabRoutes))
+        assertTrue(dockOnTopFor(SHORT_PLAY_ROUTE, SHORT_PLAY_CATEGORY_ROUTE_PATTERN, tabRoutes))
+        // 短剧分类页属于「短剧这一族」：dock 常驻在上层、页面让出底边，
+        // 推进/退回/手势未提交三个阶段都不需要重新判定层级。
+        assertTrue(dockOnTopFor(SHORT_PLAY_CATEGORY_ROUTE_PATTERN, SHORT_PLAY_ROUTE, tabRoutes))
+        assertTrue(dockOnTopFor(SHORT_PLAY_ROUTE, SHORT_PLAY_CATEGORY_ROUTE_PATTERN, tabRoutes))
+        // 真正的二级页（如历史）仍然不压：那一页铺满整屏。
+        assertFalse(dockOnTopFor("history", SHORT_PLAY_ROUTE, tabRoutes))
         // 与短剧无关的切换不压在页面之上。
         assertFalse(dockOnTopFor(HOME_ROUTE, "rank", tabRoutes))
     }

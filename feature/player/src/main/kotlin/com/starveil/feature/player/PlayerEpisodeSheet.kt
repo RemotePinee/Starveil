@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.PlayingBars
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
@@ -124,7 +125,7 @@ private fun SheetTabs(selected: EpisodeTab, onSelect: (EpisodeTab) -> Unit) {
 private fun RowScope.TabItem(tab: EpisodeTab, selected: Boolean, onClick: () -> Unit) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.weight(1f).height(TabHeight).clickable(onClick = onClick),
+        modifier = Modifier.weight(1f).height(TabHeight).hapticClick(onClick = onClick),
     ) {
         Spacer(Modifier.weight(1f))
         Text(
@@ -287,7 +288,7 @@ private fun LineRow(label: String, selected: Boolean, onClick: () -> Unit) {
             .height(CellHeight)
             .clip(AppShape.small)
             .background(if (selected) MaterialTheme.colorScheme.primary else starveilExtraColors.surfaceCard)
-            .clickable(onClick = onClick)
+            .hapticClick(onClick = onClick)
             .padding(horizontal = Spacing.md),
     ) {
         Text(

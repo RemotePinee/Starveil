@@ -3,6 +3,7 @@ package com.starveil.feature.shortplay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,13 +31,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowLeft
+import com.starveil.core.designsystem.LocalDockInset
+import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.component.StarveilLoadingScreen
 import com.starveil.core.designsystem.mirrorIconInRtl
+import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.ShortPlay
@@ -99,7 +104,10 @@ fun ShortPlayCategoryScreen(
         }
         Box(modifier = Modifier.weight(1f)) {
             when {
-                state.isLoading && state.items.isEmpty() -> StarveilLoadingScreen()
+                // 首帧改成骨架网格：整页只有一个居中转圈时，这一页滑进来在深色视频背景上
+                // 几乎看不出位移（两边都是深色、内容为零）。成排的卡片形状能把"这一页正在推进来"
+                // 表达出来，落页后真实卡片原位替换。
+                state.isLoading && state.items.isEmpty() -> ShortPlayCategoryGridSkeleton()
                 state.error != null && state.items.isEmpty() ->
                     ShortPlayCategoryNotice(message = state.error.orEmpty(), actionLabel = "重试") {
                         actions.onRetry()
@@ -114,6 +122,48 @@ fun ShortPlayCategoryScreen(
         }
     }
 }
+
+/** 首帧骨架：3 列 × 3 排卡片形状，与真实网格同一套栅格和间距。 */
+@Composable
+private fun ShortPlayCategoryGridSkeleton() {
+    val block = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = SKELETON_ALPHA)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(top = Spacing.xs, start = Spacing.lg, end = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        repeat(SKELETON_ROWS) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                repeat(COLUMNS) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(SKELETON_POSTER_RATIO)
+                                .clip(AppShape.medium)
+                                .background(block),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(top = Spacing.xs)
+                                .fillMaxWidth(SKELETON_TITLE_WIDTH)
+                                .height(Spacing.xxs)
+                                .clip(AppShape.small)
+                                .background(block),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 骨架屏用到的三个常量：行数、海报比例、标题条宽度占比。 */
+private const val SKELETON_ROWS = 3
+private const val SKELETON_POSTER_RATIO = 2f / 3f
+private const val SKELETON_TITLE_WIDTH = 0.72f
+private const val SKELETON_ALPHA = 0.35f
 
 /** 顶栏：返回 + 标题。分类页不挂搜索入口——导航全靠分类条本身。 */
 @Composable
@@ -217,7 +267,8 @@ private fun ShortPlayCategoryGrid(state: ShortPlayCategoryUiState, actions: Shor
         state = listState,
         modifier = Modifier.fillMaxSize(),
         // 二级行本身只余约 4dp 留白，这里再垫 4dp：分类条到首排海报落回 8dp 这一档
-        contentPadding = PaddingValues(top = Spacing.xs, bottom = Spacing.lg),
+        // 底部多留一份 dock 占位：分类页这一族是"dock 常驻在上层"，不留就会被挡住最后一行
+        contentPadding = PaddingValues(top = Spacing.xs, bottom = Spacing.lg + LocalDockInset.current),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         items(items = state.items.chunked(COLUMNS), key = { row -> row.first().id }) { row ->
@@ -306,7 +357,7 @@ private fun ShortPlayCategoryNotice(message: String, actionLabel: String, onActi
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .padding(top = Spacing.sm)
-                    .clickable(onClick = onAction),
+                    .hapticClick(onClick = onAction),
             )
         }
     }
