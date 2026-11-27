@@ -5,7 +5,8 @@
  * 顶部分类下拉取 GET categories（0 = 首页，其余是分类页轮播）。
  * style 不在表单露出，但保存时原样回传，避免把库里已有的值写空。
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { VodPicker } from '@/components/ui/VodPicker';
 import { Select } from '@/components/ui/Select';
@@ -15,12 +16,15 @@ import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { useCategoriesLite, type CategoryItem } from '@/lib/use-categories';
 
 type Banner = {
   id: number; title: string; subtitle: string; pic: string; vod_id: number;
   url: string; style: string; category_id: number; sort: number; status: string;
 };
-type Category = { id: number; name: string; parent_id?: number };
+
+const EMPTY_BANNERS: Banner[] = [];
+const EMPTY_CATS: CategoryItem[] = [];
 
 /** 表单里的数字一律存字符串：清空输入框时不会被 0 顶回去。 */
 type Form = {
@@ -65,11 +69,9 @@ function toForm(b: Banner): Form {
 }
 
 export function BannersPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Banner[]>([]);
-  const [cats, setCats] = useState<Category[]>([]);
   const [cat, setCat] = useState('');
   const [form, setForm] = useState<Form>(() => blankForm(''));
   const [confirm, setConfirm] = useState(false);
@@ -81,34 +83,31 @@ export function BannersPage() {
   const [busy, setBusy] = useState(false);
   // 选片面板：不用先记 vod_id 再回来贴
   const [picking, setPicking] = useState(false);
-  /* 首屏加载态：列表初始 [] 会先渲染成空工作台，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Banner[] }>('home/banners');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '轮播加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const bannersQuery = useQuery({
+    queryKey: ['home', 'banners'],
+    queryFn: async () => (await api.get<{ list: Banner[] }>('home/banners')).list ?? EMPTY_BANNERS,
+  });
+  const catsQuery = useCategoriesLite();
 
-  const loadCats = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Category[] }>('categories');
-      setCats(res.list ?? []);
-    } catch {
-      // 分类只用于筛选与新增预填；取不到时下拉只剩「首页」，不影响轮播编辑
-    }
-  }, []);
+  useEffect(() => {
+    if (bannersQuery.isSuccess) setAuthed(true);
+  }, [bannersQuery.isSuccess]);
 
-  useEffect(() => { void load(); void loadCats(); }, [load, loadCats]);
+  useEffect(() => {
+    if (!bannersQuery.error) return;
+    if (bannersQuery.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(bannersQuery.error, '轮播加载失败，请重试'));
+  }, [bannersQuery.error]);
+
   useAuthGuard(authed);
+
+  const rows = bannersQuery.data ?? EMPTY_BANNERS;
+  const cats = catsQuery.data ?? EMPTY_CATS;
+  const invalidateBanners = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['home', 'banners'] }),
+    queryClient.invalidateQueries({ queryKey: ['compose'] }),
+  ]);
 
   // 服务端不按分类过滤（后台要看到含草稿的全部行），筛选放在前端
   const visible = cat === '' ? rows : rows.filter((b) => String(b.category_id) === cat);
@@ -184,7 +183,7 @@ export function BannersPage() {
       });
       setForm((prev) => ({ ...prev, id: res.id }));
       setNotice('已保存');
-      await load();
+      await invalidateBanners();
     } catch (err) {
       setError(errorText(err, '保存失败，请重试'));
     } finally {
@@ -201,7 +200,7 @@ export function BannersPage() {
       setForm(blankForm(cat));
       setConfirm(false);
       setNotice('已删除');
-      await load();
+      await invalidateBanners();
     } catch (err) {
       setError(errorText(err, '删除失败，请重试'));
     } finally {

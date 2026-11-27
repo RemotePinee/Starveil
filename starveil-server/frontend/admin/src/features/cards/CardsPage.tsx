@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
@@ -21,6 +22,8 @@ type Card = {
   used_by: number;
   created_at: string;
 };
+
+const EMPTY_CARDS: Card[] = [];
 
 /**
  * 生成表单只给两种卡面。金币在库里仍写 card_type=points：
@@ -46,10 +49,9 @@ const FILTERS = [
 
 /** 卡密：批量生成 + 状态统计 + 列表（复制 / 作废）+ CSV 导出。 */
 export function CardsPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Card[]>([]);
   const [filter, setFilter] = useState('all');
   const [count, setCount] = useState('10');
   const [kind, setKind] = useState('vip');
@@ -61,32 +63,29 @@ export function CardsPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /*
-   * 首屏加载态。手工取数的页面没有 react-query 的 isPending，
-   * 不自己立一个的话，rows 初始值 [] 会先渲染成一张空表（看起来像"数据没了"），
-   * 数据回来再突然填满。finally 里落地——失败分支也要落，否则永远停在骨架上。
-   */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Card[] }>('cards?limit=200');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const query = useQuery({
+    queryKey: ['cards'],
+    queryFn: async () => (await api.get<{ list: Card[] }>('cards?limit=200')).list ?? EMPTY_CARDS,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '加载失败，请重试'));
+  }, [query.error]);
 
   useAuthGuard(authed);
+
+  const rows = query.data ?? EMPTY_CARDS;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['cards'] });
 
   const counts = useMemo(() => {
     const base: Record<string, number> = { all: rows.length, unused: 0, used: 0, disabled: 0 };

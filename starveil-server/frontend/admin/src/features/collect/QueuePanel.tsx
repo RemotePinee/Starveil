@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -68,9 +69,9 @@ function describe(j: Job): string {
 }
 
 export function QueuePanel({ onChange }: { onChange?: () => void }) {
+  const queryClient = useQueryClient();
   const confirm = useConfirm();
   const toast = useToast();
-  const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,28 +87,43 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
   // 0↔最后一条来回跳，日志框每 2 秒重播一次动画——看起来就是一直在闪。
   const [flip, setFlip] = useState(0);
   const prevJobID = useRef<number | null | undefined>(undefined);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+  const logJobIDRef = useRef(logJobID);
+  logJobIDRef.current = logJobID;
+  const logsFetchedRef = useRef(false);
+
+  const queueQuery = useQuery({
+    queryKey: ['collect', 'queue'],
+    queryFn: () => api.get<Payload>('collect/queue'),
+    staleTime: 3000,
+  });
+  const data = queueQuery.data ?? null;
+
+  useEffect(() => {
+    if (queueQuery.error) setError(errorText(queueQuery.error, '读取队列失败'));
+  }, [queueQuery.error]);
 
   const load = useCallback(async () => {
-    try {
-      setData(await api.get<Payload>('collect/queue'));
-    } catch (err) {
-      setError(errorText(err, '读取队列失败'));
-    }
-  }, []);
+    await queryClient.invalidateQueries({ queryKey: ['collect', 'queue'] });
+  }, [queryClient]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // 2 秒静默轮询当前任务与实时日志（不驱动顶部进度条）；任务开始或收尾时顺便刷新队列与历史表
+  // 静默轮询当前任务与实时日志：运行中 2s、空闲 6s、页面隐藏即暂停；current 与 active 并发请求。
   useEffect(() => {
     let alive = true;
+    let timer: number | undefined;
     const tick = async () => {
+      let nextDelay = 6000;
       try {
+        if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
         const silent = { silent: true };
-        const payload = await api.get<CurrentPayload>('collect/current', undefined, silent);
+        const [payload, act] = await Promise.all([
+          api.get<CurrentPayload>('collect/current', undefined, silent),
+          api.get<ActivePayload>('collect/active', undefined, silent),
+        ]);
         if (!alive) return;
         setCur(payload);
+        queryClient.setQueryData(['shell', 'collect-current'], payload);
 
         const activeID = payload.job?.id ?? null;
         if (prevJobID.current !== undefined && prevJobID.current !== activeID) {
@@ -116,40 +132,44 @@ export function QueuePanel({ onChange }: { onChange?: () => void }) {
         }
         prevJobID.current = activeID;
 
-        /*
-         * 并发采集时"当前任务"不止一条：collect/current 只给最新一条，
-         * 所以另拉 collect/active 拿到全部运行中的，标签能切着看。
-         */
-        const act = await api.get<ActivePayload>('collect/active', undefined, silent);
-        if (!alive) return;
         const jobs = act.jobs ?? [];
         setActiveJobs(jobs);
-        /*
-         * 保持当前选中：任务跑完后不要回落到 0。
-         * 回落到 0 会让下面的 collect/logs 又返回最新一条，id 在 0 与真实 id 之间
-         * 每轮往返一次，日志框跟着重挂载、重播动画（现象就是一直闪）。
-         */
-        const selected = jobs.some((j) => j.id === logJobID) ? logJobID : (jobs[0]?.id ?? logJobID);
+        const curJobID = logJobIDRef.current;
+        const selected = jobs.some((j) => j.id === curJobID) ? curJobID : (jobs[0]?.id ?? curJobID);
 
-        const wantID = selected;
-        const query = wantID > 0 ? `collect/logs?job_id=${wantID}&limit=200` : 'collect/logs?limit=200';
-        const res = await api.get<{ job_id: number; list: JobLog[] }>(query, undefined, silent);
-        if (alive) {
-          setLogs(res.list ?? []);
-          // 首次拿到 id 时对齐一次；之后只在用户主动点标签时改
-          setLogJobID((prev) => (prev > 0 ? prev : (res.job_id ?? wantID)));
+        const isActive = Boolean(payload.job || payload.queued > 0 || jobs.length > 0);
+        if (isActive) nextDelay = 2000;
+
+        if (tabRef.current === 'logs' || isActive || !logsFetchedRef.current) {
+          const wantID = selected;
+          const query = wantID > 0 ? `collect/logs?job_id=${wantID}&limit=200` : 'collect/logs?limit=200';
+          const res = await api.get<{ job_id: number; list: JobLog[] }>(query, undefined, silent);
+          if (alive) {
+            logsFetchedRef.current = true;
+            setLogs(res.list ?? []);
+            setLogJobID((prev) => (prev > 0 ? prev : (res.job_id ?? wantID)));
+          }
         }
       } catch {
         // 轮询失败不弹提示：下一次 tick 会恢复，避免弹窗刷屏
+      } finally {
+        if (alive) timer = window.setTimeout(() => void tick(), nextDelay);
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        if (timer !== undefined) window.clearTimeout(timer);
+        void tick();
       }
     };
     void tick();
-    const timer = window.setInterval(() => void tick(), 2000);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       alive = false;
-      window.clearInterval(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVis);
     };
-  }, [load, onChange]);
+  }, [load, onChange, queryClient]);
 
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);

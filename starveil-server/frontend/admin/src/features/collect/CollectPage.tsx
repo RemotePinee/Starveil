@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { Link } from '@tanstack/react-router';
 import { Select } from '@/components/ui/Select';
@@ -34,8 +35,11 @@ type Checkpoint = {
   error: string;
 };
 
-type Status = { enabled: boolean; paused?: boolean; queued?: number; dead?: number; last?: LastJob; checkpoints?: Checkpoint[] };
+type Status = { enabled: boolean; paused?: boolean; queued?: number; dead?: number; current?: unknown; last?: LastJob; checkpoints?: Checkpoint[] };
 type Source = { id: number; name: string; api_url: string; status: string };
+
+const DEFAULT_STATUS: Status = { enabled: false };
+const EMPTY_SOURCES: Source[] = [];
 
 /**
  * 采集页：新建采集 + 分类绑定。
@@ -44,11 +48,9 @@ type Source = { id: number; name: string; api_url: string; status: string };
  * 所以是两栏：左边分类绑定（要宽，一行一个分类），右边新建采集（表单，窄栏够用）。
  */
 export function CollectPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [status, setStatus] = useState<Status>({ enabled: false });
-  const [sources, setSources] = useState<Source[]>([]);
   const [sourceID, setSourceID] = useState('');
   const [source, setSource] = useState('');
   const [error, setError] = useState('');
@@ -59,37 +61,42 @@ export function CollectPage() {
   const [busy, setBusy] = useState(false);
   // 预览弹窗：选好源点「预览并采集」才打开，先把源站目录摊开
   const [previewing, setPreviewing] = useState(false);
-  /* 首屏加载态：没有它的话列表初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      // 采集历史搬到 /collect/logs 了，这里只要状态和采集源列表。
-      // 5 秒一轮的自动刷新不驱动顶部进度条（silent），否则条会自己一闪一闪。
-      const opts = { silent: true };
-      const [res, src] = await Promise.all([
-        api.get<Status>('collect/status', undefined, opts),
-        api.get<{ list: Source[] }>('collect/sources', undefined, opts),
-      ]);
-      setStatus(res);
-      setSources(src.list ?? []);
-      setAuthed(true);
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const statusQuery = useQuery({
+    queryKey: ['collect', 'status'],
+    queryFn: () => api.get<Status>('collect/status', undefined, { silent: true }),
+    refetchInterval: (q) => (q.state.data?.current || (q.state.data?.queued ?? 0) > 0 ? 4000 : 15_000),
+    staleTime: 4000,
+    meta: { silent: true },
+  });
+
+  const sourcesQuery = useQuery({
+    queryKey: ['collect', 'sources'],
+    queryFn: async () => (await api.get<{ list: Source[] }>('collect/sources', undefined, { silent: true })).list ?? EMPTY_SOURCES,
+    staleTime: 60_000,
+    meta: { silent: true },
+  });
 
   useEffect(() => {
-    void load();
-    // 队列在处理中会变化，5 秒轮询一次；页面隐藏时停轮询省资源
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    if (statusQuery.isSuccess) setAuthed(true);
+  }, [statusQuery.isSuccess]);
+
+  useEffect(() => {
+    const err = statusQuery.error ?? sourcesQuery.error;
+    if (!err) return;
+    if (err instanceof AuthError) setAuthed(false);
+    else setError(errorText(err, '加载失败，请重试'));
+  }, [statusQuery.error, sourcesQuery.error]);
+
+  const status = statusQuery.data ?? DEFAULT_STATUS;
+  const sources = sourcesQuery.data ?? EMPTY_SOURCES;
+
+  const refreshCollect = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['collect', 'status'] }),
+    queryClient.invalidateQueries({ queryKey: ['collect', 'jobs'] }),
+    queryClient.invalidateQueries({ queryKey: ['collect', 'queue'] }),
+    queryClient.invalidateQueries({ queryKey: ['shell', 'collect-current'] }),
+  ]);
 
   /*
    * 入队一次采集。
@@ -130,7 +137,7 @@ export function CollectPage() {
       });
       setNotice(scope === 'all' ? '已入队，worker 会在后台处理' : '已入队（只采最近更新）');
       setPreviewing(false);
-      await load();
+      void refreshCollect();
     } catch (err) {
       setError(errorText(err, '入队失败，请重试'));
     } finally {
@@ -145,7 +152,7 @@ export function CollectPage() {
     try {
       await api.post('collect/resume', { job_id: jobID });
       setNotice(`已恢复断点任务，将从第 ${nextPage} 页继续采集`);
-      await load();
+      void refreshCollect();
     } catch (err) {
       setError(errorText(err, '断点续采失败'));
     } finally {

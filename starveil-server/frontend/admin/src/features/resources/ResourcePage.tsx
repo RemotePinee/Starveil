@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { buildColumns } from './resource-columns';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { invalidateCategoriesCache } from '@/lib/use-categories';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { useDebouncedValue } from '@/lib/use-debounced';
@@ -84,6 +85,7 @@ export function ResourcePage({
   const query = useQuery({
     queryKey: ['resource', name, page, keyword, status],
     queryFn: ({ signal }) => fetchRows(cfg, { page, keyword, signal, filter: filterParam }),
+    placeholderData: keepPreviousData,
   });
 
   useEffect(() => {
@@ -118,8 +120,17 @@ export function ResourcePage({
     query.error && !(query.error instanceof AuthError) ? errorText(query.error, '加载失败，请重试') : '';
   const shownError = error || loadError;
 
-  /** invalidate 会把这一资源的缓存全部作废（含其它页的同一份数据）。 */
-  const reload = () => queryClient.invalidateQueries({ queryKey: ['resource', name] });
+  /** invalidate 会把这一资源的缓存及跨页共享词典缓存一并作废。 */
+  const reload = async () => {
+    const tasks: Promise<unknown>[] = [queryClient.invalidateQueries({ queryKey: ['resource', name] })];
+    if (name === 'categories' || name === 'content') tasks.push(invalidateCategoriesCache(queryClient));
+    if (name === 'groups') tasks.push(queryClient.invalidateQueries({ queryKey: ['groups', 'roles'] }));
+    if (name === 'sources') tasks.push(queryClient.invalidateQueries({ queryKey: ['collect', 'sources'] }));
+    if (name === 'topics' || name === 'live' || name === 'content') {
+      tasks.push(queryClient.invalidateQueries({ queryKey: ['compose'] }));
+    }
+    await Promise.all(tasks);
+  };
 
   /* 采集源连通性测试：探测源站格式并回写 api_type（文案由 collect-test 生成） */
   async function testSource() {

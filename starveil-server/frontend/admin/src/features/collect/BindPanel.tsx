@@ -6,17 +6,23 @@
  *   2. 每个源分类选一个本地分类 → 保存（写 collect_bind）
  *   3. 未绑定的源分类，采集时整条拒收，不会猜分类
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { useCategoriesLite, type CategoryItem } from '@/lib/use-categories';
 
 type Source = { id: number; name: string; api_url: string; cjflag?: string };
-type RemoteType = { type_id: string; type_name: string };
+type RemoteType = { type_id: string; type_name: string; bound?: boolean; imported?: number };
 type Bind = { source_type_id: number; local_type_id: number };
-type Category = { id: number; name: string; parent_id?: number };
+
+const EMPTY_SOURCES: Source[] = [];
+const EMPTY_CATS: CategoryItem[] = [];
+const EMPTY_BINDS: Record<string, number> = {};
+const EMPTY_REMOTE: RemoteType[] = [];
 
 /*
  * 分类绑定面板。
@@ -32,96 +38,81 @@ export function BindPanel({
   sourceID: string;
   onSourceChange: (id: string) => void;
 }) {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [sources, setSources] = useState<Source[]>([]);
-  const [cats, setCats] = useState<Category[]>([]);
-  const [remote, setRemote] = useState<RemoteType[]>([]);
-  const [binds, setBinds] = useState<Record<string, number>>({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
-  const [busy, setBusy] = useState(false);
+  const [mutating, setMutating] = useState(false);
   // 清空是不可逆操作：第一次点击只改文案，再点一次才真的删
   const [confirmClear, setConfirmClear] = useState(false);
 
   useAuthGuard(authed);
 
-  const loadSources = useCallback(async () => {
-    try {
-      const [s, c] = await Promise.all([
-        api.get<{ list: Source[] }>('collect/sources'),
-        api.get<{ list: Category[] }>('categories'),
-      ]);
-      setSources(s.list ?? []);
-      setCats(c.list ?? []);
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    }
-  }, []);
+  const sourcesQuery = useQuery({
+    queryKey: ['collect', 'sources'],
+    queryFn: async () => (await api.get<{ list: Source[] }>('collect/sources', undefined, { silent: true })).list ?? EMPTY_SOURCES,
+    staleTime: 60_000,
+    meta: { silent: true },
+  });
+  const catsQuery = useCategoriesLite();
+
+  const bindsQuery = useQuery({
+    queryKey: ['collect', 'binds', sourceID],
+    queryFn: async () => {
+      const bindRes = await api.get<{ list: Bind[] }>(`collect/binds?source_id=${sourceID}`);
+      const map: Record<string, number> = {};
+      for (const b of bindRes.list ?? []) map[String(b.source_type_id)] = b.local_type_id;
+      return map;
+    },
+    enabled: sourceID !== '',
+    staleTime: 30_000,
+  });
+
+  const typesQuery = useQuery({
+    queryKey: ['collect', 'types', sourceID],
+    queryFn: async () => (await api.get<{ list: RemoteType[] }>(`collect/types?source_id=${sourceID}`)).list ?? EMPTY_REMOTE,
+    enabled: sourceID !== '',
+    staleTime: 30_000,
+  });
 
   useEffect(() => {
-    void loadSources();
-  }, [loadSources]);
+    const err = sourcesQuery.error ?? catsQuery.error;
+    if (!err) return;
+    if (err instanceof AuthError) setAuthed(false);
+    else setError(errorText(err, '加载失败，请重试'));
+  }, [sourcesQuery.error, catsQuery.error]);
 
-  /**
-   * 切源时同时读两样：已有的绑定，和源站的分类列表。
-   *
-   * 源站分类之前要点「拉取源站分类」才出现，于是每次进这个页面都是一片空白，
-   * 像没配过一样——而它本来就是「这个源有哪些分类」的固定信息，跟着源走。
-   * 手动按钮保留：源站新增分类时可以点它重新拉。
-   */
   useEffect(() => {
-    if (!sourceID) {
-      setBinds({});
-      setRemote([]);
-      return;
-    }
-    let stale = false;
-    setBusy(true);
-    void Promise.all([
-      api.get<{ list: Bind[] }>(`collect/binds?source_id=${sourceID}`),
-      api.get<{ list: RemoteType[] }>(`collect/types?source_id=${sourceID}`),
-    ])
-      .then(([bindRes, typeRes]) => {
-        if (stale) return;
-        const map: Record<string, number> = {};
-        for (const b of bindRes.list ?? []) map[String(b.source_type_id)] = b.local_type_id;
-        setBinds(map);
-        setRemote(typeRes.list ?? []);
-      })
-      .catch((err) => {
-        if (stale) return;
-        setBinds({});
-        setRemote([]);
-        setError(errorText(err, '读取源站分类失败'));
-      })
-      .finally(() => {
-        if (!stale) setBusy(false);
-      });
-    // 快速切源时丢掉前一个源的结果，否则慢的那个回来会覆盖当前源
-    return () => { stale = true; };
-  }, [sourceID]);
+    if (sourcesQuery.isSuccess) setAuthed(true);
+  }, [sourcesQuery.isSuccess]);
+
+  useEffect(() => {
+    const err = typesQuery.error ?? bindsQuery.error;
+    if (err) setError(errorText(err, '读取源站分类失败'));
+  }, [typesQuery.error, bindsQuery.error]);
+
+  const sources = sourcesQuery.data ?? EMPTY_SOURCES;
+  const cats = catsQuery.data ?? EMPTY_CATS;
+  const binds = sourceID ? (bindsQuery.data ?? EMPTY_BINDS) : EMPTY_BINDS;
+  const remote = sourceID ? (typesQuery.data ?? EMPTY_REMOTE) : EMPTY_REMOTE;
+  const busy = mutating || (sourceID !== '' && (bindsQuery.isFetching || typesQuery.isFetching));
 
   async function loadRemote() {
     if (!sourceID) {
       setError('先选采集源');
       return;
     }
-    setBusy(true);
     setError('');
     try {
-      const res = await api.get<{ list: RemoteType[] }>(`collect/types?source_id=${sourceID}`);
-      setRemote(res.list ?? []);
-      setNotice(`拉到 ${res.list?.length ?? 0} 个源站分类`);
+      const res = await typesQuery.refetch();
+      if (res.error) throw res.error;
+      setNotice(`拉到 ${res.data?.length ?? 0} 个源站分类`);
     } catch (err) {
       setError(errorText(err, '拉取源站分类失败，请重试'));
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -135,7 +126,11 @@ export function BindPanel({
       source_type_name: typeName,
       local_type_id: Number(localID),
     });
-    setBinds((prev) => ({ ...prev, [typeID]: Number(localID) }));
+    queryClient.setQueryData<Record<string, number>>(
+      ['collect', 'binds', sourceID],
+      (prev) => ({ ...(prev ?? EMPTY_BINDS), [typeID]: Number(localID) }),
+    );
+    void queryClient.invalidateQueries({ queryKey: ['collect', 'types', sourceID] });
     setNotice(`已绑定 ${typeName} → ${catLabel(localID)}`);
   }
 
@@ -145,17 +140,18 @@ export function BindPanel({
       setNotice('再点一次「确认清空」会删掉这个源的全部绑定');
       return;
     }
-    setBusy(true);
+    setMutating(true);
     try {
       const res = await api.post<{ deleted: number }>('collect/binds/clear', {
         source_id: Number(sourceID),
       });
-      setBinds({});
+      queryClient.setQueryData<Record<string, number>>(['collect', 'binds', sourceID], EMPTY_BINDS);
+      void queryClient.invalidateQueries({ queryKey: ['collect', 'types', sourceID] });
       setNotice(`已清空 ${res.deleted} 条绑定`);
     } catch (err) {
       setError(errorText(err, '清空失败，请重试'));
     } finally {
-      setBusy(false);
+      setMutating(false);
       setConfirmClear(false);
     }
   }
@@ -163,20 +159,29 @@ export function BindPanel({
   /** unbind 解绑单个源分类。 */
   async function unbind(typeID: string) {
     await api.del(`collect/binds/${typeID}?source_id=${sourceID}`);
-    setBinds((prev) => {
-      const next = { ...prev };
-      delete next[typeID];
-      return next;
-    });
+    queryClient.setQueryData<Record<string, number>>(
+      ['collect', 'binds', sourceID],
+      (prev) => {
+        const next = { ...(prev ?? EMPTY_BINDS) };
+        delete next[typeID];
+        return next;
+      },
+    );
+    void queryClient.invalidateQueries({ queryKey: ['collect', 'types', sourceID] });
     setNotice('已解绑');
   }
 
   const catLabel = (id: string) => cats.find((c) => String(c.id) === id)?.name ?? '—';
-  const parentOf = (c: Category) => cats.find((x) => x.id === c.parent_id)?.name ?? '';
-  const catOptions = [
-    { value: '0', label: '— 未绑定 —' },
-    ...cats.map((c) => ({ value: String(c.id), label: parentOf(c) ? `${parentOf(c)} / ${c.name}` : c.name })),
-  ];
+  const catOptions = useMemo(() => {
+    const byId = new Map(cats.map((c) => [c.id, c.name]));
+    return [
+      { value: '0', label: '— 未绑定 —' },
+      ...cats.map((c) => {
+        const parentName = c.parent_id ? byId.get(c.parent_id) ?? '' : '';
+        return { value: String(c.id), label: parentName ? `${parentName} / ${c.name}` : c.name };
+      }),
+    ];
+  }, [cats]);
 
   return (
     <section className="pane">

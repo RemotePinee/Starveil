@@ -32,26 +32,40 @@ func (s *AdminAuthStore) CreateSession(ctx context.Context, in admin.Session) er
 	return nil
 }
 
-// TouchSession 校验会话有效并刷新 last_seen_at。
-//
-// 先读 created_at 再算新的 expires_at，然后条件更新：
-// 比较与截止时间都在 Go 里按同一条时间线算，避免 SQL 里 DATE_ADD 与
-// 应用侧时钟/时区不一致（那会让"续期"反而缩短有效期）。
-//
-// 续期规则：每次操作把 expires_at 推到 now+TTL，但不超过 created_at+MaxLifetime。
-// 只做绝对过期（12 小时后一刀切）会让运营在通宵上架时被踢下线。
+// sessionTouchWriteCooldown 控制后台会话活跃时间戳的落库节流：
+// 12 小时滚动过期无需每次请求都持行锁 UPDATE admin_session，30 秒刷新一次即可消除并发心跳锁竞争。
+const sessionTouchWriteCooldown = 30 * time.Second
+
+// TouchSession 校验会话有效并节流刷新 last_seen_at。
 func (s *AdminAuthStore) TouchSession(ctx context.Context, tokenHash string, now time.Time) (bool, error) {
-	var createdAt time.Time
+	_, _, ok, err := s.TouchSessionDetail(ctx, tokenHash, now)
+	return ok, err
+}
+
+// TouchSessionDetail 一次校验并返回管理员 id 与过期时间，并在超过节流窗口时续期。
+func (s *AdminAuthStore) TouchSessionDetail(
+	ctx context.Context, tokenHash string, now time.Time,
+) (int, time.Time, bool, error) {
+	var (
+		adminID   int
+		createdAt time.Time
+		expiresAt time.Time
+		lastSeen  sql.NullTime
+	)
 	err := s.db.db.QueryRowContext(ctx,
-		"SELECT created_at FROM admin_session WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?",
-		tokenHash, now).Scan(&createdAt)
+		`SELECT admin_id, created_at, expires_at, last_seen_at FROM admin_session
+ WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?`,
+		tokenHash, now).Scan(&adminID, &createdAt, &expiresAt, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return 0, time.Time{}, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("mysql: 校验后台会话失败: %w", err)
+		return 0, time.Time{}, false, fmt.Errorf("mysql: 校验后台会话失败: %w", err)
 	}
 
+	if lastSeen.Valid && now.Sub(lastSeen.Time) < sessionTouchWriteCooldown {
+		return adminID, expiresAt, true, nil
+	}
 	renewed := now.Add(admin.SessionTTL)
 	if capAt := createdAt.Add(admin.MaxLifetime); renewed.After(capAt) {
 		renewed = capAt
@@ -59,9 +73,9 @@ func (s *AdminAuthStore) TouchSession(ctx context.Context, tokenHash string, now
 	if _, err := s.db.db.ExecContext(ctx,
 		"UPDATE admin_session SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?",
 		now, renewed, tokenHash); err != nil {
-		return false, fmt.Errorf("mysql: 续期后台会话失败: %w", err)
+		return 0, time.Time{}, false, fmt.Errorf("mysql: 续期后台会话失败: %w", err)
 	}
-	return true, nil
+	return adminID, renewed, true, nil
 }
 
 // RevokeSession 吊销会话（幂等：已吊销的再调用不会报错）。

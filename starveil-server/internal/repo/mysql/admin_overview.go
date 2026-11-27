@@ -82,7 +82,7 @@ func normalizeTrendDays(days int) int {
 func buildAdminTrendQuery(days int) string {
 	days = normalizeTrendDays(days)
 	return fmt.Sprintf(`SELECT DATE(created_at) AS day, COUNT(*) AS vods
- FROM vod
+ FROM vod FORCE INDEX (idx_deleted_created)
  WHERE deleted_at IS NULL AND created_at >= DATE_SUB(CURDATE(), INTERVAL %d DAY)
  GROUP BY day ORDER BY day`, days-1)
 }

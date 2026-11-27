@@ -37,12 +37,18 @@ func (e *AdminUserError) Error() string { return e.Msg }
 
 // AdminUsersService 承载管理员账号的校验、口令哈希与停用约束。
 type AdminUsersService struct {
-	repo AdminUsersRepo
+	repo            AdminUsersRepo
+	onSessionRevoke func(adminID int)
 }
 
 // NewAdminUsersService 构造服务。
 func NewAdminUsersService(repo AdminUsersRepo) *AdminUsersService {
 	return &AdminUsersService{repo: repo}
+}
+
+// SetOnSessionRevoke 注册会话吊销回调（改密/停用/删除后立即驱逐内存缓存）。
+func (s *AdminUsersService) SetOnSessionRevoke(fn func(adminID int)) {
+	s.onSessionRevoke = fn
 }
 
 // Admins 返回管理员列表。
@@ -87,6 +93,9 @@ func (s *AdminUsersService) ResetPassword(ctx context.Context, id int, password 
 	if err := s.repo.SetAdminPassword(ctx, id, hash); err != nil {
 		return &AdminUserError{Msg: "账号不存在或重置失败"}
 	}
+	if s.onSessionRevoke != nil {
+		s.onSessionRevoke(id)
+	}
 	return nil
 }
 
@@ -105,6 +114,9 @@ func (s *AdminUsersService) SetStatus(ctx context.Context, tokenHash string, id 
 	if err := s.repo.SetAdminStatus(ctx, id, status); err != nil {
 		return fmt.Errorf("更新状态失败")
 	}
+	if status != "active" && s.onSessionRevoke != nil {
+		s.onSessionRevoke(id)
+	}
 	return nil
 }
 
@@ -118,6 +130,9 @@ func (s *AdminUsersService) Delete(ctx context.Context, tokenHash string, id int
 	}
 	if err := s.repo.DeleteAdminUser(ctx, id); err != nil {
 		return fmt.Errorf("账号不存在或删除失败")
+	}
+	if s.onSessionRevoke != nil {
+		s.onSessionRevoke(id)
 	}
 	return nil
 }

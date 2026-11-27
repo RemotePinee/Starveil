@@ -12,6 +12,7 @@
  * 「一行加载中」，视觉上就是弹窗缩了一下。
  */
 import { useEffect, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Modal } from '@/components/ui/Modal';
@@ -20,6 +21,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 type PickVod = { vod_id: number; vod_name: string; vod_pic?: string };
 
 const PAGE = 24;
+const EMPTY_VODS: PickVod[] = [];
 
 export function VodPicker({
   open,
@@ -34,33 +36,38 @@ export function VodPicker({
   picked?: number[];
 }) {
   const [keyword, setKeyword] = useState('');
-  const [list, setList] = useState<PickVod[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [submitted, setSubmitted] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-
-  const search = async (kw: string) => {
-    setLoading(true);
-    setError('');
-    try {
-      const query = `vods?limit=${PAGE}${kw ? `&wd=${encodeURIComponent(kw)}` : ''}`;
-      const res = await api.get<{ list: PickVod[] }>(query);
-      setList(res.list ?? []);
-    } catch {
-      setError('读取片库失败，请重试');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   // 每次打开都从空关键词重来：上次搜的词留着会让下次进来看到一堆不相关的结果
   useEffect(() => {
     if (!open) return;
     setKeyword('');
-    void search('');
+    setSubmitted('');
   }, [open]);
 
-  const firstLoad = loading && list.length === 0;
+  const query = useQuery({
+    queryKey: ['vod-picker', submitted],
+    queryFn: async () => {
+      const url = `vods?limit=${PAGE}${submitted ? `&wd=${encodeURIComponent(submitted)}` : ''}`;
+      const res = await api.get<{ list: PickVod[] }>(url);
+      return res.list ?? EMPTY_VODS;
+    },
+    enabled: open,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+  });
+
+  const runSearch = (kw: string) => {
+    const next = kw.trim();
+    if (next === submitted) void query.refetch();
+    else setSubmitted(next);
+  };
+
+  const list = query.data ?? EMPTY_VODS;
+  const loading = query.isFetching;
+  const error = query.error ? '读取片库失败，请重试' : '';
+  const firstLoad = query.isLoading && list.length === 0;
 
   return (
     <Modal
@@ -80,14 +87,14 @@ export function VodPicker({
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void search(keyword.trim());
+              if (e.key === 'Enter') runSearch(keyword);
             }}
           />
           <button
             type="button"
             className="row-act shrink-0 whitespace-nowrap"
             disabled={loading}
-            onClick={() => void search(keyword.trim())}
+            onClick={() => runSearch(keyword)}
           >
             搜索
           </button>

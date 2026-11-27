@@ -50,6 +50,9 @@ const STATUS: Field = {
  */
 async function vodStatusBody(row: Record<string, unknown>, status: string) {
   const id = Number(row.id);
+  if (typeof row.category_id === 'number') {
+    return { id, category_id: row.category_id, status };
+  }
   const detail = await api.get<{ category_id?: number }>(`vods/detail?id=${id}`);
   return { id, category_id: Number(detail.category_id ?? 0), status };
 }

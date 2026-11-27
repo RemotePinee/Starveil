@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { ApiError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -17,26 +18,21 @@ type TOTPStatus = {
  * 关闭必须重新输入口令，防止会话被劫持后直接关掉。
  */
 export function TwoFactorCard() {
-  const [status, setStatus] = useState<TOTPStatus | null>(null);
+  const queryClient = useQueryClient();
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [qr, setQr] = useState('');
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    try {
-      const res = await api.get<TOTPStatus>('totp');
-      setStatus(res);
-      setError('');
-    } catch (err) {
-      setError(errorText(err, '读取两步验证状态失败'));
-    }
-  }
+  const query = useQuery({
+    queryKey: ['admin', 'totp'],
+    queryFn: () => api.get<TOTPStatus>('totp'),
+    staleTime: 30_000,
+  });
 
-  useEffect(() => {
-    void load();
-  }, []);
+  const status = query.data ?? null;
+  const error = actionError || (query.error ? errorText(query.error, '读取两步验证状态失败') : '');
 
   useEffect(() => {
     if (!status?.url || status.enabled) {
@@ -59,13 +55,13 @@ export function TwoFactorCard() {
   async function enable() {
     if (!status?.secret) return;
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await api.post('totp', { secret: status.secret, code });
       setCode('');
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'totp'] });
     } catch (err) {
-      setError(errorText(err, '启用失败，请检查动态码'));
+      setActionError(errorText(err, '启用失败，请检查动态码'));
     } finally {
       setBusy(false);
     }
@@ -73,13 +69,13 @@ export function TwoFactorCard() {
 
   async function disable() {
     setBusy(true);
-    setError('');
+    setActionError('');
     try {
       await api.del('totp', { password });
       setPassword('');
-      await load();
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'totp'] });
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 401 ? '口令错误' : errorText(err, '关闭失败，请检查口令'));
+      setActionError(err instanceof ApiError && err.code === 401 ? '口令错误' : errorText(err, '关闭失败，请检查口令'));
     } finally {
       setBusy(false);
     }

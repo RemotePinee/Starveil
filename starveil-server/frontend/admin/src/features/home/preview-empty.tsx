@@ -26,7 +26,15 @@ export function SectionTitle({ title, hint }: { title: string; hint?: string }) 
   );
 }
 
-export function EmptySection({ title, card }: { title: string; card: EmptyCard }) {
+export function EmptySection({
+  title,
+  card,
+  hint = '还没有配置影片',
+}: {
+  title: string;
+  card: EmptyCard;
+  hint?: string;
+}) {
   const frame =
     'flex items-center justify-center rounded-card border border-dashed border-line/60 bg-tile/30';
 
@@ -34,7 +42,7 @@ export function EmptySection({ title, card }: { title: string; card: EmptyCard }
     /* 客户端 EditorialRow 是 Row + 2 列（EDITORIAL_COLUMNS = 2），不是横滑 */
     return (
       <>
-        <SectionTitle title={title} hint="还没有配置影片" />
+        <SectionTitle title={title} hint={hint} />
         <div className="grid shrink-0 grid-cols-2 gap-1.5">
           {[0, 1].map((i) => (
             <div key={i} className={`aspect-[72/100] ${frame}`}>
@@ -49,7 +57,7 @@ export function EmptySection({ title, card }: { title: string; card: EmptyCard }
   if (card === 'grid') {
     return (
       <>
-        <SectionTitle title={title} hint="还没有配置影片" />
+        <SectionTitle title={title} hint={hint} />
         <div className="grid shrink-0 grid-cols-3 gap-1.5">
           {[0, 1, 2].map((i) => (
             <div key={i} className={`aspect-[66/100] ${frame}`}>
@@ -68,7 +76,7 @@ export function EmptySection({ title, card }: { title: string; card: EmptyCard }
 
   return (
     <>
-      <SectionTitle title={title} hint="还没有配置影片" />
+      <SectionTitle title={title} hint={hint} />
       {/*
        * items-start 必须给：flex 默认 align-items:stretch，会把带 aspect-ratio
        * 的子元素拉到父容器的（0）高度上，比例直接失效、整块塌成一条线。

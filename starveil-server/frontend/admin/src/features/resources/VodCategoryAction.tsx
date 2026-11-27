@@ -7,43 +7,37 @@
  * 只发 category_id 一个字段：后端 `vods/update` 对空值不覆盖，
  * 不像上下架那条路径要先取详情再把整列写回去，少一次请求也少一个竞态。
  */
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
+import { invalidateCategoriesCache, useCategoriesLite } from '@/lib/use-categories';
 import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import type { Row } from './resource-utils';
 
-type Category = { id: number; name: string; parent_id?: number };
-
 /**
  * 片库可选的分类：含子分类（影片挂在末级分类上）。
  *
- * 与首页运营位的 `useCategoryOptions` 不同——那个只列顶级分类，
- * 拿它选片库会把片子从「国产动漫」挪到「动漫」，客户端 Tab 里反而看不见了。
- * 子项统一写成「父 / 子」，同名子类在不同父类下才分得清。
+ * 所有片库行共享同一份 React Query `useCategoriesLite()` 缓存（60 秒 staleTime），
+ * 避免 20 行表格并发打出 20 个 `categories` 请求。
  */
 function useAllCategoryOptions(): { value: string; label: string }[] {
-  const [cats, setCats] = useState<Category[]>([]);
-
-  useEffect(() => {
-    void api
-      .get<{ list: Category[] }>('categories')
-      .then((res) => setCats(res.list ?? []))
-      .catch(() => undefined); // 拉不到只影响可选项；弹窗会提示保存失败
-  }, []);
-
-  const byID = new Map(cats.map((c) => [c.id, c]));
-  return cats
-    .filter((c) => c.id > 0)
-    .map((c) => {
-      const parent = c.parent_id ? byID.get(c.parent_id) : undefined;
-      return { value: String(c.id), label: parent ? `${parent.name} / ${c.name}` : c.name };
-    });
+  const { data: cats = [] } = useCategoriesLite();
+  return useMemo(() => {
+    const byID = new Map(cats.map((c) => [c.id, c]));
+    return cats
+      .filter((c) => c.id > 0)
+      .map((c) => {
+        const parent = c.parent_id ? byID.get(c.parent_id) : undefined;
+        return { value: String(c.id), label: parent ? `${parent.name} / ${c.name}` : c.name };
+      });
+  }, [cats]);
 }
 
 export function VodCategoryAction({ row, afterChange }: { row: Row; afterChange: () => void }) {
   const id = Number(row.id);
+  const queryClient = useQueryClient();
   const options = useAllCategoryOptions();
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -52,10 +46,17 @@ export function VodCategoryAction({ row, afterChange }: { row: Row; afterChange:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  // 列表行只带分类名，没有 category_id：打开时取一次详情，把「当前分类」预选上
+  // 列表行已带 category_id 时秒开弹窗；仅兼容老数据时才回落取详情。
   async function openDialog() {
     setOpen(true);
     setError('');
+    if (typeof row.category_id === 'number') {
+      const cid = row.category_id;
+      setCurrent(cid);
+      setValue(cid > 0 ? String(cid) : '');
+      setLoading(false);
+      return;
+    }
     setValue('');
     setLoading(true);
     try {
@@ -78,6 +79,7 @@ export function VodCategoryAction({ row, afterChange }: { row: Row; afterChange:
     try {
       await api.post('vods/update', { id, category_id: next });
       setOpen(false);
+      void invalidateCategoriesCache(queryClient);
       afterChange();
     } catch (err) {
       setError(errorText(err, '换分类失败，请重试'));

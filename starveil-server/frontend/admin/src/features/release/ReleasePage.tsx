@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
@@ -24,6 +25,8 @@ type VersionRow = {
   changelog: string;
   created_at: string;
 };
+
+const EMPTY_VERSIONS: VersionRow[] = [];
 
 type VersionForm = {
   id: number;
@@ -68,10 +71,9 @@ function normalizeChangelog(text: string): string {
 
 /** 版本下发页：表单 + 列表 + 删除。 */
 export function ReleasePage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<VersionRow[]>([]);
   const [form, setForm] = useState<VersionForm>(EMPTY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -79,26 +81,27 @@ export function ReleasePage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: VersionRow[] }>('versions');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const query = useQuery({
+    queryKey: ['versions'],
+    queryFn: async () => (await api.get<{ list: VersionRow[] }>('versions')).list ?? EMPTY_VERSIONS,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '加载失败，请重试'));
+  }, [query.error]);
+
+  const rows = query.data ?? EMPTY_VERSIONS;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['versions'] });
 
   // 与服务端同一套规则，这里只是即时提示：https、64 位小写 hex、正整数版本号
   const codeValue = Number(form.code);

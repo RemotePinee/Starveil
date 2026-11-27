@@ -52,6 +52,24 @@ func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, erro
 	return items, total, nil
 }
 
+// ListPage 只返回当前页影片列表而不执行 COUNT(*)，供后台选片等不需要总条数的场景使用。
+func (r *VodRepo) ListPage(ctx context.Context, f vod.Filter) ([]vod.Item, error) {
+	f = r.expandFilter(ctx, f)
+	joins, joinArgs, where, whereArgs := vodFilterSQL(ctx, r.db, f)
+	args := make([]any, 0, len(joinArgs)+len(whereArgs)+2)
+	args = append(args, joinArgs...)
+	args = append(args, whereArgs...)
+
+	//nolint:gosec // 拼接的只有常量列名与白名单排序，值全部走占位符
+	sqlText := injectJoins(query(qVodList), joins) + where + " ORDER BY " + orderClause(f.Order) + " LIMIT ? OFFSET ?"
+	rows, err := r.db.db.QueryContext(ctx, sqlText, append(args, f.Limit, f.Offset())...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询列表失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanItems(rows)
+}
+
 func injectJoins(sqlText, joins string) string {
 	if joins == "" {
 		return sqlText

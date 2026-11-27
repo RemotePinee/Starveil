@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { logout } from '@/lib/api';
 import { RunStatus } from './RunStatus';
@@ -82,6 +83,7 @@ const GROUPS: NavGroup[] = [
 
 export function TopNav() {
   const confirm = useConfirm();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
@@ -112,6 +114,7 @@ export function TopNav() {
     } catch {
       // 会话可能已经失效：无论后端结果如何都回登录页
     } finally {
+      queryClient.clear();
       setSigningOut(false);
       await navigate({ to: '/login', search: { next: '/', reason: '' } });
     }

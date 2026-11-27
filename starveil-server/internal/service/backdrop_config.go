@@ -60,7 +60,7 @@ func (s *BackdropService) Restore(ctx context.Context) {
 	s.running = resume
 	s.mu.Unlock()
 
-	s.refreshStats(ctx)
+	s.refreshStatsAsync(ctx)
 	if resume {
 		s.appendLog("服务重启，按上次状态继续补图")
 	}
@@ -104,9 +104,34 @@ func (s *BackdropService) Configure(ctx context.Context, in BackdropConfigInput)
 	}
 	s.mu.Unlock()
 
-	// 分类变了，进度条上的数字也跟着变，否则面板会显示上一组分类的存量。
-	s.refreshStats(ctx)
+	// 分类变了异步重算进度条存量，避免保存配置请求在 31 万行全表统计上阻塞。
+	s.refreshStatsAsync(ctx)
 	return nil
+}
+
+// refreshStatsAsync 合并并发刷新请求并在独立超时下异步更新补图进度。
+func (s *BackdropService) refreshStatsAsync(parent context.Context) {
+	s.mu.Lock()
+	if s.refreshing {
+		s.mu.Unlock()
+		return
+	}
+	s.refreshing = true
+	s.mu.Unlock()
+
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.refreshing = false
+			s.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+		defer cancel()
+		s.refreshStats(ctx)
+	}()
 }
 
 // persistRunning 把运行标志写回 setting，供服务重启后决定是否续跑。

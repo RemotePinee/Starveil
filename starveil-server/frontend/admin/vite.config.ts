@@ -52,5 +52,19 @@ export default defineConfig({
     outDir: fileURLToPath(new URL('../dist/admin', import.meta.url)),
     emptyOutDir: true,
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // 把稳定的运行时/图表/图标拆成独立 chunk，提升跨版本缓存命中率并压小路由首包。
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('recharts') || id.includes('d3-')) return 'vendor-recharts';
+          if (id.includes('cobe')) return 'vendor-cobe';
+          if (id.includes('@phosphor-icons')) return 'vendor-icons';
+          if (id.includes('@tanstack/react-router') || id.includes('@tanstack/react-query')) return 'vendor-tanstack';
+          if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('scheduler')) return 'vendor-react';
+          return undefined;
+        },
+      },
+    },
   },
 });

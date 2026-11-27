@@ -6,6 +6,7 @@
  * 现在只有一个按钮，点开这个弹层，右上角就是上传。
  */
 import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
@@ -13,6 +14,7 @@ import { api } from '@/lib/api';
 
 type Uploaded = { url: string; size: number; time: string };
 
+const EMPTY_UPLOADS: Uploaded[] = [];
 /** 单张图上限：与后端 UPLOAD_MAX_BYTES 的缺省值一致（12MB）。 */
 const MAX_BYTES = 12 * 1024 * 1024;
 /** 压缩后的最长边：客户端的卡片/海报宽度都在 320 逻辑像素内，1600 已经够 3x。 */
@@ -30,7 +32,7 @@ export function MediaPicker({
   onClose: () => void;
   onPick: (url: string) => void;
 }) {
-  const [list, setList] = useState<Uploaded[]>([]);
+  const queryClient = useQueryClient();
   const toast = useToast();
   // 错误与提示都走右下角浮层：留在页面里会顶动布局
   const [error, setError] = useState('');
@@ -45,18 +47,22 @@ export function MediaPicker({
   // 打开时先把焦点放进直链输入框：头部第一个可聚焦的是「上传新图」，那不是主路径
   const linkRef = useRef<HTMLInputElement>(null);
 
-  const reload = () => {
-    void api
-      .get<{ list: Uploaded[] }>('uploads')
-      .then((res) => setList(res.list ?? []))
-      .catch(() => setError('读取图库失败，请稍后重试'));
-  };
+  const uploadsQuery = useQuery({
+    queryKey: ['admin', 'uploads'],
+    queryFn: async () => (await api.get<{ list: Uploaded[] }>('uploads')).list ?? EMPTY_UPLOADS,
+    enabled: open,
+    staleTime: 30_000,
+  });
+  const list = uploadsQuery.data ?? EMPTY_UPLOADS;
 
   useEffect(() => {
     if (!open) return;
     setError('');
-    reload();
   }, [open]);
+
+  useEffect(() => {
+    if (open && uploadsQuery.error) setError('读取图库失败，请稍后重试');
+  }, [open, uploadsQuery.error]);
 
   /*
    * 删图是**硬删除**：服务端直接 os.Remove，不进回收站。
@@ -75,7 +81,10 @@ export function MediaPicker({
     setError('');
     try {
       await api.del(`uploads?path=${encodeURIComponent(url)}`);
-      setList((prev) => prev.filter((f) => f.url !== url));
+      queryClient.setQueryData<Uploaded[]>(
+        ['admin', 'uploads'],
+        (prev) => (prev ?? EMPTY_UPLOADS).filter((f) => f.url !== url),
+      );
     } catch {
       setError('删除失败，请稍后重试');
     } finally {
@@ -98,6 +107,7 @@ export function MediaPicker({
       body.append('file', await prepare(file));
       const res = await api.upload<{ url?: string }>('upload', body);
       if (!res.url) throw new Error('上传失败');
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'uploads'] });
       onPick(res.url);
       onClose();
     } catch (err) {

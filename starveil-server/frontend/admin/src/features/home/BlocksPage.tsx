@@ -8,7 +8,8 @@
  * 保存时带完整字段 + vod_ids：服务层按数组顺序重写 home_block_vod
  * （顺序即客户端展示顺序），所以「加片」也是整块回写。
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { VodPicker } from '@/components/ui/VodPicker';
 import { BlockVodList } from './BlockVodList';
@@ -24,6 +25,8 @@ type Block = {
   id: number; title: string; subtitle: string; layout: string; slot: string;
   category_id: number; sort: number; status: string; vod_ids: number[] | null;
 };
+
+const EMPTY_BLOCKS: Block[] = [];
 
 /** 表单里的数字一律存字符串；vod_ids 存「逗号分隔」的原文，保存时再解析。 */
 type Form = {
@@ -60,14 +63,10 @@ function toForm(b: Block): Form {
 }
 
 export function BlocksPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Block[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
-  // 当前正在编辑的栏目（右侧表单对应的那条）。影片列表要用它的 layout 定横竖。
-  // 必须写在 form 之后：const 有 TDZ，提前引用会直接 ReferenceError。
-  const editingBlock = rows.find((b) => b.id === form.id);
   const [adds, setAdds] = useState<Record<number, string>>({});
   const [confirmID, setConfirmID] = useState(0);
   const [error, setError] = useState('');
@@ -76,28 +75,37 @@ export function BlocksPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  // 首屏加载态：rows 初始 [] 会先渲染成空态，数据回来再突然填满——那一下闪烁。
-  const [loading, setLoading] = useState(true);
   // 正在给哪个栏目选片；null 表示弹层关着。选片面板替代手填 vod_id 的流程。
   const [picking, setPicking] = useState<Block | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Block[] }>('home/blocks');
-      setRows((res.list ?? []).filter((b) => b.slot === 'home'));
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '首页栏目加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const blocksQuery = useQuery({
+    queryKey: ['home', 'blocks'],
+    queryFn: async () => (await api.get<{ list: Block[] }>('home/blocks')).list ?? EMPTY_BLOCKS,
+  });
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (blocksQuery.isSuccess) setAuthed(true);
+  }, [blocksQuery.isSuccess]);
+
+  useEffect(() => {
+    if (!blocksQuery.error) return;
+    if (blocksQuery.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(blocksQuery.error, '首页栏目加载失败，请重试'));
+  }, [blocksQuery.error]);
+
   useAuthGuard(authed);
+
+  const rows = useMemo(
+    () => (blocksQuery.data ?? EMPTY_BLOCKS).filter((b) => b.slot === 'home'),
+    [blocksQuery.data],
+  );
+  // 当前正在编辑的栏目（右侧表单对应的那条）。影片列表要用它的 layout 定横竖。
+  const editingBlock = rows.find((b) => b.id === form.id);
+  const loading = blocksQuery.isLoading;
+  const reloadBlocks = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['home', 'blocks'] }),
+    queryClient.invalidateQueries({ queryKey: ['compose'] }),
+  ]);
 
   function createNew() {
     setForm(BLANK);
@@ -133,7 +141,7 @@ export function BlocksPage() {
       });
       setForm((prev) => ({ ...prev, id: res.id }));
       setNotice('已保存');
-      await load();
+      await reloadBlocks();
     } catch (err) {
       setError(errorText(err, '保存失败，请重试'));
     } finally {
@@ -150,7 +158,7 @@ export function BlocksPage() {
       if (form.id === id) setForm(BLANK);
       setConfirmID(0);
       setNotice('已删除');
-      await load();
+      await reloadBlocks();
     } catch (err) {
       setError(errorText(err, '删除失败，请重试'));
     } finally {
@@ -175,7 +183,7 @@ export function BlocksPage() {
     try {
       await api.post<{ id: number }>('home/blocks', { ...b, vod_ids: merged });
       setAdds((prev) => ({ ...prev, [b.id]: '' }));
-      await load();
+      await reloadBlocks();
       /*
        * form 是独立于 rows 的草稿，必须跟着同步。
        * 不同步的话：选片加进来 → 右侧「已配影片」立刻能看到 → 点「保存」时提交的
@@ -286,7 +294,7 @@ export function BlocksPage() {
               <BlockVodList
                 block={editingBlock}
                 onChanged={async (ids) => {
-                  await load();
+                  await reloadBlocks();
                   setForm((prev) => (prev.id === editingBlock.id ? { ...prev, vod_ids: ids.join(',') } : prev));
                 }}
                 onError={setError}

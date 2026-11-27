@@ -81,6 +81,7 @@ type BackdropService struct {
 
 	mu         sync.Mutex
 	running    bool
+	refreshing bool
 	apiKey     string
 	categories []int
 	interval   time.Duration
@@ -159,7 +160,7 @@ func (s *BackdropService) ResetState(ctx context.Context, state int) (int64, err
 		label = "失败"
 	}
 	s.appendLog(fmt.Sprintf("已重置 %d 条「%s」为待补", n, label))
-	s.refreshStats(ctx)
+	s.refreshStatsAsync(ctx)
 	return n, nil
 }
 
@@ -209,7 +210,7 @@ func (s *BackdropService) MatchOne(ctx context.Context, vodID int) (BackdropOneR
 		return BackdropOneResult{}, err
 	}
 	s.appendLog(it.Name + "：手动补图成功（" + candidateTitle(best) + " · " + ref + "）")
-	s.refreshStats(ctx)
+	s.refreshStatsAsync(ctx)
 	return BackdropOneResult{Hit: true, URL: url, TMDB: ref, Title: candidateTitle(best)}, nil
 }
 
@@ -284,7 +285,7 @@ func (s *BackdropService) round(ctx context.Context) error {
 		}
 	}
 
-	s.refreshStats(ctx)
+	s.refreshStatsAsync(ctx)
 	s.appendLog(fmt.Sprintf("本轮 %d 条：新增 %d，无匹配 %d，失败 %d", hit+noMatch+failed, hit, noMatch, failed))
 	return nil
 }

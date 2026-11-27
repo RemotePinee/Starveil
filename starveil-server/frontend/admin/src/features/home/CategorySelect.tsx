@@ -5,30 +5,22 @@
  * 0 表示首页/全局：Web 首页与 App「推荐」Tab 都只取 category_id=0 的行；
  * 分类 N 的 Tab 额外叠加自己那一行。下拉取不到时只保留 0，不影响编辑已有配置。
  */
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Select } from '@/components/ui/Select';
-import { api } from '@/lib/api';
-
-type Category = { id: number; name: string; parent_id?: number };
+import { useCategoriesLite } from '@/lib/use-categories';
 
 /** 分类选项；`all` 为 true 时在最前面加「全部分类」（筛选用，不是保存值）。 */
 export function useCategoryOptions(all = false): { value: string; label: string }[] {
-  const [cats, setCats] = useState<Category[]>([]);
-
-  useEffect(() => {
-    void api
-      .get<{ list: Category[] }>('categories')
-      .then((res) => setCats(res.list ?? []))
-      .catch(() => undefined); // 分类只用于选择；取不到仍可编辑 category_id=0 的全局配置
-  }, []);
-
-  const options = [
-    { value: '0', label: '首页 / 全局' },
-    ...cats
-      .filter((c) => !c.parent_id)
-      .map((c) => ({ value: String(c.id), label: c.name })),
-  ];
-  return all ? [{ value: '', label: '全部分类' }, ...options] : options;
+  const { data: cats = [] } = useCategoriesLite();
+  return useMemo(() => {
+    const options = [
+      { value: '0', label: '首页 / 全局' },
+      ...cats
+        .filter((c) => !c.parent_id)
+        .map((c) => ({ value: String(c.id), label: c.name })),
+    ];
+    return all ? [{ value: '', label: '全部分类' }, ...options] : options;
+  }, [cats, all]);
 }
 
 type Props = {

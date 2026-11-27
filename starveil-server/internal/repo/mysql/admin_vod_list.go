@@ -9,9 +9,10 @@ import (
 
 // AdminVodRow 是后台片库列表的一行。
 type AdminVodRow struct {
-	ID       int    `json:"id"`
-	Name     string `json:"name"`
-	Category string `json:"category"`
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	CategoryID int    `json:"category_id"`
+	Category   string `json:"category"`
 	// Poster 给概览页「最近入库」用：那格是海报墙，没有封面就只剩一行字
 	Poster    string  `json:"poster"`
 	Remarks   string  `json:"remarks"`
@@ -34,6 +35,8 @@ type AdminVodFilter struct {
 	Sort  string
 	Page  int
 	Limit int
+	// SkipTotal 为真时不执行 COUNT(*)，供概览「最近入库」等不需要总数的场景使用。
+	SkipTotal bool
 }
 
 // adminVodOrder 把前端传入的 sort 收口到固定白名单，绝不拼进原始用户输入。
@@ -67,15 +70,16 @@ func (r *AdminOpsRepo) AdminListVods(ctx context.Context, f AdminVodFilter) ([]A
 	cond := strings.Join(where, " AND ")
 
 	var total int
-	countSQL := "SELECT COUNT(*) FROM vod v WHERE " + cond
-	if err := r.db.db.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("mysql: 统计片库失败: %w", err)
+	if !f.SkipTotal {
+		countSQL := "SELECT COUNT(*) FROM vod v WHERE " + cond
+		if err := r.db.db.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
+			return nil, 0, fmt.Errorf("mysql: 统计片库失败: %w", err)
+		}
 	}
 
 	//nolint:gosec // cond 与排序均由白名单拼装，用户输入全部走参数
-	listSQL := `SELECT v.id, v.name, COALESCE(c.name,''), COALESCE(v.poster,''), v.remarks, v.year, v.area,
- v.score, v.hits, (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id),
- v.status, v.created_at, v.updated_at
+	listSQL := `SELECT v.id, v.name, v.category_id, COALESCE(c.name,''), COALESCE(v.poster,''), v.remarks, v.year, v.area,
+ v.score, v.hits, v.status, v.created_at, v.updated_at
 FROM vod v LEFT JOIN category c ON c.id = v.category_id
 WHERE ` + cond + " ORDER BY " + adminVodOrder(f.Sort) + " LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, (f.Page-1)*f.Limit)
@@ -90,7 +94,66 @@ WHERE ` + cond + " ORDER BY " + adminVodOrder(f.Sort) + " LIMIT ? OFFSET ?"
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := r.fillAdminVodEpisodes(ctx, out); err != nil {
+		return nil, 0, err
+	}
 	return out, total, nil
+}
+
+// AdminCountVods 单独统计符合筛选条件的影片总数（供后台分页总条数缓存复用）。
+func (r *AdminOpsRepo) AdminCountVods(ctx context.Context, categoryID int, status string) (int, error) {
+	where := []string{"v.deleted_at IS NULL"}
+	args := make([]any, 0, 2)
+	if categoryID > 0 {
+		where = append(where, "v.category_id = ?")
+		args = append(args, categoryID)
+	}
+	if status != "" {
+		where = append(where, "v.status = ?")
+		args = append(args, status)
+	}
+	var total int
+	//nolint:gosec // 条件全部为常量列与占位符
+	if err := r.db.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM vod v WHERE "+strings.Join(where, " AND "), args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("mysql: 统计片库失败: %w", err)
+	}
+	return total, nil
+}
+
+// fillAdminVodEpisodes 用单条 IN + GROUP BY 批量查本页影片的集数，替代 N 次相关子查询。
+func (r *AdminOpsRepo) fillAdminVodEpisodes(ctx context.Context, list []AdminVodRow) error {
+	if len(list) == 0 {
+		return nil
+	}
+	args := make([]any, len(list))
+	for i := range list {
+		args[i] = list[i].ID
+	}
+	//nolint:gosec // placeholders 仅由长度生成，id 全部走参数
+	q := "SELECT vod_id, COUNT(*) FROM vod_episode WHERE vod_id IN (" +
+		placeholders(len(list)) + ") GROUP BY vod_id"
+	rows, err := r.db.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return fmt.Errorf("mysql: 批量统计剧集数失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	counts := make(map[int]int, len(list))
+	for rows.Next() {
+		var vodID, n int
+		if err := rows.Scan(&vodID, &n); err != nil {
+			return fmt.Errorf("mysql: 扫描剧集统计失败: %w", err)
+		}
+		counts[vodID] = n
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].Episodes = counts[list[i].ID]
+	}
+	return nil
 }
 
 // scanAdminVods 读取片库行（与查询分离，便于控制在行数阈值内）。
@@ -99,8 +162,8 @@ func scanAdminVods(rows *sql.Rows, limit int) ([]AdminVodRow, error) {
 	for rows.Next() {
 		var v AdminVodRow
 		var created, updated interface{ Format(string) string }
-		if err := rows.Scan(&v.ID, &v.Name, &v.Category, &v.Poster, &v.Remarks, &v.Year, &v.Area,
-			&v.Score, &v.Hits, &v.Episodes, &v.Status, &created, &updated); err != nil {
+		if err := rows.Scan(&v.ID, &v.Name, &v.CategoryID, &v.Category, &v.Poster, &v.Remarks, &v.Year, &v.Area,
+			&v.Score, &v.Hits, &v.Status, &created, &updated); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描片库失败: %w", err)
 		}
 		v.CreatedAt = created.Format("2006-01-02 15:04")

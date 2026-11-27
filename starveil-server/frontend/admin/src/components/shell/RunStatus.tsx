@@ -41,7 +41,8 @@ export function RunStatus() {
   const backdrop = useQuery({
     queryKey: ['shell', 'backdrop-status'],
     queryFn: () => api.get<BackdropStatus>('backdrop/status', undefined, { silent: true }),
-    refetchInterval: 5000,
+    // 运行中 4 秒跟进进度，空闲降到 30 秒，减少全局壳的无效轮询请求。
+    refetchInterval: (q) => (q.state.data?.running ? 4000 : 30_000),
     retry: false,
     staleTime: 4000,
     // 顶栏常驻轮询：不算用户操作，别让顶部进度条每 5 秒闪一次
@@ -51,8 +52,8 @@ export function RunStatus() {
   const queue = useQuery({
     queryKey: ['shell', 'collect-current'],
     queryFn: () => api.get<CollectCurrent>('collect/current', undefined, { silent: true }),
-    // 5 秒：单页 2~3 秒，这个节奏能看出进度在动，又不至于每 2 秒打一次库
-    refetchInterval: 5000,
+    // 采集运行或排队时 4 秒刷新，空闲时放宽到 15 秒。
+    refetchInterval: (q) => (q.state.data?.job || (q.state.data?.queued ?? 0) > 0 ? 4000 : 15_000),
     // 没配 Redis 时这个接口直接报错，重试只会刷屏
     retry: false,
     staleTime: 4000,

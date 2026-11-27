@@ -7,7 +7,8 @@
  * 取图规则与全站一致：`layout` 是横排（land/hori/wide）就走横图，其余走竖图。
  * 点封面直接开全局的 MediaPicker，选中即写回影片本身。
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { MediaPicker } from '@/components/ui/MediaPicker';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -30,6 +31,9 @@ type BlockRef = {
 type PickVod = { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string };
 type Row = Record<string, unknown>;
 
+const EMPTY_IDS: number[] = [];
+const EMPTY_VODS: Record<number, PickVod> = {};
+
 export function BlockVodList({
   block,
   onChanged,
@@ -42,33 +46,25 @@ export function BlockVodList({
   onError: (msg: string) => void;
   onNotice: (msg: string) => void;
 }) {
-  const ids = useMemo(() => block.vod_ids ?? [], [block.vod_ids]);
-  const [vods, setVods] = useState<Record<number, PickVod>>({});
+  const queryClient = useQueryClient();
+  const ids = useMemo(() => block.vod_ids ?? EMPTY_IDS, [block.vod_ids]);
+  const idsKey = ids.join(',');
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ vodID: number; field: 'poster' | 'backdrop' } | null>(null);
 
-  // 每次 ids 变化就整批重取：省掉「判断哪些还没缓存」那层逻辑，
-  // 也就没有「依赖 vods 又改 vods」的自循环。一个栏目最多几十部，成本可忽略。
-  useEffect(() => {
-    if (ids.length === 0) {
-      setVods({});
-      return;
-    }
-    let alive = true;
-    void api
-      .get<{ list: PickVod[] }>(`vods?ids=${ids.join(',')}&limit=60`)
-      .then((res) => {
-        if (!alive) return;
-        const map: Record<number, PickVod> = {};
-        for (const v of res.list ?? []) map[v.vod_id] = v;
-        setVods(map);
-      })
-      // 取名/取图失败只影响这一列文字，不该把整张表打断
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [ids]);
+  const vodsQuery = useQuery({
+    queryKey: ['vods', 'by-ids', idsKey],
+    queryFn: async () => {
+      const res = await api.get<{ list: PickVod[] }>(`vods?ids=${idsKey}&limit=60`);
+      const map: Record<number, PickVod> = {};
+      for (const v of res.list ?? []) map[v.vod_id] = v;
+      return map;
+    },
+    enabled: ids.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+  const vods = ids.length > 0 ? (vodsQuery.data ?? EMPTY_VODS) : EMPTY_VODS;
 
   const saveIDs = useCallback(
     async (next: number[], note: string) => {
@@ -96,12 +92,14 @@ export function BlockVodList({
       await api.post('vods/update', target.field === 'backdrop'
         ? { id: target.vodID, backdrop: value }
         : { id: target.vodID, poster: value });
-      setVods((prev) => {
-        const cur = prev[target.vodID];
-        if (!cur) return prev;
-        const patch = target.field === 'backdrop' ? { vod_pic_slide: value } : { vod_pic: value };
+      const patch = target.field === 'backdrop' ? { vod_pic_slide: value } : { vod_pic: value };
+      queryClient.setQueriesData<Record<number, PickVod>>({ queryKey: ['vods', 'by-ids'] }, (prev) => {
+        const cur = prev?.[target.vodID];
+        if (!prev || !cur) return prev;
         return { ...prev, [target.vodID]: { ...cur, ...patch } };
       });
+      void queryClient.invalidateQueries({ queryKey: ['resource', 'vods'] });
+      void queryClient.invalidateQueries({ queryKey: ['compose'] });
       onNotice('封面已更新');
     } catch (err) {
       onError(errorText(err, '换封面失败，请重试'));

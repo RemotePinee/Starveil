@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,14 +46,30 @@ type AdminCollectRepo interface {
 	ClearCollectBinds(ctx context.Context, sourceID int) (int64, error)
 }
 
+const (
+	bindStatsCacheTTL     = 15 * time.Second
+	bindStatsCacheTimeout = 10 * time.Second
+)
+
 // AdminCollectService 承载采集域后台的校验与编排。
 type AdminCollectService struct {
-	repo AdminCollectRepo
+	repo           AdminCollectRepo
+	bindStatsCache *ttlCache[int, []mysql.BindStat]
 }
 
 // NewAdminCollectService 构造服务。
 func NewAdminCollectService(repo AdminCollectRepo) *AdminCollectService {
-	return &AdminCollectService{repo: repo}
+	return &AdminCollectService{
+		repo:           repo,
+		bindStatsCache: newBoundedTTLCache[int, []mysql.BindStat](bindStatsCacheTTL, bindStatsCacheTimeout, 32, time.Now),
+	}
+}
+
+// InvalidateBindStats 主动失效分类绑定统计缓存。
+func (s *AdminCollectService) InvalidateBindStats() {
+	if s != nil {
+		s.bindStatsCache.invalidateAll()
+	}
 }
 
 // Sources 返回全部采集源。
@@ -192,6 +209,7 @@ func (s *AdminCollectService) SaveBind(ctx context.Context, in mysql.CollectBind
 	if err := s.repo.SaveCollectBind(ctx, in); err != nil {
 		return fmt.Errorf("service: 保存采集绑定失败: %w", err)
 	}
+	s.InvalidateBindStats()
 	return nil
 }
 
@@ -200,6 +218,7 @@ func (s *AdminCollectService) DeleteBind(ctx context.Context, sourceID, sourceTy
 	if err := s.repo.DeleteCollectBind(ctx, sourceID, sourceTypeID); err != nil {
 		return fmt.Errorf("service: 删除采集绑定失败: %w", err)
 	}
+	s.InvalidateBindStats()
 	return nil
 }
 
@@ -209,6 +228,7 @@ func (s *AdminCollectService) ClearBinds(ctx context.Context, sourceID int) (int
 	if err != nil {
 		return 0, fmt.Errorf("service: 清空采集绑定失败: %w", err)
 	}
+	s.InvalidateBindStats()
 	return n, nil
 }
 
@@ -243,13 +263,15 @@ func (s *AdminCollectService) RunningJobs(ctx context.Context, limit int) ([]mys
 	return out, nil
 }
 
-// BindStats 返回每个源分类的绑定与已入库数量（供批量入队面板展示）。
+// BindStats 返回每个源分类的绑定与已入库数量（15 秒 SWR 缓存，供批量入队面板展示）。
 func (s *AdminCollectService) BindStats(ctx context.Context, sourceID int) ([]mysql.BindStat, error) {
-	out, err := s.repo.BindStats(ctx, sourceID)
+	out, err := s.bindStatsCache.getStale(ctx, sourceID, func(c context.Context) ([]mysql.BindStat, error) {
+		return s.repo.BindStats(c, sourceID)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("service: 查询分类绑定统计失败: %w", err)
 	}
-	return out, nil
+	return slices.Clone(out), nil
 }
 
 // JobLogs 返回某个任务的日志（与 collect_job 状态同源）。

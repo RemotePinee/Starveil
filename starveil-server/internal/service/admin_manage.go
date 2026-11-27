@@ -71,8 +71,8 @@ type AdminManageService struct {
 	now           func() time.Time
 	overviewCache *ttlCache[struct{}, mysql.AdminOverviewRow]
 	trendCache    *ttlCache[int, []mysql.TrendPoint]
-	// onVodChange 在片库写操作（改状态/删除）后触发，用来清前台的列表与榜单缓存。
-	// 不设时前台最多晚一个 TTL（列表 20s、榜单 60s）才看到这次改动。
+	caches        adminManageCaches
+	// onVodChange 在片库写操作（改状态/删除）后触发，用来清前台与后台关联缓存。
 	onVodChange func()
 }
 
@@ -86,10 +86,11 @@ func NewAdminManageService(repo AdminManageRepo) *AdminManageService {
 	s.trendCache = newTTLCache[int, []mysql.TrendPoint](
 		overviewCacheTTL, overviewQueryTimeout, clock,
 	)
+	s.caches = newAdminManageCaches(clock)
 	return s
 }
 
-// SetOnVodChange 注册片库变更回调（前台列表/榜单缓存失效）。
+// SetOnVodChange 注册片库变更回调（前台列表/榜单与后台统计缓存失效）。
 func (s *AdminManageService) SetOnVodChange(fn func()) {
 	s.onVodChange = fn
 }
@@ -102,11 +103,7 @@ func (s *AdminManageService) Vods(ctx context.Context, f mysql.AdminVodFilter) (
 	if f.Limit <= 0 || f.Limit > 100 {
 		f.Limit = 20
 	}
-	list, total, err := s.repo.AdminListVods(ctx, f)
-	if err != nil {
-		return nil, 0, fmt.Errorf("service: 片库查询失败: %w", err)
-	}
-	return list, total, nil
+	return s.listVodsFast(ctx, f)
 }
 
 // Orders 分页查订单。
@@ -328,8 +325,9 @@ func (s *AdminManageService) DeleteVods(ctx context.Context, ids []int) (int, er
 	return n, nil
 }
 
-// invalidateVodViews 让前台的片库列表与榜单缓存立即失效。
+// invalidateVodViews 让前台与后台片库/分类统计缓存立即失效。
 func (s *AdminManageService) invalidateVodViews() {
+	s.InvalidateContentCaches()
 	if s.onVodChange != nil {
 		s.onVodChange()
 	}
@@ -353,27 +351,39 @@ func (s *AdminManageService) Trend(ctx context.Context, days int) ([]mysql.Trend
 	return slices.Clone(out), nil
 }
 
-// OrdersTrend 返回最近 N 天已支付订单趋势（概览面积图用）。
+// OrdersTrend 返回最近 N 天已支付订单趋势（20 秒 SWR 缓存，概览面积图用）。
 func (s *AdminManageService) OrdersTrend(ctx context.Context, days int) ([]mysql.OrderTrendPoint, error) {
-	out, err := s.repo.AdminOrderTrend(ctx, days)
-	if err != nil {
-		return nil, fmt.Errorf("service: 订单趋势失败: %w", err)
+	if days <= 0 || days > 60 {
+		days = 7
 	}
-	return out, nil
+	out, err := s.caches.ordersTrend.getStale(ctx, days, func(c context.Context) ([]mysql.OrderTrendPoint, error) {
+		pts, err := s.repo.AdminOrderTrend(c, days)
+		if err != nil {
+			return nil, fmt.Errorf("service: 订单趋势失败: %w", err)
+		}
+		return pts, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(out), nil
 }
 
-// Regions 返回按省级地区分组的账号数与合计（后台地区分布用）。
-//
-// total 取各分组之和，而不是 account 总数：没有 region 的历史账号不计入，
-// 这样前端的「总计」和列表里的柱状条始终对得上。
+// Regions 返回按省级地区分组的账号数与合计（20 秒 SWR 缓存，后台地区分布用）。
 func (s *AdminManageService) Regions(ctx context.Context) ([]mysql.RegionCount, int, error) {
-	list, err := s.repo.AdminRegions(ctx)
+	snap, err := s.caches.regions.getStale(ctx, struct{}{}, func(c context.Context) (adminRegionsSnapshot, error) {
+		list, err := s.repo.AdminRegions(c)
+		if err != nil {
+			return adminRegionsSnapshot{}, fmt.Errorf("service: 地区分布失败: %w", err)
+		}
+		total := 0
+		for _, item := range list {
+			total += item.Count
+		}
+		return adminRegionsSnapshot{list: list, total: total}, nil
+	})
 	if err != nil {
-		return nil, 0, fmt.Errorf("service: 地区分布失败: %w", err)
+		return nil, 0, err
 	}
-	total := 0
-	for _, item := range list {
-		total += item.Count
-	}
-	return list, total, nil
+	return slices.Clone(snap.list), snap.total, nil
 }

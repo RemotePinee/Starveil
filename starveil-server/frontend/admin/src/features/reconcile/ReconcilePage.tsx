@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
@@ -15,6 +16,7 @@ import {
 
 /** 与退款/提现页一致：后端 limit 超过 100 会被重置，20 是后台统一的每页条数。 */
 const LIMIT = 20;
+const EMPTY_RECONCILE: ReconcileRow[] = [];
 
 type RunResult = { day: string; checked: number; diffs: number };
 
@@ -26,47 +28,49 @@ type RunResult = { day: string; checked: number; diffs: number };
  * 「下一步做什么」，不是「一键修好」——自动补发金额不符的单子等于把钱送出去。
  */
 export function ReconcilePage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  const [rows, setRows] = useState<ReconcileRow[]>([]);
-  const [total, setTotal] = useState(0);
   // 默认昨天：昨天的账才是完整的，今天还在收单
   const [day, setDay] = useState(() => yesterday());
   const [kind, setKind] = useState('');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<RunResult | null>(null);
   const [running, setRunning] = useState(false);
-  /* 跑完对账要强制重取：日期/筛选都没变时 state 不动，effect 不会自己再跑一次 */
-  const [reload, setReload] = useState(0);
   const [error, setError] = useState('');
   // 错误走右下角浮层：留在页面里会顶动表格布局
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
 
-  const load = useCallback(async () => {
-    try {
+  const query = useQuery({
+    queryKey: ['reconcile', day, kind, page],
+    queryFn: () => {
       const q = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
       // day 为空 = 全部日期（后端同样不筛）：先看总量，再按天追
       if (day !== '') q.set('day', day);
       if (kind !== '') q.set('kind', kind);
-      const res = await api.get<{ list: ReconcileRow[]; total: number }>(
-        `reconcile?${q.toString()}`,
-      );
-      setRows(res.list ?? []);
-      setTotal(res.total ?? 0);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '差异列表加载失败，请重试'));
-    }
-  }, [day, kind, page]);
+      return api.get<{ list: ReconcileRow[]; total: number }>(`reconcile?${q.toString()}`);
+    },
+    placeholderData: keepPreviousData,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load, reload]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '差异列表加载失败，请重试'));
+  }, [query.error]);
 
   useAuthGuard(authed);
 
+  const rows = query.data?.list ?? EMPTY_RECONCILE;
+  const total = query.data?.total ?? 0;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['reconcile'] });
   const pageCount = Math.max(1, Math.ceil(total / LIMIT));
 
   async function run() {
@@ -84,7 +88,7 @@ export function ReconcilePage() {
       setDay(target);
       setKind('');
       setPage(1);
-      setReload((n) => n + 1);
+      await load();
       toast.success(`对账完成：核对 ${res.checked} 笔，发现 ${res.diffs} 条差异`);
     } catch (err) {
       setError(reconcileRunErrorText(err));

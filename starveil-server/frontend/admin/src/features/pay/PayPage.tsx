@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
@@ -8,6 +9,16 @@ import { useAuthGuard } from '@/lib/auth-guard';
 import { copyText } from '@/lib/clipboard';
 import { PayChannelForm } from './PayChannelForm';
 import { EMPTY, type Form } from './pay-form';
+
+const EMPTY_CHANNELS: Channel[] = [];
+const EMPTY_NOTIFY: PayNotify = {
+  enabled: false,
+  base: '',
+  detected: '',
+  source: 'auto',
+  notify_url: '',
+  return_url: '',
+};
 
 type PayConfig = {
   driver: string;
@@ -50,19 +61,10 @@ const CODE_RE = /^[a-z0-9_]+$/;
 
 /** 支付通道：epay 驱动 + 网关参数维护，页面底部给出回调地址。 */
 export function PayPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Channel[]>([]);
   const [form, setForm] = useState<Form>(EMPTY);
-  const [notify, setNotify] = useState<PayNotify>({
-    enabled: false,
-    base: '',
-    detected: '',
-    source: 'auto',
-    notify_url: '',
-    return_url: '',
-  });
   const [baseDraft, setBaseDraft] = useState('');
   const [editingNotify, setEditingNotify] = useState(false);
   const notifyInput = useRef<HTMLInputElement>(null);
@@ -74,43 +76,37 @@ export function PayPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Channel[] }>('paychannels');
-      setRows(res.list ?? []);
+  const channelsQuery = useQuery({
+    queryKey: ['paychannels'],
+    queryFn: async () => (await api.get<{ list: Channel[] }>('paychannels')).list ?? EMPTY_CHANNELS,
+  });
+
+  const notifyQuery = useQuery({
+    queryKey: ['paynotify'],
+    queryFn: () => api.get<PayNotify>('paynotify', undefined, { silent: true }),
+    retry: false,
+    meta: { silent: true },
+  });
+
+  useEffect(() => {
+    if (channelsQuery.isSuccess) {
       setAuthed(true);
       setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
     }
-  }, []);
+  }, [channelsQuery.isSuccess]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    let alive = true;
-    api
-      .get<PayNotify>('paynotify', undefined, { silent: true })
-      .then((res) => {
-        if (!alive) return;
-        setNotify(res);
-      })
-      // 没配就留空：展示层退回路径提示，不弹错误（后台其它功能不受影响）
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+    if (!channelsQuery.error) return;
+    if (channelsQuery.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(channelsQuery.error, '加载失败，请重试'));
+  }, [channelsQuery.error]);
 
   useAuthGuard(authed);
+
+  const rows = channelsQuery.data ?? EMPTY_CHANNELS;
+  const notify = notifyQuery.data ?? EMPTY_NOTIFY;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['paychannels'] });
 
   const patch = (part: Partial<Form>) => setForm((prev) => ({ ...prev, ...part }));
   const editing = rows.find((r) => r.id === form.id);
@@ -223,7 +219,7 @@ export function PayPage() {
     setNotice('');
     try {
       const res = await api.post<PayNotify>('paynotify', { base: baseDraft.trim() });
-      setNotify(res);
+      queryClient.setQueryData(['paynotify'], res);
       setEditingNotify(false);
       setNotice('回调地址已保存');
     } catch (err) {

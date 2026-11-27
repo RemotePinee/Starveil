@@ -39,6 +39,8 @@ export type PhonePreviewProps = {
   hot: PreviewGroup;
   guess: PreviewGroup;
   continueWatching: PreviewVod[];
+  topics?: PreviewVod[];
+  lives?: PreviewVod[];
   modules: string[];
 };
 
@@ -158,17 +160,17 @@ function Section({ module, ...props }: { module: string } & PhonePreviewProps) {
       // 客户端按用户进度出内容，后台拿不到；没有数据时也画占位，否则看不出这个模块存在
       return <ContinueRow vods={props.continueWatching} />;
     /*
-     * 专题与直播：客户端 DISCOVER_CARD_RATIO = 1.4（横图），不是竖版海报。
-     * 之前这里传的是 card="rank"（0.66 竖版），预览里画成了三张大海报，
-     * 和真机的横滑小卡完全不是一回事。
+     * 专题与直播：只认各自真实发布的列表；禁止拿热度榜凑数。
+     * 未配置时真实 App 整段隐藏，这里画虚线占位提示运营去对应菜单配置。
      */
     case 'topic':
     case 'live': {
       const label = MODULE_LABELS[module] ?? module;
-      return props.hot.vods.length > 0 ? (
-        <ScrollRow title={label} vods={props.hot.vods.slice(0, 3)} card="discover" />
+      const list = (module === 'topic' ? props.topics : props.lives) ?? [];
+      return list.length > 0 ? (
+        <ScrollRow title={label} vods={list} card="discover" />
       ) : (
-        <EmptySection title={label} card="discover" />
+        <EmptySection title={label} card="discover" hint="未配置 · 无数据时真机不显示" />
       );
     }
     /*

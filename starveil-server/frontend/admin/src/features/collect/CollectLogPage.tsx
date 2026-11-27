@@ -1,89 +1,37 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QueuePanel } from './QueuePanel';
-import { api } from '@/lib/api';
+import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { useToast } from '@/components/ui/Toast';
+import {
+  CollectStat,
+  JobsTable,
+  LastJobCard,
+  Pager,
+  StatusBadge,
+  type CheckpointRow,
+  type CollectStatus,
+  type JobRow,
+} from './CollectJobHistory';
+
+export type { CheckpointRow };
 
 /**
  * 采集日志页：运行监控 + 实时日志 / 队列 + 持久化断点续采 + 采集历史。
  */
 
-type LastJob = {
-  id?: string;
-  job_id?: number;
-  source_id?: number;
-  source?: string;
-  pages?: number;
-  pages_done?: number;
-  next_page?: number;
-  imported?: number;
-  updated?: number;
-  skipped?: number;
-  attempts?: number;
-  at?: string;
-  status?: string;
-  error?: string;
-};
-
-export type CheckpointRow = {
-  source_id: number;
-  source_name: string;
-  source_url: string;
-  job_id: number;
-  pages: number;
-  pages_done: number;
-  next_page: number;
-  page_from: number;
-  page_limit: number;
-  imported: number;
-  updated: number;
-  skipped: number;
-  recent_hours: number;
-  keyword: string;
-  status: string;
-  error: string;
-  updated_at: string;
-};
-
-type Current = { id: string; source_id: number; pages: number; started_at: string };
-
-type Status = {
-  enabled: boolean;
-  paused?: boolean;
-  queued?: number;
-  dead?: number;
-  current?: Current | null;
-  last?: LastJob;
-  checkpoints?: CheckpointRow[];
-};
-
-type JobRow = {
-  id: number;
-  source_url: string;
-  pages: number;
-  pages_done: number;
-  next_page: number;
-  imported: number;
-  updated: number;
-  skipped: number;
-  attempts: number;
-  status: string;
-  error: string;
-  started_at: string;
-};
-
 type JobsPayload = { list: JobRow[]; page: number; limit: number; total: number; pages: number };
 
 const PAGE_SIZE = 10;
+const DEFAULT_STATUS: CollectStatus = { enabled: false };
+const EMPTY_JOBS: JobRow[] = [];
 
 export function CollectLogPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
-  const [status, setStatus] = useState<Status>({ enabled: false });
-  const [jobs, setJobs] = useState<JobRow[]>([]);
   const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [total, setTotal] = useState(0);
   const [resumingID, setResumingID] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -91,33 +39,45 @@ export function CollectLogPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
 
-  const load = useCallback(async (wantPage: number, silent = false) => {
-    try {
-      const opts = silent ? { silent: true } : undefined;
-      const [st, rows] = await Promise.all([
-        api.get<Status>('collect/status', undefined, opts),
-        api.get<JobsPayload>(`collect/jobs?page=${wantPage}&limit=${PAGE_SIZE}`, undefined, opts),
-      ]);
-      setStatus(st);
-      setJobs(rows.list ?? []);
-      setPages(rows.pages ?? 1);
-      setTotal(rows.total ?? 0);
-      setError('');
-    } catch (err) {
-      const msg = errorText(err, '读取采集状态失败');
-      setError(msg);
-      setAuthed(msg !== '登录已过期，请重新登录');
-    }
-  }, []);
+  const statusQuery = useQuery({
+    queryKey: ['collect', 'status'],
+    queryFn: () => api.get<CollectStatus>('collect/status', undefined, { silent: true }),
+    refetchInterval: (q) => (q.state.data?.current || (q.state.data?.queued ?? 0) > 0 ? 3000 : 15_000),
+    staleTime: 3000,
+    meta: { silent: true },
+  });
+
+  const active = Boolean(statusQuery.data?.current || (statusQuery.data?.queued ?? 0) > 0);
+  const jobsQuery = useQuery({
+    queryKey: ['collect', 'jobs', page],
+    queryFn: () => api.get<JobsPayload>(`collect/jobs?page=${page}&limit=${PAGE_SIZE}`, undefined, { silent: true }),
+    placeholderData: keepPreviousData,
+    refetchInterval: active ? 3000 : false,
+    staleTime: 5000,
+    meta: { silent: true },
+  });
 
   useEffect(() => {
-    void load(page);
-    // 顶部「排队中 / 死信 / 最近入库（剧）」、断点续采槽位与采集历史随采集进度 3 秒静默刷新
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load(page, true);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [load, page]);
+    const err = statusQuery.error ?? jobsQuery.error;
+    if (!err) return;
+    if (err instanceof AuthError) {
+      setAuthed(false);
+      return;
+    }
+    const msg = errorText(err, '读取采集状态失败');
+    setError(msg);
+    setAuthed(msg !== '登录已过期，请重新登录');
+  }, [statusQuery.error, jobsQuery.error]);
+
+  useEffect(() => {
+    if (statusQuery.isSuccess || jobsQuery.isSuccess) setAuthed(true);
+  }, [statusQuery.isSuccess, jobsQuery.isSuccess]);
+
+  const refreshCollect = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['collect', 'status'] }),
+    queryClient.invalidateQueries({ queryKey: ['collect', 'jobs'] }),
+    queryClient.invalidateQueries({ queryKey: ['shell', 'collect-current'] }),
+  ]);
 
   async function resumeJob(jobID: number) {
     setResumingID(jobID);
@@ -126,7 +86,7 @@ export function CollectLogPage() {
     try {
       const res = await api.post<{ job_id: number; next_page: number }>('collect/resume', { job_id: jobID });
       setNotice(`已从第 ${res.next_page} 页恢复入队`);
-      await load(page, true);
+      void refreshCollect();
     } catch (err) {
       setError(errorText(err, '断点续采失败'));
     } finally {
@@ -136,6 +96,10 @@ export function CollectLogPage() {
 
   useAuthGuard(authed);
 
+  const status = statusQuery.data ?? DEFAULT_STATUS;
+  const jobs = jobsQuery.data?.list ?? EMPTY_JOBS;
+  const pages = jobsQuery.data?.pages ?? 1;
+  const total = jobsQuery.data?.total ?? 0;
   const checkpoints = status.checkpoints ?? [];
   const checkpointByJob = new Map<number, CheckpointRow>(checkpoints.map((c) => [c.job_id, c]));
 
@@ -146,21 +110,28 @@ export function CollectLogPage() {
           <h2 className="text-sm font-semibold text-fg">采集队列</h2>
           <StatusBadge status={status} />
           <span className="flex-1" />
-          <button type="button" className="btn btn-ghost" onClick={() => void load(page)}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              void refreshCollect();
+              void queryClient.invalidateQueries({ queryKey: ['collect', 'queue'] });
+            }}
+          >
             刷新
           </button>
         </div>
 
         <div className="pane-body">
           <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
-            <Stat label="排队中（待采）" value={status.queued ?? 0} />
-            <Stat label="死信" value={status.dead ?? 0} warn={(status.dead ?? 0) > 0} />
-            <Stat label="最近新增（剧）" value={status.last?.imported ?? 0} />
+            <CollectStat label="排队中（待采）" value={status.queued ?? 0} />
+            <CollectStat label="死信" value={status.dead ?? 0} warn={(status.dead ?? 0) > 0} />
+            <CollectStat label="最近新增（剧）" value={status.last?.imported ?? 0} />
           </div>
 
           <div className="px-4 pb-4">
             <h3 className="mb-2 text-xs text-fg3">实时日志与队列</h3>
-            <QueuePanel onChange={() => void load(page, true)} />
+            <QueuePanel onChange={() => void refreshCollect()} />
           </div>
 
           {checkpoints.length > 0 ? (
@@ -236,195 +207,6 @@ export function CollectLogPage() {
           </div>
         </div>
       </section>
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status: Status }) {
-  if (!status.enabled) return <span className="badge badge-warn">Redis 未就绪</span>;
-  if (status.paused) return <span className="badge badge-warn">已暂停</span>;
-  if (status.current) {
-    return (
-      <span className="badge badge-ok">
-        {status.current.pages > 0 ? `采集中 · ${status.current.pages} 页` : '采集中 · 进行中'}
-      </span>
-    );
-  }
-  return <span className="badge badge-ok">就绪</span>;
-}
-
-function LastJobCard({
-  job,
-  checkpoint,
-  resumingID,
-  enabled,
-  onResume,
-}: {
-  job: LastJob;
-  checkpoint?: CheckpointRow;
-  resumingID: number | null;
-  enabled: boolean;
-  onResume: (jobID: number) => void;
-}) {
-  return (
-    <div className="rounded-control border border-line/40 bg-tile2">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line/40 px-3 py-2">
-        <Field k="任务 id" v={job.id ?? '—'} mono />
-        <Field k="页数" v={job.pages ? String(job.pages) : '全部'} />
-        <Field k="新增" v={`${job.imported ?? 0} 部`} />
-        <Field k="更新" v={`${job.updated ?? 0} 部`} />
-        <Field k="跳过" v={`${job.skipped ?? 0} 部`} tone={(job.skipped ?? 0) > 0 ? 'warn' : undefined} />
-        <Field k="尝试" v={String(job.attempts ?? 0)} />
-        <Field k="时间" v={job.at ?? '—'} />
-        {checkpoint ? (
-          <div className="ml-auto">
-            <button
-              type="button"
-              className="btn btn-sm btn-primary"
-              disabled={resumingID === checkpoint.job_id || !enabled}
-              onClick={() => onResume(checkpoint.job_id)}
-            >
-              {resumingID === checkpoint.job_id ? '入队中…' : `从第 ${checkpoint.next_page} 页断点续采`}
-            </button>
-          </div>
-        ) : null}
-      </div>
-      <div className="px-3 py-2">
-        <div className="truncate font-mono text-mini text-fg3" title={job.source}>
-          {job.source ?? '—'}
-        </div>
-        {job.error ? (
-          <p className="mt-1.5 rounded-chip bg-tomato px-2 py-1 text-xs break-all text-ink">
-            {job.error}
-          </p>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function Field({ k, v, mono, tone }: { k: string; v: string; mono?: boolean; tone?: 'warn' }) {
-  return (
-    <span className="flex items-baseline gap-1.5">
-      <span className="text-mini text-fg3">{k}</span>
-      <span className={`text-xs ${mono ? 'font-mono' : ''} ${tone === 'warn' ? 'text-warn' : 'text-fg2'}`}>
-        {v}
-      </span>
-    </span>
-  );
-}
-
-function JobsTable({
-  jobs,
-  checkpointByJob,
-  resumingID,
-  enabled,
-  onResume,
-}: {
-  jobs: JobRow[];
-  checkpointByJob: Map<number, CheckpointRow>;
-  resumingID: number | null;
-  enabled: boolean;
-  onResume: (jobID: number) => void;
-}) {
-  return (
-    <div className="overflow-x-auto rounded-control bg-tile2">
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>来源</th>
-            <th className="num">新增(部)</th>
-            <th className="num">更新(部)</th>
-            <th className="num">跳过(部)</th>
-            <th className="num">进度</th>
-            <th className="num">尝试</th>
-            <th>状态</th>
-            <th>时间</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {jobs.length === 0 ? (
-            <tr>
-              <td colSpan={9}>
-                <div className="empty">还没有任务</div>
-              </td>
-            </tr>
-          ) : (
-            jobs.map((j) => {
-              const cp = checkpointByJob.get(j.id);
-              return (
-                <tr key={j.id}>
-                  <td className="max-w-0 truncate" title={j.error ? `${j.source_url} — ${j.error}` : j.source_url}>
-                    <span className="block truncate">{j.source_url}</span>
-                    {j.error ? <span className="block truncate text-mini text-tomato">{j.error}</span> : null}
-                  </td>
-                  <td className="num">{j.imported}</td>
-                  <td className="num">{j.updated ?? 0}</td>
-                  <td className="num" title="因分类未绑定或脏数据被跳过">
-                    {j.skipped > 0 ? <span className="text-warn">{j.skipped}</span> : j.skipped}
-                  </td>
-                  <td className="num font-mono text-mini">
-                    {j.pages > 0 ? `${j.pages_done}/${j.pages}` : `${j.pages_done} 页`}
-                  </td>
-                  <td className="num">{j.attempts}</td>
-                  <td>{j.status}</td>
-                  <td>{j.started_at}</td>
-                  <td>
-                    {cp ? (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        disabled={resumingID === j.id || !enabled}
-                        onClick={() => onResume(j.id)}
-                      >
-                        {resumingID === j.id ? '入队中…' : `续采第 ${cp.next_page} 页`}
-                      </button>
-                    ) : j.status === 'queued' ? (
-                      <span className="text-mini text-fg3">排队中</span>
-                    ) : (
-                      <span className="text-mini text-fg3">—</span>
-                    )}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function Pager(
-  { page, pages, total, onPage }: { page: number; pages: number; total: number; onPage: (p: number) => void },
-) {
-  if (total === 0) return null;
-  return (
-    <div className="mt-2 flex items-center gap-2">
-      <span className="text-mini text-fg3">第 {page} / {Math.max(pages, 1)} 页</span>
-      <span className="flex-1" />
-      <button
-        type="button" className="btn btn-ghost"
-        disabled={page <= 1} onClick={() => onPage(page - 1)}
-      >
-        上一页
-      </button>
-      <button
-        type="button" className="btn btn-ghost"
-        disabled={page >= pages} onClick={() => onPage(page + 1)}
-      >
-        下一页
-      </button>
-    </div>
-  );
-}
-
-function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
-  return (
-    <div className="rounded-control bg-tile2 px-4 py-3">
-      <div className="text-xs text-fg3">{label}</div>
-      <div className={`mt-1 font-mono text-xl ${warn ? 'text-tomato' : 'text-fg'}`}>{value}</div>
     </div>
   );
 }

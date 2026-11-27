@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
@@ -19,6 +20,7 @@ import {
 
 /** 与提现页一致：后端 limit 超过 100 会被重置，20 是后台统一的每页条数。 */
 const LIMIT = 20;
+const EMPTY_REFUNDS: RefundRow[] = [];
 
 /**
  * 退款管理：发起退款 → 平台自动退 / 人工退 → 确认到账并回退权益。
@@ -28,10 +30,9 @@ const LIMIT = 20;
  * 平台拒绝过的单（failed）可以重新发起：后端复用同一行、换新单号，不会再建一笔。
  */
 export function RefundPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  const [rows, setRows] = useState<RefundRow[]>([]);
-  const [total, setTotal] = useState(0);
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [orderNo, setOrderNo] = useState('');
@@ -53,27 +54,35 @@ export function RefundPage() {
   // 错误走右下角浮层：留在页面里会顶动表格布局
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
 
-  const load = useCallback(async () => {
-    try {
+  const query = useQuery({
+    queryKey: ['refunds', page, status],
+    queryFn: () => {
       const q = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
       // status 为空表示「全部」：参数干脆不发，后端不筛
       if (status !== '') q.set('status', status);
-      const res = await api.get<{ list: RefundRow[]; total: number }>(`refunds?${q.toString()}`);
-      setRows(res.list ?? []);
-      setTotal(res.total ?? 0);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '退款列表加载失败，请重试'));
-    }
-  }, [page, status]);
+      return api.get<{ list: RefundRow[]; total: number }>(`refunds?${q.toString()}`);
+    },
+    placeholderData: keepPreviousData,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '退款列表加载失败，请重试'));
+  }, [query.error]);
 
   useAuthGuard(authed);
+
+  const rows = query.data?.list ?? EMPTY_REFUNDS;
+  const total = query.data?.total ?? 0;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['refunds'] });
 
   const pageCount = Math.max(1, Math.ceil(total / LIMIT));
   // 正在等待确认的那一行：行内按钮只负责选中，真正的确认在下方确认栏里。
@@ -103,9 +112,8 @@ export function RefundPage() {
       }
       setOrderNo('');
       setReason('');
-      // 新单排在最前面，回第一页；本来就是第一页时 state 不变，effect 不会重跑，手动刷
       if (page !== 1) setPage(1);
-      else await load();
+      await load();
     } catch (err) {
       setError(refundRequestErrorText(err));
     } finally {

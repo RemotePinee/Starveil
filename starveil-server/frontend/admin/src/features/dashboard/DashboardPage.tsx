@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { PageSkeleton } from '@/components/ui/PageSkeleton';
 import { Kicker, Tile } from '@/components/bento/Tile';
 import { InboundBars } from '@/components/charts/InboundBars';
@@ -98,6 +98,7 @@ export function DashboardPage() {
   const query = useQuery({
     queryKey: ['dashboard'],
     queryFn: fetchDashboard,
+    placeholderData: keepPreviousData,
     refetchInterval: (q) => {
       const data = q.state.data;
       const busy = (data?.queue.queued ?? 0) > 0 || Boolean(data?.queue.current);
@@ -373,7 +374,7 @@ async function fetchDashboard(): Promise<DashboardData> {
   const opts = { silent: true };
   const [stats, latest, queue, jobs, trend, orderTrend, regions] = await Promise.all([
     api.get<Overview>('overview', undefined, opts),
-    api.get<{ list: LatestVod[] }>('vods/list?limit=10&sort=created', undefined, opts),
+    api.get<{ list: LatestVod[] }>('vods/list?limit=10&sort=created&no_total=1', undefined, opts),
     api.get<QueueStatus>('collect/status', undefined, opts),
     api.get<{ list: CollectJob[] }>('collect/jobs?limit=8', undefined, opts),
     api.get<{ list: TrendPoint[] }>('overview/trend?days=14', undefined, opts),

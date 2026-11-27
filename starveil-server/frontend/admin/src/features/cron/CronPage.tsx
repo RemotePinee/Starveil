@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
@@ -18,6 +19,8 @@ type CronRow = {
   last_result: string;
   run_count: number;
 };
+
+const EMPTY_CRON: CronRow[] = [];
 
 const ACTIONS = [
   { value: 'collect', label: '采集（参数留空采全部源）' },
@@ -39,10 +42,9 @@ const EMPTY: CronRow = {
 
 /** 定时任务：后台自定义 cron 表达式、启停、立即执行。 */
 export function CronPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<CronRow[]>([]);
   const [form, setForm] = useState<CronRow>(EMPTY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -50,26 +52,27 @@ export function CronPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: CronRow[] }>('cron');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const query = useQuery({
+    queryKey: ['cron'],
+    queryFn: async () => (await api.get<{ list: CronRow[] }>('cron')).list ?? EMPTY_CRON,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '加载失败，请重试'));
+  }, [query.error]);
+
+  const rows = query.data ?? EMPTY_CRON;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['cron'] });
 
   async function save() {
     setBusy(true);

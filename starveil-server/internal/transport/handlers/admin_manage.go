@@ -44,6 +44,7 @@ func (h *AdminManage) ListVods(w http.ResponseWriter, r *http.Request) {
 		Sort:       q.Get("sort"),
 		Page:       atoi(q.Get("page")),
 		Limit:      atoi(q.Get("limit")),
+		SkipTotal:  q.Get("no_total") == "1",
 	})
 	if err != nil {
 		failInternal(w, r, "后台片库查询失败", err)

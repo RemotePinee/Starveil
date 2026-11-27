@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
@@ -17,12 +18,13 @@ type AdminAccount = {
   created_at: string;
 };
 
+const EMPTY_ADMINS: AdminAccount[] = [];
+
 /** 后台管理员账号：新增 / 改密 / 启停。 */
 export function AdminUsersPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<AdminAccount[]>([]);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [resetID, setResetID] = useState('');
@@ -33,29 +35,28 @@ export function AdminUsersPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
   // 两步确认：`del:<id>` / `status:<id>`，避免一键停用或删号
   const [confirmKey, setConfirmKey] = useState('');
 
   useAuthGuard(authed);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: AdminAccount[] }>('adminusers');
-      setRows(res.list ?? []);
-      setAuthed(true);
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const query = useQuery({
+    queryKey: ['adminusers'],
+    queryFn: async () => (await api.get<{ list: AdminAccount[] }>('adminusers')).list ?? EMPTY_ADMINS,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) setAuthed(true);
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '加载失败，请重试'));
+  }, [query.error]);
+
+  const rows = query.data ?? EMPTY_ADMINS;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['adminusers'] });
 
   async function create() {
     setBusy(true);

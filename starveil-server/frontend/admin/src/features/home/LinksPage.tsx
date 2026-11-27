@@ -5,7 +5,8 @@
  * target_type 决定客户端往哪跳：url 外链 / vod 影片详情 / topic 专题 / live 直播 /
  * second 旧插件的专题列表页（历史值名保留）。icon 不在表单露出，保存时原样回传。
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { VodPicker } from '@/components/ui/VodPicker';
 import { Select } from '@/components/ui/Select';
@@ -21,6 +22,8 @@ type Link = {
   id: number; title: string; subtitle: string; bg: string; icon: string;
   target_type: string; target_id: number; url: string; category_id: number; sort: number; status: string;
 };
+
+const EMPTY_LINKS: Link[] = [];
 
 /** 表单里的数字一律存字符串：清空输入框时不会被 0 顶回去。 */
 type Form = {
@@ -66,10 +69,9 @@ function jumpOf(l: Link): string {
 }
 
 export function LinksPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Link[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
@@ -80,25 +82,29 @@ export function LinksPage() {
   const [busy, setBusy] = useState(false);
   // 选片面板：跳转类型是「影片」时用来挑 target_id
   const [picking, setPicking] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Link[] }>('home/links');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '入口加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const linksQuery = useQuery({
+    queryKey: ['home', 'links'],
+    queryFn: async () => (await api.get<{ list: Link[] }>('home/links')).list ?? EMPTY_LINKS,
+  });
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (linksQuery.isSuccess) setAuthed(true);
+  }, [linksQuery.isSuccess]);
+
+  useEffect(() => {
+    if (!linksQuery.error) return;
+    if (linksQuery.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(linksQuery.error, '入口加载失败，请重试'));
+  }, [linksQuery.error]);
+
   useAuthGuard(authed);
+
+  const rows = linksQuery.data ?? EMPTY_LINKS;
+  const reloadLinks = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['home', 'links'] }),
+    queryClient.invalidateQueries({ queryKey: ['compose'] }),
+  ]);
 
   function pick(l: Link) {
     setForm(toForm(l));
@@ -159,7 +165,7 @@ export function LinksPage() {
       });
       setForm((prev) => ({ ...prev, id: res.id }));
       setNotice('已保存');
-      await load();
+      await reloadLinks();
     } catch (err) {
       setError(errorText(err, '保存失败，请重试'));
     } finally {
@@ -176,7 +182,7 @@ export function LinksPage() {
       setForm(BLANK);
       setConfirm(false);
       setNotice('已删除');
-      await load();
+      await reloadLinks();
     } catch (err) {
       setError(errorText(err, '删除失败，请重试'));
     } finally {

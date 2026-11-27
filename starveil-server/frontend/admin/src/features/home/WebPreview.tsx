@@ -9,6 +9,8 @@ export type WebPreviewProps = {
   blocks: PreviewBlock[];
   hot: PreviewGroup;
   guess: PreviewGroup;
+  topics?: PreviewVod[];
+  lives?: PreviewVod[];
   modules: string[];
   trailer?: PreviewTrailerConfig;
 };
@@ -164,9 +166,9 @@ function WebModule({ module, ...props }: { module: string } & WebPreviewProps) {
     case 'continue':
       return <PlaceholderRail title="继续观看" hint="登录后按观看进度展示" />;
     case 'topic':
-      return <PlaceholderRail title="专题" hint="专题入口" />;
+      return <PlaceholderRail title="专题" hint="专题入口（无数据时不显示）" items={props.topics} />;
     case 'live':
-      return <PlaceholderRail title="直播" hint="直播频道" />;
+      return <PlaceholderRail title="直播" hint="直播频道（无数据时不显示）" items={props.lives} />;
     case 'trailer':
       return <WebTrailerPreview trailer={props.trailer} />;
     default:
@@ -387,19 +389,28 @@ function PortraitSection({ title, subtitle, vods }: { title: string; subtitle?: 
   );
 }
 
-function PlaceholderRail({ title, hint }: { title: string; hint: string }) {
+function PlaceholderRail({ title, hint, items = [] }: { title: string; hint: string; items?: PreviewVod[] }) {
   return (
     <Section>
-      <SectionHead title={title} />
+      <SectionHead title={title} subtitle={items.length === 0 ? hint : undefined} />
       <div className="grid grid-cols-5 gap-5">
-        {Array.from({ length: 5 }, (_, index) => (
-          <div key={index} className="min-w-0">
-            <div className="flex aspect-[1.4] items-center justify-center rounded-poster border border-dashed border-line/60 bg-tile/20 text-kicker text-onimage/30">
-              {index === 0 ? hint : null}
-            </div>
-            <p className="mt-2 truncate text-sm leading-6 text-onimage/30">{index === 0 ? '待配置' : ' '}</p>
-          </div>
-        ))}
+        {items.length > 0
+          ? items.slice(0, 5).map((item) => (
+              <div key={item.id} className="min-w-0">
+                <div className="relative aspect-[1.4] overflow-hidden rounded-poster bg-tile2 ring-1 ring-inset ring-onimage/10">
+                  <WebCover src={item.pic} id={item.id} />
+                </div>
+                <p className="mt-2 truncate text-sm leading-6 text-onimage">{item.name}</p>
+              </div>
+            ))
+          : Array.from({ length: 5 }, (_, index) => (
+              <div key={index} className="min-w-0">
+                <div className="flex aspect-[1.4] items-center justify-center rounded-poster border border-dashed border-line/60 bg-tile/20 text-kicker text-onimage/30">
+                  {index === 0 ? hint : null}
+                </div>
+                <p className="mt-2 truncate text-sm leading-6 text-onimage/30">{index === 0 ? '待配置' : ' '}</p>
+              </div>
+            ))}
       </div>
     </Section>
   );

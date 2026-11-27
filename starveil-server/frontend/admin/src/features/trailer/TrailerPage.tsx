@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { SplitHandle } from '@/components/ui/SplitHandle';
 import { Switch } from '@/components/ui/Switch';
@@ -53,6 +54,16 @@ const EMPTY_CONFIG: Config = {
   endpoint: '',
   type_ids: [],
 };
+const EMPTY_ASSETS: Asset[] = [];
+
+function sortAssets(list: Asset[]): Asset[] {
+  // 已上首页的排前面（按 sort），其余按片名：运营一眼看到的就是首页顺序
+  return [...list].sort((a, b) => {
+    if (a.picked !== b.picked) return a.picked ? -1 : 1;
+    if (a.picked && a.sort !== b.sort) return a.sort - b.sort;
+    return a.vod_name.localeCompare(b.vod_name, 'zh');
+  });
+}
 
 /** 服务商列表刻意留一个空值：先不接 API，只支持人工上传透明图。 */
 const PROVIDERS = [
@@ -64,12 +75,12 @@ const PROVIDERS = [
 ];
 
 export function TrailerPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   useAuthGuard(authed);
   const toast = useToast();
   const [config, setConfig] = useState<Config>(EMPTY_CONFIG);
   const [secret, setSecret] = useState('');
-  const [assets, setAssets] = useState<Asset[]>([]);
   const [busy, setBusy] = useState(false);
   const uploading = useRef<number>(0);
   /** 选片弹层与"待上传的片子"：选完片才弹文件框，避免传完不知道绑给谁。 */
@@ -77,39 +88,43 @@ export function TrailerPage() {
   const [pendingVod, setPendingVod] = useState<{ vod_id: number; vod_name: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  /*
-   * 只在"手上还没有数据"时置 loading：刷新页面时第一次为 true，
-   * 之后的增删改（load() 重拉）保持 false —— 否则每点一次勾选，
-   * 整张表先变成一行"加载中…"再回来，闪得像骨架。
-   */
-  const [loading, setLoading] = useState(true);
+  const configQuery = useQuery({
+    queryKey: ['trailer', 'config'],
+    queryFn: () => api.get<Config>('trailer/config'),
+    enabled: authed,
+  });
 
-  const load = useCallback(async () => {
-    const [cfg, list] = await Promise.all([
-      api.get<Config>('trailer/config'),
-      api.get<{ list: Asset[] }>('trailer/assets'),
-    ]);
-    setConfig(cfg);
-    // 已上首页的排前面（按 sort），其余按片名：运营一眼看到的就是首页顺序
-    const rows = [...(list.list ?? [])].sort((a, b) => {
-      if (a.picked !== b.picked) return a.picked ? -1 : 1;
-      if (a.picked && a.sort !== b.sort) return a.sort - b.sort;
-      return a.vod_name.localeCompare(b.vod_name, 'zh');
-    });
-    setAssets(rows);
-    setLoading(false);
-  }, []);
+  const assetsQuery = useQuery({
+    queryKey: ['trailer', 'assets'],
+    queryFn: async () => sortAssets((await api.get<{ list: Asset[] }>('trailer/assets')).list ?? EMPTY_ASSETS),
+    enabled: authed,
+  });
+
+  const seededConfig = useRef(false);
+  useEffect(() => {
+    if (!configQuery.data) return;
+    if (!seededConfig.current) {
+      seededConfig.current = true;
+      setConfig(configQuery.data);
+    }
+  }, [configQuery.data]);
 
   useEffect(() => {
-    if (!authed) return;
-    void load().catch((err) => {
-      if (err instanceof AuthError) {
-        setAuthed(false);
-        return;
-      }
-      toast.error(errorText(err, '读取预告配置失败'));
-    });
-  }, [authed, load, toast]);
+    const err = configQuery.error ?? assetsQuery.error;
+    if (!err) return;
+    if (err instanceof AuthError) {
+      setAuthed(false);
+      return;
+    }
+    toast.error(errorText(err, '读取预告配置失败'));
+  }, [configQuery.error, assetsQuery.error, toast]);
+
+  const assets = assetsQuery.data ?? EMPTY_ASSETS;
+  const loading = assetsQuery.isLoading;
+  const load = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['trailer', 'assets'] }),
+    queryClient.invalidateQueries({ queryKey: ['compose'] }),
+  ]);
 
   async function save() {
     setBusy(true);
@@ -122,6 +137,8 @@ export function TrailerPage() {
         endpoint: config.endpoint,
       });
       setConfig(next);
+      queryClient.setQueryData(['trailer', 'config'], next);
+      void queryClient.invalidateQueries({ queryKey: ['compose'] });
       setSecret('');
       toast.success('已保存');
     } catch (err) {
@@ -144,8 +161,6 @@ export function TrailerPage() {
         width: Number(up.width) || 0,
         height: Number(up.height) || 0,
       });
-      // 选片上传的片子可能还不在列表里：整页重拉一次，
-      // 只改本地 state 会让"刚传的那条"凭空消失。
       await load();
       toast.success('已绑定透明主视觉');
     } catch (err) {
@@ -158,7 +173,11 @@ export function TrailerPage() {
   async function clearCutout(vodId: number) {
     try {
       await api.post('trailer/cutout', { vod_id: vodId, clear: true });
-      setAssets((prev) => prev.map((a) => (a.vod_id === vodId ? { ...a, cutout: '' } : a)));
+      queryClient.setQueryData<Asset[]>(
+        ['trailer', 'assets'],
+        (prev) => (prev ?? EMPTY_ASSETS).map((a) => (a.vod_id === vodId ? { ...a, cutout: '' } : a)),
+      );
+      void queryClient.invalidateQueries({ queryKey: ['compose'] });
       toast.success('已清除');
     } catch (err) {
       toast.error(errorText(err, '清除失败'));

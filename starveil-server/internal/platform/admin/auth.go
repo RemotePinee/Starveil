@@ -125,11 +125,12 @@ type AuditEntry struct {
 type Auth struct {
 	store Store
 	now   func() time.Time
+	cache *sessionCache
 }
 
 // NewAuth 构造鉴权器。
 func NewAuth(store Store) *Auth {
-	return &Auth{store: store, now: time.Now}
+	return &Auth{store: store, now: time.Now, cache: newSessionCache()}
 }
 
 // Seed 在没有任何管理员时用给定口令创建第一个账号。
@@ -222,8 +223,9 @@ func (a *Auth) login(
 		return LoginResult{}, fmt.Errorf("admin: 生成令牌失败: %w", err)
 	}
 	expires := now.Add(SessionTTL)
+	tokenHash := HashToken(raw)
 	if err := a.store.CreateSession(ctx, Session{
-		TokenHash: HashToken(raw),
+		TokenHash: tokenHash,
 		AdminID:   user.ID,
 		IP:        ip,
 		UserAgent: truncate(userAgent, 255),
@@ -231,6 +233,7 @@ func (a *Auth) login(
 	}); err != nil {
 		return LoginResult{}, fmt.Errorf("admin: 建会话失败: %w", err)
 	}
+	a.cache.set(tokenHash, user.ID, expires, now)
 	return LoginResult{Token: raw, ExpiresAt: expires}, nil
 }
 
@@ -277,14 +280,20 @@ func (a *Auth) Authorize(ctx context.Context, raw string) error {
 	if raw == "" {
 		return ErrUnauthorized
 	}
-	ok, err := a.store.TouchSession(ctx, HashToken(raw), a.now())
-	if err != nil {
+	if err := a.authorizeCached(ctx, raw); err != nil {
+		if errors.Is(err, ErrUnauthorized) {
+			return ErrUnauthorized
+		}
 		return fmt.Errorf("admin: 校验会话失败: %w", err)
 	}
-	if !ok {
-		return ErrUnauthorized
-	}
 	return nil
+}
+
+// InvalidateAdmin 立即使指定管理员的已缓存会话失效（改密/停用/删除后调用）。
+func (a *Auth) InvalidateAdmin(adminID int) {
+	if a != nil {
+		a.cache.invalidateAdmin(adminID)
+	}
 }
 
 // Logout 吊销令牌（幂等）。
@@ -292,7 +301,9 @@ func (a *Auth) Logout(ctx context.Context, raw string) error {
 	if raw == "" {
 		return nil
 	}
-	return a.store.RevokeSession(ctx, HashToken(raw))
+	hash := HashToken(raw)
+	a.cache.deleteToken(hash)
+	return a.store.RevokeSession(ctx, hash)
 }
 
 // Audit 记录一次后台操作；失败不阻断主流程（由调用方记日志）。
@@ -306,7 +317,11 @@ func (a *Auth) SessionAdminID(ctx context.Context, raw string) (int, error) {
 	if raw == "" {
 		return 0, nil
 	}
-	id, err := a.store.SessionAdminID(ctx, HashToken(raw))
+	hash := HashToken(raw)
+	if id, ok := a.cache.adminID(hash, a.now()); ok {
+		return id, nil
+	}
+	id, err := a.store.SessionAdminID(ctx, hash)
 	if err != nil {
 		return 0, fmt.Errorf("admin: 查询会话归属失败: %w", err)
 	}

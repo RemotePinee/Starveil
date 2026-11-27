@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
+import { useCategoriesLite, type CategoryItem } from '@/lib/use-categories';
 import { useToast } from '@/components/ui/Toast';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { LogPanel, type LogLine } from './LogPanel';
@@ -29,8 +30,6 @@ type Status = {
   log: LogLine[];
 };
 
-type Category = { id: number; name: string; parent_id?: number };
-
 /** 表单只存运营改过的两项：key 留空即不改，间隔存字符串便于整段清空重填。 */
 type Form = { api_key: string; interval: string };
 
@@ -43,12 +42,6 @@ async function fetchStatus(): Promise<Status> {
   return api.get<Status>('backdrop/status', undefined, SILENT);
 }
 
-async function fetchCategories(): Promise<Category[]> {
-  // 只用来给多选列名字；取不到也不影响保存（存下去的是 id）
-  const res = await api.get<{ list: Category[] }>('categories');
-  return res.list ?? [];
-}
-
 /** 缩进档位：分类最多四层，再深也看不出层级，一律按最深一档排。 */
 const INDENT = ['', 'pl-3', 'pl-6', 'pl-9'] as const;
 
@@ -58,10 +51,10 @@ const INDENT = ['', 'pl-3', 'pl-6', 'pl-9'] as const;
  * 分类接口给的是 parent_id 平铺表（同 CategorySelect 的用法），
  * 这里不递归渲染组件：多选列表要的是顺序，不是树形结构。
  */
-function flatten(cats: Category[]): { id: number; name: string; depth: number }[] {
+function flatten(cats: CategoryItem[]): { id: number; name: string; depth: number }[] {
   const known = new Set(cats.map((c) => c.id));
-  const children = new Map<number, Category[]>();
-  const roots: Category[] = [];
+  const children = new Map<number, CategoryItem[]>();
+  const roots: CategoryItem[] = [];
   for (const c of cats) {
     // 父分类不在列表里（被删过或按权限过滤过）就当顶级，否则这一支永远选不到
     const parent = c.parent_id && known.has(c.parent_id) ? c.parent_id : 0;
@@ -72,7 +65,7 @@ function flatten(cats: Category[]): { id: number; name: string; depth: number }[
     }
   }
   const out: { id: number; name: string; depth: number }[] = [];
-  const walk = (list: Category[], depth: number) => {
+  const walk = (list: CategoryItem[], depth: number) => {
     for (const c of list) {
       out.push({ id: c.id, name: c.name, depth });
       walk(children.get(c.id) ?? [], depth + 1);
@@ -93,16 +86,17 @@ export function BackdropPage() {
   const toast = useToast();
 
   /*
-   * 只在跑的时候轮一次：空闲时每 2 秒打一次没人看，日志本身也不会变。
-   * 卸载即停由 react-query 负责，不用再手写 setInterval + clearInterval。
+   * 与顶栏 RunStatus 共用同一缓存键：进页面立即可见最新运行态，无需首帧等待。
+   * 运行中每 2 秒跟进进度，停下来就不再高频轮询。
    */
   const status = useQuery({
-    queryKey: ['backdrop'],
+    queryKey: ['shell', 'backdrop-status'],
     queryFn: fetchStatus,
     refetchInterval: (q) => (q.state.data?.running ? 2_000 : false),
+    staleTime: 2_000,
     meta: { silent: true },
   });
-  const cats = useQuery({ queryKey: ['backdrop', 'categories'], queryFn: fetchCategories });
+  const cats = useCategoriesLite();
 
   const [form, setForm] = useState<Form>({ api_key: '', interval: String(DEFAULT_INTERVAL) });
   const [picked, setPicked] = useState<number[]>([]);

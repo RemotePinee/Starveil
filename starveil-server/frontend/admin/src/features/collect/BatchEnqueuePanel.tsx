@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useToast } from '@/components/ui/Toast';
@@ -16,9 +17,12 @@ import { useToast } from '@/components/ui/Toast';
  * 两块各是一张内嵌卡：标题 + 一句说明 + 句子式参数 + 右下角动作按钮。
  * 之前把两组控件平铺成两行、按钮甩到最右，读的人要靠猜才知道按钮管哪一组。
  */
-type RemoteType = { type_id: string; type_name: string; bound: boolean; imported: number };
+type RemoteType = { type_id: string; type_name: string; bound?: boolean; imported?: number };
+
+const EMPTY_TYPES: RemoteType[] = [];
 
 export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
+  const queryClient = useQueryClient();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   /*
@@ -33,10 +37,7 @@ export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
    * 未绑定的分类即使入队也全被丢（worker 侧 errUnbound 整条跳过），
    * 让它可选等于让运营白等几小时；所以这里直接把绑定关系作为可选范围。
    */
-  const [types, setTypes] = useState<RemoteType[]>([]);
-  const [boundIDs, setBoundIDs] = useState<Set<number>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [loadingTypes, setLoadingTypes] = useState(false);
   // 按分类
   const [pagesPerType, setPagesPerType] = useState('0');
   // 按区间
@@ -46,33 +47,26 @@ export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
 
   const disabled = busy || sourceID === '';
 
-  const loadTypes = useCallback(async () => {
-    if (!sourceID) return;
-    setLoadingTypes(true);
-    try {
-      // 一个请求拿全：分类 + 是否已绑定 + 已入库数量（后端在同一次查询里拼好）
-      const list = await api.get<{ list: RemoteType[] }>(
-        `collect/types?source_id=${sourceID}`, undefined, { silent: true },
-      );
-      const items = list.list ?? [];
-      setTypes(items);
-      const bound = new Set(items.filter((t) => t.bound).map((t) => Number(t.type_id)));
-      setBoundIDs(bound);
-      // 默认全选已绑定的分类：这是"能真正入库"的全部范围
-      setSelected(new Set(bound));
-    } catch {
-      // 拉取失败不弹提示：面板会显示"没有取到分类"，重开一次即可
-      setTypes([]);
-      setBoundIDs(new Set());
-      setSelected(new Set());
-    } finally {
-      setLoadingTypes(false);
-    }
-  }, [sourceID]);
+  const typesQuery = useQuery({
+    queryKey: ['collect', 'types', sourceID],
+    queryFn: async () => (
+      await api.get<{ list: RemoteType[] }>(`collect/types?source_id=${sourceID}`, undefined, { silent: true })
+    ).list ?? EMPTY_TYPES,
+    enabled: sourceID !== '',
+    staleTime: 30_000,
+    meta: { silent: true },
+  });
+
+  const types = typesQuery.data ?? EMPTY_TYPES;
+  const boundIDs = useMemo(
+    () => new Set(types.filter((t) => Boolean(t.bound)).map((t) => Number(t.type_id))),
+    [types],
+  );
+  const loadingTypes = typesQuery.isLoading;
 
   useEffect(() => {
-    void loadTypes();
-  }, [loadTypes]);
+    setSelected(new Set(boundIDs));
+  }, [sourceID, boundIDs]);
 
   function toggleType(id: number) {
     setSelected((prev) => {
@@ -83,6 +77,12 @@ export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
     });
   }
 
+  const refreshQueue = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['collect', 'status'] }),
+    queryClient.invalidateQueries({ queryKey: ['collect', 'queue'] }),
+    queryClient.invalidateQueries({ queryKey: ['shell', 'collect-current'] }),
+  ]);
+
   async function byTypes() {
     setBusy(true);
     try {
@@ -92,6 +92,7 @@ export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
         type_ids: [...selected],
       });
       toast.success(`已按分类入队 ${res.queued} 条（每个分类一条，互不重叠）`);
+      void refreshQueue();
     } catch (err) {
       toast.error(errorText(err, '按分类入队失败'));
     } finally {
@@ -109,6 +110,7 @@ export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
         shards: Number(shards) || 1,
       });
       toast.success(`已分成 ${res.queued} 段入队（每段 ${res.shard_size} 页）`);
+      void refreshQueue();
     } catch (err) {
       toast.error(errorText(err, '按区间入队失败'));
     } finally {
@@ -201,7 +203,7 @@ export function BatchEnqueuePanel({ sourceID }: { sourceID: string }) {
                   <span className="min-w-0 flex-1 truncate">{t.type_name}</span>
                   {/* 已入库数量：判断这个分类值不值得再跑一轮的直接依据 */}
                   <span className="shrink-0 font-mono text-kicker text-fg3">
-                    已入库 {t.imported.toLocaleString()}
+                    已入库 {(t.imported ?? 0).toLocaleString()}
                   </span>
                   <span className="shrink-0 font-mono text-kicker text-fg3">#{t.type_id}</span>
                   {bound ? null : <span className="shrink-0 text-kicker text-fg3">未绑定</span>}

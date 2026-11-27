@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useToast } from '@/components/ui/Toast';
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { ImageField } from '@/features/settings/ImageField';
@@ -20,6 +21,8 @@ import {
   type MessageRow,
 } from './push-form';
 
+const EMPTY_MESSAGES: MessageRow[] = [];
+
 /**
  * 消息推送：公告与推送共用一张表，靠 kind 区分语义、template 区分弹窗样式。
  *
@@ -27,12 +30,10 @@ import {
  * 运营在这里配一次，列表图标、弹窗模板、按钮文案、点击跳转都不用再发版。
  */
 /** 消息推送：左侧列表（置顶在前）+ 右侧编辑面板。 */
-/** 消息推送：左侧列表（置顶在前）+ 右侧编辑面板。 */
 export function PushPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<MessageRow[]>([]);
   const [form, setForm] = useState<MessageForm>(EMPTY);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -40,26 +41,27 @@ export function PushPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: MessageRow[] }>('messages');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const query = useQuery({
+    queryKey: ['messages'],
+    queryFn: async () => (await api.get<{ list: MessageRow[] }>('messages')).list ?? EMPTY_MESSAGES,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '加载失败，请重试'));
+  }, [query.error]);
+
+  const rows = query.data ?? EMPTY_MESSAGES;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['messages'] });
 
   // 前端先拦一道，服务端同样的规则还会再校验一次（这里只为即时提示）
   const contentMissing = form.template === 'text' && form.content.trim() === '';

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { AuthError, api } from '@/lib/api';
@@ -21,6 +22,7 @@ type Action = 'approve' | 'reject' | 'pay';
 
 /** 后端 Withdraws 服务把 limit>100 重置成 20，这里就用 20，翻页数字才对得上。 */
 const LIMIT = 20;
+const EMPTY_WITHDRAWS: Withdraw[] = [];
 
 const FILTERS = [
   { key: 'all', label: '全部' },
@@ -57,11 +59,9 @@ function RemarkInput({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 export function WithdrawPage() {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Withdraw[]>([]);
-  const [total, setTotal] = useState(0);
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
   const [rejectID, setRejectID] = useState(0);
@@ -74,32 +74,34 @@ export function WithdrawPage() {
   useEffect(() => { if (error) toast.error(error); }, [error, toast]);
   useEffect(() => { if (notice) toast.success(notice); }, [notice, toast]);
   const [busy, setBusy] = useState(false);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    try {
+  const query = useQuery({
+    queryKey: ['withdraws', page, status],
+    queryFn: () => {
       const filter = status === 'all' ? '' : `&status=${status}`;
-      const res = await api.get<{ list: Withdraw[]; total: number }>(
-        `withdraws?page=${page}&limit=${LIMIT}${filter}`,
-      );
-      setRows(res.list ?? []);
-      setTotal(res.total ?? 0);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, status]);
+      return api.get<{ list: Withdraw[]; total: number }>(`withdraws?page=${page}&limit=${LIMIT}${filter}`);
+    },
+    placeholderData: keepPreviousData,
+  });
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (query.isSuccess) {
+      setAuthed(true);
+      setError('');
+    }
+  }, [query.isSuccess]);
+
+  useEffect(() => {
+    if (!query.error) return;
+    if (query.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(query.error, '加载失败，请重试'));
+  }, [query.error]);
 
   useAuthGuard(authed);
+
+  const rows = query.data?.list ?? EMPTY_WITHDRAWS;
+  const total = query.data?.total ?? 0;
+  const load = () => queryClient.invalidateQueries({ queryKey: ['withdraws'] });
 
   const pageCount = Math.max(1, Math.ceil(total / LIMIT));
   const approveTarget = rows.find((r) => r.id === approveID);

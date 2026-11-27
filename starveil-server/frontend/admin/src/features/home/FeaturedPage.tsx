@@ -5,7 +5,8 @@
  * 片名用 GET vods?ids=1,2,3&limit=60 批量取，取不到就退回显示 #id。
  * 组信息按 slot + category_id 定位：同一卡片位每个分类各一组，列表里没有时保存即新建。
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { DataTable } from '@/components/ui/DataTable';
 import { MediaPicker } from '@/components/ui/MediaPicker';
@@ -25,6 +26,9 @@ type Block = {
 type Vod = { vod_id: number; vod_name: string; vod_pic?: string; vod_pic_slide?: string };
 type Form = { title: string; subtitle: string; status: string; category_id: string };
 type Row = Record<string, unknown>;
+
+const EMPTY_BLOCKS: Block[] = [];
+const EMPTY_VODS: Record<number, Vod> = {};
 
 const POSITION_TEXT: Record<string, string> = { featured: '编辑精选', hot: '热度榜', guess: '猜你喜欢' };
 /**
@@ -50,13 +54,11 @@ function parseIDs(raw: string): number[] {
 }
 
 export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'guess' }) {
+  const queryClient = useQueryClient();
   const [authed, setAuthed] = useState(true);
   const toast = useToast();
-  // 错误与提示都走右下角浮层：留在页面里会顶动布局
-  const [rows, setRows] = useState<Block[]>([]);
   const [form, setForm] = useState<Form>(BLANK);
   const [cat, setCat] = useState('0');
-  const [vods, setVods] = useState<Record<number, Vod>>({});
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -68,12 +70,29 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
   const [picking, setPicking] = useState(false);
   // 正在换哪张封面：点列表里的封面图打开选图弹层
   const [editing, setEditing] = useState<{ vodID: number; field: 'poster' | 'backdrop' } | null>(null);
-  /* 首屏加载态：rows 初始 [] 会先渲染成空表，数据回来再突然填满 */
-  const [, setLoading] = useState(true);
 
+  const blocksQuery = useQuery({
+    queryKey: ['home', 'blocks'],
+    queryFn: async () => (await api.get<{ list: Block[] }>('home/blocks')).list ?? EMPTY_BLOCKS,
+  });
+
+  useEffect(() => {
+    if (blocksQuery.isSuccess) setAuthed(true);
+  }, [blocksQuery.isSuccess]);
+
+  useEffect(() => {
+    if (!blocksQuery.error) return;
+    if (blocksQuery.error instanceof AuthError) setAuthed(false);
+    else setError(errorText(blocksQuery.error, '内容组加载失败，请重试'));
+  }, [blocksQuery.error]);
+
+  useAuthGuard(authed);
+
+  const rows = blocksQuery.data ?? EMPTY_BLOCKS;
   // 同一 slot 每个分类各一组；0 是首页/全局，切 App 分类 Tab 时叠加自己的组。
   const block = rows.find((b) => b.slot === position && String(b.category_id) === cat) ?? null;
   const ids = block?.vod_ids ?? NO_IDS;
+  const idsKey = ids.join(',');
 
   // 分类变化（或保存后重新拉取）时把右侧表单切到该分类的组；不覆盖用户正在输入的内容。
   useEffect(() => {
@@ -82,38 +101,24 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
       : { ...BLANK, category_id: cat });
   }, [block, cat]);
 
-  const load = useCallback(async () => {
-    try {
-      const res = await api.get<{ list: Block[] }>('home/blocks');
-      setRows(res.list ?? []);
-      setAuthed(true);
-      setError('');
-    } catch (err) {
-      if (err instanceof AuthError) setAuthed(false);
-      else setError(errorText(err, '内容组加载失败，请重试'));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const vodsQuery = useQuery({
+    queryKey: ['vods', 'by-ids', idsKey],
+    queryFn: async () => {
+      const res = await api.get<{ list: Vod[] }>(`vods?ids=${idsKey}&limit=60`);
+      const next: Record<number, Vod> = {};
+      for (const v of res.list ?? []) next[v.vod_id] = v;
+      return next;
+    },
+    enabled: ids.length > 0,
+    placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  });
+  const vods = ids.length > 0 ? (vodsQuery.data ?? EMPTY_VODS) : EMPTY_VODS;
 
-  useEffect(() => { void load(); }, [load]);
-  useAuthGuard(authed);
-
-  // 片名批量取：只请求还没缓存的 id，失败保持 #id 占位
-  useEffect(() => {
-    const missing = (block?.vod_ids ?? NO_IDS).filter((id) => !vods[id]);
-    if (missing.length === 0) return;
-    void api
-      .get<{ list: Vod[] }>(`vods?ids=${missing.join(',')}&limit=60`)
-      .then((res) => {
-        setVods((prev) => {
-          const next = { ...prev };
-          for (const v of res.list ?? []) next[v.vod_id] = v;
-          return next;
-        });
-      })
-      .catch(() => undefined); // 片名只是辅助显示，取不到不影响排序与移除
-  }, [block, vods]);
+  const reloadBlocks = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['home', 'blocks'] }),
+    queryClient.invalidateQueries({ queryKey: ['compose'] }),
+  ]);
 
   /** 整块回写：带上 block 的全部字段，只换 vod_ids。 */
   async function postIds(next: number[], message: string) {
@@ -123,7 +128,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
     try {
       await api.post<{ id: number }>('home/blocks', { ...block, vod_ids: next });
       setNotice(message);
-      await load();
+      await reloadBlocks();
     } catch (err) {
       setError(errorText(err, '保存失败，请重试'));
     } finally {
@@ -151,7 +156,7 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
         vod_ids: block?.vod_ids ?? NO_IDS,
       });
       setNotice('已保存组信息');
-      await load();
+      await reloadBlocks();
     } catch (err) {
       setError(errorText(err, '保存失败，请重试'));
     } finally {
@@ -180,7 +185,8 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
   }
 
   /** 选片面板点中一张：已在列表里就提示，否则追加到末尾（顺序即展示顺序）。 */
-  function addOne(vodID: number) {    setPicking(false);
+  function addOne(vodID: number) {
+    setPicking(false);
     if (!block) {
       setError('该卡片位还没有内容组，先填标题并保存组信息');
       return;
@@ -208,15 +214,14 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
       await api.post('vods/update', target.field === 'backdrop'
         ? { id: target.vodID, backdrop: value }
         : { id: target.vodID, poster: value });
-      // 只改本地这一条，不重拉整个片库：换一张图不值得让整张表闪一次
-      setVods((prev) => {
-        const cur = prev[target.vodID];
-        if (!cur) return prev;
-        const patch = target.field === 'backdrop'
-          ? { vod_pic_slide: value }
-          : { vod_pic: value };
+      const patch = target.field === 'backdrop' ? { vod_pic_slide: value } : { vod_pic: value };
+      queryClient.setQueriesData<Record<number, Vod>>({ queryKey: ['vods', 'by-ids'] }, (prev) => {
+        const cur = prev?.[target.vodID];
+        if (!prev || !cur) return prev;
         return { ...prev, [target.vodID]: { ...cur, ...patch } };
       });
+      void queryClient.invalidateQueries({ queryKey: ['resource', 'vods'] });
+      void queryClient.invalidateQueries({ queryKey: ['compose'] });
       setNotice('封面已更新');
     } catch (err) {
       setError(errorText(err, '换封面失败，请重试'));

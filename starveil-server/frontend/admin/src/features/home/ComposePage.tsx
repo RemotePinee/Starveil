@@ -18,32 +18,28 @@ import { useAuthGuard } from '@/lib/auth-guard';
 import { useSaveQueue } from '@/lib/use-save-queue';
 import { PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
 import { WebPreview } from './WebPreview';
-import type { PreviewTrailerConfig, PreviewTrailerItem } from './WebTrailerPreview';
+import type { PreviewTrailerConfig } from './WebTrailerPreview';
 import { LibraryPanel } from './compose/LibraryPanel';
 import { ModulePanel } from './compose/ModulePanel';
+import { fetchCompose, type ComposeRows } from './compose/fetchCompose';
 import { usePreviewVods } from './compose/usePreviewVods';
 import {
-  ALL_MODULES,
   DEFAULT_DOCK,
   applyDockRules,
   buildItems,
-  parseDock,
-  parseList,
   type ComposeConfig,
   type DockTab,
   type Row,
 } from './compose/model';
-
-type Rows = { banners: Row[]; blocks: Row[]; links: Row[] };
-
-type ComposeData = { config: ComposeConfig; rows: Rows; memberOff: boolean; trailer: PreviewTrailerConfig };
 
 export function ComposePage() {
   const [authed, setAuthed] = useState(true);
   const [config, setConfig] = useState<ComposeConfig>({ modules: [], dock: DEFAULT_DOCK, icons: true });
   // 会员体系关掉后：底栏会员行整行锁定（图标/去向/名称钉住），预览里也不再出现
   const [memberOff, setMemberOff] = useState(false);
-  const [rows, setRows] = useState<Rows>({ banners: [], blocks: [], links: [] });
+  const [rows, setRows] = useState<ComposeRows>({ banners: [], blocks: [], links: [] });
+  const [topics, setTopics] = useState<PreviewVod[]>([]);
+  const [lives, setLives] = useState<PreviewVod[]>([]);
   const [trailer, setTrailer] = useState<PreviewTrailerConfig>({ mode: 'plain', items: [] });
   const [current, setCurrent] = useState('hot');
   const [surface, setSurface] = useState<'app' | 'web'>('app');
@@ -87,15 +83,19 @@ export function ComposePage() {
     initialized.current = true;
     setConfig(query.data.config);
     setRows(query.data.rows);
+    setTopics(query.data.topics);
+    setLives(query.data.lives);
     setMemberOff(query.data.memberOff);
     setTrailer(query.data.trailer);
     markSaved(query.data.config);
   }, [query.data, markSaved]);
 
-  /** 重新进页面时用最新 rows 与预告片单刷新（本地有未同步编辑时不覆盖 rows）。 */
+  /** 重新进页面时用最新 rows 与预告/专题/直播刷新（本地有未同步编辑时不覆盖 rows）。 */
   useEffect(() => {
     if (!query.data) return;
     setTrailer(query.data.trailer);
+    setTopics(query.data.topics);
+    setLives(query.data.lives);
     if (!rowsDirty.current) setRows(query.data.rows);
   }, [query.data]);
 
@@ -367,6 +367,8 @@ export function ComposePage() {
               hot={group('hot', '热度榜')}
               guess={group('guess', '猜你喜欢')}
               continueWatching={preview(blocksOf('continue'))}
+              topics={topics}
+              lives={lives}
             />
           ) : (
             <WebPreview
@@ -383,6 +385,8 @@ export function ComposePage() {
               }))}
               hot={group('hot', '热度榜')}
               guess={group('guess', '猜你喜欢')}
+              topics={topics}
+              lives={lives}
               trailer={trailer}
             />
           )}
@@ -406,43 +410,5 @@ export function ComposePage() {
       />
     </div>
   );
-}
-
-type TrailerAssetRow = PreviewTrailerItem & { picked?: boolean; sort?: number };
-
-/** fetchCompose 一次取回 settings、首页三张表以及预告预览配置。 */
-async function fetchCompose(): Promise<ComposeData> {
-  const [settings, banners, blocks, links, trailerCfg, trailerAssets] = await Promise.all([
-    api.get<{ list: { key: string; value: string }[] }>('settings'),
-    api.get<{ list: Row[] }>('home/banners'),
-    api.get<{ list: Row[] }>('home/blocks'),
-    api.get<{ list: Row[] }>('home/links'),
-    api.get<{ mode?: 'plain' | 'matting' }>('trailer/config').catch(() => ({ mode: 'plain' as const })),
-    api.get<{ list?: TrailerAssetRow[] }>('trailer/assets').catch(() => ({ list: [] })),
-  ]);
-  const map: Record<string, string> = {};
-  for (const s of settings.list ?? []) map[s.key] = s.value;
-
-  // 后台没配过（空数组/缺失）时按客户端默认全开，否则整页都是 OFF，像坏了一样
-  const saved = parseList(map.home_modules);
-  const enabled = saved.length > 0 ? saved : ALL_MODULES;
-  const ordered = [
-    ...enabled.filter((k) => ALL_MODULES.includes(k)),
-    ...ALL_MODULES.filter((k) => !enabled.includes(k)),
-  ];
-  const trailerItems = (trailerAssets.list ?? [])
-    .filter((item) => item.picked)
-    .sort((a, b) => Number(a.sort ?? 0) - Number(b.sort ?? 0));
-
-  return {
-    config: {
-      modules: ordered.map((k) => ({ key: k, on: enabled.includes(k) })),
-      dock: parseDock(map.bottom_tabs),
-      icons: map.bottom_tab_icons !== '0',
-    },
-    rows: { banners: banners.list ?? [], blocks: blocks.list ?? [], links: links.list ?? [] },
-    memberOff: map.member_enabled === '0',
-    trailer: { mode: trailerCfg.mode === 'matting' ? 'matting' : 'plain', items: trailerItems },
-  };
 }
 

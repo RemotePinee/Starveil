@@ -23,8 +23,9 @@ applyTheme(resolveInitialTheme());
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // 后台数据以"够新"为准：30 秒内复用，切页不重复打接口。
+      // 后台数据以"够新"为准：30 秒内复用、10 分钟内保活，切页回跳秒开不重打接口。
       staleTime: 30_000,
+      gcTime: 10 * 60_000,
       retry: 1,
       refetchOnWindowFocus: false,
     },
@@ -32,31 +33,29 @@ const queryClient = new QueryClient({
 });
 
 /*
- * 这里没有 StrictMode：它会 mount→unmount→mount 双跑一次 effect，
- * 而 cobe 的 WebGL 画布不接受同一个 canvas 被初始化两次，双挂载会让
- * 地球永远不出现（画布停在 300×150、opacity 0）。
- * 只有 dev 会双跑，生产构建没有这个行为——但保留 StrictMode 就得让地球上不了线，
- * 取舍放在这里说明清楚，而不是默默删掉。
+ * 发版切换静态目录后，已打开旧标签页里的路由表可能引用上一个版本的懒加载 chunk。
+ * 捕获 Vite 的 preloadError 后刷新一次页面，拿最新的 index.html 与资源映射，避免点击导航报错页。
+ * 用 sessionStorage 做单次兜底，防止网络彻底断开时死循环刷新。
  */
-/*
- * 空闲时把后台几个高频页的 chunk 先下好。
- *
- * 后台是路由级 code splitting：每个页面一个独立 JS。用户第一次点「采集」「概览」
- * 时才开始下载，表现为"点了一两秒没反应"。这里在首屏渲染完、浏览器空闲时预热，
- * 代价是几十 KB 的后台带宽，换来的是点击即渲染（配合 router 的 pendingMs: 0）。
- *
- * 不用 requestIdleCallback 兜底 400ms：Safari 至今没有这个 API。
- */
+window.addEventListener('vite:preloadError', () => {
+  const key = 'sf_admin_chunk_reloaded';
+  if (sessionStorage.getItem(key)) return;
+  sessionStorage.setItem(key, '1');
+  window.location.reload();
+});
+
 const idle: (cb: () => void) => void =
   typeof window.requestIdleCallback === 'function'
     ? (cb) => window.requestIdleCallback(cb, { timeout: 1500 })
     : (cb) => void window.setTimeout(cb, 400);
 
-idle(() => {
-  for (const to of ['/', '/collect', '/home', '/release', '/push', '/trailer'] as const) {
-    void router.preloadRoute({ to });
-  }
-});
+if (!window.location.pathname.endsWith('/login')) {
+  idle(() => {
+    for (const to of ['/', '/content', '/categories', '/collect', '/home', '/orders', '/users', '/backdrop'] as const) {
+      void router.preloadRoute({ to });
+    }
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   /*

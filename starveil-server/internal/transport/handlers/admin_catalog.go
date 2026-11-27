@@ -21,9 +21,17 @@ func NewAdminCatalog(svc *service.AdminCatalogService) *AdminCatalog {
 
 // ---- 分类 ----
 
-// ListCategories 返回分类列表。
+// ListCategories 返回分类列表；with_count=0 时跳过 31 万行影片计数，供下拉选择器秒开。
 func (h *AdminCatalog) ListCategories(w http.ResponseWriter, r *http.Request) {
-	list, err := h.svc.Categories(r.Context())
+	var (
+		list []mysql.CategoryRow
+		err  error
+	)
+	if r.URL.Query().Get("with_count") == "0" {
+		list, err = h.svc.CategoriesLite(r.Context())
+	} else {
+		list, err = h.svc.Categories(r.Context())
+	}
 	if err != nil {
 		failInternal(w, r, "分类列表失败", err)
 		return

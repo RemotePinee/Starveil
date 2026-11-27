@@ -175,38 +175,69 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 	}
 	opsRepo := mysql.NewAdminOpsRepo(a.db)
 	backdrop := startBackdropWorker(ctx, logger, a)
-	router := handlers.NewAdminRouter(auth, logger,
-		adminDeps(a, opsRepo, authStore, runner, auth, paySvc, backdrop, onContentChange), cfg.AdminBase)
+	deps, warmAdmin := adminDeps(a, opsRepo, authStore, runner, auth, paySvc, backdrop, onContentChange)
+	router := handlers.NewAdminRouter(auth, logger, deps, cfg.AdminBase)
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
+	startAdminWarmup(ctx, a, warmAdmin)
 	return router, nil
+}
+
+func startAdminWarmup(ctx context.Context, a *app, warm func(context.Context)) {
+	if a.db == nil || warm == nil {
+		return
+	}
+	a.workers.Add(1)
+	go func() {
+		defer a.workers.Done()
+		warmCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+		defer cancel()
+		warm(warmCtx)
+	}()
 }
 
 // adminDeps 汇总后台各资源的处理器（与路由装配分开，避免主装配函数超长）。
 func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthStore,
 	runner *schedule.Runner, auth *admin.Auth, paySvc *service.PaymentService,
-	backdrop *service.BackdropService, onContentChange func()) handlers.AdminDeps {
+	backdrop *service.BackdropService, onContentChange func()) (handlers.AdminDeps, func(context.Context)) {
 	catalogSvc := service.NewAdminCatalogService(opsRepo)
-	catalogSvc.SetOnCategoryChange(onContentChange)
 	manageSvc := service.NewAdminManageService(opsRepo)
-	manageSvc.SetOnVodChange(onContentChange)
+	collectSvc := service.NewAdminCollectService(opsRepo)
+	adminVodSvc := service.NewAdminVodService(mysql.NewVodRepo(a.db))
+	adminUsersSvc := service.NewAdminUsersService(authStore)
+	adminUsersSvc.SetOnSessionRevoke(auth.InvalidateAdmin)
+	onCatalogOrVodChange := func() {
+		catalogSvc.InvalidateCategories()
+		manageSvc.InvalidateContentCaches()
+		adminVodSvc.Invalidate()
+		collectSvc.InvalidateBindStats()
+		if onContentChange != nil {
+			onContentChange()
+		}
+	}
+	catalogSvc.SetOnCategoryChange(onCatalogOrVodChange)
+	manageSvc.SetOnVodChange(onCatalogOrVodChange)
+	warm := func(warmCtx context.Context) {
+		catalogSvc.Warm(warmCtx)
+		manageSvc.Warm(warmCtx)
+	}
 	return handlers.AdminDeps{
 		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
-		Vod:    handlers.NewAdminVod(service.NewAdminVodService(mysql.NewVodRepo(a.db))),
+		Vod:    handlers.NewAdminVod(adminVodSvc),
 		Ops:    handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
 		Manage: handlers.NewAdminManage(manageSvc),
 		// 分类拉取与连通性测试要发真实 HTTP 请求，用与 worker 同配置的 Fetcher；
 		// 启动期 new 一次，开销可忽略。
-		Collect:    handlers.NewAdminCollect(a.queue, service.NewAdminCollectService(opsRepo), newCollectFetcher(context.Background(), a.db)),
+		Collect:    handlers.NewAdminCollect(a.queue, collectSvc, newCollectFetcher(context.Background(), a.db)),
 		Catalog:    handlers.NewAdminCatalog(catalogSvc),
 		Commerce:   handlers.NewAdminCommerce(service.NewAdminCommerceService(opsRepo), paySvc),
 		Cron:       handlers.NewAdminCron(service.NewAdminCronService(opsRepo), runner),
-		AdminUsers: handlers.NewAdminUsers(service.NewAdminUsersService(authStore)),
+		AdminUsers: handlers.NewAdminUsers(adminUsersSvc),
 		Refund:     handlers.NewAdminRefund(service.NewRefundService(mysql.NewAccountRepo(a.db), paySvc), auth),
 		Reconcile:  handlers.NewAdminReconcile(paySvc, mysql.NewAccountRepo(a.db)),
 		Backdrop:   handlers.NewAdminBackdrop(backdrop),
 		Trailer: handlers.NewAdminTrailer(service.NewTrailerService(
 			mysql.NewTrailerCutoutRepo(a.db), mysql.NewAdminHomeRepo(a.db), mysql.NewVodRepo(a.db))),
-	}
+	}, warm
 }
 
 // startBackdropWorker 装配横版海报补图，并在 ctx 生命周期内起常驻 worker。
