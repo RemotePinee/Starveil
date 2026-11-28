@@ -94,9 +94,9 @@ internal fun PlayerUiHost.selectEpisode(episodeIndex: Int) {
     restart()
 }
 
-/** 换源。找不到同集时取最近的可用下标，不递归。 */
+/** 换源。退役线路（剧集为空）不切；找不到同集时取最近的可用下标，不递归。 */
 internal fun PlayerUiHost.selectSource(sourceIndex: Int) {
-    val source = vod.playSources.getOrNull(sourceIndex) ?: return
+    val source = vod.playSources.getOrNull(sourceIndex)?.takeIf { it.episodes.isNotEmpty() } ?: return
     val session = readSession()
     val switched = session.copy(
         parseTargets = source.parseTargets().map { it.url },

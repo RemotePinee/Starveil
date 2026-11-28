@@ -13,8 +13,11 @@ const val VERTICAL_PLAY_ROUTE = "vertical_play"
 /** 起始集数：后端 nid 1 起（`PlayUrl.episodeNumber`），不是数组下标。 */
 const val FIRST_EPISODE_NUMBER = 1
 
-/** 竖屏页只播第一个播放源（短剧约定"单源多集"），下标固定 0。 */
-const val VERTICAL_PLAY_SOURCE_INDEX = 0
+/*
+ * 竖屏页默认线路由 `Vod.defaultSourceIndex()` 在详情到手后选第一条可播线路，
+ * 不再假设"短剧永远只有一条源、下标固定 0"。退役线路（`urls=[]`）不会被选中；
+ * 付费墙清空地址时退回第一条有剧集的线路。
+ */
 
 /** 集数参数名。与横屏的 `episodeIndex` 区分：这里存的是**集号**，不是下标。 */
 const val ARG_EPISODE_NUMBER = "episode"

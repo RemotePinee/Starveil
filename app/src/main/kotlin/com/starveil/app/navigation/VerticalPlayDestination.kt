@@ -41,7 +41,6 @@ import com.starveil.feature.player.FIRST_EPISODE_NUMBER
 import com.starveil.feature.player.ARG_VERTICAL_RESUME_MS
 import com.starveil.feature.player.VerticalPlayOptions
 import com.starveil.feature.player.VERTICAL_PLAY_ROUTE_PATTERN
-import com.starveil.feature.player.VERTICAL_PLAY_SOURCE_INDEX
 import com.starveil.feature.player.VerticalPlayRoute
 import com.starveil.feature.player.VerticalPlayViewModel
 import com.starveil.feature.player.ShortPlayFeedPlayback
@@ -126,7 +125,8 @@ internal fun payRouteFor(access: TrySeeAccess, vodId: Int, episodeNumber: Int): 
             mode = PAY_MODE_EPISODE,
             vodId = vodId,
             episodeNumber = episodeNumber,
-            sourceIndex = VERTICAL_PLAY_SOURCE_INDEX,
+            // 单集购买只认 vod_id + 集号，sid/sourceIndex 后端都不收；短剧多线路时这里不猜。
+            sourceIndex = 0,
         )
     }
 

@@ -14,6 +14,7 @@ import com.starveil.core.data.AuthRepository
 import com.starveil.core.data.CommentRepository
 import com.starveil.core.data.FavoriteRepository
 import com.starveil.core.data.VodRepository
+import com.starveil.core.model.defaultSourceIndex
 import com.starveil.core.model.Vod
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -371,19 +372,22 @@ class DetailViewModel(
     }
 }
 
-/** 优先沿用当前选中的源；它没有剧集时退到第一个有剧集的源。 */
-private fun resolveSourceIndex(vod: Vod, preferred: Int): Int {
-    val usable = vod.playSources.getOrNull(preferred)?.takeIf { it.episodes.isNotEmpty() }
-    return if (usable != null) preferred else vod.playSources.indexOfFirst { it.episodes.isNotEmpty() }
-}
+/**
+ * 优先沿用当前选中的源（观看记录 / 深链带进来的那条）；它退役（剧集为空）时
+ * 退到第一条有可播地址的线路，地址全被付费墙清空时再退到第一条有剧集的线路。
+ * 判据只住 `Vod.defaultSourceIndex`，详情页与播放页不各写一套。
+ */
+private fun resolveSourceIndex(vod: Vod, preferred: Int): Int =
+    vod.defaultSourceIndex(preferred).coerceAtLeast(0)
 
 private fun favoriteStateOf(favorited: Boolean): DetailFavoriteState =
     if (favorited) DetailFavoriteState.Favorited else DetailFavoriteState.NotFavorited
 
 private fun DetailUiState.Content.withSource(index: Int): DetailUiState.Content {
     val lastIndex = vod.playSources.lastIndex
-    val target = vod.playSources.getOrNull(index)
-    // 没有源 / 下标越界都原样返回；合成一个出口，detekt 的 ReturnCount 上限是 2
+    // 退役线路（剧集为空）不切换：点进去只会是一屏空选集
+    val target = vod.playSources.getOrNull(index)?.takeIf { it.episodes.isNotEmpty() }
+    // 没有源 / 下标越界 / 退役线路都原样返回；合成一个出口，detekt 的 ReturnCount 上限是 2
     if (lastIndex < 0 || target == null) return this
     // 换源保留同一个集号：不同源的集数可能对不齐，找不到就退回第 1 集。
     // 不能一律重置成第 1 集——那样切源等于把用户踢回开头，还得再点一次集数。
