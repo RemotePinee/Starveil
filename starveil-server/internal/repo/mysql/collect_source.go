@@ -26,11 +26,16 @@ type sourceBinding struct {
 // 不这么分，自愈出来的主源会和副源同权，主副源元数据归属无从判断。
 // source_updated_at 记「最近一次成功采集」，不是源站声明的内容时间。
 func (r *CollectRepo) ensureSourceRow(ctx context.Context, vodID, sourceID, sourceVodID int) error {
+	return ensureSourceRowOn(ctx, r.db.db, vodID, sourceID, sourceVodID)
+}
+
+// ensureSourceRowOn 是 ensureSourceRow 的事务版：建片与绑定要在同一事务里提交。
+func ensureSourceRowOn(ctx context.Context, q sqlExecer, vodID, sourceID, sourceVodID int) error {
 	if sourceID <= 0 || sourceVodID <= 0 {
 		return nil
 	}
 	idText := strconv.FormatInt(int64(sourceVodID), 10)
-	if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO vod_source
+	if _, err := q.ExecContext(ctx, `INSERT IGNORE INTO vod_source
  (vod_id, source_site_id, source_vod_id, priority, source_updated_at)
  SELECT v.id, ?, ?, IF(v.source_site_id = ? AND v.source_vod_id = ?, 0, 100), NOW(3)
  FROM vod v WHERE v.id = ?`,
@@ -119,14 +124,17 @@ func (r *CollectRepo) sourceRowStatus(ctx context.Context, sourceID, sourceVodID
 	return status, nil
 }
 
-// sourceIsPrimary 判断该绑定是不是这个作品的主源（active 中 priority 最小）。
+// sourceIsPrimary 判断该绑定是不是这个作品的主源（active 中排序第一）。
 //
-// 主源才允许抬 vod.updated_at：副源采集把 newest 列表搅乱，用户看到的是"老片又冒上来"。
-// 回填与自愈保证 vod 行上的主源键 priority=0，这里严格按最小 priority 判断。
+// 排序键 priority ASC, id ASC：priority 只该有一个 0，id 兜住脏数据并列的情况。
+// 不用 source_updated_at 做 tie-break——并列时每次采集都会把刚更新的那条顶上去，
+// 主源会随采集时间来回翻。id 是创建顺序，稳定且可解释。
 func (r *CollectRepo) sourceIsPrimary(ctx context.Context, vodID, sourceID, sourceVodID int) (bool, error) {
 	var primary bool
-	err := r.db.db.QueryRowContext(ctx, `SELECT s.priority = (
-  SELECT MIN(x.priority) FROM vod_source x WHERE x.vod_id = s.vod_id AND x.status = 'active')
+	err := r.db.db.QueryRowContext(ctx, `SELECT s.id = (
+  SELECT x.id FROM vod_source x
+  WHERE x.vod_id = s.vod_id AND x.status = 'active'
+  ORDER BY x.priority ASC, x.id ASC LIMIT 1)
  FROM vod_source s
  WHERE s.vod_id = ? AND s.source_site_id = ? AND s.source_vod_id = ? AND s.status = 'active'
  LIMIT 1`, vodID, sourceID, strconv.FormatInt(int64(sourceVodID), 10)).Scan(&primary)

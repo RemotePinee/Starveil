@@ -286,21 +286,17 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) (bool, 
 		return false, errUnbound
 	}
 	/*
-	 * SourceSiteID 必须带上：vod 的唯一键是 (source_site_id, source_vod_id)，
-	 * 不传就是 0，于是 UpsertVod 里 `SourceSiteID > 0` 的去重判断永远不成立，
-	 * 第二次采到同一部片直接 1062 Duplicate entry——整批采集因此重试到死信。
+	 * SourceSiteID 必须带上：它是 vod_source 的源键前缀，也是匹配时判断
+	 * 「同源重复（别名）还是跨源（挂线路）」的依据。不传会被当成手工片，
+	 * 既不会挂线路，也不会进候选。
 	 */
-	vodID, created, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
+	_, created, err := w.repo.SaveVod(ctx, mysql.VodUpsert{
 		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Backdrop: v.Backdrop, Remarks: v.Remarks,
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
 		SubName: v.SubName, Class: v.Class, Lang: v.Lang, Actor: v.Actor,
 		Director: v.Director, Blurb: v.Blurb, IsFinished: v.IsFinished,
 		PublishedAt: v.PublishedAt, SourceUpdatedAt: v.SourceUpdatedAt,
 		SourceSiteID: sourceID, SourceVodID: v.SourceVodID,
-	})
-	if err != nil {
-		return false, err
-	}
-	// 空响应也交给 ReplaceSource：它只记 vod_source 的采集时间，不删线、不删集、不抬作品 updated_at。
-	return created, w.repo.ReplaceSource(ctx, vodID, sourceID, v.SourceVodID, v.PlaySources)
+	}, v.PlaySources)
+	return created, err
 }

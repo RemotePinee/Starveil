@@ -48,36 +48,12 @@ func (r *CollectRepo) CategoryID(ctx context.Context, name string) (int, error) 
 	return int(newID), nil
 }
 
-// UpsertVod 按 (source_site_id, source_vod_id) 幂等写入影片，返回 (本地 id, 是否首次新增, 错误)。
-//
-// 三条命中路径：vod 上的旧唯一键（canonical 行）→ vod_source（合并后的绑定、同源别名）→ 新建。
-// 前两条都要顺手补一行 vod_source（自愈），否则回填没跑到的源会被当成新片再插一行。
-func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, bool, error) {
-	if in.SourceSiteID > 0 && in.SourceVodID > 0 {
-		if id, ok, err := r.findBySourceID(ctx, in); err != nil {
-			return 0, false, err
-		} else if ok {
-			return id, false, r.ensureSourceRow(ctx, id, in.SourceSiteID, in.SourceVodID)
-		}
-		if b, err := r.lookupBinding(ctx, in.SourceSiteID, in.SourceVodID); err != nil {
-			return 0, false, err
-		} else if b.found {
-			return b.vodID, false, r.touchSourceRow(ctx, in.SourceSiteID, in.SourceVodID)
-		}
-	}
-	id, err := r.insertVod(ctx, in)
-	if err != nil {
-		return 0, false, err
-	}
-	return id, true, r.ensureSourceRow(ctx, id, in.SourceSiteID, in.SourceVodID)
-}
-
-// insertVod 新建影片并同步筛选标签；vod_source 绑定由调用方补。
-func (r *CollectRepo) insertVod(ctx context.Context, in VodUpsert) (int, error) {
+// insertVod 新建影片；vod_source 绑定与筛选标签由调用方在同一事务/提交后补。
+func insertVod(ctx context.Context, q sqlExecer, in VodUpsert) (int, error) {
 	// area_list / year_list / class_list / lang_list 是多值字段的规范化副本（JSON 数组
 	// 文本），筛选走 JSON_CONTAINS，读写口径统一在 vod.ValueList。采集现在能从
 	// vod_class / vod_lang 拿到题材与语言，四列都写；源站没给的那个字段落 NULL。
-	res, err := r.db.db.ExecContext(ctx, `INSERT INTO vod
+	res, err := q.ExecContext(ctx, `INSERT INTO vod
  (name, sub_name, category_id, class, lang, year, area, actor, director, blurb,
   remarks, poster, backdrop, score, content, hits, is_finished, published_at, source_updated_at,
   area_list, year_list, class_list, lang_list,
@@ -94,9 +70,6 @@ func (r *CollectRepo) insertVod(ctx context.Context, in VodUpsert) (int, error) 
 		return 0, fmt.Errorf("mysql: 新增影片失败: %w", err)
 	}
 	id, _ := res.LastInsertId()
-	if err := syncVodFacetTags(ctx, r.db, int(id), in.Area, in.Year, in.Class, in.Lang); err != nil {
-		return 0, err
-	}
 	return int(id), nil
 }
 
