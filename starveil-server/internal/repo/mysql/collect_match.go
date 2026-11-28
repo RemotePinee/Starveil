@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -73,41 +74,56 @@ type matchRow struct {
 	sameSource bool
 }
 
-// findMatch 返回唯一可信的候选。0 个或多个候选都不自动合：
-// 误合要把两部剧的收藏/进度/弹幕全部搅在一起，代价远高于多一张卡。
-func (r *CollectRepo) findMatch(ctx context.Context, in VodUpsert) (matchCandidate, bool, error) {
+// matchDecision 是首采匹配的结论：auto 非空才自动挂/合，其余进候选表等人工。
+type matchDecision struct {
+	auto *matchCandidate
+	weak []matchCandidate
+}
+
+// findMatch 只有「唯一一个强匹配（演员或导演至少一个交集）」才自动处理。
+// 零交集、字段缺失、多个强匹配都只落候选，不自动合并：
+// 误合要把两部剧的收藏/进度/弹幕搅在一起，代价远高于多一张卡。
+func (r *CollectRepo) findMatch(ctx context.Context, in VodUpsert) (matchDecision, error) {
 	if normalizedName(in.Name) == "" || strings.TrimSpace(in.Year) == "" {
-		return matchCandidate{}, false, nil
+		return matchDecision{}, nil
 	}
 	root, err := r.categoryRoot(ctx, in.CategoryID)
 	if err != nil {
-		return matchCandidate{}, false, err
+		return matchDecision{}, err
 	}
 	cands, err := r.matchCandidates(ctx, in)
 	if err != nil {
-		return matchCandidate{}, false, err
+		return matchDecision{}, err
 	}
-	var (
-		best matchCandidate
-		pass int
-	)
+	strong := make([]matchCandidate, 0, 2)
+	weak := make([]matchCandidate, 0, len(cands))
 	for _, c := range cands {
 		if root != 0 && c.root != root {
 			continue
 		}
-		hits, ok := castOverlap(c.actor, c.director, in.Actor, in.Director)
-		if !ok {
-			continue
+		mc := matchCandidate{
+			vodID: c.vodID, sameSource: c.sameSource,
+			hits: castOverlap(c.actor, c.director, in.Actor, in.Director),
 		}
-		pass++
-		if pass == 1 || hits > best.hits {
-			best = matchCandidate{vodID: c.vodID, sameSource: c.sameSource, hits: hits}
+		mc.score = candidateScore(mc.hits)
+		if mc.hits > 0 {
+			strong = append(strong, mc)
 		}
+		weak = append(weak, mc)
 	}
-	if pass != 1 {
-		return matchCandidate{}, false, nil
+	if len(strong) == 1 {
+		return matchDecision{auto: &strong[0]}, nil
 	}
-	return best, true, nil
+	return matchDecision{weak: weak}, nil
+}
+
+// candidateScore 是入候选表的置信度：片名+年份是前提（60），交集每命中一个 +10。
+func candidateScore(hits int) int {
+	score := 60 + hits*10
+	if score > 100 {
+		score = 100
+	}
+	return score
 }
 
 // matchCandidate 是候选作品的匹配结果。
@@ -115,6 +131,7 @@ type matchCandidate struct {
 	vodID      int
 	sameSource bool
 	hits       int
+	score      int
 }
 
 // matchCandidates 按归一化片名 + 年份取候选（走 idx_vod_name_norm），上限 20。
@@ -166,23 +183,14 @@ func (r *CollectRepo) categoryRoot(ctx context.Context, id int) (int, error) {
 	return root, nil
 }
 
-// castOverlap 比较演员/导演交集。返回 (命中数, 是否通过)。
+// castOverlap 返回演员/导演交集命中数（0 表示没有硬证据）。
 //
-// 双方都提供了演员或导演、却一个都不交 → 不通过（同名同年的翻拍/不同地区靠这个挡住）；
-// 任一侧字段缺失时只看片名+年份+分类根。片段按中英文标点拆。
-func castOverlap(aActor, aDirector, bActor, bDirector string) (int, bool) {
+// 只有 >0 才算强匹配；零交集或任一侧字段缺失都只进候选表。
+// 片段按中英文标点拆，大小写不敏感。
+func castOverlap(aActor, aDirector, bActor, bDirector string) int {
 	aAct, bAct := castTokens(aActor), castTokens(bActor)
 	aDir, bDir := castTokens(aDirector), castTokens(bDirector)
-	hits := len(castIntersect(aAct, bAct)) + len(castIntersect(aDir, bDir))
-	if hits > 0 {
-		return hits, true
-	}
-	if len(aAct) == 0 || len(bAct) == 0 {
-		if len(aDir) == 0 || len(bDir) == 0 {
-			return 0, true
-		}
-	}
-	return 0, false
+	return len(castIntersect(aAct, bAct)) + len(castIntersect(aDir, bDir))
 }
 
 // castTokens 拆分演员/导演串，去掉空项与空格。
@@ -230,8 +238,9 @@ func insertAliasBinding(ctx context.Context, tx *sql.Tx, vodID int, in VodUpsert
 	return nil
 }
 
-// createMatched 建片 + 建绑定在同一事务里提交；筛选标签在提交后同步。
-func (r *CollectRepo) createMatched(ctx context.Context, in VodUpsert) (int, error) {
+// createMatched 建片 + 建绑定 + 弱候选入队在同一个事务：任何一步失败整段重试，
+// 不会留下「片建了但候选丢了」的半状态。筛选标签在提交后同步。
+func (r *CollectRepo) createMatched(ctx context.Context, in VodUpsert, weak []matchCandidate) (int, error) {
 	tx, err := r.db.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 开启建片事务失败: %w", err)
@@ -245,6 +254,9 @@ func (r *CollectRepo) createMatched(ctx context.Context, in VodUpsert) (int, err
 	if err := ensureSourceRowOn(ctx, tx, id, in.SourceSiteID, in.SourceVodID); err != nil {
 		return 0, err
 	}
+	if err := recordCandidatesOn(ctx, tx, id, in, weak); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("mysql: 提交建片事务失败: %w", err)
 	}
@@ -252,6 +264,40 @@ func (r *CollectRepo) createMatched(ctx context.Context, in VodUpsert) (int, err
 		return 0, err
 	}
 	return id, nil
+}
+
+// recordCandidatesOn 把弱候选写进待确认队列。
+//
+// 只刷新分数与证据，不覆盖已处理状态（rejected/merged 是人工结论，采集无权改回）。
+// 同源弱匹配记 kind=same（别名待确认），跨源记 kind=cross（合并在待确认）。
+func recordCandidatesOn(ctx context.Context, q sqlExecer, vodID int, in VodUpsert, weak []matchCandidate) error {
+	for _, c := range weak {
+		a, b := vodID, c.vodID
+		if a > b {
+			a, b = b, a
+		}
+		kind := "cross"
+		if c.sameSource {
+			kind = "same"
+		}
+		evidence, err := json.Marshal(map[string]any{
+			"reason":      "weak",
+			"name":        in.Name,
+			"year":        in.Year,
+			"hits":        c.hits,
+			"same_source": c.sameSource,
+		})
+		if err != nil {
+			return fmt.Errorf("mysql: 编码候选证据失败: %w", err)
+		}
+		if _, err := q.ExecContext(ctx, `INSERT INTO vod_merge_candidate
+ (kind, vod_a_id, vod_b_id, score, evidence, status) VALUES (?,?,?,?,?,'pending')
+ ON DUPLICATE KEY UPDATE score = VALUES(score), evidence = VALUES(evidence)`,
+			kind, a, b, c.score, evidence); err != nil {
+			return fmt.Errorf("mysql: 写归并候选失败: %w", err)
+		}
+	}
+	return nil
 }
 
 // attachMatched 把本次源挂到已有作品：同源重复只记别名，跨源则加绑定后写线路。
@@ -335,14 +381,14 @@ func (r *CollectRepo) saveUnseen(ctx context.Context, in VodUpsert, sources []vo
 		}
 		return id, false, r.applySource(ctx, id, in, sources)
 	}
-	cand, ok, err := r.findMatch(ctx, in)
+	cand, err := r.findMatch(ctx, in)
 	if err != nil {
 		return 0, false, err
 	}
-	if ok {
-		return r.attachMatched(ctx, cand, in, sources)
+	if cand.auto != nil {
+		return r.attachMatched(ctx, *cand.auto, in, sources)
 	}
-	id, err := r.createMatched(ctx, in)
+	id, err := r.createMatched(ctx, in, cand.weak)
 	if err != nil {
 		return 0, false, err
 	}

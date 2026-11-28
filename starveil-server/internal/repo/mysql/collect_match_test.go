@@ -27,22 +27,29 @@ func TestCastOverlap(t *testing.T) {
 		name                       string
 		aActor, aDir, bActor, bDir string
 		hits                       int
-		ok                         bool
 	}{
-		{"演员有交集", "张三,李四", "", "李四，王五", "", 1, true},
-		{"导演有交集", "", "张导", "", "张导/李导", 1, true},
-		{"双方都有演员但零交集", "张三", "", "李四", "", 0, false},
-		{"一侧演员缺失，导演有交集", "", "张导", "李四", "张导", 1, true},
-		{"一侧演员缺失、导演也缺一项", "张三", "", "", "张导", 0, true},
-		{"全缺失按片名年份", "", "", "", "", 0, true},
+		{"演员有交集", "张三,李四", "", "李四，王五", "", 1},
+		{"导演有交集", "", "张导", "", "张导/李导", 1},
+		{"双方都有演员但零交集", "张三", "", "李四", "", 0},
+		{"一侧演员缺失，导演有交集", "", "张导", "李四", "张导", 1},
+		{"两侧字段都缺失", "", "", "", "", 0},
+		{"跨字段不算交集", "张三", "", "", "张三", 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			hits, ok := castOverlap(c.aActor, c.aDir, c.bActor, c.bDir)
-			if hits != c.hits || ok != c.ok {
-				t.Fatalf("hits=%d ok=%v 期望 %d/%v", hits, ok, c.hits, c.ok)
+			if got := castOverlap(c.aActor, c.aDir, c.bActor, c.bDir); got != c.hits {
+				t.Fatalf("hits=%d 期望 %d", got, c.hits)
 			}
 		})
+	}
+}
+
+// TestCandidateScore 锁住弱候选的分数口径：60 起步，交集每命中 +10，封顶 100。
+func TestCandidateScore(t *testing.T) {
+	for hits, want := range map[int]int{0: 60, 1: 70, 4: 100, 9: 100} {
+		if got := candidateScore(hits); got != want {
+			t.Fatalf("hits=%d score=%d 期望 %d", hits, got, want)
+		}
 	}
 }
 
