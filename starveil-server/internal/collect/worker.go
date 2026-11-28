@@ -301,6 +301,6 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) (bool, 
 	if err != nil {
 		return false, err
 	}
-	// 空响应也交给 ReplaceSource：它只更新 updated_at，不删线、不删集。
-	return created, w.repo.ReplaceSource(ctx, vodID, sourceID, v.PlaySources)
+	// 空响应也交给 ReplaceSource：它只记 vod_source 的采集时间，不删线、不删集、不抬作品 updated_at。
+	return created, w.repo.ReplaceSource(ctx, vodID, sourceID, v.SourceVodID, v.PlaySources)
 }

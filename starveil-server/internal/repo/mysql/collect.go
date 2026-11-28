@@ -49,14 +49,31 @@ func (r *CollectRepo) CategoryID(ctx context.Context, name string) (int, error) 
 }
 
 // UpsertVod 按 (source_site_id, source_vod_id) 幂等写入影片，返回 (本地 id, 是否首次新增, 错误)。
+//
+// 三条命中路径：vod 上的旧唯一键（canonical 行）→ vod_source（合并后的绑定、同源别名）→ 新建。
+// 前两条都要顺手补一行 vod_source（自愈），否则回填没跑到的源会被当成新片再插一行。
 func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, bool, error) {
 	if in.SourceSiteID > 0 && in.SourceVodID > 0 {
 		if id, ok, err := r.findBySourceID(ctx, in); err != nil {
 			return 0, false, err
 		} else if ok {
-			return id, false, nil
+			return id, false, r.ensureSourceRow(ctx, id, in.SourceSiteID, in.SourceVodID)
+		}
+		if b, err := r.lookupBinding(ctx, in.SourceSiteID, in.SourceVodID); err != nil {
+			return 0, false, err
+		} else if b.found {
+			return b.vodID, false, r.touchSourceRow(ctx, in.SourceSiteID, in.SourceVodID)
 		}
 	}
+	id, err := r.insertVod(ctx, in)
+	if err != nil {
+		return 0, false, err
+	}
+	return id, true, r.ensureSourceRow(ctx, id, in.SourceSiteID, in.SourceVodID)
+}
+
+// insertVod 新建影片并同步筛选标签；vod_source 绑定由调用方补。
+func (r *CollectRepo) insertVod(ctx context.Context, in VodUpsert) (int, error) {
 	// area_list / year_list / class_list / lang_list 是多值字段的规范化副本（JSON 数组
 	// 文本），筛选走 JSON_CONTAINS，读写口径统一在 vod.ValueList。采集现在能从
 	// vod_class / vod_lang 拿到题材与语言，四列都写；源站没给的那个字段落 NULL。
@@ -74,13 +91,13 @@ func (r *CollectRepo) UpsertVod(ctx context.Context, in VodUpsert) (int, bool, e
 		vod.ValueList(in.Class), vod.ValueList(in.Lang),
 		in.SourceSiteID, nullableID(in.SourceVodID))
 	if err != nil {
-		return 0, false, fmt.Errorf("mysql: 新增影片失败: %w", err)
+		return 0, fmt.Errorf("mysql: 新增影片失败: %w", err)
 	}
 	id, _ := res.LastInsertId()
 	if err := syncVodFacetTags(ctx, r.db, int(id), in.Area, in.Year, in.Class, in.Lang); err != nil {
-		return 0, false, err
+		return 0, err
 	}
-	return int(id), true, nil
+	return int(id), nil
 }
 
 // findBySourceID 命中已有影片时就地更新并返回 id。
@@ -111,11 +128,13 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 	//
 	// backdrop 用 COALESCE(NULLIF(?, ''), backdrop)：源站这次没给横图时保留上一次的
 	// 好数据。空串覆盖等于每跑一轮采集就把横图擦一次，而多数源站只在详情接口给这个字段。
+	// 不在这里抬 updated_at：采集成功不等于内容变化，空响应会把 newest 列表搅乱。
+	// 真正的结构更新由 ReplaceSource 全部落库后统一 bumpVodUpdated。
 	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod SET name=?, sub_name=?, category_id=?,
  class=?, lang=?, poster=?, backdrop=COALESCE(NULLIF(?, ''), backdrop),
  remarks=?, year=?, area=?, actor=?, director=?, blurb=?,
  is_finished=?, published_at=?, source_updated_at=?, area_list=?, year_list=?, class_list=?,
- lang_list=?, score=?, content=?, hits=?, status='published', updated_at=NOW(3)
+ lang_list=?, score=?, content=?, hits=?, status='published'
  WHERE id=?`, in.Name, in.SubName, in.CategoryID, in.Class, in.Lang, in.Poster, in.Backdrop,
 		in.Remarks, in.Year, in.Area, in.Actor, in.Director, in.Blurb, in.IsFinished,
 		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
@@ -164,15 +183,31 @@ type VodUpsert struct {
 // 取舍照旧：源站自己改集号时，play_log / episode_unlock 里记录的 episode_no 会错位，
 // 这一层修不了（源站只给集号，不给稳定集 id）；宁可让进度错位，
 // 也不每次采集删表重建。
-func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID int, sources []vod.Source) error {
-	lines := mergeSourceLines(sources)
-	if len(lines) == 0 {
-		// 源站这次没给任何集：跳过，不删线路也不删集（缺线不退役，空集不清空）。
-		return r.TouchVodUpdated(ctx, vodID)
+func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID, sourceVodID int, sources []vod.Source) error {
+	status, err := r.sourceRowStatus(ctx, sourceID, sourceVodID)
+	if err != nil {
+		return err
 	}
-	return retryLineRace(ctx, func() error {
-		return r.replaceSourceOnce(ctx, vodID, sourceID, lines)
-	})
+	if status == "duplicate" {
+		// 同源重复别名：不追加线路、不改作品，只记该源刚采过。
+		return r.touchSourceRow(ctx, sourceID, sourceVodID)
+	}
+	lines := mergeSourceLines(sources)
+	if len(lines) > 0 {
+		if err := retryLineRace(ctx, func() error {
+			return r.replaceSourceOnce(ctx, vodID, sourceID, lines)
+		}); err != nil {
+			return err
+		}
+	}
+	if err := r.touchSourceRow(ctx, sourceID, sourceVodID); err != nil {
+		return err
+	}
+	if len(lines) == 0 {
+		// 空响应只记「这个源刚采过」：不删线、不删集，也不抬 vod.updated_at。
+		return nil
+	}
+	return r.bumpVodUpdated(ctx, vodID)
 }
 
 // errLineRace 表示 sid 分配被并发写抢先（插入线路时撞主键/唯一键）。
@@ -374,15 +409,6 @@ func deleteEpisodeChunk(ctx context.Context, tx *sql.Tx, vodID int, chunk []epis
 	b.WriteString(")")
 	if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {
 		return fmt.Errorf("mysql: 删除过期剧集失败: %w", err)
-	}
-	return nil
-}
-
-// TouchVodUpdated 更新影片的 updated_at（采集到但没有剧集变化时也要体现"刚采过"）。
-func (r *CollectRepo) TouchVodUpdated(ctx context.Context, vodID int) error {
-	if _, err := r.db.db.ExecContext(ctx,
-		"UPDATE vod SET updated_at = NOW(3) WHERE id = ?", vodID); err != nil {
-		return fmt.Errorf("mysql: 更新时间失败: %w", err)
 	}
 	return nil
 }

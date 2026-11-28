@@ -1,0 +1,123 @@
+package mysql
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+// 本文件是「源绑定」的读写：vod_source 的自愈、别名/合并解析、源更新时间。
+// 与 collect.go 的 vod/剧集写入分开，便于单独看懂绑定规则（见 0088 表注释）。
+
+// sourceBinding 是一次源键解析的结果。
+type sourceBinding struct {
+	vodID int
+	found bool
+}
+
+// ensureSourceRow 在采集命中后补齐 vod_source 行（自愈）。
+//
+// 回填没跑到的旧片、或回填后才被采集碰到的片，都靠这一次 INSERT IGNORE 入表；
+// 唯一键是 (source_site_id, source_vod_id)，重复执行无副作用。
+// source_updated_at 记「最近一次成功采集」，不是源站声明的内容时间。
+func (r *CollectRepo) ensureSourceRow(ctx context.Context, vodID, sourceID, sourceVodID int) error {
+	if sourceID <= 0 || sourceVodID <= 0 {
+		return nil
+	}
+	if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO vod_source
+ (vod_id, source_site_id, source_vod_id, source_updated_at)
+ VALUES (?,?,?,NOW(3))`, vodID, sourceID, strconv.FormatInt(int64(sourceVodID), 10)); err != nil {
+		return fmt.Errorf("mysql: 补源绑定失败: %w", err)
+	}
+	return nil
+}
+
+// lookupBinding 从 vod_source 解析源键，跟随 merged_into 到根。
+//
+// status 不过滤：duplicate 别名同样返回主作品 id（采集不该因别名再建一张卡），
+// 是否追加线路由 ReplaceSource 看 status 决定。
+func (r *CollectRepo) lookupBinding(ctx context.Context, sourceID, sourceVodID int) (sourceBinding, error) {
+	var (
+		vodID  int
+		merged sql.NullInt64
+	)
+	err := r.db.db.QueryRowContext(ctx, `SELECT s.vod_id, v.merged_into
+ FROM vod_source s LEFT JOIN vod v ON v.id = s.vod_id
+ WHERE s.source_site_id = ? AND s.source_vod_id = ? LIMIT 1`,
+		sourceID, strconv.FormatInt(int64(sourceVodID), 10)).Scan(&vodID, &merged)
+	if errors.Is(err, sql.ErrNoRows) {
+		return sourceBinding{}, nil
+	}
+	if err != nil {
+		return sourceBinding{}, fmt.Errorf("mysql: 解析源绑定失败: %w", err)
+	}
+	if merged.Valid {
+		root, err := r.followMerged(ctx, int(merged.Int64))
+		if err != nil {
+			return sourceBinding{}, err
+		}
+		vodID = root
+	}
+	return sourceBinding{vodID: vodID, found: true}, nil
+}
+
+// followMerged 跟随 merged_into 到根。合并时已 flatten，正常一跳就到；
+// 上限 5 跳用于兜住手工写坏的数据（成环），别让采集无限递归。
+func (r *CollectRepo) followMerged(ctx context.Context, id int) (int, error) {
+	for range 5 {
+		var next sql.NullInt64
+		err := r.db.db.QueryRowContext(ctx,
+			"SELECT merged_into FROM vod WHERE id = ?", id).Scan(&next)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, fmt.Errorf("mysql: 合并目标 %d 不存在", id)
+		}
+		if err != nil {
+			return 0, fmt.Errorf("mysql: 读取合并链失败: %w", err)
+		}
+		if !next.Valid {
+			return id, nil
+		}
+		id = int(next.Int64)
+	}
+	return 0, fmt.Errorf("mysql: 合并链超过 5 跳（id=%d），疑似成环", id)
+}
+
+// touchSourceRow 标记该源最近一次成功采集；行不存在时影响 0 行，由自愈路径补。
+func (r *CollectRepo) touchSourceRow(ctx context.Context, sourceID, sourceVodID int) error {
+	if sourceID <= 0 || sourceVodID <= 0 {
+		return nil
+	}
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod_source SET source_updated_at = NOW(3)
+ WHERE source_site_id = ? AND source_vod_id = ?`,
+		sourceID, strconv.FormatInt(int64(sourceVodID), 10)); err != nil {
+		return fmt.Errorf("mysql: 更新源绑定时间失败: %w", err)
+	}
+	return nil
+}
+
+// sourceRowStatus 返回该源键的绑定状态；没有这一行时返回空串。
+// ReplaceSource 用它区分 active（可追加线路）与 duplicate（只读别名）。
+func (r *CollectRepo) sourceRowStatus(ctx context.Context, sourceID, sourceVodID int) (string, error) {
+	var status string
+	err := r.db.db.QueryRowContext(ctx, `SELECT status FROM vod_source
+ WHERE source_site_id = ? AND source_vod_id = ?`,
+		sourceID, strconv.FormatInt(int64(sourceVodID), 10)).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("mysql: 读取源绑定状态失败: %w", err)
+	}
+	return status, nil
+}
+
+// bumpVodUpdated 只在剧集结构真的落库后抬高作品更新时间（newest 列表依赖它）。
+func (r *CollectRepo) bumpVodUpdated(ctx context.Context, vodID int) error {
+	if _, err := r.db.db.ExecContext(ctx,
+		"UPDATE vod SET updated_at = NOW(3) WHERE id = ?", vodID); err != nil {
+		return fmt.Errorf("mysql: 更新时间失败: %w", err)
+	}
+	return nil
+}
