@@ -124,6 +124,20 @@ func (r *CollectRepo) sourceRowStatus(ctx context.Context, sourceID, sourceVodID
 	return status, nil
 }
 
+// activeBindingCount 统计同一作品下同一采集源有多少条 active 绑定（含本条）。
+//
+// >1 说明后台把同源别名 promote 回来了：同一个 (vod, source_site, from) 现在由
+// 多条源条目共同供给，剧集必须取并集。任何一条按自己的列表删差集，都会把
+// 另一条更全的剧集删短——撤销别名不该造成数据丢失。
+func (r *CollectRepo) activeBindingCount(ctx context.Context, tx *sql.Tx, vodID, sourceID int) (int, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM vod_source
+ WHERE vod_id = ? AND source_site_id = ? AND status = 'active'`, vodID, sourceID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("mysql: 统计同源绑定失败: %w", err)
+	}
+	return n, nil
+}
+
 // sourceIsPrimary 判断该绑定是不是这个作品的主源（active 中排序第一）。
 //
 // 排序键 priority ASC, id ASC：priority 只该有一个 0，id 兜住脏数据并列的情况。

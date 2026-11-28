@@ -220,10 +220,18 @@ func (r *CollectRepo) replaceSourceOnce(ctx context.Context, vodID, sourceID int
 	if err != nil {
 		return err
 	}
+	// 同源多绑定（promote 过别名）时按并集写：只 upsert，不删差集。
+	siblings, err := r.activeBindingCount(ctx, tx, vodID, sourceID)
+	if err != nil {
+		return err
+	}
 	for _, ln := range mapped {
 		rows := flattenLine(vodID, ln.sid, ln.from, ln.episodes)
 		if err := upsertEpisodes(ctx, tx, rows); err != nil {
 			return err
+		}
+		if siblings > 1 {
+			continue
 		}
 		if err := deleteStaleEpisodes(ctx, tx, vodID, ln.sid, rows); err != nil {
 			return err

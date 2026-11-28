@@ -123,6 +123,9 @@ func (r *AdminOpsRepo) UndoAlias(ctx context.Context, sourceSiteID int, sourceVo
 }
 
 // cloneVodForAlias 复制当前作品字段生成 draft 新作品（等下一轮采集补内容）。
+//
+// 统计与正文不复制：hits/score/content 属于旧作品，draft 挂着一份旧数据会让后台
+// 误以为新片已有热度与简介。海报/分类/演职员沿用，便于运营一眼认出是哪部。
 func cloneVodForAlias(ctx context.Context, tx *sql.Tx, vodID, sourceSiteID int, sourceVodID string) (int, error) {
 	res, err := tx.ExecContext(ctx, `INSERT INTO vod
  (name, sub_name, category_id, class, lang, year, area, actor, director, blurb,
@@ -130,7 +133,7 @@ func cloneVodForAlias(ctx context.Context, tx *sql.Tx, vodID, sourceSiteID int, 
   area_list, year_list, class_list, lang_list,
   status, source_site_id, source_vod_id)
  SELECT name, sub_name, category_id, class, lang, year, area, actor, director, blurb,
-  remarks, poster, backdrop, score, content, hits, is_finished, published_at, source_updated_at,
+  remarks, poster, backdrop, 0, '', 0, is_finished, published_at, source_updated_at,
   area_list, year_list, class_list, lang_list,
   'draft', ?, ?
  FROM vod WHERE id = ?`, sourceSiteID, sourceVodID, vodID)
