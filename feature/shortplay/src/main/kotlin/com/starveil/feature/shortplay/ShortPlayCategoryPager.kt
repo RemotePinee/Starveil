@@ -72,8 +72,9 @@ internal fun ShortPlayCategoryPager(
 internal fun buildPagerPages(page: ShortPlayPageUi, categories: List<ShortPlayType>): ShortPlayPagerPages =
     ShortPlayPagerPages(
         page = page,
-        placeholder = { index ->
-            ShortPlayCategoryPlaceholder()
+        placeholder = {
+            // 垫上当前这一屏的模糊封面：切分类的空窗期不再是纯黑底（见占位层注释）
+            ShortPlayCategoryPlaceholder(cover = page.state.placeholderCover())
         },
         onScreen = { index -> page.state.belongsTo(categories.getOrNull(index)?.id) },
     )

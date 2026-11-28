@@ -25,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -92,49 +94,98 @@ fun SectionTitle(
     }
 }
 
-/** 两列大卡（编辑精选），标题压在图上，图下一条副标题。 */
+/**
+ * 编辑精选：横向宽卡（16:9），一行露出下一张的一部分，提示可以横滑。
+ *
+ * 为什么从"两列竖卡"改成横卡：竖卡一屏只放得下两张，缩略信息还不如海报墙；
+ * 横卡用的是后台配的横图（backdrop），一屏能扫到两张多一点，正好配一行副标题。
+ *
+ * 三个取舍（不花哨，但要像被设计过）：
+ *  - 片名压在图上，只留底部一条深色渐变，不整图压暗——图本身才是内容；
+ *  - 副标题只放"年份 · 备注"，不堆标签，没有就不占位；
+ *  - 卡片宽 78% 屏宽，不是整屏：露出下一张边缘，用户一眼知道能滑。
+ */
 @Composable
 fun EditorialRow(
     items: List<Vod>,
     onVodClick: (Vod) -> Unit,
 ) {
-    val pair = items.take(EDITORIAL_COLUMNS)
-    if (pair.isEmpty()) {
+    val list = items.take(EDITORIAL_MAX)
+    if (list.isEmpty()) {
         return
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.lg),
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        pair.forEach { vod ->
-            EditorialCard(vod = vod, onClick = { onVodClick(vod) })
+        items(items = list, key = { it.id }) { vod ->
+            EditorialWideCard(vod = vod, onClick = { onVodClick(vod) })
         }
     }
 }
 
-/** 编辑精选的一张：图 + 图下副标题。 */
+/** 一张横向精选：横图 + 底部片名 + 一行最小副标题。 */
 @Composable
-private fun RowScope.EditorialCard(vod: Vod, onClick: () -> Unit) {
-    Column(
+private fun EditorialWideCard(vod: Vod, onClick: () -> Unit) {
+    val width = LocalConfiguration.current.screenWidthDp.dp * EDITORIAL_WIDTH_FRACTION
+    // CompositionLocal 先读出来：onError 是普通 lambda，不能在里面读 CompositionLocal
+    val broken = LocalHomeBrokenImages.current
+    Box(
         modifier = Modifier
-            .weight(1f)
+            .width(width)
+            .aspectRatio(EDITORIAL_WIDE_RATIO)
+            .clip(AppShape.large)
+            .background(starveilExtraColors.scrimStrong)
             .hapticClick(onClick = onClick),
     ) {
-        PosterWithTitle(
-            vod = vod,
-            ratio = EDITORIAL_RATIO,
-            titleStyle = MaterialTheme.typography.titleLarge,
+        PosterImage(
+            url = vod.backdrop?.takeIf { it.isNotBlank() } ?: vod.poster,
+            contentDescription = vod.name,
+            modifier = Modifier.fillMaxSize(),
+            shape = AppShape.large,
+            onError = { broken?.markFailed(vod.poster) },
         )
-        Spacer(Modifier.height(Spacing.xs))
-        Text(
-            text = vod.blurb?.takeIf { it.isNotBlank() } ?: vod.remarks.orEmpty(),
-            style = MaterialTheme.typography.bodySmall,
-            color = starveilExtraColors.textMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        EDITORIAL_SCRIM_START to starveilExtraColors.heroScrimStart,
+                        1f to starveilExtraColors.heroScrimEnd,
+                    ),
+                ),
         )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = Spacing.sm, vertical = Spacing.sm),
+        ) {
+            Text(
+                text = vod.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = starveilExtraColors.onImage,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            /*
+             * 副标题取简介：编辑精选页里没有"备注"这一栏可填，只有简介是运营真正维护过的内容。
+             * 单行 + 省略号——横卡的高度由 16:9 定死，多行会被裁掉半行字。
+             */
+            val subtitle = vod.blurb?.takeIf { it.isNotBlank() }
+                ?: vod.year?.takeIf { it.isNotBlank() }
+                .orEmpty()
+            if (subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(Spacing.xxs))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = starveilExtraColors.onImage.copy(alpha = EDITORIAL_META_ALPHA),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -321,13 +372,20 @@ fun Badge(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-private const val EDITORIAL_RATIO = 0.72f
+/** 编辑精选横卡：16:9、宽 78% 屏宽（露出下一张边缘）、压暗起点与副标题透明度。 */
+private const val EDITORIAL_WIDE_RATIO = 16f / 9f
+/** 编辑精选横卡：16:9、宽 68% 屏宽（露出下一张边缘，又不至于一张占满屏）。 */
+private const val EDITORIAL_WIDTH_FRACTION = 0.68f
+private const val EDITORIAL_SCRIM_START = 0.45f
+private const val EDITORIAL_META_ALPHA = 0.72f
+
+/** 横滑里最多摆几张：再多也滑不到，后台配多了只取前面这些。 */
+private const val EDITORIAL_MAX = 8
 
 /** 竖版海报宽高比；骨架也照它摆，切分类时布局不会跳一下。 */
 internal const val POSTER_RATIO = 0.66f
 
 /** 行内最多摆几张：列数固定，后台数据只切分不改变排布。 */
-private const val EDITORIAL_COLUMNS = 2
 private const val MAX_COLUMNS = 4
 
 /** 榜单卡宽度：三列时的单格宽，横向滚动时右侧露出下一张，提示还能滑。 */

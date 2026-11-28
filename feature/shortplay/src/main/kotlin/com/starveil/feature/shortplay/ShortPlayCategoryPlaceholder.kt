@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.starveil.core.designsystem.component.BlurredCoverBackdrop
 import com.starveil.core.designsystem.starveilExtraColors
 
 /**
@@ -33,10 +34,19 @@ internal fun ShortPlayUiState.placeholderCover(): String? {
  * 不加任何动画：页面上已有位移在动，底越安静越好。
  */
 @Composable
-internal fun ShortPlayCategoryPlaceholder() {
+internal fun ShortPlayCategoryPlaceholder(cover: String? = null) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(starveilExtraColors.scrimStrong),
-    )
+    ) {
+        /*
+         * 把上一屏的模糊封面垫在底色上：切分类时新 feed 还没组合出来，
+         * 这一层若只画纯底色，整屏就是一块近黑的板子——观感是"先闪一下黑"。
+         * 封面本来就在内存缓存里（上一屏刚用过），这里只是让它留在原位。
+         */
+        if (cover != null) {
+            BlurredCoverBackdrop(cover = cover, modifier = Modifier.fillMaxSize())
+        }
+    }
 }
