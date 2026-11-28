@@ -301,8 +301,6 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) (bool, 
 	if err != nil {
 		return false, err
 	}
-	if len(v.PlaySources) == 0 {
-		return created, w.repo.TouchVodUpdated(ctx, vodID)
-	}
-	return created, w.repo.ReplaceEpisodes(ctx, vodID, v.PlaySources)
+	// 空响应也交给 ReplaceSource：它只更新 updated_at，不删线、不删集。
+	return created, w.repo.ReplaceSource(ctx, vodID, sourceID, v.PlaySources)
 }

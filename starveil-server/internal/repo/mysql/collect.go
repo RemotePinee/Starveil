@@ -155,48 +155,72 @@ type VodUpsert struct {
 	SourceVodID  int
 }
 
-// ReplaceEpisodes 用采集结果整体替换剧集（按集号覆盖，不删表重建）。
+// ReplaceSource 用一个源的采集结果替换它在该作品下的线路与剧集。
 //
-// 原实现是「事务内 DELETE 全清 + 逐集 INSERT」：1000 集要 1000 次往返；更要紧的是
-// play_log / episode_unlock 里存的是 episode_no，先删后建一旦碰上集序变化，
-// 这些引用会安静地指向别的集。
+// 与旧 ReplaceEpisodes 的区别：线路不再是「本次响应里的第几个」，而是 vod_line 里
+// 持久化的 sid。源站换线路顺序、或同一作品有多个源时，sid 不会漂移，
+// 不同源也不会互写同一 uk_ep 键。
 //
-// 现在的做法：
-//  1. 按 (vod_id, source_index, episode_no) upsert，命中 uk_ep，行 id 稳定；
-//     元数据（source_name / title / url）就地更新，status 复位成 ready——
-//     采集拿到了新地址说明这集又能播了，DELETE+INSERT 的旧实现隐含这个效果。
-//  2. 只删「新列表里已经不存在的集号」：先读一次现有集号，在 Go 里求差集，
-//     再按 (source_index, episode_no) 精确分批删除。
-//  3. 批量写：单条多值 INSERT，每批 ≤ episodeBatch 行，往返次数降到 N/500。
-//
-// 边界（这一层修不了，别在这里假装修好了）：如果**源站自己改了集号**（第 5 集改成第 6 集、
-// 或前面插了一集导致整体后移），upsert 会把新内容写到新集号上，旧集号的行按差集删掉，
-// 但 play_log.position_seconds / episode_unlock 里记录的 episode_no 仍是老编号，
-// 「继续观看」与已解锁记录会指向别的集。根治需要剧集有稳定的业务键（源站的
-// vod_play_url 只给集号，不给集 id），在采集协议支持之前，取舍是：
-// 宁可让进度错位（用户点一下就能修正），也不要每次采集都把整张表删空重建。
-func (r *CollectRepo) ReplaceEpisodes(ctx context.Context, vodID int, sources []vod.Source) error {
-	rows := flattenEpisodes(vodID, sources)
-	// 死锁是并发写同一部片的分集时 InnoDB 主动回滚一方，官方建议就是重开事务。
-	// 不重试的话，一条死锁会把整次采集打断，重试三次后进死信。
-	return retryLockConflict(ctx, func() error {
-		tx, err := r.db.db.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("mysql: 开启事务失败: %w", err)
-		}
-		defer func() { _ = tx.Rollback() }()
+// 取舍照旧：源站自己改集号时，play_log / episode_unlock 里记录的 episode_no 会错位，
+// 这一层修不了（源站只给集号，不给稳定集 id）；宁可让进度错位，
+// 也不每次采集删表重建。
+func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID int, sources []vod.Source) error {
+	lines := mergeSourceLines(sources)
+	if len(lines) == 0 {
+		// 源站这次没给任何集：跳过，不删线路也不删集（缺线不退役，空集不清空）。
+		return r.TouchVodUpdated(ctx, vodID)
+	}
+	return retryLineRace(ctx, func() error {
+		return r.replaceSourceOnce(ctx, vodID, sourceID, lines)
+	})
+}
 
+// errLineRace 表示 sid 分配被并发写抢先（插入线路时撞主键/唯一键）。
+// 整段事务重试即可：第二次会读到对方已经落库的线路。
+var errLineRace = errors.New("mysql: 线路并发分配冲突")
+
+// retryLineRace 重试两类并发错误：sid 分配被抢先（1062）与 InnoDB 死锁/锁等待（1213/1205）。
+// 线路与剧集是一体的，任何一步失败都整段重开，不能半提交。
+func retryLineRace(ctx context.Context, op func() error) error {
+	var err error
+	for i := range 3 {
+		if err = op(); err == nil || (!errors.Is(err, errLineRace) && !isLockConflict(err)) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(i+1) * 20 * time.Millisecond):
+		}
+	}
+	return err
+}
+
+// replaceSourceOnce 是一个源的完整替换：分配 sid、按 sid 写集、按 sid 删旧集，同一事务。
+func (r *CollectRepo) replaceSourceOnce(ctx context.Context, vodID, sourceID int, lines []sourceLine) error {
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("mysql: 开启事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	mapped, err := ensureSourceLines(ctx, tx, vodID, sourceID, lines)
+	if err != nil {
+		return err
+	}
+	for _, ln := range mapped {
+		rows := flattenLine(vodID, ln.sid, ln.from, ln.episodes)
 		if err := upsertEpisodes(ctx, tx, rows); err != nil {
 			return err
 		}
-		if err := deleteStaleEpisodes(ctx, tx, vodID, rows); err != nil {
+		if err := deleteStaleEpisodes(ctx, tx, vodID, ln.sid, rows); err != nil {
 			return err
 		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("mysql: 提交剧集失败: %w", err)
-		}
-		return nil
-	})
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("mysql: 提交剧集失败: %w", err)
+	}
+	return nil
 }
 
 // retryLockConflict 对 InnoDB 死锁（1213）/ 锁等待超时（1205）做有限重试。
@@ -253,24 +277,6 @@ type episodeKey struct {
 	no  int
 }
 
-// flattenEpisodes 把按源分组的剧集摊平，保持源的顺序。
-func flattenEpisodes(vodID int, sources []vod.Source) []episodeRow {
-	n := 0
-	for _, src := range sources {
-		n += len(src.Episodes)
-	}
-	out := make([]episodeRow, 0, n)
-	for _, src := range sources {
-		for _, ep := range src.Episodes {
-			out = append(out, episodeRow{
-				vodID: vodID, sid: src.Index, from: src.From,
-				no: ep.Number, title: ep.Title, url: ep.URL,
-			})
-		}
-	}
-	return out
-}
-
 // upsertEpisodes 分批写入全部剧集。
 func upsertEpisodes(ctx context.Context, tx *sql.Tx, rows []episodeRow) error {
 	for start := 0; start < len(rows); start += episodeBatch {
@@ -302,13 +308,15 @@ func upsertEpisodeChunk(ctx context.Context, tx *sql.Tx, chunk []episodeRow) err
 	return nil
 }
 
-// deleteStaleEpisodes 删掉新列表里已经不存在的集号。
+// deleteStaleEpisodes 删掉本条线新列表里已经不存在的集号。
 //
+// 必须按 sid 收窄：同一作品的其他线路不归这次采集管，跨 sid 求差集会把
+// 别的源整条线路判成 stale 删掉。
 // 差集在 Go 里算：一条 NOT IN 要拼进全部集号，几千项时语句体积和解析成本都不划算；
 // 而把 NOT IN 分块会误删——「不在这一块」不等于「整体不存在」。
 // 按精确的 (source_index, episode_no) 分批 IN 删除没有这个问题：每批只删自己确认为旧的行。
-func deleteStaleEpisodes(ctx context.Context, tx *sql.Tx, vodID int, keep []episodeRow) error {
-	stale, err := staleEpisodeKeys(ctx, tx, vodID, keep)
+func deleteStaleEpisodes(ctx context.Context, tx *sql.Tx, vodID, sid int, keep []episodeRow) error {
+	stale, err := staleEpisodeKeys(ctx, tx, vodID, sid, keep)
 	if err != nil {
 		return err
 	}
@@ -321,14 +329,14 @@ func deleteStaleEpisodes(ctx context.Context, tx *sql.Tx, vodID int, keep []epis
 	return nil
 }
 
-// staleEpisodeKeys 读出该片现有集号，返回新列表里没有的那些。
-func staleEpisodeKeys(ctx context.Context, tx *sql.Tx, vodID int, keep []episodeRow) ([]episodeKey, error) {
+// staleEpisodeKeys 读出该片该条线现有集号，返回新列表里没有的那些。
+func staleEpisodeKeys(ctx context.Context, tx *sql.Tx, vodID, sid int, keep []episodeRow) ([]episodeKey, error) {
 	wanted := make(map[episodeKey]struct{}, len(keep))
 	for _, ep := range keep {
 		wanted[episodeKey{sid: ep.sid, no: ep.no}] = struct{}{}
 	}
 	rows, err := tx.QueryContext(ctx,
-		"SELECT source_index, episode_no FROM vod_episode WHERE vod_id = ?", vodID)
+		"SELECT source_index, episode_no FROM vod_episode WHERE vod_id = ? AND source_index = ?", vodID, sid)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 读取现有剧集失败: %w", err)
 	}
