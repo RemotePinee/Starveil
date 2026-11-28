@@ -24,11 +24,12 @@ type sqlExecer interface {
 
 // normalizedName 必须与 0089 的生成列逐字节一致：
 // LOWER(TRIM(REPLACE(REPLACE(name,' ',”),'　',”))).
+// 注意不要用 TrimSpace：它还会吃掉 tab/换行，而 MySQL 的 TRIM 只去空格。
 // 改这里就要改迁移，并由 TestNameNormParity（需 STARVEIL_TEST_DSN）对拍。
 func normalizedName(name string) string {
 	name = strings.ReplaceAll(name, " ", "")
 	name = strings.ReplaceAll(name, "　", "")
-	return strings.ToLower(strings.TrimSpace(name))
+	return strings.ToLower(name)
 }
 
 // matchLockKey 用「归一化片名 + 年份」做锁键；同一部片的首采必须串行。
@@ -71,59 +72,81 @@ type matchRow struct {
 	actor      string
 	director   string
 	root       int
+	status     string
+	legacy     bool
 	sameSource bool
 }
 
-// matchDecision 是首采匹配的结论：auto 非空才自动挂/合，其余进候选表等人工。
+// matchDecision 是首采匹配的结论：
+//
+//	alias 非空 → 同源重复，记别名；
+//	auto  非空 → 跨源强匹配，挂线路；
+//	pairs  → 同源多候选之间本来就是重复，落候选表等人工并表；
+//	weak   → 建新卡后落跨源候选。
 type matchDecision struct {
-	auto *matchCandidate
-	weak []matchCandidate
+	alias *matchCandidate
+	auto  *matchCandidate
+	pairs [][2]int
+	weak  []matchCandidate
 }
 
-// findMatch 只有「唯一一个强匹配（演员或导演至少一个交集）」才自动处理。
-// 零交集、字段缺失、多个强匹配都只落候选，不自动合并：
-// 误合要把两部剧的收藏/进度/弹幕搅在一起，代价远高于多一张卡。
+// findMatch 的优先级：同源重复 > 跨源强匹配 > 候选/新建。
+//
+// 同源（该 source_site_id 已绑过这部作品）按 owner 口径一律视为重复：
+// 唯一候选直接记别名，不要求演员交集/分类根；多个候选把这几部作品互相入候选表，
+// 新条目仍指向 id 最小的那个，不新建卡。
 func (r *CollectRepo) findMatch(ctx context.Context, in VodUpsert) (matchDecision, error) {
-	if normalizedName(in.Name) == "" || strings.TrimSpace(in.Year) == "" {
+	year := strings.TrimSpace(in.Year)
+	if normalizedName(in.Name) == "" || year == "" {
 		return matchDecision{}, nil
 	}
 	root, err := r.categoryRoot(ctx, in.CategoryID)
 	if err != nil {
 		return matchDecision{}, err
 	}
-	cands, err := r.matchCandidates(ctx, in)
+	cands, err := r.matchCandidates(ctx, in, year)
 	if err != nil {
 		return matchDecision{}, err
 	}
-	strong := make([]matchCandidate, 0, 2)
-	weak := make([]matchCandidate, 0, len(cands))
+	var (
+		d      matchDecision
+		same   []matchCandidate
+		cross  []matchCandidate
+		strong []matchCandidate
+	)
 	for _, c := range cands {
-		if root != 0 && c.root != root {
-			continue
-		}
 		mc := matchCandidate{
 			vodID: c.vodID, sameSource: c.sameSource,
 			hits: castOverlap(c.actor, c.director, in.Actor, in.Director),
 		}
 		mc.score = candidateScore(mc.hits)
-		if mc.hits > 0 {
+		if c.sameSource {
+			same = append(same, mc)
+			continue
+		}
+		if root != 0 && c.root != root {
+			continue
+		}
+		cross = append(cross, mc)
+		if mc.hits > 0 && c.status == "published" && !c.legacy {
 			strong = append(strong, mc)
 		}
-		weak = append(weak, mc)
+	}
+	if len(same) > 0 {
+		d.alias = &same[0] // 查询按 id 升序，取最小
+		for i := range same {
+			for j := i + 1; j < len(same); j++ {
+				d.pairs = append(d.pairs, [2]int{same[i].vodID, same[j].vodID})
+			}
+		}
+		return d, nil
 	}
 	if len(strong) == 1 {
-		return matchDecision{auto: &strong[0]}, nil
+		d.auto = &strong[0]
+		return d, nil
 	}
-	return matchDecision{weak: weak}, nil
-}
-
-// candidateScore 是入候选表的置信度：片名+年份是前提（60），交集每命中一个 +10。
-func candidateScore(hits int) int {
-	score := 60 + hits*10
-	if score > 100 {
-		score = 100
-	}
-	return score
+	d.weak = cross
+	return d, nil
 }
 
 // matchCandidate 是候选作品的匹配结果。
@@ -136,17 +159,17 @@ type matchCandidate struct {
 
 // matchCandidates 按归一化片名 + 年份取候选（走 idx_vod_name_norm），上限 20。
 //
-// sameSource 用 EXISTS 判断该作品是否已经绑过同一个采集源：已绑过说明这是同源重复，
-// 只能记别名，不能再挂一条线路。
-func (r *CollectRepo) matchCandidates(ctx context.Context, in VodUpsert) ([]matchRow, error) {
+// 不按 status/legacy_sparse 过滤：已下线旧片与存量稀疏作品也要参与「同源重复」判断，
+// 否则同一源会被重新采成新卡。是否允许自动挂载由调用方按 status/legacy 再收口。
+// sameSource 用 EXISTS 判断该作品是否已经绑过同一个采集源：已绑过说明这是同源重复。
+func (r *CollectRepo) matchCandidates(ctx context.Context, in VodUpsert, year string) ([]matchRow, error) {
 	rows, err := r.db.db.QueryContext(ctx, `SELECT v.id, v.actor, v.director,
- COALESCE(NULLIF(c.parent_id, 0), c.id),
+ COALESCE(NULLIF(c.parent_id, 0), c.id), v.status, v.legacy_sparse,
  EXISTS(SELECT 1 FROM vod_source s
         WHERE s.vod_id = v.id AND s.source_site_id = ? AND s.status = 'active')
  FROM vod v LEFT JOIN category c ON c.id = v.category_id
- WHERE v.deleted_at IS NULL AND v.status = 'published' AND v.legacy_sparse = 0
-   AND v.name_norm = ? AND v.year = ?
- ORDER BY v.id LIMIT 20`, in.SourceSiteID, normalizedName(in.Name), in.Year)
+ WHERE v.deleted_at IS NULL AND v.name_norm = ? AND v.year = ?
+ ORDER BY v.id LIMIT 20`, in.SourceSiteID, normalizedName(in.Name), year)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询匹配候选失败: %w", err)
 	}
@@ -154,10 +177,14 @@ func (r *CollectRepo) matchCandidates(ctx context.Context, in VodUpsert) ([]matc
 
 	out := make([]matchRow, 0, 4)
 	for rows.Next() {
-		var c matchRow
-		if err := rows.Scan(&c.vodID, &c.actor, &c.director, &c.root, &c.sameSource); err != nil {
+		var (
+			c      matchRow
+			legacy int
+		)
+		if err := rows.Scan(&c.vodID, &c.actor, &c.director, &c.root, &c.status, &legacy, &c.sameSource); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描匹配候选失败: %w", err)
 		}
+		c.legacy = legacy != 0
 		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -181,45 +208,6 @@ func (r *CollectRepo) categoryRoot(ctx context.Context, id int) (int, error) {
 		return 0, fmt.Errorf("mysql: 读取分类根失败: %w", err)
 	}
 	return root, nil
-}
-
-// castOverlap 返回演员/导演交集命中数（0 表示没有硬证据）。
-//
-// 只有 >0 才算强匹配；零交集或任一侧字段缺失都只进候选表。
-// 片段按中英文标点拆，大小写不敏感。
-func castOverlap(aActor, aDirector, bActor, bDirector string) int {
-	aAct, bAct := castTokens(aActor), castTokens(bActor)
-	aDir, bDir := castTokens(aDirector), castTokens(bDirector)
-	return len(castIntersect(aAct, bAct)) + len(castIntersect(aDir, bDir))
-}
-
-// castTokens 拆分演员/导演串，去掉空项与空格。
-func castTokens(s string) map[string]struct{} {
-	out := make(map[string]struct{}, 4)
-	fields := strings.FieldsFunc(s, func(r rune) bool {
-		switch r {
-		case ',', '，', '、', '/', '|', ';', '；':
-			return true
-		}
-		return false
-	})
-	for _, f := range fields {
-		f = strings.ToLower(strings.TrimSpace(f))
-		if f != "" {
-			out[f] = struct{}{}
-		}
-	}
-	return out
-}
-
-func castIntersect(a, b map[string]struct{}) map[string]struct{} {
-	out := make(map[string]struct{})
-	for k := range a {
-		if _, ok := b[k]; ok {
-			out[k] = struct{}{}
-		}
-	}
-	return out
 }
 
 // insertAliasBinding 记同源重复别名：指向该源现有主绑定，不参与线路。
@@ -295,6 +283,34 @@ func recordCandidatesOn(ctx context.Context, q sqlExecer, vodID int, in VodUpser
  ON DUPLICATE KEY UPDATE score = VALUES(score), evidence = VALUES(evidence)`,
 			kind, a, b, c.score, evidence); err != nil {
 			return fmt.Errorf("mysql: 写归并候选失败: %w", err)
+		}
+	}
+	return nil
+}
+
+// recordPairs 把「同一源里重名的多部作品」互相入候选表（kind=same）。
+//
+// 这类重复与本次新条目无关，是已有作品之间就该并表；新条目只做别名，
+// 不新建卡。人工处理后按 candidate 决定并哪两部。
+func (r *CollectRepo) recordPairs(ctx context.Context, in VodUpsert, pairs [][2]int) error {
+	for _, p := range pairs {
+		a, b := p[0], p[1]
+		if a > b {
+			a, b = b, a
+		}
+		evidence, err := json.Marshal(map[string]any{
+			"reason": "same_source_multi",
+			"name":   in.Name,
+			"year":   in.Year,
+		})
+		if err != nil {
+			return fmt.Errorf("mysql: 编码候选证据失败: %w", err)
+		}
+		if _, err := r.db.db.ExecContext(ctx, `INSERT INTO vod_merge_candidate
+ (kind, vod_a_id, vod_b_id, score, evidence, status) VALUES ('same',?,?,90,?,'pending')
+ ON DUPLICATE KEY UPDATE score = VALUES(score), evidence = VALUES(evidence)`,
+			a, b, evidence); err != nil {
+			return fmt.Errorf("mysql: 写同源重复候选失败: %w", err)
 		}
 	}
 	return nil
@@ -384,6 +400,13 @@ func (r *CollectRepo) saveUnseen(ctx context.Context, in VodUpsert, sources []vo
 	cand, err := r.findMatch(ctx, in)
 	if err != nil {
 		return 0, false, err
+	}
+	if cand.alias != nil {
+		// 同源重复：多个同源候选之间先入候选表，本次条目仍指向最小 id，不建卡。
+		if err := r.recordPairs(ctx, in, cand.pairs); err != nil {
+			return 0, false, err
+		}
+		return r.attachMatched(ctx, *cand.alias, in, sources)
 	}
 	if cand.auto != nil {
 		return r.attachMatched(ctx, *cand.auto, in, sources)

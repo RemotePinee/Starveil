@@ -13,6 +13,8 @@ func TestNormalizedName(t *testing.T) {
 		"  Hello World  ": "helloworld",
 		"星幕　短剧":           "星幕短剧",
 		"ＡＢＣ 123":         "ａｂｃ123",
+		"a\tb":            "a\tb",
+		"\nX ":            "\nx",
 		"":                "",
 	}
 	for in, want := range cases {
@@ -68,7 +70,7 @@ func TestNameNormParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("连接失败：%v", err)
 	}
-	names := []string{"  Hello World  ", "星幕　短剧", "ＡＢＣ 123", "  ", "星幕 短剧 第一季"}
+	names := []string{"  Hello World  ", "星幕　短剧", "ＡＢＣ 123", "  ", "星幕 短剧 第一季", "a\tb", "\nX "}
 	const site = 987654
 	defer func() {
 		_, _ = db.db.ExecContext(context.Background(),
