@@ -207,6 +207,10 @@ func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID, source
 		// 空响应只记「这个源刚采过」：不删线、不删集，也不抬 vod.updated_at。
 		return nil
 	}
+	primary, err := r.sourceIsPrimary(ctx, vodID, sourceID, sourceVodID)
+	if err != nil || !primary {
+		return err
+	}
 	return r.bumpVodUpdated(ctx, vodID)
 }
 

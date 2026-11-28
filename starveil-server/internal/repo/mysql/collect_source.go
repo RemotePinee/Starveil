@@ -21,14 +21,20 @@ type sourceBinding struct {
 //
 // 回填没跑到的旧片、或回填后才被采集碰到的片，都靠这一次 INSERT IGNORE 入表；
 // 唯一键是 (source_site_id, source_vod_id)，重复执行无副作用。
+//
+// priority：如果这条源键就是 vod 行上保留的主源键，写 0（主源）；否则 100（副源）。
+// 不这么分，自愈出来的主源会和副源同权，主副源元数据归属无从判断。
 // source_updated_at 记「最近一次成功采集」，不是源站声明的内容时间。
 func (r *CollectRepo) ensureSourceRow(ctx context.Context, vodID, sourceID, sourceVodID int) error {
 	if sourceID <= 0 || sourceVodID <= 0 {
 		return nil
 	}
+	idText := strconv.FormatInt(int64(sourceVodID), 10)
 	if _, err := r.db.db.ExecContext(ctx, `INSERT IGNORE INTO vod_source
- (vod_id, source_site_id, source_vod_id, source_updated_at)
- VALUES (?,?,?,NOW(3))`, vodID, sourceID, strconv.FormatInt(int64(sourceVodID), 10)); err != nil {
+ (vod_id, source_site_id, source_vod_id, priority, source_updated_at)
+ SELECT v.id, ?, ?, IF(v.source_site_id = ? AND v.source_vod_id = ?, 0, 100), NOW(3)
+ FROM vod v WHERE v.id = ?`,
+		sourceID, idText, sourceID, idText, vodID); err != nil {
 		return fmt.Errorf("mysql: 补源绑定失败: %w", err)
 	}
 	return nil
@@ -113,7 +119,27 @@ func (r *CollectRepo) sourceRowStatus(ctx context.Context, sourceID, sourceVodID
 	return status, nil
 }
 
-// bumpVodUpdated 只在剧集结构真的落库后抬高作品更新时间（newest 列表依赖它）。
+// sourceIsPrimary 判断该绑定是不是这个作品的主源（active 中 priority 最小）。
+//
+// 主源才允许抬 vod.updated_at：副源采集把 newest 列表搅乱，用户看到的是"老片又冒上来"。
+// 回填与自愈保证 vod 行上的主源键 priority=0，这里严格按最小 priority 判断。
+func (r *CollectRepo) sourceIsPrimary(ctx context.Context, vodID, sourceID, sourceVodID int) (bool, error) {
+	var primary bool
+	err := r.db.db.QueryRowContext(ctx, `SELECT s.priority = (
+  SELECT MIN(x.priority) FROM vod_source x WHERE x.vod_id = s.vod_id AND x.status = 'active')
+ FROM vod_source s
+ WHERE s.vod_id = ? AND s.source_site_id = ? AND s.source_vod_id = ? AND s.status = 'active'
+ LIMIT 1`, vodID, sourceID, strconv.FormatInt(int64(sourceVodID), 10)).Scan(&primary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("mysql: 判断主源失败: %w", err)
+	}
+	return primary, nil
+}
+
+// bumpVodUpdated 只在主源的剧集结构真的落库后抬高作品更新时间（newest 列表依赖它）。
 func (r *CollectRepo) bumpVodUpdated(ctx context.Context, vodID int) error {
 	if _, err := r.db.db.ExecContext(ctx,
 		"UPDATE vod SET updated_at = NOW(3) WHERE id = ?", vodID); err != nil {
