@@ -32,15 +32,15 @@ const EMPTY_VODS: Record<number, Vod> = {};
 
 const POSITION_TEXT: Record<string, string> = { featured: '编辑精选', hot: '热度榜', guess: '猜你喜欢' };
 /**
- * 两端卡片形态。app 为 null 表示两端一致，只出一个封面位。
+ * 两端卡片形态。app 为 null 表示两端同形，只出一个封面位。
  *
  * 依据（改这里之前先核对真机与真站）：
  *   Web  SpotlightRail 只有 guess 走竖卡，featured / hot 都是 16:9 横卡
- *   App  featured 是 0.72 竖卡、hot 是 0.66 竖卡、guess 竖网格
- * 所以 featured / hot 两端相反，必须各出一个封面位；guess 两端都竖，合成一个。
+ *   App  featured 已改成 16:9 宽卡（与 Web 同形），hot 仍是 0.66 竖卡、guess 竖网格
+ * 所以 featured 两端同形，只出一个横图位；hot 两端相反，仍然各出一个。
  */
 const SHAPES: Record<'featured' | 'hot' | 'guess', { web: CardShape; app: CardShape | null }> = {
-  featured: { web: 'landscape', app: 'portrait' },
+  featured: { web: 'landscape', app: null },
   hot: { web: 'landscape', app: 'portrait' },
   guess: { web: 'portrait', app: null },
 };
@@ -376,8 +376,9 @@ export function FeaturedPage({ position }: { position: 'featured' | 'hot' | 'gue
 /** 封面列的悬浮说明。按端写清「长什么样」，不要写抽象的「横版优先」。 */
 const COVER_TIP = {
   web: 'Web 端这个模块是 16:9 横卡，取横版海报；源站没有横图时退回竖图裁切',
-  app: 'App 端这个模块是竖卡（编辑精选 0.72、热度榜 0.66），只能用竖版海报',
-  same: '两端都是竖卡：Web 3:4、App 0.66，用竖版海报',
+  app: 'App 端这个模块是竖卡（热度榜 0.66），只能用竖版海报',
+  same: '两端同形：都用竖版海报（猜你喜欢 Web 3:4、App 0.66）',
+  sameLandscape: '两端同形：都是 16:9 横卡，取横版海报（backdrop），缺横图时退回竖图裁切',
 };
 
 /** 封面列：两端形态一致时一个，不一致时 Web / App 各一个。 */
@@ -386,7 +387,17 @@ function coverColumns(
   onEdit: (vodID: number, field: 'poster' | 'backdrop') => void,
 ) {
   if (!shapes.app) {
-    return [coverColumn('web_cover', '封面（竖）', shapes.web, COVER_TIP.same, onEdit)];
+    // 两端同形：按形状给标签与说明，别再写死"竖"
+    const landscape = shapes.web === 'landscape';
+    return [
+      coverColumn(
+        'web_cover',
+        landscape ? '封面（横）' : '封面（竖）',
+        shapes.web,
+        landscape ? COVER_TIP.sameLandscape : COVER_TIP.same,
+        onEdit,
+      ),
+    ];
   }
   return [
     coverColumn('web_cover', 'Web 封面（横）', shapes.web, COVER_TIP.web, onEdit),

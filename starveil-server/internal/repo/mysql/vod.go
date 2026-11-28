@@ -167,12 +167,7 @@ func (r *VodRepo) bannerPic(ctx context.Context, vodID int) string {
 // 给几百行都捎上会把列表接口的响应体撑大一个数量级）。
 // 失败返回空串——补一个可选字段不该让详情整页 500。
 func (r *VodRepo) contentBlurb(ctx context.Context, id int) string {
-	var raw string
-	err := r.db.db.QueryRowContext(ctx, "SELECT COALESCE(content,'') FROM vod WHERE id = ?", id).Scan(&raw)
-	if err != nil {
-		return ""
-	}
-	return stripHTML(raw)
+	return contentBlurbByID(ctx, r.db, id)
 }
 
 // stripHTML 去掉标签与常见实体，保留可读文本。

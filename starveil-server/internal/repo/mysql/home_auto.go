@@ -171,5 +171,10 @@ func (r *HomeRepo) autoQuery(
 		}
 		out = append(out, it)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 简介兜底：未配置卡片位时走这条自动切片，blurb 为空会让横卡副标题只剩年份
+	fillBlurbFallback(ctx, r.db, out)
+	return out, nil
 }

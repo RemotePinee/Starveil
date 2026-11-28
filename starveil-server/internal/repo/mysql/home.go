@@ -107,6 +107,10 @@ func (r *HomeRepo) scanBlockVods(
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql: 遍历专区影片失败: %w", err)
 	}
+	// 简介兜底：blurb 列为空时用正文摘要，否则 App 的横卡副标题只能退回年份
+	for _, list := range byBlock {
+		fillBlurbFallback(ctx, r.db, list)
+	}
 	return byBlock, nil
 }
 
