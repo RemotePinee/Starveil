@@ -71,6 +71,8 @@ func toDetailDTO(d vod.Detail, pi home.PlayerInfo) dto.VodItem {
 			ParseJSONURL: s.ParseJSONURL,
 			Tip:          s.Tip,
 			URLCount:     len(urls),
+			EpisodeCount: s.EpisodeCount,
+			BrokenCount:  s.BrokenCount,
 			URLs:         urls,
 			PlayerInfo: dto.PlayerInfo{
 				Parse2:       pi.Parse2,

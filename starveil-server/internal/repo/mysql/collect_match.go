@@ -119,6 +119,7 @@ func classifyCandidates(cands []matchRow, root int, in VodUpsert) matchDecision 
 		same   []matchCandidate
 		cross  []matchCandidate
 		strong []matchCandidate
+		review []matchCandidate
 	)
 	for _, c := range cands {
 		mc := matchCandidate{
@@ -131,6 +132,10 @@ func classifyCandidates(cands []matchRow, root int, in VodUpsert) matchDecision 
 			continue
 		}
 		if root != 0 && c.root != root {
+			// 分类根不同不自动并（可能是纪录片/剧集同名），但必须落候选：
+			// 直接丢弃会让这类重复永远不出现在人工复核里。
+			mc.reason = "category_mismatch"
+			review = append(review, mc)
 			continue
 		}
 		cross = append(cross, mc)
@@ -147,7 +152,7 @@ func classifyCandidates(cands []matchRow, root int, in VodUpsert) matchDecision 
 		d.auto = &strong[0]
 		return d
 	}
-	d.weak = cross
+	d.weak = append(cross, review...)
 	return d
 }
 
@@ -168,6 +173,8 @@ type matchCandidate struct {
 	sameSource bool
 	hits       int
 	score      int
+	// reason 是落候选时的证据标签：weak（演职无交集）/ category_mismatch（分类根不同）。
+	reason string
 }
 
 // matchCandidates 按归一化片名 + 年份取候选（走 idx_vod_name_norm），上限 20。
@@ -281,8 +288,12 @@ func recordCandidatesOn(ctx context.Context, q sqlExecer, vodID int, in VodUpser
 		if c.sameSource {
 			kind = "same"
 		}
+		reason := c.reason
+		if reason == "" {
+			reason = "weak"
+		}
 		evidence, err := json.Marshal(map[string]any{
-			"reason":      "weak",
+			"reason":      reason,
 			"name":        in.Name,
 			"year":        in.Year,
 			"hits":        c.hits,

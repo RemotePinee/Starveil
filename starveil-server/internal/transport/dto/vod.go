@@ -55,10 +55,13 @@ type PlaySource struct {
 	HasPlayer bool `json:"has_player"`
 	// ParseURL 是网页型解析站（Web 端 iframe）；ParseJSONURL 是返回 JSON 的接口（App 直取）。
 	// 两个都配时 App 优先 JSON、Web 优先网页，由各端自己选。
-	ParseURL     string     `json:"parse_url"`
-	ParseJSONURL string     `json:"parse_json_url,omitempty"`
-	Tip          string     `json:"tip"`
-	URLCount     int        `json:"url_count"`
+	ParseURL     string `json:"parse_url"`
+	ParseJSONURL string `json:"parse_json_url,omitempty"`
+	Tip          string `json:"tip"`
+	URLCount     int    `json:"url_count"`
+	// EpisodeCount / BrokenCount 是线路完整度：客户端据此排序与提示缺集。
+	EpisodeCount int        `json:"episode_count"`
+	BrokenCount  int        `json:"broken_count"`
 	URLs         []PlayURL  `json:"urls"`
 	PlayerInfo   PlayerInfo `json:"player_info"`
 }

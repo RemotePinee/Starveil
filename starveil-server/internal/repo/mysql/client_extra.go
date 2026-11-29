@@ -241,3 +241,51 @@ func (r *AccountRepo) SsvSeen(ctx context.Context, transID string) (bool, error)
 func (r *AccountRepo) RecordSsv(ctx context.Context, transID string, accountID int64, vodID, episodeNo int) error {
 	return NewAdminOpsRepo(r.db).RecordSsv(ctx, transID, accountID, vodID, episodeNo)
 }
+
+// EpisodeLine 是同一集在某条线路上的记录（含不可播状态，供自动换源排序）。
+type EpisodeLine struct {
+	SID       int
+	From      string
+	URL       string
+	LineReady bool
+	EpReady   bool
+}
+
+// EpisodeLines 取该作品该集在所有线路上的记录：
+// 可播（线路 ready 且该集 ready）优先，其次按 sid 升序。
+//
+// 与详情页不同，这里把 broken/缺集也带出来——播放端据此决定自动换到哪条线路，
+// 而不是在「404」之后再去详情里翻一遍。
+func (r *AccountRepo) EpisodeLines(ctx context.Context, vodID, episodeNo int) ([]EpisodeLine, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT l.sid, l.from_code, COALESCE(e.url, ''),
+ (l.status = 'ready'), COALESCE(e.status = 'ready', 0)
+ FROM vod_line l
+ LEFT JOIN vod_episode e
+   ON e.vod_id = l.vod_id AND e.source_index = l.sid AND e.episode_no = ?
+ WHERE l.vod_id = ?
+ ORDER BY (l.status = 'ready' AND e.status = 'ready') DESC, l.sid
+ LIMIT 200`, episodeNo, vodID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询线路剧集失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]EpisodeLine, 0, 4)
+	for rows.Next() {
+		var (
+			line      EpisodeLine
+			lineOK    int
+			episodeOK int
+		)
+		if err := rows.Scan(&line.SID, &line.From, &line.URL, &lineOK, &episodeOK); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描线路剧集失败: %w", err)
+		}
+		line.LineReady = lineOK != 0
+		line.EpReady = episodeOK != 0
+		out = append(out, line)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历线路剧集失败: %w", err)
+	}
+	return out, nil
+}
