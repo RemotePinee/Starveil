@@ -56,16 +56,16 @@ func insertVod(ctx context.Context, q sqlExecer, in VodUpsert) (int, error) {
 	res, err := q.ExecContext(ctx, `INSERT INTO vod
  (name, sub_name, category_id, class, lang, year, area, actor, director, blurb,
   remarks, poster, backdrop, score, content, hits, is_finished, published_at, source_updated_at,
-  area_list, year_list, class_list, lang_list,
+  area_list, year_list, class_list, lang_list, douban_id,
   status, source_site_id, source_vod_id)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'published', ?, ?)`,
 		in.Name, in.SubName, in.CategoryID, in.Class, in.Lang,
 		in.Year, in.Area, in.Actor, in.Director, in.Blurb,
 		in.Remarks, in.Poster, in.Backdrop, in.Score, in.Content, in.Hits, in.IsFinished,
 		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
 		vod.ValueList(in.Area), vod.ValueList(in.Year),
 		vod.ValueList(in.Class), vod.ValueList(in.Lang),
-		in.SourceSiteID, nullableID(in.SourceVodID))
+		nullableInt(in.DoubanID), in.SourceSiteID, nullableID(in.SourceVodID))
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 新增影片失败: %w", err)
 	}
@@ -107,12 +107,12 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
  class=?, lang=?, poster=?, backdrop=COALESCE(NULLIF(?, ''), backdrop),
  remarks=?, year=?, area=?, actor=?, director=?, blurb=?,
  is_finished=?, published_at=?, source_updated_at=?, area_list=?, year_list=?, class_list=?,
- lang_list=?, score=?, content=?, hits=?, status='published'
+ lang_list=?, douban_id=COALESCE(?, douban_id), score=?, content=?, hits=?, status='published'
  WHERE id=?`, in.Name, in.SubName, in.CategoryID, in.Class, in.Lang, in.Poster, in.Backdrop,
 		in.Remarks, in.Year, in.Area, in.Actor, in.Director, in.Blurb, in.IsFinished,
 		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
 		vod.ValueList(in.Area), vod.ValueList(in.Year), vod.ValueList(in.Class),
-		vod.ValueList(in.Lang), in.Score, in.Content, in.Hits, id); err != nil {
+		vod.ValueList(in.Lang), nullableInt(in.DoubanID), in.Score, in.Content, in.Hits, id); err != nil {
 		return 0, false, fmt.Errorf("mysql: 更新影片失败: %w", err)
 	}
 	if err := syncVodFacetTags(ctx, r.db, id, in.Area, in.Year, in.Class, in.Lang); err != nil {
@@ -145,6 +145,8 @@ type VodUpsert struct {
 	// SourceSiteID 是采集源 id（collect_source.id），与 SourceVodID 一起构成幂等键。
 	SourceSiteID int
 	SourceVodID  int
+	// DoubanID > 0 时优先作为跨源身份：id 相同即同一部作品，不再看片名/年份。
+	DoubanID int
 }
 
 // ReplaceSource 用一个源的采集结果替换它在该作品下的线路与剧集。
@@ -379,6 +381,13 @@ func deleteEpisodeChunk(ctx context.Context, tx *sql.Tx, vodID int, chunk []epis
 //
 // 绑成字符串而不是整数：列是 varchar(64)，聚合源的 id 是 19 位数字，
 // 写成数值会让比较退化成 double（见 findBySourceID 的注释）。
+func nullableInt(id int) any {
+	if id > 0 {
+		return id
+	}
+	return nil
+}
+
 func nullableID(id int) any {
 	if id > 0 {
 		return strconv.FormatInt(int64(id), 10)
