@@ -31,15 +31,16 @@ import {
   type MergeAudit,
   type MergeCandidate,
 } from './merge-api';
+import { fetchOperator } from '@/lib/api';
 import { MergeCandidateList } from './MergeCandidateList';
 import { DuplicateAliasList } from './DuplicateAliasList';
 import { MergeAuditList } from './MergeAuditList';
 import { MergeConfirmDialog } from './MergeConfirmDialog';
 import { RejectCandidateDialog } from './RejectCandidateDialog';
+import { AliasUndoDialog } from './AliasUndoDialog';
 
 type TabKey = 'cross' | 'same' | 'audit';
 
-const OPERATOR = 'admin';
 const PAGE_SIZE = 20;
 
 export function MergeReviewPage() {
@@ -53,10 +54,23 @@ export function MergeReviewPage() {
   const [page, setPage] = useState(1);
   const [merging, setMerging] = useState<MergeCandidate | null>(null);
   const [rejecting, setRejecting] = useState<MergeCandidate | null>(null);
+  const [undoingAlias, setUndoingAlias] = useState<AliasRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [operator, setOperator] = useState('');
 
   useAuthGuard(authed);
+
+  // operator 用于 merge/split/reject 落审计；取不到空串时禁用提交按钮
+  useEffect(() => {
+    let cancelled = false;
+    void fetchOperator().then((name) => {
+      if (!cancelled) setOperator(name);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (error) {
@@ -89,22 +103,15 @@ export function MergeReviewPage() {
     else setError(errorText(err, '加载失败'));
   }, [crossQuery.error, sameQuery.error, auditQuery.error]);
 
-  async function handleUndoAlias(row: AliasRow) {
-    const ok = await confirm({
-      title: `撤销别名 #${row.alias_vod_id}？`,
-      body: `撤销后「${row.alias_name}」会重新成为独立条目出现在列表里。`,
-      okText: '撤销',
-      danger: true,
-    });
-    if (!ok) return;
+  async function handleUndoAlias(row: AliasRow, mode: 'promote' | 'new_vod') {
     setBusy(true);
     try {
       await undoAlias({
         source_site_id: row.source_site_id,
         source_vod_id: row.source_vod_id,
-        mode: 'promote',
+        mode,
       });
-      toast.success('别名已撤销');
+      toast.success(mode === 'promote' ? '别名已提升为独立条目' : '已标记为不同作品，等下一轮采集补集');
       void queryClient.invalidateQueries({
         queryKey: mergeKeys.aliases(search.vod_id ?? 0, 0, page),
       });
@@ -116,6 +123,10 @@ export function MergeReviewPage() {
   }
 
   async function handleUndoMerge(row: MergeAudit) {
+    if (!operator) {
+      setError('未取到当前登录账号，无法落审计');
+      return;
+    }
     const ok = await confirm({
       title: `撤销这次合并？`,
       body:
@@ -127,7 +138,7 @@ export function MergeReviewPage() {
     if (!ok) return;
     setBusy(true);
     try {
-      await postMergeSplit({ merge_id: row.merge_id, operator: OPERATOR });
+      await postMergeSplit({ merge_id: row.merge_id, operator });
       toast.success('已撤销拆分');
       void queryClient.invalidateQueries({ queryKey: mergeKeys.audits() });
       void queryClient.invalidateQueries({ queryKey: mergeKeys.all });
@@ -240,7 +251,7 @@ export function MergeReviewPage() {
               rows={sameQuery.data?.list ?? []}
               loading={sameQuery.isLoading}
               busy={busy}
-              onUndo={(row) => void handleUndoAlias(row)}
+              onUndo={setUndoingAlias}
             />
           ) : (
             <p className="p-8 text-center text-sm text-fg3">
@@ -260,15 +271,24 @@ export function MergeReviewPage() {
 
       <MergeConfirmDialog
         candidate={merging}
-        operator={OPERATOR}
+        operator={operator}
         onClose={() => setMerging(null)}
         onMerged={handleMerged}
       />
       <RejectCandidateDialog
         candidate={rejecting}
-        operator={OPERATOR}
+        operator={operator}
         onClose={() => setRejecting(null)}
         onRejected={handleMerged}
+      />
+      <AliasUndoDialog
+        row={undoingAlias}
+        busy={busy}
+        onClose={() => setUndoingAlias(null)}
+        onConfirm={(mode) => {
+          if (undoingAlias) void handleUndoAlias(undoingAlias, mode);
+          setUndoingAlias(null);
+        }}
       />
     </div>
   );
