@@ -1,9 +1,9 @@
 // Command backfill-vod-source 是 0088/0089 的存量回填：源绑定、线路、legacy_sparse。
 //
-//	go run ./cmd/backfill -dry-run            # 只统计，不写
-//	go run ./cmd/backfill -phase=source       # 补 vod_source
-//	go run ./cmd/backfill -phase=lines        # 按 vod_episode 造 vod_line（断点续跑）
-//	go run ./cmd/backfill -phase=sparse       # 标 legacy_sparse
+//	go run ./cmd/backfill-vod-source -dry-run            # 只统计，不写
+//	go run ./cmd/backfill-vod-source -phase=source       # 补 vod_source
+//	go run ./cmd/backfill-vod-source -phase=lines        # 按 vod_episode 造 vod_line（断点续跑）
+//	go run ./cmd/backfill-vod-source -phase=sparse       # 标 legacy_sparse
 //
 // 只前向、可重复：source/lines 用 INSERT IGNORE，sparse 只置 1 不清 0。
 // 断点存在 backfill_state（0091），进程被杀后从 cursor 继续。
@@ -78,7 +78,11 @@ func runSource(ctx context.Context, db *sql.DB, dryRun bool) {
 		check(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM vod v
  LEFT JOIN vod_source s ON s.source_site_id = v.source_site_id AND s.source_vod_id = v.source_vod_id
  WHERE `+where+` AND s.id IS NULL`).Scan(&n), "统计缺失绑定")
-		fmt.Printf("[source] dry-run：待补 %d 行\n", n)
+		var fix int
+		check(db.QueryRowContext(ctx, `SELECT COUNT(*) FROM vod_source s JOIN vod v ON v.id = s.vod_id
+ WHERE v.source_site_id = s.source_site_id AND v.source_vod_id = s.source_vod_id AND s.priority <> 0`).
+			Scan(&fix), "统计主源优先级")
+		fmt.Printf("[source] dry-run：待补 %d 行，待纠正主源 priority %d 行\n", n, fix)
 		return
 	}
 	res, err := db.ExecContext(ctx, `INSERT IGNORE INTO vod_source
@@ -87,7 +91,13 @@ func runSource(ctx context.Context, db *sql.DB, dryRun bool) {
  FROM vod v WHERE `+where)
 	check(err, "补源绑定")
 	affected, _ := res.RowsAffected()
-	fmt.Printf("[source] 写入 %d 行\n", affected)
+	// 早期自愈可能把主源写成 priority=100：INSERT IGNORE 不会改已有行，这里纠一次。
+	fixRes, err := db.ExecContext(ctx, `UPDATE vod_source s JOIN vod v ON v.id = s.vod_id
+ SET s.priority = 0
+ WHERE v.source_site_id = s.source_site_id AND v.source_vod_id = s.source_vod_id AND s.priority <> 0`)
+	check(err, "纠正主源优先级")
+	fixed, _ := fixRes.RowsAffected()
+	fmt.Printf("[source] 写入 %d 行，纠正主源 priority %d 行\n", affected, fixed)
 }
 
 // runLines 按 vod_episode 的 (sid, from) 造 vod_line；同源同 from 重复时只保留第一条的标签，

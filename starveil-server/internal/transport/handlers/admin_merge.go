@@ -125,6 +125,17 @@ func (h *AdminCollect) mergeGate(w http.ResponseWriter, r *http.Request) bool {
 			}
 		}
 	}
+	// 心跳丢了也不怕：队列状态之外再查一次 DB 的 running 任务（闸门最后一道）。
+	running, err := h.svc.RunningJobs(r.Context(), 5)
+	if err != nil {
+		transport.FailMsg(w, apierr.MergeLocked, "无法确认运行中的采集任务，已拒绝执行")
+		return false
+	}
+	if len(running) > 0 {
+		transport.FailMsg(w, apierr.QueueRunning,
+			fmt.Sprintf("数据库仍有 %d 个运行中的采集任务，请先停止/中断", len(running)))
+		return false
+	}
 	// 二次读之间暂停位被恢复也要拦。
 	ok, code, msg := mergePauseState(r, h)
 	if !ok {

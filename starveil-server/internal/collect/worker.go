@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
@@ -101,8 +102,10 @@ func (w *Worker) Run(ctx context.Context) {
 			}
 			continue
 		}
-		track, terr := w.trackInflight(ctx)
+		taskCtx, cancelTask := context.WithCancel(ctx)
+		track, lost, terr := w.trackInflight(taskCtx, cancelTask)
 		if terr != nil {
+			cancelTask()
 			// 注册失败不得 handle：闸门会以为没有在途而放行合并。
 			w.log.Warn("collect 注册在途失败，任务回队", "err", terr)
 			if rerr := w.queue.Requeue(ctx, raw); rerr != nil {
@@ -115,38 +118,57 @@ func (w *Worker) Run(ctx context.Context) {
 		}
 		func() {
 			defer track()
-			w.handle(ctx, raw)
+			w.handle(taskCtx, raw)
 		}()
+		cancelTask()
+		if lost() {
+			// 心跳连续失败：已经中止 handle（断点由 handle 的 ctx.Err 分支保存）。
+			// 不再回队，避免同一任务在两个 worker 上并行；闸门侧另有 DB running 检查兜底。
+			w.log.Warn("collect 心跳连续失败，已中止任务并保留断点", "worker", w.id)
+		}
 	}
 }
 
 // trackInflight 注册在途并起心跳；返回的函数在 handle 结束（含 panic）后调用。
 //
 // 成员名每次唯一，回队后另一 worker 接手不会覆盖/误删对方心跳。
-func (w *Worker) trackInflight(ctx context.Context) (func(), error) {
+func (w *Worker) trackInflight(ctx context.Context, cancel context.CancelFunc) (func(), func() bool, error) {
 	token := NewInflightToken(w.id)
 	if err := w.queue.InflightStart(token); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	var lost atomic.Bool
 	stop := make(chan struct{})
 	go func() {
 		t := time.NewTicker(inflightHeartbeat)
 		defer t.Stop()
+		failures := 0
 		for {
 			select {
 			case <-stop:
 				return
 			case <-t.C:
 				if err := w.queue.InflightBeat(token); err != nil {
-					w.log.Warn("collect 在途心跳失败", "err", err)
+					failures++
+					w.log.Warn("collect 在途心跳失败", "err", err, "consecutive", failures)
+					// 两次连续失败：成员马上会从 60s 窗口掉出去，闸门会误判无在途。
+					// 立刻中止 handle（写库路径会看到 ctx 取消并保存断点）。
+					if failures >= 2 {
+						lost.Store(true)
+						cancel()
+						return
+					}
+					continue
 				}
+				failures = 0
 			}
 		}
 	}()
-	return func() {
+	stopFn := func() {
 		close(stop)
 		w.queue.InflightEnd(ctx, token)
-	}, nil
+	}
+	return stopFn, lost.Load, nil
 }
 
 // recoverPoll 处理取任务失败；返回 false 表示 worker 应当退出。
