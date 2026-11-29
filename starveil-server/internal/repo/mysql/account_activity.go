@@ -92,7 +92,7 @@ type Progress struct {
 	UpdatedAt   string `json:"updated_at"`
 }
 
-// SaveProgress 写入播放进度（同一部片只保留一行）。
+// SaveProgress 写入播放进度（同一部片的每一集各一行）。
 //
 // updated_at 必须显式写：列上是 ON UPDATE CURRENT_TIMESTAMP(3)，而它只在**列值真的变了**
 // 才触发。同一集拖动进度条回到同一秒、或客户端每秒重复上报同一位置时，
@@ -113,13 +113,22 @@ func (r *AccountRepo) SaveProgress(ctx context.Context, accountID int64, p Progr
 }
 
 // GetProgress 取单部片的进度；没看过返回零值。
-func (r *AccountRepo) GetProgress(ctx context.Context, accountID int64, vodID int) (Progress, error) {
+func (r *AccountRepo) GetProgress(ctx context.Context, accountID int64, vodID, episodeNo int) (Progress, error) {
 	var p Progress
 	var updated time.Time
-	err := r.db.db.QueryRowContext(ctx, `SELECT p.vod_id, COALESCE(v.name,''), COALESCE(v.poster,''),
+	// episodeNo>0 精确取这一集；<=0 返回最近更新的一条（旧客户端 / 继续观看入口）。
+	sqlText := `SELECT p.vod_id, COALESCE(v.name,''), COALESCE(v.poster,''),
  p.source_index, p.episode_no, p.position_seconds, p.updated_at
 FROM play_log p LEFT JOIN vod v ON v.id = p.vod_id AND v.deleted_at IS NULL
-WHERE p.account_id = ? AND p.vod_id = ?`, accountID, vodID).Scan(
+WHERE p.account_id = ? AND p.vod_id = ?`
+	args := []any{accountID, vodID}
+	if episodeNo > 0 {
+		sqlText += ` AND p.episode_no = ?`
+		args = append(args, episodeNo)
+	} else {
+		sqlText += ` ORDER BY p.updated_at DESC LIMIT 1`
+	}
+	err := r.db.db.QueryRowContext(ctx, sqlText, args...).Scan(
 		&p.VodID, &p.VodName, &p.VodPic, &p.SourceIndex, &p.EpisodeNo, &p.Position, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Progress{VodID: vodID}, nil
@@ -137,10 +146,15 @@ WHERE p.account_id = ? AND p.vod_id = ?`, accountID, vodID).Scan(
 // 点进去只会是 404。片名与封面随进度一起带出，客户端不用再逐条查详情。
 func (r *AccountRepo) ListProgress(ctx context.Context, accountID int64, limit int) ([]Progress, error) {
 	// 横图（backdrop）一起带出：继续观看的卡片是 1.6 横卡，拿竖图裁会切脸。
+	// 每部片只取 updated_at 最新的一条：一个用户对一部片可能有很多集进度，
+	// 直接查 play_log 会让继续观看被同一部片刷屏。
 	rows, err := r.db.db.QueryContext(ctx, `SELECT p.vod_id, v.name, v.poster, v.backdrop,
  p.source_index, p.episode_no, p.position_seconds, p.updated_at
-FROM play_log p JOIN vod v ON v.id = p.vod_id AND v.deleted_at IS NULL AND v.status = 'published'
-WHERE p.account_id = ? ORDER BY p.updated_at DESC LIMIT ?`, accountID, limit)
+FROM play_log p
+JOIN vod v ON v.id = p.vod_id AND v.deleted_at IS NULL AND v.status = 'published'
+JOIN (SELECT vod_id, MAX(updated_at) AS mx FROM play_log WHERE account_id = ? GROUP BY vod_id) m
+  ON m.vod_id = p.vod_id AND m.mx = p.updated_at
+WHERE p.account_id = ? ORDER BY p.updated_at DESC LIMIT ?`, accountID, accountID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询进度列表失败: %w", err)
 	}

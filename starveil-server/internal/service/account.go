@@ -48,7 +48,7 @@ type AccountRepo interface {
 	ListFavorites(ctx context.Context, accountID int64, page, limit int) ([]mysql.FavoriteItem, int, error)
 
 	SaveProgress(ctx context.Context, accountID int64, p mysql.Progress) error
-	GetProgress(ctx context.Context, accountID int64, vodID int) (mysql.Progress, error)
+	GetProgress(ctx context.Context, accountID int64, vodID, episodeNo int) (mysql.Progress, error)
 	ListProgress(ctx context.Context, accountID int64, limit int) ([]mysql.Progress, error)
 
 	SignIn(ctx context.Context, accountID int64, day time.Time, points float64) (mysql.SignInResult, error)

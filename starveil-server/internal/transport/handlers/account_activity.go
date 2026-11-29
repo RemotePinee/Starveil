@@ -131,7 +131,12 @@ func (h *Account) progress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	p, err := h.svc.Progress(r.Context(), id, atoi(r.URL.Query().Get("vod_id")))
+	q := r.URL.Query()
+	nid := atoi(q.Get("nid"))
+	if nid <= 0 {
+		nid = atoi(q.Get("episode_no"))
+	}
+	p, err := h.svc.Progress(r.Context(), id, atoi(q.Get("vod_id")), nid)
 	if err != nil {
 		transport.Fail(w, accountErrCode(err))
 		return

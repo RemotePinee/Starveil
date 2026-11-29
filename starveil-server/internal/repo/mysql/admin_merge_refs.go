@@ -98,14 +98,17 @@ func mergeFavorites(ctx context.Context, tx *sql.Tx, mergeID int64, target, sour
 
 //nolint:dupl // 三类唯一键的胜负条件与 JSON 列不同，抽象只会把条件堆成参数
 func mergePlayLogs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
-	// 两侧都可能输：源更新就删目标行，目标更新就删源行；否则改 vod_id 会撞 uk_account_vod。
+	// 两侧都可能输：源更新就删目标行，目标更新就删源行；否则改 vod_id 会撞 uk_account_vod_ep。
+	// 同一账号的同一集才互斥：不同集各有各的断点。
 	srcLoser := `(f.updated_at < t.updated_at OR (f.updated_at = t.updated_at AND f.position_seconds < t.position_seconds)
  OR (f.updated_at = t.updated_at AND f.position_seconds = t.position_seconds AND f.id < t.id))`
 	tgtLoser := `(t.updated_at < f.updated_at OR (t.updated_at = f.updated_at AND t.position_seconds < f.position_seconds)
  OR (t.updated_at = f.updated_at AND t.position_seconds = f.position_seconds AND t.id < f.id))`
-	srcJoin := ` FROM play_log f JOIN play_log t ON t.account_id = f.account_id AND t.vod_id = ?
+	srcJoin := ` FROM play_log f JOIN play_log t ON t.account_id = f.account_id
+ AND t.episode_no = f.episode_no AND t.vod_id = ?
  WHERE f.vod_id = ? AND ` + srcLoser
-	tgtJoin := ` FROM play_log t JOIN play_log f ON f.account_id = t.account_id AND f.vod_id = ?
+	tgtJoin := ` FROM play_log t JOIN play_log f ON f.account_id = t.account_id
+ AND f.episode_no = t.episode_no AND f.vod_id = ?
  WHERE t.vod_id = ? AND ` + tgtLoser
 	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'play_log', JSON_OBJECT(
  'id', f.id, 'account_id', f.account_id, 'vod_id', f.vod_id, 'source_index', f.source_index,
