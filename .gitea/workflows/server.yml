@@ -5,6 +5,7 @@ name: server
 # 放在仓库根的 .github/workflows/ 下：GitHub Actions 只扫描根目录这一处，
 # 之前放在 starveil-server/.github/workflows/ 里的 go.yml 永远不会被触发。
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
