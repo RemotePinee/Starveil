@@ -58,6 +58,7 @@ func Render(w io.Writer, page Page) error {
 	return detailTemplate.Execute(w, page)
 }
 
+//nolint:gochecknoglobals // 编译期模板，只读
 var detailTemplate = template.Must(template.New("vod").Parse(`<!doctype html>
 <html lang="zh-CN">
 <head>

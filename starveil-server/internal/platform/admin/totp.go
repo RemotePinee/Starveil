@@ -3,7 +3,7 @@ package admin
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" //nolint:gosec // TOTP(RFC 6238) 规定 HMAC-SHA1，不是自选弱算法
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"

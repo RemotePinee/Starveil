@@ -240,7 +240,7 @@ func tryParseManifestElem(chunk []byte, hdr int, pool []string, resIDs []uint32)
 	return info, true, nil
 }
 
-func applyManifestAttr(info *Info, attr []byte, pool []string, resIDs []uint32) {
+func applyManifestAttr(info *Info, attr []byte, pool []string, resIDs []uint32) { //nolint:cyclop // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	ns := int32(binary.LittleEndian.Uint32(attr[0:4]))
 	nameIdx := int(int32(binary.LittleEndian.Uint32(attr[4:8])))
 	rawIdx := int(int32(binary.LittleEndian.Uint32(attr[8:12])))
