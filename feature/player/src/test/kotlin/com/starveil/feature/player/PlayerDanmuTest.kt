@@ -4,6 +4,7 @@ import app.cash.turbine.test
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.model.PlaybackPhase
+import com.starveil.core.model.Vod
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -41,6 +42,27 @@ class PlayerDanmuTest {
         // 加 1 会整体偏移一集，反而取不到。
         assertEquals(0, source.loads.single().target.nid)
         assertEquals(listOf("弹幕1"), viewModel.danmu.value.map { it.text })
+    }
+
+    @Test
+    fun `danmu uses the line id instead of the list index`() = runTest {
+        // 合并后线路 id 与下标未必同值：服务端按 vod_sid 精确匹配，传下标会把弹幕画到别的线路上
+        val multiLine = sampleVod().let { vod ->
+            vod.copy(playSources = vod.playSources.mapIndexed { index, source -> source.copy(sid = 10 + index) })
+        }
+        val source = FakeDanmuSource(mapOf(0L to listOf(fakeDanmu(1, 0L))))
+        val viewModel = startedViewModel(source, vod = multiLine)
+
+        viewModel.onProgress(0L, DURATION_MS, true)
+        advanceUntilIdle()
+        assertEquals(10, source.loads.single().target.sid)
+
+        viewModel.onSourceSelected(1)
+        advanceUntilIdle()
+        viewModel.onProgress(0L, DURATION_MS, true)
+        advanceUntilIdle()
+        // 换线后坐标跟着新线路的 sid 走，不是新下标（1）
+        assertEquals(11, source.loads.last().target.sid)
     }
 
     @Test
@@ -217,9 +239,10 @@ class PlayerDanmuTest {
 private fun TestScope.startedViewModel(
     source: DanmuSource?,
     probe: LineProbe = ScriptedProbe(mapOf(0 to listOf("https://cdn.example.com/danmu.m3u8"))),
+    vod: Vod = sampleVod(),
 ): PlayerViewModel {
     val viewModel = PlayerViewModel(
-        vod = sampleVod(),
+        vod = vod,
         deps = PlayerDeps(
             probe = probe,
             progressSink = RecordingProgressSink(),

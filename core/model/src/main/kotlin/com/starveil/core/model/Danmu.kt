@@ -51,7 +51,11 @@ fun danmuAtSecondsToMillis(atSeconds: Double): Long = (atSeconds * 1000).toLong(
 fun danmuAtMillisToSeconds(atTimeMs: Long): Double = atTimeMs.coerceAtLeast(0L) / 1000.0
 
 /**
- * 弹幕归属坐标，与 `v1.danmu` 的三个参数同义：影片 / 播放源下标 / 集下标。
+ * 弹幕归属坐标，与 `v1.danmu` 的三个参数同义：影片 / 线路 id / 集下标。
+ *
+ * [sid] 是线路的后端 id（[com.starveil.core.model.PlaySource.sid]），**不是数组下标**：
+ * 服务端按 `vod_sid` 精确匹配，混用下标会在多线路同剧时把弹幕画到别的线路上。
+ * 过渡期服务端保证 sid 稠密且等于下标，两者恰好同值，但语义不能混。
  *
  * 单独成类型是为了让接口参数不超过 5 个（detekt LongParameterList），
  * 也避免三个 Int 在手写调用处张冠李戴。

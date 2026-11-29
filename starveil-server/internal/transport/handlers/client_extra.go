@@ -77,7 +77,8 @@ func (h *ClientContent) trailerStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, src, nil)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, src, nil) //nolint:gosec // src 是库内剧集地址（采集写入），不是请求参数
+
 	if err != nil {
 		http.Error(w, "代理请求构造失败", http.StatusBadGateway)
 		return
@@ -91,7 +92,8 @@ func (h *ClientContent) trailerStream(w http.ResponseWriter, r *http.Request) {
 		req.Header.Set("Range", rg)
 	}
 
-	resp, err := trailerHTTPClient.Do(req)
+	resp, err := trailerHTTPClient.Do(req) //nolint:gosec // 同上：仅代理库内地址
+
 	if err != nil {
 		http.Error(w, "源站不可达", http.StatusBadGateway)
 		return
@@ -111,7 +113,7 @@ func (h *ClientContent) trailerStream(w http.ResponseWriter, r *http.Request) {
 
 // trailerHTTPClient 只用于代理预告流：不设整体超时（长视频要连续读），
 // 只限制"多久内必须拿到响应头"，否则源站挂起会把连接一直占着。
-var trailerHTTPClient = &http.Client{
+var trailerHTTPClient = &http.Client{ //nolint:gochecknoglobals // 共享 HTTP 客户端，连接池需复用
 	Transport: &http.Transport{ResponseHeaderTimeout: 15 * time.Second, ForceAttemptHTTP2: true},
 }
 

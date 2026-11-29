@@ -62,7 +62,7 @@ func (s *HomeService) autoSpotlight(ctx context.Context, slot home.Slot, categor
 	})
 }
 
-func (s *HomeService) buildAutoSpotlight(
+func (s *HomeService) buildAutoSpotlight( //nolint:cyclop,funlen // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	ctx context.Context, reader HomeAutoReader, slot home.Slot, categoryID int,
 ) (home.Spotlight, error) {
 	settings, err := s.repo.Settings(ctx)

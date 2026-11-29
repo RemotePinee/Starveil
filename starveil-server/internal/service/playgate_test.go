@@ -11,7 +11,7 @@ import (
 )
 
 // gateNow 是签名过期时间的基准：用固定时钟断言 TTL，不依赖真实时间。
-var gateNow = time.Unix(1763318400, 0)
+var gateNow = time.Unix(1763318400, 0) //nolint:gochecknoglobals // 测试固定时钟，只读
 
 // gateRepo 只实现付费墙判定用到的方法；其余方法靠嵌入接口，
 // 被调用即 nil panic——顺带保证判定路径没有偷偷多查别的表。
