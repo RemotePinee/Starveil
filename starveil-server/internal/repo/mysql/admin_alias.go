@@ -99,15 +99,25 @@ func (r *AdminOpsRepo) UndoAlias(ctx context.Context, sourceSiteID int, sourceVo
 		return 0, ErrNotAlias
 	}
 	if mode == "promote" {
-		if _, err := tx.ExecContext(ctx, `UPDATE vod_source
- SET status = 'active', duplicate_of = NULL, priority = 100 WHERE id = ?`, aliasID); err != nil {
-			return 0, fmt.Errorf("mysql: 撤销别名失败: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return 0, fmt.Errorf("mysql: 提交撤销别名失败: %w", err)
-		}
-		return vodID, nil
+		return promoteAlias(ctx, tx, aliasID, vodID)
 	}
+	return splitAlias(ctx, tx, aliasID, vodID, sourceSiteID, sourceVodID)
+}
+
+// promoteAlias 把别名改回原作品下的 active 绑定。
+func promoteAlias(ctx context.Context, tx *sql.Tx, aliasID int64, vodID int) (int, error) {
+	if _, err := tx.ExecContext(ctx, `UPDATE vod_source
+ SET status = 'active', duplicate_of = NULL, priority = 100 WHERE id = ?`, aliasID); err != nil {
+		return 0, fmt.Errorf("mysql: 撤销别名失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("mysql: 提交撤销别名失败: %w", err)
+	}
+	return vodID, nil
+}
+
+// splitAlias 复制成 draft 新作品并把绑定迁过去。
+func splitAlias(ctx context.Context, tx *sql.Tx, aliasID int64, vodID, sourceSiteID int, sourceVodID string) (int, error) {
 	newID, err := cloneVodForAlias(ctx, tx, vodID, sourceSiteID, sourceVodID)
 	if err != nil {
 		return 0, err

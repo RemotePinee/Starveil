@@ -38,14 +38,21 @@ func (r *AdminOpsRepo) RenumberVod(ctx context.Context, vodID int) (RenumberResu
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var legacy bool
-	if err := tx.QueryRowContext(ctx,
-		"SELECT legacy_sparse FROM vod WHERE id = ? AND deleted_at IS NULL FOR UPDATE", vodID).
-		Scan(&legacy); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return RenumberResult{}, ErrNotFound
-		}
-		return RenumberResult{}, fmt.Errorf("mysql: 读取作品失败: %w", err)
+	res, err := renumberTx(ctx, tx, vodID)
+	if err != nil {
+		return RenumberResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return RenumberResult{}, fmt.Errorf("mysql: 提交重排失败: %w", err)
+	}
+	return res, nil
+}
+
+// renumberTx 在事务内完成读状态、迁移、重映射与恢复；提交由调用方负责。
+func renumberTx(ctx context.Context, tx *sql.Tx, vodID int) (RenumberResult, error) {
+	legacy, err := loadLegacyFlag(ctx, tx, vodID)
+	if err != nil {
+		return RenumberResult{}, err
 	}
 	lines, err := lineSids(ctx, tx, vodID)
 	if err != nil {
@@ -60,40 +67,19 @@ func (r *AdminOpsRepo) RenumberVod(ctx context.Context, vodID int) (RenumberResu
 	}
 	mapping, moved := denseMapping(sids)
 	if moved == 0 {
-		if !legacy {
-			return RenumberResult{}, ErrAlreadyDense
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE vod SET legacy_sparse = 0 WHERE id = ?", vodID); err != nil {
-			return RenumberResult{}, fmt.Errorf("mysql: 清除 legacy_sparse 失败: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return RenumberResult{}, fmt.Errorf("mysql: 提交重排失败: %w", err)
-		}
-		return RenumberResult{VodID: vodID, Lines: len(sids)}, nil
+		return finishDenseTx(ctx, tx, vodID, legacy, len(lines))
 	}
 	if err := moveToTemp(ctx, tx, vodID); err != nil {
 		return RenumberResult{}, err
 	}
-	for _, ln := range lines {
-		oldSid := ln.sid
-		newSid := mapping[oldSid]
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE vod_line SET sid = ? WHERE vod_id = 0 AND sid = ?", newSid, oldSid); err != nil {
-			return RenumberResult{}, fmt.Errorf("mysql: 重排线路失败: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE vod_episode SET source_index = ? WHERE vod_id = 0 AND source_index = ?", newSid, oldSid); err != nil {
-			return RenumberResult{}, fmt.Errorf("mysql: 重排剧集失败: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE play_log SET source_index = ? WHERE vod_id = ? AND source_index = ?", newSid, vodID, oldSid); err != nil {
-			return RenumberResult{}, fmt.Errorf("mysql: 重映射续播失败: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE danmaku SET vod_sid = ? WHERE vod_id = ? AND vod_sid = ?", newSid, vodID, oldSid); err != nil {
-			return RenumberResult{}, fmt.Errorf("mysql: 重映射弹幕失败: %w", err)
-		}
+	if err := remapLines(ctx, tx, vodID, lines, mapping); err != nil {
+		return RenumberResult{}, err
 	}
+	return finishRenumberTx(ctx, tx, vodID, lines, mapping, moved)
+}
+
+// finishRenumberTx 迁回作品、恢复标签、清标记并返回结果。
+func finishRenumberTx(ctx context.Context, tx *sql.Tx, vodID int, lines []lineInfo, mapping map[int]int, moved int) (RenumberResult, error) {
 	if err := moveFromTemp(ctx, tx, vodID); err != nil {
 		return RenumberResult{}, err
 	}
@@ -103,10 +89,57 @@ func (r *AdminOpsRepo) RenumberVod(ctx context.Context, vodID int) (RenumberResu
 	if _, err := tx.ExecContext(ctx, "UPDATE vod SET legacy_sparse = 0, updated_at = NOW(3) WHERE id = ?", vodID); err != nil {
 		return RenumberResult{}, fmt.Errorf("mysql: 清除 legacy_sparse 失败: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
-		return RenumberResult{}, fmt.Errorf("mysql: 提交重排失败: %w", err)
+	return RenumberResult{VodID: vodID, Lines: len(lines), Moved: moved}, nil
+}
+
+// loadLegacyFlag 读作品并加行锁；不存在返回 ErrNotFound。
+func loadLegacyFlag(ctx context.Context, tx *sql.Tx, vodID int) (bool, error) {
+	var legacy bool
+	err := tx.QueryRowContext(ctx,
+		"SELECT legacy_sparse FROM vod WHERE id = ? AND deleted_at IS NULL FOR UPDATE", vodID).Scan(&legacy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
 	}
-	return RenumberResult{VodID: vodID, Lines: len(sids), Moved: moved}, nil
+	if err != nil {
+		return false, fmt.Errorf("mysql: 读取作品失败: %w", err)
+	}
+	return legacy, nil
+}
+
+// finishDenseTx 处理「已经稠密」：有 legacy_sparse 就清掉，否则视为无需重排。
+func finishDenseTx(ctx context.Context, tx *sql.Tx, vodID int, legacy bool, lines int) (RenumberResult, error) {
+	if !legacy {
+		return RenumberResult{}, ErrAlreadyDense
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE vod SET legacy_sparse = 0 WHERE id = ?", vodID); err != nil {
+		return RenumberResult{}, fmt.Errorf("mysql: 清除 legacy_sparse 失败: %w", err)
+	}
+	return RenumberResult{VodID: vodID, Lines: lines}, nil
+}
+
+// remapLines 在临时区里改 sid，并同步续播与弹幕的线路号。
+func remapLines(ctx context.Context, tx *sql.Tx, vodID int, lines []lineInfo, mapping map[int]int) error {
+	for _, ln := range lines {
+		oldSid := ln.sid
+		newSid := mapping[oldSid]
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE vod_line SET sid = ? WHERE vod_id = 0 AND sid = ?", newSid, oldSid); err != nil {
+			return fmt.Errorf("mysql: 重排线路失败: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE vod_episode SET source_index = ? WHERE vod_id = 0 AND source_index = ?", newSid, oldSid); err != nil {
+			return fmt.Errorf("mysql: 重排剧集失败: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE play_log SET source_index = ? WHERE vod_id = ? AND source_index = ?", newSid, vodID, oldSid); err != nil {
+			return fmt.Errorf("mysql: 重映射续播失败: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE danmaku SET vod_sid = ? WHERE vod_id = ? AND vod_sid = ?", newSid, vodID, oldSid); err != nil {
+			return fmt.Errorf("mysql: 重映射弹幕失败: %w", err)
+		}
+	}
+	return nil
 }
 
 // lineInfo 是重排前要保留下来的元数据（临时区会把 from_code 置空）。

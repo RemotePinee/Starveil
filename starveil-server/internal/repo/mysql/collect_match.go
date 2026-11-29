@@ -108,6 +108,12 @@ func (r *CollectRepo) findMatch(ctx context.Context, in VodUpsert) (matchDecisio
 	if err != nil {
 		return matchDecision{}, err
 	}
+	return classifyCandidates(cands, root, in), nil
+}
+
+// classifyCandidates 把候选分成：同源重复、跨源强匹配、待确认。
+// 同源优先（owner 口径：同源=重复），其次唯一强匹配，其余进候选表。
+func classifyCandidates(cands []matchRow, root int, in VodUpsert) matchDecision {
 	var (
 		d      matchDecision
 		same   []matchCandidate
@@ -133,20 +139,27 @@ func (r *CollectRepo) findMatch(ctx context.Context, in VodUpsert) (matchDecisio
 		}
 	}
 	if len(same) > 0 {
-		d.alias = &same[0] // 查询按 id 升序，取最小
-		for i := range same {
-			for j := i + 1; j < len(same); j++ {
-				d.pairs = append(d.pairs, [2]int{same[i].vodID, same[j].vodID})
-			}
-		}
-		return d, nil
+		d.alias = &same[0]
+		d.pairs = samePairs(same)
+		return d
 	}
 	if len(strong) == 1 {
 		d.auto = &strong[0]
-		return d, nil
+		return d
 	}
 	d.weak = cross
-	return d, nil
+	return d
+}
+
+// samePairs 把同源多候选两两配对，供后台并表。
+func samePairs(same []matchCandidate) [][2]int {
+	pairs := make([][2]int, 0, len(same)*(len(same)-1)/2)
+	for i := range same {
+		for j := i + 1; j < len(same); j++ {
+			pairs = append(pairs, [2]int{same[i].vodID, same[j].vodID})
+		}
+	}
+	return pairs
 }
 
 // matchCandidate 是候选作品的匹配结果。

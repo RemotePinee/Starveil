@@ -70,22 +70,7 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 	res, err := h.svc.MergeApply(r.Context(), in.TargetVodID, in.MergeVodIDs,
 		in.Fingerprint, in.RequestID, operatorFrom(r))
 	if err != nil {
-		switch {
-		case errors.Is(err, mysql.ErrMergeStateChanged):
-			transport.FailMsg(w, apierr.StateChanged, "数据已变化，请重新预检")
-		case isBlocker(err):
-			transport.FailMsg(w, blockerCode(err), "合并计划存在硬阻断，请按 blockers 处理")
-		case errors.Is(err, mysql.ErrMergeBusy):
-			transport.FailMsg(w, apierr.MergeLocked, "另一个合并正在进行，请稍后重试")
-		case errors.Is(err, mysql.ErrMergeBlocked):
-			transport.FailMsg(w, apierr.Conflict, "作品不可合并（已删/已合并/legacy_sparse）")
-		case errors.Is(err, mysql.ErrWeakMergeInput), errors.Is(err, service.ErrWeakInput):
-			transport.Fail(w, apierr.ParamInvalid)
-		case errors.Is(err, mysql.ErrNotFound):
-			transport.Fail(w, apierr.NotFound)
-		default:
-			failInternal(w, r, "合并执行失败", err)
-		}
+		mergeApplyFailed(w, r, err)
 		return
 	}
 	transport.OK(w, res)
@@ -105,6 +90,11 @@ func (h *AdminCollect) mergeGate(w http.ResponseWriter, r *http.Request) bool {
 		transport.FailMsg(w, code, msg)
 		return false
 	}
+	return noInflight(w, r, h)
+}
+
+// noInflight 两次读取在途（间隔 mergeGateGap），并检查 DB running 兜底。
+func noInflight(w http.ResponseWriter, r *http.Request, h *AdminCollect) bool {
 	for i := 0; i < 2; i++ {
 		snap, err := h.queue.InflightSnapshot(r.Context())
 		if err != nil {
@@ -124,7 +114,6 @@ func (h *AdminCollect) mergeGate(w http.ResponseWriter, r *http.Request) bool {
 			}
 		}
 	}
-	// 心跳丢了也不怕：队列状态之外再查一次 DB 的 running 任务（闸门最后一道）。
 	running, err := h.svc.RunningJobs(r.Context(), 5)
 	if err != nil {
 		transport.FailMsg(w, apierr.MergeLocked, "无法确认运行中的采集任务，已拒绝执行")
@@ -135,7 +124,6 @@ func (h *AdminCollect) mergeGate(w http.ResponseWriter, r *http.Request) bool {
 			fmt.Sprintf("数据库仍有 %d 个运行中的采集任务，请先停止/中断", len(running)))
 		return false
 	}
-	// 二次读之间暂停位被恢复也要拦。
 	ok, code, msg := mergePauseState(r, h)
 	if !ok {
 		transport.FailMsg(w, code, msg)
@@ -153,6 +141,26 @@ func mergePauseState(r *http.Request, h *AdminCollect) (bool, apierr.Code, strin
 		return false, apierr.QueueRunning, "请先暂停采集队列再操作"
 	}
 	return true, apierr.OK, ""
+}
+
+// mergeApplyFailed 把合并错误映射到业务码（blockers 走具体 4416/4418）。
+func mergeApplyFailed(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case isBlocker(err):
+		transport.FailMsg(w, blockerCode(err), "合并计划存在硬阻断，请按 blockers 处理")
+	case errors.Is(err, mysql.ErrMergeStateChanged):
+		transport.FailMsg(w, apierr.StateChanged, "数据已变化，请重新预检")
+	case errors.Is(err, mysql.ErrMergeBusy):
+		transport.FailMsg(w, apierr.MergeLocked, "另一个合并正在进行，请稍后重试")
+	case errors.Is(err, mysql.ErrMergeBlocked):
+		transport.FailMsg(w, apierr.Conflict, "作品不可合并（已删/已合并/legacy_sparse）")
+	case errors.Is(err, mysql.ErrWeakMergeInput), errors.Is(err, service.ErrWeakInput):
+		transport.Fail(w, apierr.ParamInvalid)
+	case errors.Is(err, mysql.ErrNotFound):
+		transport.Fail(w, apierr.NotFound)
+	default:
+		failInternal(w, r, "合并执行失败", err)
+	}
 }
 
 // MergeSplit 拆分一次合并：POST collect/merge/split {"merge_id":1,"operator":"name"}

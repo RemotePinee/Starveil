@@ -243,29 +243,6 @@ func (r *CollectRepo) replaceSourceOnce(ctx context.Context, vodID, sourceID int
 	return nil
 }
 
-// retryLockConflict 对 InnoDB 死锁（1213）/ 锁等待超时（1205）做有限重试。
-//
-// 只重试这两类：它们由并发顺序决定，重放一次多半就过；
-// 数据类错误重试多少次都一样，重试反而把真正的 bug 掩盖成"偶发失败"。
-func retryLockConflict(ctx context.Context, op func() error) error {
-	const attempts = 4
-	delay := 40 * time.Millisecond
-	var err error
-	for i := 0; i < attempts; i++ {
-		err = op()
-		if err == nil || !isLockConflict(err) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(delay):
-		}
-		delay *= 2
-	}
-	return err
-}
-
 // isLockConflict 判断是否为死锁或锁等待超时（MySQL 错误码 1213 / 1205）。
 func isLockConflict(err error) bool {
 	if err == nil {

@@ -12,15 +12,25 @@ import (
 // 拆分按 merge_id 把这些行插回源作品，存活行留在目标。
 
 func moveRefs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
+	if err := mergeUserRefs(ctx, tx, mergeID, target, source); err != nil {
+		return err
+	}
+	return mergeContentRefs(ctx, tx, mergeID, target, source)
+}
+
+// mergeUserRefs 处理有唯一键的用户数据（先归档冲突，再搬）。
+func mergeUserRefs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
 	if err := mergeFavorites(ctx, tx, mergeID, target, source); err != nil {
 		return err
 	}
 	if err := mergePlayLogs(ctx, tx, mergeID, target, source); err != nil {
 		return err
 	}
-	if err := mergeUnlocks(ctx, tx, mergeID, target, source); err != nil {
-		return err
-	}
+	return mergeUnlocks(ctx, tx, mergeID, target, source)
+}
+
+// mergeContentRefs 处理装修/专题/预告/统计类引用。
+func mergeContentRefs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
 	if err := mergeHomeBlocks(ctx, tx, mergeID, target, source); err != nil {
 		return err
 	}
@@ -37,6 +47,7 @@ func moveRefs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int
 		return err
 	}
 	for _, table := range []string{"banner", "comment", "ad_session"} {
+		//nolint:gosec // 表名来自本函数的常量清单，值全部走参数
 		if _, err := tx.ExecContext(ctx,
 			"UPDATE "+table+" SET vod_id = ? WHERE vod_id = ?", target, source); err != nil {
 			return fmt.Errorf("mysql: 迁移 %s 失败: %w", table, err)
@@ -47,6 +58,7 @@ func moveRefs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int
 
 // archiveSelect 把一行 SELECT 的结果写进存档；SELECT 的第一列必须是 ?, '表名', JSON_OBJECT(...)。
 func archiveSelect(ctx context.Context, tx *sql.Tx, mergeID int64, selectSQL string, args ...any) error {
+	//nolint:gosec // selectSQL 只由本文件的常量片段拼成，值全部走参数
 	if _, err := tx.ExecContext(ctx,
 		"INSERT INTO vod_merge_ref (merge_id, table_name, row_json) "+selectSQL,
 		append([]any{mergeID}, args...)...); err != nil {
@@ -55,6 +67,7 @@ func archiveSelect(ctx context.Context, tx *sql.Tx, mergeID int64, selectSQL str
 	return nil
 }
 
+//nolint:dupl // 三类唯一键的胜负条件与 JSON 列不同，抽象只会把条件堆成参数
 func mergeFavorites(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
 	// 保留最早收藏（并列 id 小）；两侧都可能输，输的一侧归档后删除，否则拆回会丢更早的那条。
 	srcLoser := `(f.created_at > t.created_at OR (f.created_at = t.created_at AND f.id > t.id))`
@@ -83,6 +96,7 @@ func mergeFavorites(ctx context.Context, tx *sql.Tx, mergeID int64, target, sour
 	return wrapMoveErr(err, "收藏")
 }
 
+//nolint:dupl // 三类唯一键的胜负条件与 JSON 列不同，抽象只会把条件堆成参数
 func mergePlayLogs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
 	// 两侧都可能输：源更新就删目标行，目标更新就删源行；否则改 vod_id 会撞 uk_account_vod。
 	srcLoser := `(f.updated_at < t.updated_at OR (f.updated_at = t.updated_at AND f.position_seconds < t.position_seconds)
@@ -117,6 +131,7 @@ func mergePlayLogs(ctx context.Context, tx *sql.Tx, mergeID int64, target, sourc
 	return wrapMoveErr(err, "播放记录")
 }
 
+//nolint:dupl // 三类唯一键的胜负条件与 JSON 列不同，抽象只会把条件堆成参数
 func mergeUnlocks(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
 	// 同一账号同一集只留一条：created_at 早的保留，并列取 id 小的；两侧都可能输。
 	srcLoser := `(f.created_at > t.created_at OR (f.created_at = t.created_at AND f.id > t.id))`

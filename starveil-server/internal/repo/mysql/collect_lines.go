@@ -169,7 +169,7 @@ func (x *lineIndex) take(ctx context.Context, tx *sql.Tx, vodID, sourceID int, f
 		"INSERT INTO vod_line (vod_id, sid, source_site_id, from_code) VALUES (?,?,?,?)",
 		vodID, sid, sourceID, from); err != nil {
 		if isDuplicateKey(err) {
-			return 0, fmt.Errorf("%w: %v", errLineRace, err)
+			return 0, fmt.Errorf("%w: %w", errLineRace, err)
 		}
 		return 0, fmt.Errorf("mysql: 新建线路失败: %w", err)
 	}

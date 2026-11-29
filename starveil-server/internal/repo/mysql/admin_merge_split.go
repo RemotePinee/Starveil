@@ -17,73 +17,15 @@ var ErrAlreadySplit = errors.New("mysql: 该合并已拆分")
 
 // MergeSplit 按 merge_id 拆分（一个 merge_id = 一对 target/merged）。
 func (r *AdminOpsRepo) MergeSplit(ctx context.Context, mergeID int64, operator string) (int, error) {
-	header, err := r.mergeLogHeader(ctx, mergeID)
-	if err != nil {
-		return 0, err
-	}
-	if header.splitAt.Valid {
-		return 0, ErrAlreadySplit
-	}
-	if err := r.assertNoChain(ctx, header.target, header.merged); err != nil {
-		return 0, err
-	}
-	release, err := r.lockMerge(ctx, header.target, []int{header.merged})
+	release, tx, logRow, err := r.beginSplit(ctx, mergeID)
 	if err != nil {
 		return 0, err
 	}
 	defer release()
-
-	tx, err := r.db.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("mysql: 开启拆分事务失败: %w", err)
-	}
 	defer func() { _ = tx.Rollback() }()
 
-	logRow, err := lockMergeLog(ctx, tx, mergeID)
-	if err != nil {
+	if err := applySplitPhases(ctx, tx, mergeID, logRow); err != nil {
 		return 0, err
-	}
-	if logRow.splitAt.Valid {
-		return 0, ErrAlreadySplit
-	}
-	if err := lockVodRows(ctx, tx, []int{logRow.target, logRow.merged}); err != nil {
-		return 0, err
-	}
-	sidMap, err := decodeSidMap(logRow.sidMap)
-	if err != nil {
-		return 0, err
-	}
-	if err := splitLines(ctx, tx, logRow.target, logRow.merged, sidMap); err != nil {
-		return 0, err
-	}
-	if err := restoreSourceBindings(ctx, tx, logRow.target, logRow.merged, sidMap); err != nil {
-		return 0, err
-	}
-	siteID, sourceVodID, err := primaryBinding(ctx, tx, logRow.merged)
-	if err != nil {
-		return 0, err
-	}
-	if err := restoreArchivedRefs(ctx, tx, mergeID, logRow.merged); err != nil {
-		return 0, err
-	}
-	if err := splitHits(ctx, tx, logRow); err != nil {
-		return 0, err
-	}
-	if siteID > 0 && sourceVodID != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE vod SET deleted_at = NULL, merged_into = NULL,
- source_site_id = ?, source_vod_id = ? WHERE id = ?`,
-			siteID, sourceVodID, logRow.merged); err != nil {
-			return 0, fmt.Errorf("mysql: 恢复源作品失败: %w", err)
-		}
-	} else {
-		// 没有可用绑定：源键保持 (0, NULL)，避免与已有 (0,'') 行撞 uk。
-		if _, err := tx.ExecContext(ctx, `UPDATE vod SET deleted_at = NULL, merged_into = NULL,
- source_site_id = 0, source_vod_id = NULL WHERE id = ?`, logRow.merged); err != nil {
-			return 0, fmt.Errorf("mysql: 恢复源作品失败: %w", err)
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE vod SET updated_at = NOW(3) WHERE id = ?`, logRow.target); err != nil {
-		return 0, fmt.Errorf("mysql: 更新时间失败: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE vod_merge_log SET split_at = NOW(3), split_operator = ?
  WHERE id = ?`, operator, mergeID); err != nil {
@@ -93,6 +35,88 @@ func (r *AdminOpsRepo) MergeSplit(ctx context.Context, mergeID int64, operator s
 		return 0, fmt.Errorf("mysql: 提交拆分失败: %w", err)
 	}
 	return logRow.merged, nil
+}
+
+// beginSplit 做链检查、拿命名锁、开事务并锁住合并行与双方作品行。
+func (r *AdminOpsRepo) beginSplit(ctx context.Context, mergeID int64) (func(), *sql.Tx, lockedMergeLog, error) {
+	header, err := r.mergeLogHeader(ctx, mergeID)
+	if err != nil {
+		return nil, nil, lockedMergeLog{}, err
+	}
+	if header.splitAt.Valid {
+		return nil, nil, lockedMergeLog{}, ErrAlreadySplit
+	}
+	if err := r.assertNoChain(ctx, header.target, header.merged); err != nil {
+		return nil, nil, lockedMergeLog{}, err
+	}
+	release, err := r.lockMerge(ctx, header.target, []int{header.merged})
+	if err != nil {
+		return nil, nil, lockedMergeLog{}, err
+	}
+	tx, err := r.db.db.BeginTx(ctx, nil)
+	if err != nil {
+		release()
+		return nil, nil, lockedMergeLog{}, fmt.Errorf("mysql: 开启拆分事务失败: %w", err)
+	}
+	logRow, err := lockMergeLog(ctx, tx, mergeID)
+	if err != nil {
+		release()
+		_ = tx.Rollback()
+		return nil, nil, lockedMergeLog{}, err
+	}
+	if logRow.splitAt.Valid {
+		release()
+		_ = tx.Rollback()
+		return nil, nil, lockedMergeLog{}, ErrAlreadySplit
+	}
+	if err := lockVodRows(ctx, tx, []int{logRow.target, logRow.merged}); err != nil {
+		release()
+		_ = tx.Rollback()
+		return nil, nil, lockedMergeLog{}, err
+	}
+	return release, tx, logRow, nil
+}
+
+// applySplitPhases 执行结构还原、归档回插与热度回退（不含拆分记录本身）。
+func applySplitPhases(ctx context.Context, tx *sql.Tx, mergeID int64, logRow lockedMergeLog) error {
+	sidMap, err := decodeSidMap(logRow.sidMap)
+	if err != nil {
+		return err
+	}
+	if err := splitLines(ctx, tx, logRow.target, logRow.merged, sidMap); err != nil {
+		return err
+	}
+	if err := restoreSourceBindings(ctx, tx, logRow.target, logRow.merged, sidMap); err != nil {
+		return err
+	}
+	if err := restoreArchivedRefs(ctx, tx, mergeID, logRow.merged); err != nil {
+		return err
+	}
+	if err := splitHits(ctx, tx, logRow); err != nil {
+		return err
+	}
+	if err := restoreVodRow(ctx, tx, logRow.merged); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE vod SET updated_at = NOW(3) WHERE id = ?`, logRow.target)
+	return wrapMoveErr(err, "目标更新时间")
+}
+
+// restoreVodRow 把源作品从软删状态恢复，并尽量写回可用的主绑定源键。
+func restoreVodRow(ctx context.Context, tx *sql.Tx, merged int) error {
+	siteID, sourceVodID, err := primaryBinding(ctx, tx, merged)
+	if err != nil {
+		return err
+	}
+	if siteID > 0 && sourceVodID != "" {
+		_, err = tx.ExecContext(ctx, `UPDATE vod SET deleted_at = NULL, merged_into = NULL,
+ source_site_id = ?, source_vod_id = ? WHERE id = ?`, siteID, sourceVodID, merged)
+		return wrapMoveErr(err, "恢复源作品")
+	}
+	// 没有可用绑定：源键保持 (0, NULL)，避免与已有 (0,'') 行撞 uk。
+	_, err = tx.ExecContext(ctx, `UPDATE vod SET deleted_at = NULL, merged_into = NULL,
+ source_site_id = 0, source_vod_id = NULL WHERE id = ?`, merged)
+	return wrapMoveErr(err, "恢复源作品")
 }
 
 // mergeLogHeader 只读一次合并记录，用来拿锁与链检查。

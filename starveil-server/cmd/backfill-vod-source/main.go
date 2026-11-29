@@ -107,15 +107,11 @@ func runLines(ctx context.Context, db *sql.DB, dryRun bool, batch int, maxID int
 		batch = 1000
 	}
 	cursor := int64(0)
-	if reset && !dryRun {
-		_, _ = db.ExecContext(ctx, "DELETE FROM backfill_state WHERE name = 'vod_line'")
-	}
 	if !dryRun {
-		var stored sql.NullInt64
-		_ = db.QueryRowContext(ctx, "SELECT `cursor` FROM backfill_state WHERE name = 'vod_line'").Scan(&stored)
-		if stored.Valid {
-			cursor = stored.Int64
+		if reset {
+			_, _ = db.ExecContext(ctx, "DELETE FROM backfill_state WHERE name = 'vod_line'")
 		}
+		cursor = loadLineCursor(ctx, db)
 	}
 	var rows, vods, dupFrom int
 	for {
@@ -131,8 +127,7 @@ func runLines(ctx context.Context, db *sql.DB, dryRun bool, batch int, maxID int
 		vods += len(ids)
 		cursor = ids[len(ids)-1]
 		if !dryRun {
-			_, err = db.ExecContext(ctx, "INSERT INTO backfill_state (name, `cursor`) VALUES ('vod_line', ?) ON DUPLICATE KEY UPDATE `cursor` = VALUES(`cursor`)", cursor)
-			check(err, "写断点")
+			saveLineCursor(ctx, db, cursor)
 			fmt.Printf("[lines] vod<=%d：本次 %d 条线路，累计 %d 个作品 / %d 条线路\n", cursor, n, vods, rows)
 		}
 	}
@@ -186,27 +181,9 @@ func backfillLinesBatch(ctx context.Context, db *sql.DB, ids []int64, dryRun boo
 	}
 	defer func() { _ = rows.Close() }()
 
-	var lines []lineRow
-	used := make(map[int64]map[string]bool, len(ids))
-	dup := 0
-	for rows.Next() {
-		var ln lineRow
-		if err := rows.Scan(&ln.vodID, &ln.sid, &ln.from); err != nil {
-			return 0, 0, err
-		}
-		if ln.from != "" {
-			if used[ln.vodID] == nil {
-				used[ln.vodID] = make(map[string]bool)
-			}
-			key := strings.ToLower(ln.from)
-			if used[ln.vodID][key] {
-				ln.from = ""
-				dup++
-			} else {
-				used[ln.vodID][key] = true
-			}
-		}
-		lines = append(lines, ln)
+	lines, dup, err := scanBackfillLines(rows)
+	if err != nil {
+		return 0, 0, err
 	}
 	if err := rows.Err(); err != nil {
 		return 0, 0, err
@@ -289,4 +266,55 @@ func runSparse(ctx context.Context, db *sql.DB, dryRun bool) {
 	check(err, "标记 legacy_sparse")
 	affected, _ := res.RowsAffected()
 	fmt.Printf("[sparse] 新标记 %d 个作品\n", affected)
+}
+
+// loadLineCursor 读断点；没有则从 0 开始。
+func loadLineCursor(ctx context.Context, db *sql.DB) int64 {
+	var stored sql.NullInt64
+	_ = db.QueryRowContext(ctx, "SELECT `cursor` FROM backfill_state WHERE name = 'vod_line'").Scan(&stored)
+	if stored.Valid {
+		return stored.Int64
+	}
+	return 0
+}
+
+// saveLineCursor 写断点（失败直接退出，避免"以为续跑了"）。
+func saveLineCursor(ctx context.Context, db *sql.DB, cursor int64) {
+	_, err := db.ExecContext(ctx, "INSERT INTO backfill_state (name, `cursor`) VALUES ('vod_line', ?) ON DUPLICATE KEY UPDATE `cursor` = VALUES(`cursor`)", cursor)
+	check(err, "写断点")
+}
+
+// scanBackfillLines 扫一批线路并按「同源同 from 只保留第一条标签」修正。
+func scanBackfillLines(rows *sql.Rows) ([]lineRow, int, error) {
+	var lines []lineRow
+	used := make(map[int64]map[string]bool)
+	dup := 0
+	for rows.Next() {
+		var ln lineRow
+		if err := rows.Scan(&ln.vodID, &ln.sid, &ln.from); err != nil {
+			return nil, 0, err
+		}
+		if blankFromAfterDuplicate(&ln, used) {
+			dup++
+		}
+		lines = append(lines, ln)
+	}
+	return lines, dup, rows.Err()
+}
+
+// blankFromAfterDuplicate 对同源重复标签把后续行标签置空（from_key 用 @sid 保持唯一）。
+func blankFromAfterDuplicate(ln *lineRow, used map[int64]map[string]bool) bool {
+	if ln.from == "" {
+		return false
+	}
+	if used[ln.vodID] == nil {
+		used[ln.vodID] = make(map[string]bool)
+	}
+	key := strings.ToLower(ln.from)
+	if used[ln.vodID][key] {
+		ln.from = ""
+		return true
+	}
+	used[ln.vodID][key] = true
+	return false
 }

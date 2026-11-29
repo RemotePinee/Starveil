@@ -24,10 +24,10 @@ type MergeCandidateRow struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
-// ListMergeCandidates 列出归并候选；kind/status 空表示不过滤。
-func (r *AdminOpsRepo) ListMergeCandidates(ctx context.Context, kind, status string, limit, offset int) ([]MergeCandidateRow, int, error) {
+// candidateFilter 拼出候选筛选条件并统计总数。
+func (r *AdminOpsRepo) candidateFilter(ctx context.Context, kind, status string) (string, []any, int, error) {
 	where := []string{"1=1"}
-	args := make([]any, 0, 4)
+	args := make([]any, 0, 2)
 	if kind == "cross" || kind == "same" {
 		where = append(where, "c.kind = ?")
 		args = append(args, kind)
@@ -41,9 +41,18 @@ func (r *AdminOpsRepo) ListMergeCandidates(ctx context.Context, kind, status str
 	//nolint:gosec // cond 只由本函数的常量片段拼成，值全部走参数
 	if err := r.db.db.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM vod_merge_candidate c WHERE "+cond, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("mysql: 统计候选失败: %w", err)
+		return "", nil, 0, fmt.Errorf("mysql: 统计候选失败: %w", err)
 	}
-	//nolint:gosec // 同上
+	return cond, args, total, nil
+}
+
+// ListMergeCandidates 列出归并候选；kind/status 空表示不过滤。
+func (r *AdminOpsRepo) ListMergeCandidates(ctx context.Context, kind, status string, limit, offset int) ([]MergeCandidateRow, int, error) {
+	cond, args, total, err := r.candidateFilter(ctx, kind, status)
+	if err != nil {
+		return nil, 0, err
+	}
+	//nolint:gosec // cond 只由 candidateFilter 的常量片段拼成，值全部走参数
 	rows, err := r.db.db.QueryContext(ctx, `SELECT c.id, c.kind, c.vod_a_id, c.vod_b_id,
  COALESCE(a.name, ''), COALESCE(b.name, ''), c.score, c.evidence, c.run_id, c.status, c.created_at
  FROM vod_merge_candidate c

@@ -23,10 +23,12 @@ import (
 
 // mergeRefTables 是合并时要统计/重映射的引用表（不含 vod_source/vod_line/vod_episode，
 // 它们由合并逻辑单独处理）。
-var mergeRefTables = []string{
-	"home_block_vod", "topic_vod", "banner", "favorite", "danmaku", "comment",
-	"play_log", "episode_unlock", "vod_facet_tag", "vod_play_daily", "ad_session",
-	"trailer_cutout", "trailer_pick",
+func mergeRefTables() []string {
+	return []string{
+		"home_block_vod", "topic_vod", "banner", "favorite", "danmaku", "comment",
+		"play_log", "episode_unlock", "vod_facet_tag", "vod_play_daily", "ad_session",
+		"trailer_cutout", "trailer_pick",
+	}
 }
 
 // MergePlan 是一次合并预检的完整结果。
@@ -71,78 +73,102 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 	if err != nil {
 		return MergePlan{}, err
 	}
-	plan := MergePlan{
-		TargetVodID: targetID, TargetName: target.name,
-		Totals: make(map[string]int),
-	}
+	plan := MergePlan{TargetVodID: targetID, TargetName: target.name, Totals: make(map[string]int)}
 	if target.legacy {
 		plan.Blockers = append(plan.Blockers, MergeBlocker{
 			Code: "legacy_sparse", Message: "目标作品是存量稀疏 sid，需先重排"})
 	}
-	nextSid := target.maxSid + 1
-	targetSites := target.sites
 	retired, err := r.retiredLines(ctx, targetID)
 	if err != nil {
 		return MergePlan{}, err
 	}
+	nextSid := target.maxSid + 1
 	claimed := make(map[int]bool)
 	var fp strings.Builder
 	fmt.Fprintf(&fp, "t:%d;u:%s;max:%d;sites:%v;", targetID, target.updatedAt, target.maxSid, target.sites)
 	for _, id := range ids {
-		src, err := r.mergeSource(ctx, id)
-		if err != nil {
+		if err := r.planSource(ctx, &plan, &fp, targetID, id, target.sites, retired, claimed, &nextSid); err != nil {
 			return MergePlan{}, err
 		}
-		mp := MergedPlan{VodID: id, Name: src.name, SidBase: nextSid, SidMap: make(map[int]int)}
-		if src.legacy {
-			plan.Blockers = append(plan.Blockers, MergeBlocker{
-				Code: "legacy_sparse", Message: fmt.Sprintf("vod:%d 是存量稀疏 sid，需先重排", id)})
-		}
-		if len(src.sids) == 0 {
-			plan.Blockers = append(plan.Blockers, MergeBlocker{
-				Code: "no_lines", Message: fmt.Sprintf("vod:%d 没有任何线路", id)})
-		}
-		for _, ln := range src.lines {
-			if ts := claimRetired(retired, claimed, ln); ts != nil {
-				mp.SidMap[ln.sid] = ts.sid
-				mp.Reused = append(mp.Reused, ts.sid)
-				continue
-			}
-			if nextSid >= maxSidPerVod {
-				plan.Blockers = append(plan.Blockers, MergeBlocker{
-					Code: "sid_limit_exceeded", Message: "线路数会超过 200 上限"})
-				break
-			}
-			mp.SidMap[ln.sid] = nextSid
-			nextSid++
-		}
-		mp.Lines = len(src.sids)
-		mp.Episodes = src.episodes
-		mp.Refs, err = r.mergeRefCounts(ctx, id)
-		if err != nil {
-			return MergePlan{}, err
-		}
-		for table, n := range mp.Refs {
-			plan.Totals[table] += n
-		}
-		if overlaps(targetSites, src.sites) {
-			plan.Blockers = append(plan.Blockers, MergeBlocker{
-				Code: "same_source", Message: fmt.Sprintf("vod:%d 与目标共用采集源", id)})
-		}
-		conflicts, err := r.mergeConflicts(ctx, targetID, id)
-		if err != nil {
-			return MergePlan{}, err
-		}
-		plan.Conflicts = append(plan.Conflicts, conflicts...)
-		plan.Merged = append(plan.Merged, mp)
-		fmt.Fprintf(&fp, "m:%d;u:%s;l:%d;e:%d;sites:%v;reused:%v;", id, src.updatedAt, mp.Lines, mp.Episodes, src.sites, mp.Reused)
-		appendRefs(&fp, mp.Refs)
 	}
 	sum := sha256.Sum256([]byte(fp.String()))
 	plan.Fingerprint = hex.EncodeToString(sum[:])
 	sort.Slice(plan.Blockers, func(i, j int) bool { return plan.Blockers[i].Code < plan.Blockers[j].Code })
 	sort.Strings(plan.Conflicts)
 	return plan, nil
+}
+
+// planSource 把一部被并作品加进计划：复用墓碑、分配新 sid、记 refs 与冲突。
+func (r *AdminOpsRepo) planSource(ctx context.Context, plan *MergePlan, fp *strings.Builder,
+	targetID, id int, targetSites []int, retired []retiredLine, claimed map[int]bool, nextSid *int) error {
+	src, err := r.mergeSource(ctx, id)
+	if err != nil {
+		return err
+	}
+	mp := MergedPlan{VodID: id, Name: src.name, SidMap: make(map[int]int)}
+	addSourceBlockers(plan, id, len(src.lines), src.legacy, overlaps(targetSites, src.sites))
+	sidMap, reused, base, limitHit := assignSids(src.lines, retired, claimed, nextSid)
+	mp.SidMap, mp.Reused, mp.SidBase = sidMap, reused, base
+	if limitHit {
+		plan.Blockers = append(plan.Blockers, MergeBlocker{
+			Code: "sid_limit_exceeded", Message: "线路数会超过 200 上限"})
+		return nil
+	}
+	mp.Lines = len(src.lines)
+	mp.Episodes = src.episodes
+	mp.Refs, err = r.mergeRefCounts(ctx, id)
+	if err != nil {
+		return err
+	}
+	for table, n := range mp.Refs {
+		plan.Totals[table] += n
+	}
+	conflicts, err := r.mergeConflicts(ctx, targetID, id)
+	if err != nil {
+		return err
+	}
+	plan.Conflicts = append(plan.Conflicts, conflicts...)
+	plan.Merged = append(plan.Merged, mp)
+	fmt.Fprintf(fp, "m:%d;u:%s;l:%d;e:%d;sites:%v;reused:%v;", id, src.updatedAt, mp.Lines, mp.Episodes, src.sites, mp.Reused)
+	appendRefs(fp, mp.Refs)
+	return nil
+}
+
+// addSourceBlockers 把单部被并作品的硬阻断写进计划。
+func addSourceBlockers(plan *MergePlan, id, lines int, legacy, sameSource bool) {
+	if legacy {
+		plan.Blockers = append(plan.Blockers, MergeBlocker{
+			Code: "legacy_sparse", Message: fmt.Sprintf("vod:%d 是存量稀疏 sid，需先重排", id)})
+	}
+	if lines == 0 {
+		plan.Blockers = append(plan.Blockers, MergeBlocker{
+			Code: "no_lines", Message: fmt.Sprintf("vod:%d 没有任何线路", id)})
+	}
+	if sameSource {
+		plan.Blockers = append(plan.Blockers, MergeBlocker{
+			Code: "same_source", Message: fmt.Sprintf("vod:%d 与目标共用采集源", id)})
+	}
+}
+
+// assignSids 优先复用目标上的 retired 墓碑，其次从 max+1 追加。
+// 返回 sid_map、reused、基准 sid，以及是否撞到 200 上限。
+func assignSids(lines []mergeLine, retired []retiredLine, claimed map[int]bool, nextSid *int) (map[int]int, []int, int, bool) {
+	mapping := make(map[int]int, len(lines))
+	base := *nextSid
+	var reused []int
+	for _, ln := range lines {
+		if ts := claimRetired(retired, claimed, ln); ts != nil {
+			mapping[ln.sid] = ts.sid
+			reused = append(reused, ts.sid)
+			continue
+		}
+		if *nextSid >= maxSidPerVod {
+			return mapping, reused, base, true
+		}
+		mapping[ln.sid] = *nextSid
+		*nextSid++
+	}
+	return mapping, reused, base, false
 }
 
 // mergeTarget 读取目标作品的约束状态与现有线路。
@@ -198,6 +224,22 @@ type mergeSourceRow struct {
 }
 
 func (r *AdminOpsRepo) mergeSource(ctx context.Context, id int) (mergeSourceRow, error) {
+	s, err := r.mergeSourceBase(ctx, id)
+	if err != nil {
+		return s, err
+	}
+	if err := loadMergeLines(ctx, r, id, &s); err != nil {
+		return s, err
+	}
+	if err := r.db.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM vod_episode WHERE vod_id = ?", id).Scan(&s.episodes); err != nil {
+		return s, fmt.Errorf("mysql: 统计被并剧集失败: %w", err)
+	}
+	return s, nil
+}
+
+// mergeSourceBase 读作品并校验可合并状态，顺带拿来源站列表。
+func (r *AdminOpsRepo) mergeSourceBase(ctx context.Context, id int) (mergeSourceRow, error) {
 	var s mergeSourceRow
 	var deleted bool
 	var merged sql.NullInt64
@@ -213,31 +255,26 @@ func (r *AdminOpsRepo) mergeSource(ctx context.Context, id int) (mergeSourceRow,
 		return s, fmt.Errorf("%w: vod:%d 不可合并（已删/已合并）", ErrMergeBlocked, id)
 	}
 	s.sites, err = r.activeSourceSites(ctx, id)
-	if err != nil {
-		return s, err
-	}
+	return s, err
+}
+
+// loadMergeLines 读取被并作品的线路（sid, 来源站, 标签）。
+func loadMergeLines(ctx context.Context, r *AdminOpsRepo, id int, s *mergeSourceRow) error {
 	rows, err := r.db.db.QueryContext(ctx,
 		"SELECT sid, source_site_id, from_code FROM vod_line WHERE vod_id = ? ORDER BY sid", id)
 	if err != nil {
-		return s, fmt.Errorf("mysql: 读取被并线路失败: %w", err)
+		return fmt.Errorf("mysql: 读取被并线路失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var ln mergeLine
 		if err := rows.Scan(&ln.sid, &ln.site, &ln.from); err != nil {
-			return s, fmt.Errorf("mysql: 扫描被并线路失败: %w", err)
+			return fmt.Errorf("mysql: 扫描被并线路失败: %w", err)
 		}
 		s.lines = append(s.lines, ln)
 		s.sids = append(s.sids, ln.sid)
 	}
-	if err := rows.Err(); err != nil {
-		return s, fmt.Errorf("mysql: 遍历被并线路失败: %w", err)
-	}
-	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM vod_episode WHERE vod_id = ?", id).Scan(&s.episodes); err != nil {
-		return s, fmt.Errorf("mysql: 统计被并剧集失败: %w", err)
-	}
-	return s, nil
+	return rows.Err()
 }
 
 // activeSourceSites 返回该作品 active 绑定涉及的全部采集源。
@@ -264,8 +301,8 @@ func (r *AdminOpsRepo) activeSourceSites(ctx context.Context, vodID int) ([]int,
 
 // mergeRefCounts 统计被并作品在各引用表的行数（合并时它们要么搬、要么去重）。
 func (r *AdminOpsRepo) mergeRefCounts(ctx context.Context, vodID int) (map[string]int, error) {
-	out := make(map[string]int, len(mergeRefTables))
-	for _, table := range mergeRefTables {
+	out := make(map[string]int, len(mergeRefTables()))
+	for _, table := range mergeRefTables() {
 		var n int
 		//nolint:gosec // 表名来自本文件的固定清单
 		if err := r.db.db.QueryRowContext(ctx,
