@@ -8,6 +8,7 @@
  * 类型在 ./schema/types.ts，审核三件套（评论/留言/弹幕）在 ./schema/review.ts：
  * 审核资源的状态取值与后端逐字对齐，单列一处改。
  */
+import { createElement } from 'react';
 import { api } from '@/lib/api';
 import { groupsResource, plansResource, playersResource } from './schema/member';
 import {
@@ -72,6 +73,20 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'category', label: '分类' },
       { key: 'episodes', label: '集数' },
       { key: 'hits', label: '播放' },
+      {
+        key: 'sources_count',
+        label: '来源',
+        width: 'w-20',
+        // >1 时高亮：提醒运营这片有跨源多卡，需要去 collect/merge 看一下
+        render: (row) => {
+          const n = Number(row.sources_count ?? 0);
+          return createElement(
+            'span',
+            { className: n > 1 ? 'font-semibold text-warn' : 'text-fg3' },
+            String(n),
+          );
+        },
+      },
       { key: 'status', label: '状态' },
       { key: 'updated_at', label: '更新' },
     ],

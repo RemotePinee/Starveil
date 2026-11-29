@@ -22,7 +22,7 @@ export function EpisodeRail({ vodId, sources, sid, nid, bare, layout = 'side' }:
     <section className={bare ? '' : 'surface-card p-5'}>
       <h2 className="text-2xl font-semibold text-primary">星幕播放器</h2>
       <div className="mt-4 flex flex-wrap gap-2">
-        {sources.map((source) => (
+        {sources.map((source, index) => (
           <Link
             key={source.sid}
             to="/watch/$vodId/$sid/$nid"
@@ -33,7 +33,7 @@ export function EpisodeRail({ vodId, sources, sid, nid, bare, layout = 'side' }:
                 : 'bg-raised text-secondary hover:text-primary'
             }`}
           >
-            {source.show || source.from || `线路 ${source.sid + 1}`}
+            {source.show || source.from || `线路 ${index + 1}`}
           </Link>
         ))}
       </div>

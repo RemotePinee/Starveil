@@ -30,6 +30,7 @@ import {
   useWatchDetail,
 } from './useWatch';
 import { buildPlayerStandby, isDetailAutoplayEnabled } from './watchPlayback';
+import { playErrorText, playRetryable } from './playErrors';
 
 export function WatchPage() {
   const params = useParams({ from: '/watch/$vodId/$sid/$nid' });
@@ -337,9 +338,9 @@ export function WatchPage() {
                     <div>
                       <WarningCircle className="mx-auto size-8 text-tertiary" aria-hidden />
                       <p className="mt-3 text-body text-primary">
-                        {play.isError ? '播放地址获取失败' : '本集暂无可用地址'}
+                        {play.isError ? playErrorText(play.error) : '本集暂无可用地址'}
                       </p>
-                      {!play.isError ? (
+                      {playRetryable(play.error) ? (
                         <button
                           type="button"
                           onClick={() => void play.refetch()}
