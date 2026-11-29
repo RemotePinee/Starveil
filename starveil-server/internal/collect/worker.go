@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
@@ -17,6 +18,8 @@ type Worker struct {
 	fetcher *Fetcher
 	repo    *mysql.CollectRepo
 	log     *slog.Logger
+	// id 是这个 worker 的稳定标识；在途注册成员名由它派生。
+	id string
 	// pageInterval 是翻页之间的等待，0 表示不等待。
 	pageInterval time.Duration
 	// retire 返回 true 时 worker 处理完手上这一条就退出。
@@ -51,7 +54,7 @@ func WithRetire(f func() bool) WorkerOption {
 
 // NewWorker 构造 worker。
 func NewWorker(q *Queue, f *Fetcher, repo *mysql.CollectRepo, log *slog.Logger, opts ...WorkerOption) *Worker {
-	w := &Worker{queue: q, fetcher: f, repo: repo, log: log}
+	w := &Worker{queue: q, fetcher: f, repo: repo, log: log, id: NewInflightToken("w")}
 	for _, opt := range opts {
 		opt(w)
 	}
@@ -59,7 +62,7 @@ func NewWorker(q *Queue, f *Fetcher, repo *mysql.CollectRepo, log *slog.Logger, 
 }
 
 // Run 阻塞消费；ctx 取消后返回。
-func (w *Worker) Run(ctx context.Context) {
+func (w *Worker) Run(ctx context.Context) { //nolint:cyclop,gocognit // 消费循环中 暂停判定→取任务→再判暂停→注册在途 的顺序不可拆，拆开会漏判暂停
 	w.log.Info("collect worker 启动", "queue", QueueKey)
 	for {
 		if err := ctx.Err(); err != nil {
@@ -72,7 +75,7 @@ func (w *Worker) Run(ctx context.Context) {
 			return
 		}
 		// 暂停时短暂轮询而不是阻塞 BRPOP：恢复后要能立刻继续，不用等满一个超时
-		if w.queue.Paused() {
+		if w.queue.PausedRemote(ctx) {
 			select {
 			case <-ctx.Done():
 				w.log.Info("collect worker 退出", "reason", ctx.Err())
@@ -88,8 +91,86 @@ func (w *Worker) Run(ctx context.Context) {
 			}
 			continue
 		}
-		w.handle(ctx, raw)
+		// 暂停可能发生在 BRPOP 等待期间：拿到任务后必须再判一次，
+		// 命中就放回右端（保持原顺序），绝不直接开跑。
+		if w.queue.PausedRemote(ctx) {
+			if rerr := w.queue.Requeue(ctx, raw); rerr != nil {
+				w.log.Warn("collect 任务回队失败", "err", rerr)
+			}
+			if !w.sleep(ctx, time.Second) {
+				return
+			}
+			continue
+		}
+		lost := &atomic.Bool{}
+		taskCtx, cancelTask := context.WithCancel(context.WithValue(ctx, inflightLostKey{}, lost))
+		track, terr := w.trackInflight(taskCtx, cancelTask, lost)
+		if terr != nil {
+			cancelTask()
+			// 注册失败不得 handle：闸门会以为没有在途而放行合并。
+			w.log.Warn("collect 注册在途失败，任务回队", "err", terr)
+			if rerr := w.queue.Requeue(ctx, raw); rerr != nil {
+				w.log.Warn("collect 任务回队失败", "err", rerr)
+			}
+			if !w.sleep(ctx, time.Second) {
+				return
+			}
+			continue
+		}
+		func() {
+			defer track()
+			w.handle(taskCtx, raw)
+		}()
+		cancelTask()
+		if lost.Load() {
+			// 心跳连续失败：已经中止 handle（断点由 handle 的 ctx.Err 分支保存）。
+			// 不再回队，避免同一任务在两个 worker 上并行；闸门侧另有 DB running 检查兜底。
+			w.log.Warn("collect 心跳连续失败，已中止任务并保留断点", "worker", w.id)
+		}
 	}
+}
+
+// trackInflight 注册在途并起心跳；返回的函数在 handle 结束（含 panic）后调用。
+//
+// 成员名每次唯一，回队后另一 worker 接手不会覆盖/误删对方心跳。
+type inflightLostKey struct{}
+
+func (w *Worker) trackInflight(ctx context.Context, cancel context.CancelFunc, lost *atomic.Bool) (func(), error) {
+	token := NewInflightToken(w.id)
+	if err := w.queue.InflightStart(token); err != nil {
+		return nil, err
+	}
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(inflightHeartbeat)
+		defer t.Stop()
+		failures := 0
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				if err := w.queue.InflightBeat(token); err != nil {
+					failures++
+					w.log.Warn("collect 在途心跳失败", "err", err, "consecutive", failures)
+					// 两次连续失败：成员马上会从 60s 窗口掉出去，闸门会误判无在途。
+					// 立刻中止 handle（写库路径会看到 ctx 取消并保存断点）。
+					if failures >= 2 {
+						lost.Store(true)
+						cancel()
+						return
+					}
+					continue
+				}
+				failures = 0
+			}
+		}
+	}()
+	stopFn := func() {
+		close(stop)
+		w.queue.InflightEnd(ctx, token)
+	}
+	return stopFn, nil
 }
 
 // recoverPoll 处理取任务失败；返回 false 表示 worker 应当退出。
@@ -163,15 +244,20 @@ func (w *Worker) handle(ctx context.Context, raw string) { //nolint:cyclop,funle
 			"imported", imported, "updated", updated, "next_page", prog.nextPage)
 		return
 	}
-	// 服务本身重启或关闭导致的取消：收尾为中断并保存断点，不把关闭信号当源站故障或塞进死信
+	// 服务本身重启或关闭导致的中断：收尾为中断并保存断点，不把关闭信号当源站故障或塞进死信。
+	// 心跳连续失败也会走到这里（闸门侧用 DB running 兜底），文案要能让运营直接断点续采。
 	if ctx.Err() != nil {
+		reason := "服务重启中断，可点击断点续采继续"
+		if flag, ok := ctx.Value(inflightLostKey{}).(*atomic.Bool); ok && flag != nil && flag.Load() {
+			reason = "采集心跳丢失，已中止；断点已保留，可在采集页断点续采"
+		}
 		pCtx, cancel := persistCtx(ctx)
 		defer cancel()
 		prog.event("warn", fmt.Sprintf("服务重启或关闭，任务中断（新增 %d 部 · 更新 %d 部，断点第 %d 页）",
 			imported, updated, prog.nextPage))
 		if err := w.repo.FinishJob(pCtx, job.JobID, mysql.CollectJobOutcome{
 			Imported: imported, Updated: updated, Skipped: skipped, Attempts: job.Attempts,
-			Status: statusFailed, ErrText: "服务重启中断，可点击断点续采继续",
+			Status: statusFailed, ErrText: reason,
 		}); err != nil {
 			w.log.Warn("标记服务中断失败", "id", job.ID, "err", err)
 		}
@@ -286,23 +372,17 @@ func (w *Worker) save(ctx context.Context, sourceID int, v ConvertedVod) (bool, 
 		return false, errUnbound
 	}
 	/*
-	 * SourceSiteID 必须带上：vod 的唯一键是 (source_site_id, source_vod_id)，
-	 * 不传就是 0，于是 UpsertVod 里 `SourceSiteID > 0` 的去重判断永远不成立，
-	 * 第二次采到同一部片直接 1062 Duplicate entry——整批采集因此重试到死信。
+	 * SourceSiteID 必须带上：它是 vod_source 的源键前缀，也是匹配时判断
+	 * 「同源重复（别名）还是跨源（挂线路）」的依据。不传会被当成手工片，
+	 * 既不会挂线路，也不会进候选。
 	 */
-	vodID, created, err := w.repo.UpsertVod(ctx, mysql.VodUpsert{
+	_, created, err := w.repo.SaveVod(ctx, mysql.VodUpsert{
 		Name: v.Name, CategoryID: categoryID, Poster: v.Poster, Backdrop: v.Backdrop, Remarks: v.Remarks,
 		Year: v.Year, Area: v.Area, Score: v.Score, Content: v.Content, Hits: v.Hits,
 		SubName: v.SubName, Class: v.Class, Lang: v.Lang, Actor: v.Actor,
 		Director: v.Director, Blurb: v.Blurb, IsFinished: v.IsFinished,
 		PublishedAt: v.PublishedAt, SourceUpdatedAt: v.SourceUpdatedAt,
 		SourceSiteID: sourceID, SourceVodID: v.SourceVodID,
-	})
-	if err != nil {
-		return false, err
-	}
-	if len(v.PlaySources) == 0 {
-		return created, w.repo.TouchVodUpdated(ctx, vodID)
-	}
-	return created, w.repo.ReplaceEpisodes(ctx, vodID, v.PlaySources)
+	}, v.PlaySources)
+	return created, err
 }

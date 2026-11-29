@@ -78,6 +78,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
 		"session":               {http.MethodGet: r.sessionInfo},
+		"whoami":                {http.MethodGet: r.whoami},
 		"overview":              {http.MethodGet: r.manage.Overview},
 		"overview/trend":        {http.MethodGet: r.manage.Trend},
 		"overview/orders-trend": {http.MethodGet: r.manage.OrdersTrend},
@@ -102,11 +103,21 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/jobs":        {http.MethodGet: r.collect.ListJobs},
 		"collect/binds":       {http.MethodGet: r.collect.ListBinds, http.MethodPost: r.collect.SaveBind},
 		"collect/binds/clear": {http.MethodPost: r.collect.ClearBinds},
-		"collect/types":       {http.MethodGet: r.collect.SourceTypes},
-		"collect/preview":     {http.MethodGet: r.collect.SourcePreview},
-		"collect/queue":       {http.MethodGet: r.collect.QueueLog},
-		"collect/queue/pause": {http.MethodPost: r.collect.PauseQueue},
-		"collect/queue/clear": {http.MethodPost: r.collect.ClearQueue},
+		// 同源别名：列表 + 撤销（promote 回原作品 / new_vod 拆成新作品）。
+		"collect/aliases":      {http.MethodGet: r.collect.ListAliases},
+		"collect/aliases/undo": {http.MethodPost: r.collect.UndoAlias},
+		// 合并预检（只读计划）与执行（队列暂停 + 在途为 0 + 命名锁）。
+		"collect/merge/preflight":         {http.MethodPost: r.collect.MergePreflight},
+		"collect/merge":                   {http.MethodPost: r.collect.MergeApply},
+		"collect/merge/split":             {http.MethodPost: r.collect.MergeSplit},
+		"collect/renumber":                {http.MethodPost: r.collect.RenumberVod},
+		"collect/merge-candidates":        {http.MethodGet: r.collect.MergeCandidates},
+		"collect/merge-candidates/reject": {http.MethodPost: r.collect.RejectMergeCandidate},
+		"collect/types":                   {http.MethodGet: r.collect.SourceTypes},
+		"collect/preview":                 {http.MethodGet: r.collect.SourcePreview},
+		"collect/queue":                   {http.MethodGet: r.collect.QueueLog},
+		"collect/queue/pause":             {http.MethodPost: r.collect.PauseQueue},
+		"collect/queue/clear":             {http.MethodPost: r.collect.ClearQueue},
 		// 当前任务 / 停止 / 日志 / 断点续采：状态一律读 collect_job，Redis 只提供队列长度与暂停位。
 		"collect/current":      {http.MethodGet: r.collect.Current},
 		"collect/active":       {http.MethodGet: r.collect.Active},

@@ -177,6 +177,8 @@ func (a *AdminRouter) dispatch(w http.ResponseWriter, r *http.Request, resource 
 	}
 
 	// 写操作：用状态码判定结果，handler 本身不需要知道审计存在。
+	// 顺手把服务端解析的操作人放进 ctx：operator 只认会话，不信 body。
+	r = a.withOperator(r)
 	rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	fn(rec, r)
 	a.audit(r, strings.ReplaceAll(resource, "/", ".")+"."+strings.ToLower(r.Method), "", rec.result())
