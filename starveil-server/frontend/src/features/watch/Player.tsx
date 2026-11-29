@@ -3,6 +3,7 @@ import XgPlayer, { Danmu } from 'xgplayer';
 import HlsPlugin from 'xgplayer-hls';
 import { PauseAd } from '@/shared/ads/PauseAd';
 import { WatchStandby, type WatchStandbyInfo, type WatchStandbyReason } from './WatchStandby';
+import type { PlayLine } from '@/shared/api/types';
 import 'xgplayer/dist/index.min.css';
 import 'xgplayer/es/plugins/danmu/index.css';
 
@@ -43,6 +44,14 @@ export type PlayerProps = {
   onLimit: () => void;
   /** 签名地址过期（403/网络错误）：外部重取一次 playUrl。 */
   onExpired: () => void;
+  /**
+   * 多源同剧归并的自动换源：当前 src 播放失败时，按顺序找下一条 ready && !current
+   * 的线路直接起播（url 已签名）。全部失败或没有 lines 时才调 onExpired。
+   *
+   * 切换后通过 onLineChange 通知外部更新路由/状态，保持当前 sid 与播放地址一致。
+   */
+  lines?: PlayLine[];
+  onLineChange?: (line: PlayLine) => void;
 };
 
 type DanmuApi = {
@@ -97,6 +106,8 @@ export function Player({
   onPlay,
   onLimit,
   onExpired,
+  lines,
+  onLineChange,
 }: PlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<XgPlayer | null>(null);
@@ -108,6 +119,10 @@ export function Player({
   const userInitiatedRef = useRef(false);
   const appliedStart = useRef(false);
   const restoreRef = useRef(0);
+  // 自动换源：记录已试过的 sid，避免同一线路反复重试
+  const triedSidsRef = useRef<Set<number>>(new Set());
+  const linesRef = useRef<PlayLine[]>([]);
+  const onLineChangeRef = useRef(onLineChange);
 
   const [paused, setPaused] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
@@ -118,10 +133,18 @@ export function Player({
   useEffect(() => {
     callbacks.current = { onTime, onPause, onPlay, onLimit, onExpired, onController };
     standbyEnabledRef.current = Boolean(standby);
+    onLineChangeRef.current = onLineChange;
   });
   useEffect(() => {
     limitRef.current = limitSec;
   }, [limitSec]);
+  useEffect(() => {
+    linesRef.current = lines ?? [];
+  }, [lines]);
+  // src 变化时清空已试记录（新剧集/手动切线路）
+  useEffect(() => {
+    triedSidsRef.current = new Set();
+  }, [src]);
   useEffect(() => {
     autoplayRef.current = autoplay;
     if (hasStartedRef.current || userInitiatedRef.current || !standbyEnabledRef.current) return;
@@ -217,7 +240,29 @@ export function Player({
       const limit = limitRef.current;
       if (limit > 0 && player.currentTime > limit) player.currentTime = Math.max(0, limit - 0.3);
     });
-    player.on('error', () => callbacks.current.onExpired());
+    player.on('error', () => {
+      // 自动换源：当前线路出错时，从 lines[] 里挑下一条 ready 且没试过的线路起播。
+      // 全部试过或没有可用线路才走 onExpired（让外部重取 playUrl 拿新签名地址）。
+      const currentSid = linesRef.current.find((l) => l.current)?.sid;
+      if (currentSid !== undefined) triedSidsRef.current.add(currentSid);
+
+      const next = linesRef.current.find(
+        (l) => l.status === 'ready' && !l.current && !triedSidsRef.current.has(l.sid),
+      );
+      if (next) {
+        triedSidsRef.current.add(next.sid);
+        // 把当前线路标记为非 current，下一条标为 current：保持 lines[] 内部一致
+        linesRef.current = linesRef.current.map((l) => ({
+          ...l,
+          current: l.sid === next.sid,
+        }));
+        onLineChangeRef.current?.(next);
+        // XGPlayer 换地址：switchURL 会保留播放位置（与剧集相同 nid）
+        player.switchURL(next.url);
+        return;
+      }
+      callbacks.current.onExpired();
+    });
 
     const applyStart = () => {
       if (appliedStart.current) return;

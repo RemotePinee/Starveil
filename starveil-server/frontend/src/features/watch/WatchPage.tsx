@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useParams } from '@tanstack/react-router';
+import { useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useSession, sessionKeys } from '@/shared/api/auth';
@@ -34,6 +34,7 @@ import { playErrorText, playRetryable } from './playErrors';
 
 export function WatchPage() {
   const params = useParams({ from: '/watch/$vodId/$sid/$nid' });
+  const navigate = useNavigate();
   const vodId = toId(params.vodId);
   const sid = toId(params.sid);
   const nid = toId(params.nid);
@@ -324,6 +325,16 @@ export function WatchPage() {
                     setPaywall(true);
                   }}
                   onExpired={expired}
+                  lines={play.data?.lines}
+                  onLineChange={(line) => {
+                    // 自动换源成功：把 URL 的 sid 换成新线路，让 EpisodeRail 高亮和续播记录跟随。
+                    // 用 replace 不 push：用户返回时不该回到坏线路。
+                    void navigate({
+                      to: '/watch/$vodId/$sid/$nid',
+                      params: { vodId: String(vodId), sid: String(line.sid), nid: String(nid) },
+                      replace: true,
+                    });
+                  }}
                 />
               ) : (
                 <div className="grid size-full place-items-center px-6 text-center">
