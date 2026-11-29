@@ -34,7 +34,14 @@ func (h *ClientContent) playURL(w http.ResponseWriter, r *http.Request) {
 	info, err := h.accounts.svc.PlayURL(r.Context(), accountID,
 		atoi(q.Get("vod_id")), atoi(q.Get("sid")), atoi(q.Get("nid")))
 	if err != nil {
-		accountErrOrFail(w, r, "播放地址查询失败", err)
+		switch {
+		case errors.Is(err, service.ErrEpisodeBroken):
+			transport.Fail(w, apierr.EpisodeBroken)
+		case errors.Is(err, service.ErrOrderNotFound):
+			transport.Fail(w, apierr.NotFound)
+		default:
+			accountErrOrFail(w, r, "播放地址查询失败", err)
+		}
 		return
 	}
 	transport.OK(w, info)

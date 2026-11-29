@@ -53,9 +53,11 @@ func sampleVodDetail() dto.VodItem {
 		TypeParentName: "短剧",
 		PlayList: []dto.PlaySource{
 			{
-				SID:      0,
-				From:     "ffm3u8",
-				URLCount: 2,
+				SID:          0,
+				From:         "ffm3u8",
+				URLCount:     2,
+				EpisodeCount: 2,
+				BrokenCount:  0,
 				URLs: []dto.PlayURL{
 					{
 						NID:  1001,
@@ -78,9 +80,12 @@ func sampleVodDetail() dto.VodItem {
 				},
 			},
 			{
-				SID:      1,
-				From:     "hk",
-				URLCount: 2,
+				// 3 集里 1 集坏了：详情只下发 2 条可播地址，BrokenCount 是客户端排序的依据。
+				SID:          1,
+				From:         "hk",
+				URLCount:     2,
+				EpisodeCount: 3,
+				BrokenCount:  1,
 				URLs: []dto.PlayURL{
 					{
 						NID:  2001,
