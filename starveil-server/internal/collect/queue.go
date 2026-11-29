@@ -126,7 +126,11 @@ func (q *Queue) deadLetter(ctx context.Context, raw string) error {
 
 // Pause 暂停或恢复消费。返回设置后的状态；同时写 Redis，跨进程生效。
 func (q *Queue) Pause(paused bool) bool {
-	return q.SetPaused(paused)
+	ok, err := q.SetPaused(paused)
+	if err != nil {
+		q.log.Warn("采集暂停位写入失败", "err", err)
+	}
+	return ok
 }
 
 /*

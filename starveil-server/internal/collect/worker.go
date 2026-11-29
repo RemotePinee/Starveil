@@ -101,7 +101,18 @@ func (w *Worker) Run(ctx context.Context) {
 			}
 			continue
 		}
-		track := w.trackInflight(ctx)
+		track, terr := w.trackInflight(ctx)
+		if terr != nil {
+			// 注册失败不得 handle：闸门会以为没有在途而放行合并。
+			w.log.Warn("collect 注册在途失败，任务回队", "err", terr)
+			if rerr := w.queue.Requeue(ctx, raw); rerr != nil {
+				w.log.Warn("collect 任务回队失败", "err", rerr)
+			}
+			if !w.sleep(ctx, time.Second) {
+				return
+			}
+			continue
+		}
 		func() {
 			defer track()
 			w.handle(ctx, raw)
@@ -112,9 +123,11 @@ func (w *Worker) Run(ctx context.Context) {
 // trackInflight 注册在途并起心跳；返回的函数在 handle 结束（含 panic）后调用。
 //
 // 成员名每次唯一，回队后另一 worker 接手不会覆盖/误删对方心跳。
-func (w *Worker) trackInflight(ctx context.Context) func() {
+func (w *Worker) trackInflight(ctx context.Context) (func(), error) {
 	token := NewInflightToken(w.id)
-	w.queue.InflightStart(token)
+	if err := w.queue.InflightStart(token); err != nil {
+		return nil, err
+	}
 	stop := make(chan struct{})
 	go func() {
 		t := time.NewTicker(inflightHeartbeat)
@@ -124,14 +137,16 @@ func (w *Worker) trackInflight(ctx context.Context) func() {
 			case <-stop:
 				return
 			case <-t.C:
-				w.queue.InflightBeat(token)
+				if err := w.queue.InflightBeat(token); err != nil {
+					w.log.Warn("collect 在途心跳失败", "err", err)
+				}
 			}
 		}
 	}()
 	return func() {
 		close(stop)
 		w.queue.InflightEnd(ctx, token)
-	}
+	}, nil
 }
 
 // recoverPoll 处理取任务失败；返回 false 表示 worker 应当退出。
