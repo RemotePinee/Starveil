@@ -22,13 +22,10 @@ import {
 
 export function MergeConfirmDialog({
   candidate,
-  operator,
   onClose,
   onMerged,
 }: {
   candidate: MergeCandidate | null;
-  /** 操作人：从会话取，后端审计要记 */
-  operator: string;
   onClose: () => void;
   onMerged: () => void;
 }) {
@@ -97,7 +94,6 @@ export function MergeConfirmDialog({
         merge_vod_ids: mergeIds,
         fingerprint,
         request_id: requestId,
-        operator,
       });
       toast.success('合并完成');
       onMerged();

@@ -11,12 +11,10 @@ import { useToast } from '@/components/ui/Toast';
 
 export function RejectCandidateDialog({
   candidate,
-  operator,
   onClose,
   onRejected,
 }: {
   candidate: MergeCandidate | null;
-  operator: string;
   onClose: () => void;
   onRejected: () => void;
 }) {
@@ -44,7 +42,7 @@ export function RejectCandidateDialog({
     setBusy(true);
     setError('');
     try {
-      await rejectCandidate({ id: candidate.group_id, reason: trimmed, operator });
+      await rejectCandidate({ id: candidate.group_id, reason: trimmed });
       toast.success('已驳回');
       onRejected();
       onClose();

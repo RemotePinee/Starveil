@@ -31,7 +31,6 @@ import {
   type MergeAudit,
   type MergeCandidate,
 } from './merge-api';
-import { fetchOperator } from '@/lib/api';
 import { MergeCandidateList } from './MergeCandidateList';
 import { DuplicateAliasList } from './DuplicateAliasList';
 import { MergeAuditList } from './MergeAuditList';
@@ -57,20 +56,8 @@ export function MergeReviewPage() {
   const [undoingAlias, setUndoingAlias] = useState<AliasRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [operator, setOperator] = useState('');
 
   useAuthGuard(authed);
-
-  // operator 用于 merge/split/reject 落审计；取不到空串时禁用提交按钮
-  useEffect(() => {
-    let cancelled = false;
-    void fetchOperator().then((name) => {
-      if (!cancelled) setOperator(name);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (error) {
@@ -123,10 +110,6 @@ export function MergeReviewPage() {
   }
 
   async function handleUndoMerge(row: MergeAudit) {
-    if (!operator) {
-      setError('未取到当前登录账号，无法落审计');
-      return;
-    }
     const ok = await confirm({
       title: `撤销这次合并？`,
       body:
@@ -138,7 +121,7 @@ export function MergeReviewPage() {
     if (!ok) return;
     setBusy(true);
     try {
-      await postMergeSplit({ merge_id: row.merge_id, operator });
+      await postMergeSplit({ merge_id: row.merge_id });
       toast.success('已撤销拆分');
       void queryClient.invalidateQueries({ queryKey: mergeKeys.audits() });
       void queryClient.invalidateQueries({ queryKey: mergeKeys.all });
@@ -271,13 +254,11 @@ export function MergeReviewPage() {
 
       <MergeConfirmDialog
         candidate={merging}
-        operator={operator}
         onClose={() => setMerging(null)}
         onMerged={handleMerged}
       />
       <RejectCandidateDialog
         candidate={rejecting}
-        operator={operator}
         onClose={() => setRejecting(null)}
         onRejected={handleMerged}
       />
