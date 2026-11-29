@@ -124,10 +124,9 @@ func (q *Queue) deadLetter(ctx context.Context, raw string) error {
 	return nil
 }
 
-// Pause 暂停或恢复消费。返回设置后的状态。
+// Pause 暂停或恢复消费。返回设置后的状态；同时写 Redis，跨进程生效。
 func (q *Queue) Pause(paused bool) bool {
-	q.paused.Store(paused)
-	return paused
+	return q.SetPaused(paused)
 }
 
 /*

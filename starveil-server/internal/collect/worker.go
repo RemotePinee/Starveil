@@ -17,6 +17,8 @@ type Worker struct {
 	fetcher *Fetcher
 	repo    *mysql.CollectRepo
 	log     *slog.Logger
+	// id 是这个 worker 的稳定标识；在途注册成员名由它派生。
+	id string
 	// pageInterval 是翻页之间的等待，0 表示不等待。
 	pageInterval time.Duration
 	// retire 返回 true 时 worker 处理完手上这一条就退出。
@@ -51,7 +53,7 @@ func WithRetire(f func() bool) WorkerOption {
 
 // NewWorker 构造 worker。
 func NewWorker(q *Queue, f *Fetcher, repo *mysql.CollectRepo, log *slog.Logger, opts ...WorkerOption) *Worker {
-	w := &Worker{queue: q, fetcher: f, repo: repo, log: log}
+	w := &Worker{queue: q, fetcher: f, repo: repo, log: log, id: NewInflightToken("w")}
 	for _, opt := range opts {
 		opt(w)
 	}
@@ -72,7 +74,7 @@ func (w *Worker) Run(ctx context.Context) {
 			return
 		}
 		// 暂停时短暂轮询而不是阻塞 BRPOP：恢复后要能立刻继续，不用等满一个超时
-		if w.queue.Paused() {
+		if w.queue.PausedRemote(ctx) {
 			select {
 			case <-ctx.Done():
 				w.log.Info("collect worker 退出", "reason", ctx.Err())
@@ -88,7 +90,47 @@ func (w *Worker) Run(ctx context.Context) {
 			}
 			continue
 		}
-		w.handle(ctx, raw)
+		// 暂停可能发生在 BRPOP 等待期间：拿到任务后必须再判一次，
+		// 命中就放回右端（保持原顺序），绝不直接开跑。
+		if w.queue.PausedRemote(ctx) {
+			if rerr := w.queue.Requeue(ctx, raw); rerr != nil {
+				w.log.Warn("collect 任务回队失败", "err", rerr)
+			}
+			if !w.sleep(ctx, time.Second) {
+				return
+			}
+			continue
+		}
+		track := w.trackInflight(ctx)
+		func() {
+			defer track()
+			w.handle(ctx, raw)
+		}()
+	}
+}
+
+// trackInflight 注册在途并起心跳；返回的函数在 handle 结束（含 panic）后调用。
+//
+// 成员名每次唯一，回队后另一 worker 接手不会覆盖/误删对方心跳。
+func (w *Worker) trackInflight(ctx context.Context) func() {
+	token := NewInflightToken(w.id)
+	w.queue.InflightStart(token)
+	stop := make(chan struct{})
+	go func() {
+		t := time.NewTicker(inflightHeartbeat)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				w.queue.InflightBeat(token)
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		w.queue.InflightEnd(ctx, token)
 	}
 }
 
