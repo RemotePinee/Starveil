@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
 )
 
 // 运行期注册与暂停放 Redis：合并闸门必须跨进程看到「有没有在途采集」，
@@ -175,6 +178,9 @@ func (q *Queue) PauseState(ctx context.Context) (bool, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, cmdTimeout)
 	defer cancel()
 	out, err := q.client.Do(cmdCtx, "GET", pausedKey)
+	if errors.Is(err, redisx.ErrNil) {
+		return false, nil // 键不存在 = 未暂停，不是故障
+	}
 	if err != nil {
 		return false, fmt.Errorf("collect: 读取暂停位失败: %w", err)
 	}

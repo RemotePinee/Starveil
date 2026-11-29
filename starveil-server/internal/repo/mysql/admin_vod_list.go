@@ -79,7 +79,8 @@ func (r *AdminOpsRepo) AdminListVods(ctx context.Context, f AdminVodFilter) ([]A
 
 	//nolint:gosec // cond 与排序均由白名单拼装，用户输入全部走参数
 	listSQL := `SELECT v.id, v.name, v.category_id, COALESCE(c.name,''), COALESCE(v.poster,''), v.remarks, v.year, v.area,
- v.score, v.hits, v.status, v.created_at, v.updated_at
+ v.score, v.hits, v.status, v.created_at, v.updated_at,
+ (SELECT COUNT(DISTINCT s.source_site_id) FROM vod_source s WHERE s.vod_id = v.id AND s.status = 'active')
 FROM vod v LEFT JOIN category c ON c.id = v.category_id
 WHERE ` + cond + " ORDER BY " + adminVodOrder(f.Sort) + " LIMIT ? OFFSET ?"
 	args = append(args, f.Limit, (f.Page-1)*f.Limit)
