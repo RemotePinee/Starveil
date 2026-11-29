@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -158,5 +159,30 @@ func TestPlayLineStatus(t *testing.T) {
 		if got := playLineStatus(tc.in); got != tc.want {
 			t.Fatalf("%s: 期望 %s，实际 %s", tc.name, tc.want, got)
 		}
+	}
+}
+
+// fakeLineRepo 只实现失败上报需要的写入；其余方法靠嵌入接口。
+type fakeLineRepo struct {
+	AccountRepo
+	calls int
+}
+
+func (f *fakeLineRepo) ReportLineFailure(context.Context, int, int, int) (mysql.EpisodeFailure, error) {
+	f.calls++
+	return mysql.EpisodeFailure{FailCount: 1, Status: "ready"}, nil
+}
+
+func TestReportLineFailureRejectsWeakInput(t *testing.T) {
+	repo := &fakeLineRepo{}
+	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
+	cases := []struct{ vod, sid, nid int }{{0, 0, 1}, {-1, 0, 1}, {1, -1, 1}, {1, 0, 0}}
+	for _, c := range cases {
+		if _, err := svc.ReportLineFailure(context.Background(), 0, "", c.vod, c.sid, c.nid); !errors.Is(err, ErrWeakInput) {
+			t.Fatalf("vod=%d sid=%d nid=%d 应回 ErrWeakInput，实际 %v", c.vod, c.sid, c.nid, err)
+		}
+	}
+	if repo.calls != 0 {
+		t.Fatalf("弱参数不应写库，实际调用 %d 次", repo.calls)
 	}
 }
