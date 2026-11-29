@@ -1,33 +1,41 @@
 /**
- * 合并确认弹窗：先 dry_run 拿 preflight token，运营确认主 vod 后再 apply。
+ * 合并确认弹窗：先 preflight 拿 fingerprint，运营确认主 vod 后再 apply。
  *
  * 流程：
- *   1. 打开弹窗 → 自动以第一个 vod 为主，调一次 dry_run 预览；
- *   2. 运营切换主 vod → 重新 dry_run（旧 token 作废）；
- *   3. 点"确认合并" → 带上最近一次 token 走 apply；
+ *   1. 打开弹窗 → 自动以第一个 vod 为主，调一次 preflight 拿 fingerprint；
+ *   2. 运营切换主 vod → 重新 preflight（旧 fingerprint 作废）；
+ *   3. 点"确认合并" → 带上最近一次 fingerprint 走 apply；
  *   4. 后端如果返回 4419 state_changed，提示"预览之后数据被改动，请重新生成预览"。
  *
  * request_id 在弹窗打开时生成一次，整段会话复用——保证后端能识别"这是同一次合并"，
- * 也方便审计按 request_id 串联 dry_run 与 apply。
+ * 也方便审计按 request_id 串联 preflight 与 apply。
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/components/ui/Toast';
 import { Modal } from '@/components/ui/Modal';
-import { mergeErrorText, postMerge, type MergeCandidate } from './merge-api';
+import {
+  applyMerge,
+  mergeErrorText,
+  preflightMerge,
+  type MergeCandidate,
+} from './merge-api';
 
 export function MergeConfirmDialog({
   candidate,
+  operator,
   onClose,
   onMerged,
 }: {
   candidate: MergeCandidate | null;
+  /** 操作人：从会话取，后端审计要记 */
+  operator: string;
   onClose: () => void;
   onMerged: () => void;
 }) {
   const toast = useToast();
   const [targetVodId, setTargetVodId] = useState<number>(0);
   const [requestId, setRequestId] = useState<string>('');
-  const [preflightToken, setPreflightToken] = useState<string>('');
+  const [fingerprint, setFingerprint] = useState<string>('');
   const [previewLines, setPreviewLines] = useState<number>(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>('');
@@ -40,32 +48,31 @@ export function MergeConfirmDialog({
     [candidate, targetVodId],
   );
 
-  // 打开弹窗 / 切换主 vod：重置 token 并重新 dry_run
+  // 打开弹窗：重置主 vod 与 request_id
   useEffect(() => {
     if (!candidate) return;
     const defaultTarget = candidate.vods[0]?.vod_id ?? 0;
-    setTargetVodId((prev) => (prev && candidate.vods.some((v) => v.vod_id === prev) ? prev : defaultTarget));
+    setTargetVodId((prev) =>
+      prev && candidate.vods.some((v) => v.vod_id === prev) ? prev : defaultTarget,
+    );
     setRequestId(crypto.randomUUID());
   }, [candidate]);
 
+  // 切换主 vod / request_id 变化：重新 preflight
   useEffect(() => {
     if (!candidate || !targetVodId || !requestId) return;
     let cancelled = false;
-    setPreflightToken('');
+    setFingerprint('');
     setError('');
     setBusy(true);
-    postMerge({
+    preflightMerge({
       target_vod_id: targetVodId,
       merge_vod_ids: candidate.vods.filter((v) => v.vod_id !== targetVodId).map((v) => v.vod_id),
-      request_id: requestId,
-      dry_run: true,
     })
-      .then((res) => {
+      .then((plan) => {
         if (cancelled) return;
-        if ('preflight_token' in res) {
-          setPreflightToken(res.preflight_token);
-          setPreviewLines(res.total_lines);
-        }
+        setFingerprint(plan.fingerprint);
+        setPreviewLines(plan.total_lines);
       })
       .catch((err) => {
         if (!cancelled) setError(mergeErrorText(err));
@@ -81,16 +88,16 @@ export function MergeConfirmDialog({
   if (!candidate) return null;
 
   async function handleApply() {
-    if (!candidate || !preflightToken) return;
+    if (!candidate || !fingerprint) return;
     setBusy(true);
     setError('');
     try {
-      await postMerge({
+      await applyMerge({
         target_vod_id: targetVodId,
         merge_vod_ids: mergeIds,
+        fingerprint,
         request_id: requestId,
-        dry_run: false,
-        preflight_token: preflightToken,
+        operator,
       });
       toast.success('合并完成');
       onMerged();
@@ -138,7 +145,7 @@ export function MergeConfirmDialog({
           </ul>
         </div>
 
-        {preflightToken ? (
+        {fingerprint ? (
           <p className="text-xs text-fg3">
             预览：合并后共 {previewLines} 条线路；将合并 vod #{mergeIds.join(', #')}。
           </p>
@@ -158,7 +165,7 @@ export function MergeConfirmDialog({
             type="button"
             className="btn btn-primary"
             onClick={() => void handleApply()}
-            disabled={busy || !preflightToken}
+            disabled={busy || !fingerprint}
           >
             确认合并
           </button>

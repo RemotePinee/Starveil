@@ -1,13 +1,17 @@
 /**
  * 多源同剧归并：候选/合并/拆分/审计/别名的接口封装与类型。
  *
- * 契约来源：架构 2026-11-29 在工程大队确认。
- * - 候选：GET collect/merge-candidates?kind=cross|same
- * - 合并：POST collect/merge（target_vod_id + merge_vod_ids[] + request_id + dry_run）
- *   dry_run=true 返回 preflight token；apply 时若状态变化，后端回 4419 state_changed。
- * - 拆分：POST collect/merge/split（merge_id）
+ * 契约来源：架构 2026-11-29 在工程大队确认，后端 974f0de 落地。
+ * - 候选：GET collect/merge-candidates?kind=cross|same&status=&page=&limit=
+ * - 驳回：POST collect/merge-candidates/reject {id, reason, operator}
+ *   仅 pending 可驳回，非 pending 回 4419 state_changed；reason 必填。
+ * - 预检：POST collect/merge/preflight {target_vod_id, merge_vod_ids}
+ *   返回 plan + fingerprint，apply 必须带 fingerprint。
+ * - 合并：POST collect/merge {target_vod_id, merge_vod_ids, fingerprint, request_id, operator}
+ * - 拆分：POST collect/merge/split {merge_id, operator}
  * - 审计：GET collect/merge-audits
- * - 别名：GET collect/aliases?primary_vod_id=
+ * - 别名：GET collect/aliases?primary_vod_id=&source_id=&page=&limit=
+ * - 撤销别名：POST collect/aliases/undo {source_site_id, source_vod_id, mode: promote|new_vod}
  *
  * 错误码（int，看 ApiEnvelope.code 不看 HTTP status）：
  * - 4414 queue_running：采集队列有任务，禁止合并/拆分。
@@ -15,7 +19,7 @@
  * - 4416 legacy_sparse：历史稀疏数据，需要人工补全。
  * - 4417 merge_chain：检测到合并链，禁止再并。
  * - 4418 sid_limit_exceeded：合并后线路数超过上限。
- * - 4419 state_changed：dry_run 与 apply 之间数据被改动。
+ * - 4419 state_changed：preflight 与 apply 之间数据被改动，或候选状态非 pending。
  */
 import { api, ApiError } from '@/lib/api';
 
@@ -51,9 +55,12 @@ export function mergeErrorText(error: unknown): string {
 
 /* ---------- 类型 ---------- */
 
+export type CandidateStatus = 'pending' | 'merged' | 'rejected';
+
 export type MergeCandidate = {
-  /** 候选组 id（前端表格主键） */
+  /** 候选组 id（前端表格主键 + 驳回时回传） */
   group_id: string;
+  status: CandidateStatus;
   vod_name: string;
   vod_year?: string;
   /** 组内 vod 数 */
@@ -74,6 +81,8 @@ export type MergeCandidate = {
 };
 
 export type AliasRow = {
+  source_site_id: number;
+  source_vod_id: number;
   alias_vod_id: number;
   alias_name: string;
   primary_vod_id: number;
@@ -94,49 +103,99 @@ export type MergeAudit = {
   undone_at?: string;
 };
 
-export type MergePreflight = {
-  /** apply 时必须回带的 token，后端据此判断 4419 */
-  preflight_token: string;
+/** preflight 返回的执行计划：合并后线路、被并 vod、可能的冲突提示。 */
+export type MergePlan = {
+  /** apply 时必须回带的指纹：后端据此判断 4419 state_changed */
+  fingerprint: string;
   /** 合并后的总线路数（前端用来预估是否触顶 4418） */
   total_lines: number;
   /** 会被合并走的 vod_id 列表（与请求 merge_vod_ids 一致） */
   merge_vod_ids: number[];
 };
 
+export type CandidatePage = {
+  list: MergeCandidate[];
+  total: number;
+};
+
+export type AliasPage = {
+  list: AliasRow[];
+  total: number;
+};
+
 /* ---------- 查询键 ---------- */
 
 export const mergeKeys = {
   all: ['collect', 'merge'] as const,
-  candidates: (kind: 'cross' | 'same') => [...mergeKeys.all, 'candidates', kind] as const,
+  candidates: (kind: 'cross' | 'same', status: string, page: number) =>
+    [...mergeKeys.all, 'candidates', kind, status, page] as const,
   audits: () => [...mergeKeys.all, 'audits'] as const,
-  aliases: (primaryVodId: number) => [...mergeKeys.all, 'aliases', primaryVodId] as const,
+  aliases: (primaryVodId: number, sourceId: number, page: number) =>
+    [...mergeKeys.all, 'aliases', primaryVodId, sourceId, page] as const,
 };
 
 /* ---------- API ---------- */
 
-export function fetchMergeCandidates(kind: 'cross' | 'same') {
-  return api.get<{ list: MergeCandidate[] }>(`collect/merge-candidates?kind=${kind}`);
+export function fetchMergeCandidates(input: {
+  kind: 'cross' | 'same';
+  status?: CandidateStatus | '';
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  qs.set('kind', input.kind);
+  if (input.status) qs.set('status', input.status);
+  if (input.page) qs.set('page', String(input.page));
+  if (input.limit) qs.set('limit', String(input.limit));
+  return api.get<CandidatePage>(`collect/merge-candidates?${qs.toString()}`);
+}
+
+export function rejectCandidate(input: { id: string; reason: string; operator: string }) {
+  return api.post<{ rejected: boolean }>('collect/merge-candidates/reject', input);
 }
 
 export function fetchMergeAudits() {
   return api.get<{ list: MergeAudit[] }>('collect/merge-audits');
 }
 
-export function fetchAliases(primaryVodId: number) {
-  return api.get<{ list: AliasRow[] }>(`collect/aliases?primary_vod_id=${primaryVodId}`);
+export function fetchAliases(input: {
+  primary_vod_id?: number;
+  source_id?: number;
+  page?: number;
+  limit?: number;
+}) {
+  const qs = new URLSearchParams();
+  if (input.primary_vod_id) qs.set('primary_vod_id', String(input.primary_vod_id));
+  if (input.source_id) qs.set('source_id', String(input.source_id));
+  if (input.page) qs.set('page', String(input.page));
+  if (input.limit) qs.set('limit', String(input.limit));
+  const suffix = qs.toString();
+  return api.get<AliasPage>(`collect/aliases${suffix ? `?${suffix}` : ''}`);
 }
 
-/** dry_run=true 拿 preflight token；dry_run=false 真正的合并，必须带 token。 */
-export function postMerge(input: {
+export function undoAlias(input: {
+  source_site_id: number;
+  source_vod_id: number;
+  mode: 'promote' | 'new_vod';
+}) {
+  return api.post<{ undone: boolean }>('collect/aliases/undo', input);
+}
+
+/** preflight：拿 plan + fingerprint，真正合并必须带 fingerprint。 */
+export function preflightMerge(input: { target_vod_id: number; merge_vod_ids: number[] }) {
+  return api.post<MergePlan>('collect/merge/preflight', input);
+}
+
+export function applyMerge(input: {
   target_vod_id: number;
   merge_vod_ids: number[];
+  fingerprint: string;
   request_id: string;
-  dry_run: boolean;
-  preflight_token?: string;
+  operator: string;
 }) {
-  return api.post<MergePreflight | { merged: number }>('collect/merge', input);
+  return api.post<{ merged: number }>('collect/merge', input);
 }
 
-export function postMergeSplit(mergeId: string) {
-  return api.post<{ undone: boolean }>('collect/merge/split', { merge_id: mergeId });
+export function postMergeSplit(input: { merge_id: string; operator: string }) {
+  return api.post<{ undone: boolean }>('collect/merge/split', input);
 }

@@ -3,8 +3,10 @@
  *
  * 与跨源合并不同：同源只记别名，不做 vod 合并、不动播放列表。
  * 别名的作用是列表/搜索去重——主 vod 出，别名 vod 不出。
- * 撤销别名 = 把 alias 那条重新放开成独立条目，调 merge/split 同一个接口
- * （后端按 merge_id 区分类型，别名也走 merge_id 维度记录）。
+ *
+ * 撤销走 collect/aliases/undo：
+ * - promote：把别名 vod 提升为独立条目，保留其原 vod_id 与用户数据；
+ * - new_vod：把源 vod_id 重新拉一条新 vod（下一次采集会再造一个），原别名留作审计。
  */
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import type { AliasRow } from './merge-api';

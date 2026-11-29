@@ -3,10 +3,12 @@
  *
  * 布局：
  *   顶部 Tab：跨源多卡组 / 同源别名 / 合并审计
- *   每 Tab 一张表，操作触发 MergeConfirmDialog 或撤销确认。
+ *   跨源多卡：状态筛选 + 分页 + 合并/驳回；
+ *   同源别名：从片库跳进来（带 vod_id）时按主 vod 过滤；
+ *   合并审计：合并/撤销拆分记录。
  *
- * 不在 CollectPage 里加：那页已经是「采集操作 + 分类绑定」两块，
- * 塞第三块会把页面拉成三栏、运营不知道该先看哪。
+ * operator 字段后端要落审计：当前 admin 没有 whoami 接口，先用常量 'admin'，
+ * 等后端在 session 接口补 username 后再切。
  */
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,7 +25,9 @@ import {
   mergeErrorText,
   mergeKeys,
   postMergeSplit,
+  undoAlias,
   type AliasRow,
+  type CandidateStatus,
   type MergeAudit,
   type MergeCandidate,
 } from './merge-api';
@@ -31,8 +35,12 @@ import { MergeCandidateList } from './MergeCandidateList';
 import { DuplicateAliasList } from './DuplicateAliasList';
 import { MergeAuditList } from './MergeAuditList';
 import { MergeConfirmDialog } from './MergeConfirmDialog';
+import { RejectCandidateDialog } from './RejectCandidateDialog';
 
 type TabKey = 'cross' | 'same' | 'audit';
+
+const OPERATOR = 'admin';
+const PAGE_SIZE = 20;
 
 export function MergeReviewPage() {
   const queryClient = useQueryClient();
@@ -41,7 +49,10 @@ export function MergeReviewPage() {
   const search = useSearch({ strict: false }) as { vod_id?: number; tab?: TabKey };
   const [authed, setAuthed] = useState(true);
   const [tab, setTab] = useState<TabKey>(search.tab ?? 'cross');
+  const [status, setStatus] = useState<CandidateStatus | ''>('pending');
+  const [page, setPage] = useState(1);
   const [merging, setMerging] = useState<MergeCandidate | null>(null);
+  const [rejecting, setRejecting] = useState<MergeCandidate | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -55,15 +66,14 @@ export function MergeReviewPage() {
   }, [error, toast]);
 
   const crossQuery = useQuery({
-    queryKey: mergeKeys.candidates('cross'),
-    queryFn: () => fetchMergeCandidates('cross'),
+    queryKey: mergeKeys.candidates('cross', status, page),
+    queryFn: () => fetchMergeCandidates({ kind: 'cross', status, page, limit: PAGE_SIZE }),
     enabled: tab === 'cross',
   });
   const sameQuery = useQuery({
-    // 同源别名 = 主 vod 视角拉一次全量。这里 vod_id 取片库跳过来时的过滤参数；
-    // 没传就拉空集让运营先选片（后续如需全量列表，后端补 list-all 接口）。
-    queryKey: mergeKeys.aliases(search.vod_id ?? 0),
-    queryFn: () => fetchAliases(search.vod_id ?? 0),
+    queryKey: mergeKeys.aliases(search.vod_id ?? 0, 0, page),
+    queryFn: () =>
+      fetchAliases({ primary_vod_id: search.vod_id ?? 0, page, limit: PAGE_SIZE }),
     enabled: tab === 'same' && Boolean(search.vod_id),
   });
   const auditQuery = useQuery({
@@ -72,7 +82,6 @@ export function MergeReviewPage() {
     enabled: tab === 'audit',
   });
 
-  // 任一查询报 AuthError 都视为掉线
   useEffect(() => {
     const err = crossQuery.error ?? sameQuery.error ?? auditQuery.error;
     if (!err) return;
@@ -90,10 +99,15 @@ export function MergeReviewPage() {
     if (!ok) return;
     setBusy(true);
     try {
-      // 别名与合并共用拆分接口，后端按 alias_vod_id 找审计
-      await postMergeSplit(`alias:${row.alias_vod_id}`);
+      await undoAlias({
+        source_site_id: row.source_site_id,
+        source_vod_id: row.source_vod_id,
+        mode: 'promote',
+      });
       toast.success('别名已撤销');
-      void queryClient.invalidateQueries({ queryKey: mergeKeys.aliases(search.vod_id ?? 0) });
+      void queryClient.invalidateQueries({
+        queryKey: mergeKeys.aliases(search.vod_id ?? 0, 0, page),
+      });
     } catch (err) {
       setError(mergeErrorText(err));
     } finally {
@@ -113,10 +127,10 @@ export function MergeReviewPage() {
     if (!ok) return;
     setBusy(true);
     try {
-      await postMergeSplit(row.merge_id);
+      await postMergeSplit({ merge_id: row.merge_id, operator: OPERATOR });
       toast.success('已撤销拆分');
       void queryClient.invalidateQueries({ queryKey: mergeKeys.audits() });
-      void queryClient.invalidateQueries({ queryKey: mergeKeys.candidates('cross') });
+      void queryClient.invalidateQueries({ queryKey: mergeKeys.all });
     } catch (err) {
       setError(mergeErrorText(err));
     } finally {
@@ -125,9 +139,11 @@ export function MergeReviewPage() {
   }
 
   function handleMerged() {
-    void queryClient.invalidateQueries({ queryKey: mergeKeys.candidates('cross') });
-    void queryClient.invalidateQueries({ queryKey: mergeKeys.audits() });
+    void queryClient.invalidateQueries({ queryKey: mergeKeys.all });
   }
+
+  const crossTotal = crossQuery.data?.total ?? 0;
+  const crossPages = Math.max(1, Math.ceil(crossTotal / PAGE_SIZE));
 
   return (
     <div className="page">
@@ -147,7 +163,10 @@ export function MergeReviewPage() {
           <button
             key={t.key}
             type="button"
-            onClick={() => setTab(t.key)}
+            onClick={() => {
+              setTab(t.key);
+              setPage(1);
+            }}
             className={`px-4 py-2 text-sm font-medium ${
               tab === t.key ? 'border-b-2 border-lime text-fg' : 'text-fg3 hover:text-fg'
             }`}
@@ -157,13 +176,63 @@ export function MergeReviewPage() {
         ))}
       </div>
 
+      {tab === 'cross' ? (
+        <div className="mt-3 flex items-center gap-3">
+          <label htmlFor="candidate-status" className="text-xs text-fg3">
+            状态
+          </label>
+          <select
+            id="candidate-status"
+            className="ctl w-32"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as CandidateStatus | '');
+              setPage(1);
+            }}
+          >
+            <option value="pending">待处理</option>
+            <option value="merged">已合并</option>
+            <option value="rejected">已驳回</option>
+            <option value="">全部</option>
+          </select>
+          <span className="text-xs text-fg3">共 {crossTotal} 组</span>
+        </div>
+      ) : null}
+
       <div className="mt-4">
         {tab === 'cross' ? (
-          <MergeCandidateList
-            rows={crossQuery.data?.list ?? []}
-            loading={crossQuery.isLoading}
-            onMerge={setMerging}
-          />
+          <>
+            <MergeCandidateList
+              rows={crossQuery.data?.list ?? []}
+              loading={crossQuery.isLoading}
+              busy={busy}
+              onMerge={setMerging}
+              onReject={setRejecting}
+            />
+            {crossPages > 1 ? (
+              <div className="mt-3 flex items-center justify-end gap-2 text-xs text-fg3">
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  上一页
+                </button>
+                <span>
+                  {page} / {crossPages}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={page >= crossPages}
+                  onClick={() => setPage((p) => Math.min(crossPages, p + 1))}
+                >
+                  下一页
+                </button>
+              </div>
+            ) : null}
+          </>
         ) : null}
         {tab === 'same' ? (
           search.vod_id ? (
@@ -191,8 +260,15 @@ export function MergeReviewPage() {
 
       <MergeConfirmDialog
         candidate={merging}
+        operator={OPERATOR}
         onClose={() => setMerging(null)}
         onMerged={handleMerged}
+      />
+      <RejectCandidateDialog
+        candidate={rejecting}
+        operator={OPERATOR}
+        onClose={() => setRejecting(null)}
+        onRejected={handleMerged}
       />
     </div>
   );
