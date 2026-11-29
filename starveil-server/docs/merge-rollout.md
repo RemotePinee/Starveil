@@ -56,11 +56,17 @@
 
 ## 4. 回滚
 
+- **回滚旧代码前先暂停采集**：后台暂停队列 → 等在途任务为 0 → 再切代码。
+  旧代码写 `vod_episode` 不会维护 `vod_line`，切回新代码后读路径会按旧线路映射出列表；
+  回滚期间产生的剧集需要重跑 `backfill-vod-source`（source → lines → sparse）并核对，
+  否则新线路字典与剧集不一致。
 - **还没执行过合并**：代码回滚即可；迁移是前向的，库结构与新列留着不影响旧代码。
   确需删结构：
   `DROP TABLE vod_merge_ref, vod_merge_candidate, vod_merge_log, vod_line, vod_source;`
   `ALTER TABLE vod DROP INDEX idx_vod_name_norm, DROP COLUMN name_norm,
    DROP COLUMN merged_into, DROP COLUMN legacy_sparse, DROP INDEX idx_vod_legacy;`
-- **已经合并过**：先对每一行 `vod_merge_log`（`split_at IS NULL`）执行拆分，
-  确认源作品恢复后再回滚代码/结构。直接删表会永久丢失 sid_map 与冲突行快照。
+- **已经合并过**：按 `vod_merge_log.created_at` **倒序**逐条拆分（后合的拆在先，
+  链式合并必须先拆后一次），`split_at IS NULL` 全部拆完并确认源作品恢复后，再回滚代码/结构。
+  顺序反了会被 4417（merge_chain）拦住；不要按任意顺序遍历，也不要直接删表——
+  那会永久丢失 sid_map 与冲突行快照。
 - `vod_play_daily` 的合并是相加、拆分不还原（方案已定）；回滚前接受这一点。
