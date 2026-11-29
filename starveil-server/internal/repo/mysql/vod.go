@@ -241,7 +241,67 @@ func (r *VodRepo) count(ctx context.Context, joins, where string, args []any) (i
 }
 
 func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) {
+	sources, err := r.sourcesFromLines(ctx, vodID)
+	if err != nil {
+		return nil, err
+	}
+	if len(sources) == 0 {
+		// 回填完成前 vod_line 还是空的：回落到旧查询，避免详情页整体空窗。
+		if sources, err = r.sourcesLegacy(ctx, vodID); err != nil {
+			return nil, err
+		}
+	}
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	if err := r.attachPlayers(ctx, sources); err != nil {
+		return nil, err
+	}
+	return sources, nil
+}
+
+// sourcesFromLines 从 vod_line 出发取线路，空线与退役线也会返回（只带线路信息、没有集）。
+//
+// LEFT JOIN 里的 l.status='ready' 是刻意的：退役线的存量剧集要留在库里（拆分/恢复要用），
+// 但不能再下发。写在 ON 而不是 WHERE，否则整条线会被过滤掉，违反"包含全部 vod_line"。
+func (r *VodRepo) sourcesFromLines(ctx context.Context, vodID int) ([]vod.Source, error) {
 	rows, err := r.db.db.QueryContext(ctx, query(qVodEpisodes), vodID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询线路失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var sources []vod.Source
+	for rows.Next() {
+		var (
+			sid        int
+			from       string
+			number     sql.NullInt64
+			title, url sql.NullString
+		)
+		if err := rows.Scan(&sid, &from, &number, &title, &url); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描线路失败: %w", err)
+		}
+		if len(sources) == 0 || sources[len(sources)-1].Index != sid {
+			sources = append(sources, vod.Source{Index: sid, From: from})
+		}
+		if !number.Valid {
+			continue // 空线路：保留线路行，不追加剧集
+		}
+		last := &sources[len(sources)-1]
+		last.Episodes = append(last.Episodes, vod.Episode{
+			SourceIndex: sid, Number: int(number.Int64), Title: title.String, URL: url.String,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历线路失败: %w", err)
+	}
+	return sources, nil
+}
+
+// sourcesLegacy 是回填前的兜底：按 vod_episode 反推线路（与 0088 之前的查询一致）。
+func (r *VodRepo) sourcesLegacy(ctx context.Context, vodID int) ([]vod.Source, error) {
+	rows, err := r.db.db.QueryContext(ctx, query(qVodEpisodesLegacy), vodID)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询剧集失败: %w", err)
 	}
@@ -268,30 +328,30 @@ func (r *VodRepo) sources(ctx context.Context, vodID int) ([]vod.Source, error) 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql: 遍历剧集失败: %w", err)
 	}
-	/*
-	 * 补播放器配置。
-	 *
-	 * 一条查询捞全表再在内存里匹配：播放器是运营手工维护的，量级在几十条，
-	 * 为每条线路各查一次只会增加故障点。查不到的行保持零值，客户端回落显示 From。
-	 */
-	if len(sources) > 0 {
-		players, err := r.playerConfigs(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for i := range sources {
-			if cfg, ok := players[sources[i].From]; ok {
-				sources[i].HasPlayer = true
-				sources[i].Show = cfg.ShowName
-				sources[i].NeedParse = cfg.NeedParse
-				sources[i].ParseURL = cfg.ParseURL
-				sources[i].ParseJSONURL = cfg.ParseJSONURL
-				sources[i].Target = cfg.Target
-				sources[i].Tip = cfg.Tip
-			}
+	return sources, nil
+}
+
+// attachPlayers 补播放器配置。
+//
+// 一条查询捞全表再在内存里匹配：播放器是运营手工维护的，量级在几十条，
+// 为每条线路各查一次只会增加故障点。查不到的行保持零值，客户端回落显示 From。
+func (r *VodRepo) attachPlayers(ctx context.Context, sources []vod.Source) error {
+	players, err := r.playerConfigs(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range sources {
+		if cfg, ok := players[sources[i].From]; ok {
+			sources[i].HasPlayer = true
+			sources[i].Show = cfg.ShowName
+			sources[i].NeedParse = cfg.NeedParse
+			sources[i].ParseURL = cfg.ParseURL
+			sources[i].ParseJSONURL = cfg.ParseJSONURL
+			sources[i].Target = cfg.Target
+			sources[i].Tip = cfg.Tip
 		}
 	}
-	return sources, nil
+	return nil
 }
 
 // playerConfig 是 vodplayer 表里一行对客户端有用的部分。
