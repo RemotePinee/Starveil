@@ -11,10 +11,12 @@ on:
     paths:
       - 'starveil-server/**'
       - '.github/workflows/server.yml'
+      - '.gitea/workflows/server.yml'
   pull_request:
     paths:
       - 'starveil-server/**'
       - '.github/workflows/server.yml'
+      - '.gitea/workflows/server.yml'
 
 permissions:
   contents: read
@@ -37,6 +39,22 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
+      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
+      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
+      - name: 等 Gitea 可达（网络抖动护栏）
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          server="${GITHUB_SERVER_URL:-http://192.168.1.2:3001}"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 -o /dev/null "${server}/api/v1/version"; then
+              exit 0
+            fi
+            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
+            sleep 10
+          done
+          echo "gitea 300s 内仍不可达"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -52,6 +70,22 @@ jobs:
   race:
     runs-on: ubuntu-latest
     steps:
+      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
+      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
+      - name: 等 Gitea 可达（网络抖动护栏）
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          server="${GITHUB_SERVER_URL:-http://192.168.1.2:3001}"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 -o /dev/null "${server}/api/v1/version"; then
+              exit 0
+            fi
+            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
+            sleep 10
+          done
+          echo "gitea 300s 内仍不可达"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -63,6 +97,22 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
+      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
+      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
+      - name: 等 Gitea 可达（网络抖动护栏）
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          server="${GITHUB_SERVER_URL:-http://192.168.1.2:3001}"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 -o /dev/null "${server}/api/v1/version"; then
+              exit 0
+            fi
+            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
+            sleep 10
+          done
+          echo "gitea 300s 内仍不可达"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -90,6 +140,22 @@ jobs:
       run:
         working-directory: starveil-server/frontend
     steps:
+      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
+      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
+      - name: 等 Gitea 可达（网络抖动护栏）
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          server="${GITHUB_SERVER_URL:-http://192.168.1.2:3001}"
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 5 -o /dev/null "${server}/api/v1/version"; then
+              exit 0
+            fi
+            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
+            sleep 10
+          done
+          echo "gitea 300s 内仍不可达"
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
