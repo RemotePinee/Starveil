@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -35,14 +36,14 @@ func TestQRLoginFlow(t *testing.T) {
 	}
 
 	// 密钥不对不能看到 confirmed 状态，也不能消费票据。
-	if _, _, err := svc.Poll(context.Background(), ticket, "wrong"); err != ErrQRInvalid {
+	if _, _, err := svc.Poll(context.Background(), ticket, "wrong"); !errors.Is(err, ErrQRInvalid) {
 		t.Fatalf("错误 secret 应拒绝，实际 %v", err)
 	}
 
 	if err := svc.Confirm(ticket, 42); err != nil {
 		t.Fatalf("确认失败: %v", err)
 	}
-	if err := svc.Confirm(ticket, 42); err != ErrQRUsed {
+	if err := svc.Confirm(ticket, 42); !errors.Is(err, ErrQRUsed) {
 		t.Fatalf("重复确认应报已使用，实际 %v", err)
 	}
 
@@ -55,7 +56,7 @@ func TestQRLoginFlow(t *testing.T) {
 	}
 
 	// 票据一次性：再轮询就是过期。
-	if _, _, err := svc.Poll(context.Background(), ticket, secret); err != ErrQRExpired {
+	if _, _, err := svc.Poll(context.Background(), ticket, secret); !errors.Is(err, ErrQRExpired) {
 		t.Fatalf("已消费票据应过期，实际 %v", err)
 	}
 }
@@ -71,10 +72,10 @@ func TestQRLoginExpires(t *testing.T) {
 	}
 	now = now.Add(qrTicketTTL + time.Second)
 
-	if _, _, err := svc.Poll(context.Background(), ticket, secret); err != ErrQRExpired {
+	if _, _, err := svc.Poll(context.Background(), ticket, secret); !errors.Is(err, ErrQRExpired) {
 		t.Fatalf("过期票据应拒绝，实际 %v", err)
 	}
-	if err := svc.Confirm(ticket, 1); err != ErrQRExpired {
+	if err := svc.Confirm(ticket, 1); !errors.Is(err, ErrQRExpired) {
 		t.Fatalf("过期票据不应能确认，实际 %v", err)
 	}
 }
@@ -89,7 +90,7 @@ func TestQRLoginCreateRateLimit(t *testing.T) {
 			t.Fatalf("第 %d 次创建失败: %v", i+1, err)
 		}
 	}
-	if _, _, _, err := svc.Create("198.51.100.7"); err != ErrQRTooMany {
+	if _, _, _, err := svc.Create("198.51.100.7"); !errors.Is(err, ErrQRTooMany) {
 		t.Fatalf("超过每分钟上限应拒绝，实际 %v", err)
 	}
 	now = now.Add(time.Minute + time.Second)

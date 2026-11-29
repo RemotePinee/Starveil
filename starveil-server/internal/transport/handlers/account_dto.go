@@ -1,11 +1,12 @@
 package handlers
 
 import (
+	"net/http"
+	"strconv"
+
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
-	"net/http"
-	"strconv"
 )
 
 // toUserInfoDTO 把账号视图转成客户端 UserInfoDto（字段名保持 snake_case）。

@@ -104,9 +104,10 @@ func (r *VodRepo) loadRelatedSettings(ctx context.Context) (filterIDs, shortPlay
 		if rows.Scan(&k, &v) != nil {
 			continue
 		}
-		if k == "filter_type_id" {
+		switch k {
+		case "filter_type_id":
 			filterIDs = splitIDsCSV(v)
-		} else if k == "shortplay_type_id" {
+		case "shortplay_type_id":
 			shortPlayIDs = splitIDsCSV(v)
 		}
 	}
