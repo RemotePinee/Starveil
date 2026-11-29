@@ -50,10 +50,12 @@ type MergeBlocker struct {
 
 // MergedPlan 是被并作品在这份计划里的分配。
 type MergedPlan struct {
-	VodID    int            `json:"vod_id"`
-	Name     string         `json:"name"`
-	SidBase  int            `json:"sid_base"`
-	SidMap   map[int]int    `json:"sid_map"`
+	VodID   int         `json:"vod_id"`
+	Name    string      `json:"name"`
+	SidBase int         `json:"sid_base"`
+	SidMap  map[int]int `json:"sid_map"`
+	// Reused 是本次复用的目标 retired 墓碑 sid（拆完再合时接管原位置）。
+	Reused   []int          `json:"reused_sids"`
 	Lines    int            `json:"lines"`
 	Episodes int            `json:"episodes"`
 	Refs     map[string]int `json:"refs"`
@@ -79,6 +81,11 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 	}
 	nextSid := target.maxSid + 1
 	targetSites := target.sites
+	retired, err := r.retiredLines(ctx, targetID)
+	if err != nil {
+		return MergePlan{}, err
+	}
+	claimed := make(map[int]bool)
 	var fp strings.Builder
 	fmt.Fprintf(&fp, "t:%d;u:%s;max:%d;sites:%v;", targetID, target.updatedAt, target.maxSid, target.sites)
 	for _, id := range ids {
@@ -95,13 +102,18 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 			plan.Blockers = append(plan.Blockers, MergeBlocker{
 				Code: "no_lines", Message: fmt.Sprintf("vod:%d 没有任何线路", id)})
 		}
-		for _, sid := range src.sids {
+		for _, ln := range src.lines {
+			if ts := claimRetired(retired, claimed, ln); ts != nil {
+				mp.SidMap[ln.sid] = ts.sid
+				mp.Reused = append(mp.Reused, ts.sid)
+				continue
+			}
 			if nextSid >= maxSidPerVod {
 				plan.Blockers = append(plan.Blockers, MergeBlocker{
 					Code: "sid_limit_exceeded", Message: "线路数会超过 200 上限"})
 				break
 			}
-			mp.SidMap[sid] = nextSid
+			mp.SidMap[ln.sid] = nextSid
 			nextSid++
 		}
 		mp.Lines = len(src.sids)
@@ -123,7 +135,7 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 		}
 		plan.Conflicts = append(plan.Conflicts, conflicts...)
 		plan.Merged = append(plan.Merged, mp)
-		fmt.Fprintf(&fp, "m:%d;u:%s;l:%d;e:%d;sites:%v;", id, src.updatedAt, mp.Lines, mp.Episodes, src.sites)
+		fmt.Fprintf(&fp, "m:%d;u:%s;l:%d;e:%d;sites:%v;reused:%v;", id, src.updatedAt, mp.Lines, mp.Episodes, src.sites, mp.Reused)
 		appendRefs(&fp, mp.Refs)
 	}
 	sum := sha256.Sum256([]byte(fp.String()))
@@ -167,8 +179,16 @@ func (r *AdminOpsRepo) mergeTarget(ctx context.Context, id int) (mergeTargetRow,
 	return t, nil
 }
 
+// mergeLine 是被并作品的一条线路（用于匹配目标上的 retired 墓碑）。
+type mergeLine struct {
+	sid  int
+	site int
+	from string
+}
+
 // mergeSourceRow 是被并作品的线路与来源信息。
 type mergeSourceRow struct {
+	lines     []mergeLine
 	name      string
 	legacy    bool
 	sids      []int
@@ -196,17 +216,19 @@ func (r *AdminOpsRepo) mergeSource(ctx context.Context, id int) (mergeSourceRow,
 	if err != nil {
 		return s, err
 	}
-	rows, err := r.db.db.QueryContext(ctx, "SELECT sid FROM vod_line WHERE vod_id = ? ORDER BY sid", id)
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT sid, source_site_id, from_code FROM vod_line WHERE vod_id = ? ORDER BY sid", id)
 	if err != nil {
 		return s, fmt.Errorf("mysql: 读取被并线路失败: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var sid int
-		if err := rows.Scan(&sid); err != nil {
+		var ln mergeLine
+		if err := rows.Scan(&ln.sid, &ln.site, &ln.from); err != nil {
 			return s, fmt.Errorf("mysql: 扫描被并线路失败: %w", err)
 		}
-		s.sids = append(s.sids, sid)
+		s.lines = append(s.lines, ln)
+		s.sids = append(s.sids, ln.sid)
 	}
 	if err := rows.Err(); err != nil {
 		return s, fmt.Errorf("mysql: 遍历被并线路失败: %w", err)
@@ -302,4 +324,49 @@ func overlaps(a, b []int) bool {
 		}
 	}
 	return false
+}
+
+// retiredLine 是目标作品上可复用的 retired 线路。
+type retiredLine struct {
+	sid  int
+	site int
+	from string
+}
+
+// retiredLines 读出目标作品的全部 retired 线路（拆完再合时复用它们的 sid）。
+func (r *AdminOpsRepo) retiredLines(ctx context.Context, vodID int) ([]retiredLine, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT sid, source_site_id, from_code
+ FROM vod_line WHERE vod_id = ? AND status = 'retired' ORDER BY sid`, vodID)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 读取退役线路失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []retiredLine
+	for rows.Next() {
+		var ln retiredLine
+		if err := rows.Scan(&ln.sid, &ln.site, &ln.from); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描退役线路失败: %w", err)
+		}
+		out = append(out, ln)
+	}
+	return out, rows.Err()
+}
+
+// claimRetired 为目标作品的一条源线路匹配未占用的墓碑（来源站 + 标签；空标签按空匹配）。
+func claimRetired(retired []retiredLine, claimed map[int]bool, ln mergeLine) *retiredLine {
+	for i := range retired {
+		ts := &retired[i]
+		if claimed[ts.sid] || ts.site != ln.site {
+			continue
+		}
+		if !strings.EqualFold(ts.from, ln.from) {
+			continue
+		}
+		if ts.from == "" && ln.from != "" {
+			continue
+		}
+		claimed[ts.sid] = true
+		return ts
+	}
+	return nil
 }

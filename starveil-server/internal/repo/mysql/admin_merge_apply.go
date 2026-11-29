@@ -206,9 +206,23 @@ func moveLines(ctx context.Context, tx *sql.Tx, target int, mp MergedPlan) error
 		sids = append(sids, old)
 	}
 	sort.Ints(sids)
+	reused := make(map[int]bool, len(mp.Reused))
+	for _, sid := range mp.Reused {
+		reused[sid] = true
+	}
 	for _, oldSid := range sids {
 		newSid := mp.SidMap[oldSid]
-		if _, err := tx.ExecContext(ctx,
+		if reused[newSid] {
+			// 目标上已有 retired 墓碑：接管它的 sid，不新建行；源线行搬完剧集后删除。
+			if _, err := tx.ExecContext(ctx,
+				"UPDATE vod_line SET status = 'ready' WHERE vod_id = ? AND sid = ?", target, newSid); err != nil {
+				return fmt.Errorf("mysql: 复用退役线路失败: %w", err)
+			}
+			if _, err := tx.ExecContext(ctx,
+				"DELETE FROM vod_line WHERE vod_id = ? AND sid = ?", mp.VodID, oldSid); err != nil {
+				return fmt.Errorf("mysql: 清理源线路失败: %w", err)
+			}
+		} else if _, err := tx.ExecContext(ctx,
 			"UPDATE vod_line SET vod_id = ?, sid = ? WHERE vod_id = ? AND sid = ?",
 			target, newSid, mp.VodID, oldSid); err != nil {
 			return fmt.Errorf("mysql: 迁移线路失败: %w", err)
