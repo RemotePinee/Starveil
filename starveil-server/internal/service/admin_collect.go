@@ -55,6 +55,7 @@ type AdminCollectRepo interface {
 	MergeSplit(ctx context.Context, mergeID int64, operator string) (int, error)
 	ListMergeCandidates(ctx context.Context, kind, status string, limit, offset int) ([]mysql.MergeCandidateRow, int, error)
 	RejectMergeCandidate(ctx context.Context, id int64, reason, operator string) error
+	RenumberVod(ctx context.Context, vodID int) (mysql.RenumberResult, error)
 }
 
 const (

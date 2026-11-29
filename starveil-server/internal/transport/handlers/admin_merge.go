@@ -253,3 +253,36 @@ func blockerCode(err error) apierr.Code {
 	}
 	return apierr.Conflict
 }
+
+// RenumberVod 把 legacy_sparse 作品的 sid 压成 0..n-1：POST collect/renumber {"vod_id":1}
+//
+// 与合并共用队列闸门；内部用临时 vod_id=0 绕过 uk_ep 的约束，四张表同一事务。
+func (h *AdminCollect) RenumberVod(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		VodID int `json:"vod_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	if !h.mergeGate(w, r) {
+		return
+	}
+	res, err := h.svc.RenumberVod(r.Context(), in.VodID)
+	if err != nil {
+		switch {
+		case errors.Is(err, mysql.ErrAlreadyDense):
+			transport.FailMsg(w, apierr.Conflict, "线路号已稠密，无需重排")
+		case errors.Is(err, mysql.ErrNotFound):
+			transport.Fail(w, apierr.NotFound)
+		case errors.Is(err, mysql.ErrMergeBusy):
+			transport.FailMsg(w, apierr.MergeLocked, "另一个重排/合并正在进行")
+		case errors.Is(err, mysql.ErrWeakMergeInput), errors.Is(err, service.ErrWeakInput):
+			transport.Fail(w, apierr.ParamInvalid)
+		default:
+			failInternal(w, r, "重排线路失败", err)
+		}
+		return
+	}
+	transport.OK(w, res)
+}

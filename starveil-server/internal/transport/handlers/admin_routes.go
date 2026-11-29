@@ -110,6 +110,7 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"collect/merge/preflight":         {http.MethodPost: r.collect.MergePreflight},
 		"collect/merge":                   {http.MethodPost: r.collect.MergeApply},
 		"collect/merge/split":             {http.MethodPost: r.collect.MergeSplit},
+		"collect/renumber":                {http.MethodPost: r.collect.RenumberVod},
 		"collect/merge-candidates":        {http.MethodGet: r.collect.MergeCandidates},
 		"collect/merge-candidates/reject": {http.MethodPost: r.collect.RejectMergeCandidate},
 		"collect/types":                   {http.MethodGet: r.collect.SourceTypes},

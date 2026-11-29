@@ -22,6 +22,8 @@
    - `-dry-run` 先看：待补绑定、待造线路、待纠正主源 priority、待标 legacy_sparse。
    - `lines` 断点存 `backfill_state`，进程被杀后直接重跑；`-reset` 才从头。
    - `source` 会把 canonical 绑定纠正为 `priority=0`（早期自愈可能写了 100）。
+   - **顺序必须是 source → lines → sparse → 合并**。先合并会让新挂的绑定在
+     `vod_source` 里缺失（sources_count=0），线路字典也没造好，之后很难补。
 4. **核对**：`vod_source` 覆盖所有有源键的 vod；`vod_line` 覆盖有剧集的 vod；
    `legacy_sparse` 只增不减。
 5. **打开后台合并入口**：预检 → apply → 拆分。
@@ -35,6 +37,14 @@
 - 指纹不一致返回 `state_changed`，重新预检；`blockers` 非空会以 409 拒绝。
   `conflicts` 只是会被去重/覆盖的行数提示，不阻止执行。
 - 拆分只还原结构 + 归档的冲突行；存活行留目标，播放日累计不拆。
+
+## 2.1 legacy_sparse 重排（合并前置）
+
+`POST collect/renumber {"vod_id":1}`：把该作品 sid 压成 0..n-1，同事务改
+`vod_line.sid`、`vod_episode.source_index`、`play_log.source_index`、`danmaku.vod_sid`，
+成功后清 `legacy_sparse` 并抬 `updated_at`。与合并共用队列闸门与命名锁；
+已经稠密/无标记返回 409，无线路 400。实现上先把整部片搬到临时 `vod_id=0`
+（队列已暂停 + 全局锁，同一时刻只有一个重排在跑），避开 `uk_ep` 冲突。
 
 ## 3. 采集心跳丢失的恢复
 

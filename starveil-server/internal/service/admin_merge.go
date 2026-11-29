@@ -88,3 +88,15 @@ func (s *AdminCollectService) RejectMergeCandidate(ctx context.Context, id int64
 	}
 	return nil
 }
+
+// RenumberVod 把 legacy_sparse 作品的 sid 压密：结构/续播/弹幕同一事务，成功后清标记。
+func (s *AdminCollectService) RenumberVod(ctx context.Context, vodID int) (mysql.RenumberResult, error) {
+	if vodID <= 0 {
+		return mysql.RenumberResult{}, ErrWeakInput
+	}
+	res, err := s.repo.RenumberVod(ctx, vodID)
+	if err != nil {
+		return mysql.RenumberResult{}, fmt.Errorf("service: 重排线路失败: %w", err)
+	}
+	return res, nil
+}
