@@ -211,6 +211,19 @@ func (h *AdminCollect) MergeCandidates(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, out)
 }
 
+// MergeAudits 列出合并记录：GET collect/merge-audits?page=&limit=
+//
+// 审计页的「撤销拆分」按行操作，merge_id 就是 vod_merge_log.id（一次 target<-merged 记录）。
+func (h *AdminCollect) MergeAudits(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	out, err := h.svc.MergeAudits(r.Context(), atoi(q.Get("page")), atoi(q.Get("limit")))
+	if err != nil {
+		failInternal(w, r, "合并审计查询失败", err)
+		return
+	}
+	transport.OK(w, out)
+}
+
 // RejectMergeCandidate 驳回候选：POST collect/merge-candidates/reject
 // body {"id":1,"reason":"其实是两部剧","operator":"name"}
 // 只允许 pending→rejected；非 pending 返回 4419（state_changed）。
