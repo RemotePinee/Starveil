@@ -96,7 +96,7 @@ export type AliasRow = {
 };
 
 export type MergeAudit = {
-  merge_id: string;
+  merge_id: number;
   target_vod_id: number;
   target_name: string;
   merged_vod_ids: number[];
@@ -198,6 +198,6 @@ export function applyMerge(input: {
   return api.post<{ merged: number }>('collect/merge', input);
 }
 
-export function postMergeSplit(input: { merge_id: string }) {
+export function postMergeSplit(input: { merge_id: number }) {
   return api.post<{ undone: boolean }>('collect/merge/split', input);
 }

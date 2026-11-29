@@ -147,26 +147,31 @@ export function MergeReviewPage() {
           <h2 className="text-sm font-semibold text-fg">多源同剧归并</h2>
           <span className="text-xs text-fg3">跨源合并 · 同源别名 · 合并审计</span>
           <span className="flex-1" />
-          {tab === 'cross' ? (
-            <>
-              <Select
-                ariaLabel="候选状态"
-                value={status}
-                onChange={(v) => {
-                  setStatus(v as CandidateStatus | '');
-                  setPage(1);
-                }}
-                options={[
-                  { value: 'pending', label: '待处理' },
-                  { value: 'merged', label: '已合并' },
-                  { value: 'rejected', label: '已驳回' },
-                  { value: '', label: '全部' },
-                ]}
-                className="w-32"
-              />
-              <span className="text-xs text-fg3">共 {crossTotal} 组</span>
-            </>
-          ) : null}
+          {/*
+            右侧筛选区固定占位：切到「同源别名」「合并审计」时下拉与计数隐藏但保留位置，
+            用 visibility 而不是条件渲染，避免 pane-head 高度塌下来。
+          */}
+          <div
+            className={`flex items-center gap-3 ${tab === 'cross' ? '' : 'invisible'}`}
+            aria-hidden={tab !== 'cross'}
+          >
+            <Select
+              ariaLabel="候选状态"
+              value={status}
+              onChange={(v) => {
+                setStatus(v as CandidateStatus | '');
+                setPage(1);
+              }}
+              options={[
+                { value: 'pending', label: '待处理' },
+                { value: 'merged', label: '已合并' },
+                { value: 'rejected', label: '已驳回' },
+                { value: '', label: '全部' },
+              ]}
+              className="w-32"
+            />
+            <span className="text-xs text-fg3">共 {crossTotal} 组</span>
+          </div>
         </div>
 
         <div className="flex gap-1 border-b border-line px-3">
