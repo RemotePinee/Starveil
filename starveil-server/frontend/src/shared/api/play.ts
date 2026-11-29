@@ -8,7 +8,7 @@ export const watchKeys = {
   detail: (vodId: number) => [...watchKeys.all, 'detail', vodId] as const,
   play: (vodId: number, sid: number, nid: number) => [...watchKeys.all, 'play', vodId, sid, nid] as const,
   trySee: (vodId: number, nid: number) => [...watchKeys.all, 'trysee', vodId, nid] as const,
-  progress: (vodId: number) => [...watchKeys.all, 'progress', vodId] as const,
+  progress: (vodId: number, nid: number) => [...watchKeys.all, 'progress', vodId, nid] as const,
 };
 
 export const fetchVodDetail = (vodId: number) =>
@@ -24,9 +24,15 @@ export const fetchTrySee = (vodId: number, nid: number) =>
 export const unlockEpisode = (vodId: number, nid: number) =>
   api.post<PlayInfo>('v1.shortPlay/unlock', { vod_id: vodId, episode_index: nid });
 
-/** 精确断点；未登录返回 401，调用方只在有会话时查询。 */
-export const fetchWatchProgress = (vodId: number) =>
-  api.get<WatchProgress>('v1.vod/videoProgress', { vod_id: vodId });
+/**
+ * 精确断点；未登录返回 401，调用方只在有会话时查询。
+ *
+ * 多源同剧归并 PR#13 之后：后端按 (account_id, vod_id, episode_no) 存多条断点，
+ * 带 nid 精确取该集；不带 nid 时后端返回该片最近更新的一条（旧客户端兼容路径，
+ * 前端始终带 nid）。
+ */
+export const fetchWatchProgress = (vodId: number, nid: number) =>
+  api.get<WatchProgress>('v1.vod/videoProgress', { vod_id: vodId, nid });
 
 export type SaveProgressInput = {
   vodId: number;
