@@ -89,6 +89,8 @@ type AccountRepo interface {
 	// RotateSessionSalt 轮换会话盐（登出）。
 	RotateSessionSalt(ctx context.Context, accountID int64) error
 	EpisodeURL(ctx context.Context, vodID, sourceIndex, episodeNo int) (string, error)
+	// EpisodeLines 取同一集在所有线路上的记录（含 broken/退役），播放端据此自动换源。
+	EpisodeLines(ctx context.Context, vodID, episodeNo int) ([]mysql.EpisodeLine, error)
 	// FirstEpisodeURL 取该片第一条可用地址（按播放源、集号排序），预告片用。
 	FirstEpisodeURL(ctx context.Context, vodID int) (string, error)
 	IsUnlocked(ctx context.Context, accountID int64, vodID, episodeNo int) (bool, error)

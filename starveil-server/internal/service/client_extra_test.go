@@ -100,3 +100,63 @@ func TestCapabilitySwitchesDefaultOn(t *testing.T) {
 		t.Fatal("显式配 0 时应关掉能力位")
 	}
 }
+
+func episodeLine(sid int, ready, epReady bool, url string) mysql.EpisodeLine {
+	return mysql.EpisodeLine{SID: sid, From: "f", URL: url, LineReady: ready, EpReady: epReady}
+}
+
+func TestPickEpisodeLine(t *testing.T) {
+	ok0 := episodeLine(0, true, true, "u0")
+	ok1 := episodeLine(1, true, true, "u1")
+	broken := episodeLine(2, true, false, "ub")
+	retired := episodeLine(3, false, true, "ur")
+	missingURL := episodeLine(4, true, true, "")
+
+	cases := []struct {
+		name    string
+		lines   []mysql.EpisodeLine
+		prefer  int
+		wantSID int
+		wantNil bool
+	}{
+		{"请求线路可播就用它", []mysql.EpisodeLine{ok0, ok1}, 1, 1, false},
+		{"请求线路缺集时落到下一条可播", []mysql.EpisodeLine{ok0, broken, ok1}, 2, 0, false},
+		{"请求线路退役时落到可播", []mysql.EpisodeLine{ok0, retired}, 3, 0, false},
+		{"URL 为空不算可播", []mysql.EpisodeLine{missingURL, ok1}, 4, 1, false},
+		{"没有可播线路", []mysql.EpisodeLine{broken, retired}, 0, 0, true},
+		{"空列表", nil, 0, 0, true},
+	}
+	for _, tc := range cases {
+		got := pickEpisodeLine(tc.lines, tc.prefer)
+		if tc.wantNil {
+			if got != nil {
+				t.Fatalf("%s: 期望 nil，实际 sid=%d", tc.name, got.SID)
+			}
+			continue
+		}
+		if got == nil {
+			t.Fatalf("%s: 期望 sid=%d，实际 nil", tc.name, tc.wantSID)
+		}
+		if got.SID != tc.wantSID {
+			t.Fatalf("%s: 期望 sid=%d，实际 %d", tc.name, tc.wantSID, got.SID)
+		}
+	}
+}
+
+func TestPlayLineStatus(t *testing.T) {
+	cases := []struct {
+		name string
+		in   mysql.EpisodeLine
+		want string
+	}{
+		{"线路下线", episodeLine(0, false, true, "u"), "retired"},
+		{"没有该集", episodeLine(1, true, false, ""), "missing"},
+		{"该集损坏", episodeLine(2, true, false, "u"), "broken"},
+		{"可播", episodeLine(3, true, true, "u"), "ready"},
+	}
+	for _, tc := range cases {
+		if got := playLineStatus(tc.in); got != tc.want {
+			t.Fatalf("%s: 期望 %s，实际 %s", tc.name, tc.want, got)
+		}
+	}
+}
