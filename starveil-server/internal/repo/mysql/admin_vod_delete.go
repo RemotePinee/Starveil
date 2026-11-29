@@ -33,7 +33,15 @@ var vodRefTables = []string{ //nolint:gochecknoglobals // 只读表名清单，�
 	"ad_session",
 	"trailer_cutout",
 	"trailer_pick",
+	// 源绑定与线路是 vod 的子行：留着会占住 uk_source，重新采集同一源条目时
+	// 直接 1062（插不进 vod_source），而 vod 行已经不在了。
+	"vod_source",
+	"vod_line",
 }
+
+// 注意 vod_merge_log / vod_merge_candidate 故意不在这份清单里：
+// 它们是审计与候选，硬删影片后仍要保留「曾经合并过谁、谁被拒绝过」的记录，
+// 否则拆分与追责都没有依据。查候选时按 vod 表过滤 deleted_at 即可。
 
 // AdminDeleteVods 硬删除影片：先清所有 vod_id 引用，再删 vod 行，整体一个事务。
 //

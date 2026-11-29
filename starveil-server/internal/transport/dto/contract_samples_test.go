@@ -53,7 +53,7 @@ func sampleVodDetail() dto.VodItem {
 		TypeParentName: "短剧",
 		PlayList: []dto.PlaySource{
 			{
-				SID:      1,
+				SID:      0,
 				From:     "ffm3u8",
 				URLCount: 2,
 				URLs: []dto.PlayURL{
@@ -78,7 +78,7 @@ func sampleVodDetail() dto.VodItem {
 				},
 			},
 			{
-				SID:      2,
+				SID:      1,
 				From:     "hk",
 				URLCount: 2,
 				URLs: []dto.PlayURL{
@@ -101,6 +101,17 @@ func sampleVodDetail() dto.VodItem {
 					Hongguo:      "0",
 					HongguoMatch: "",
 				},
+			},
+			/*
+			 * 退役线：线路行还在、剧集为空，必须照常出现在 vod_play_list 里。
+			 * urls 是 []（不是 null）：客户端按 sid 找线路，缺一条就会串线；
+			 * 空 tab 由客户端隐藏，但数据不能少。
+			 */
+			{
+				SID:      2,
+				From:     "legacy",
+				URLCount: 0,
+				URLs:     []dto.PlayURL{},
 			},
 		},
 	}

@@ -11,13 +11,14 @@ var queryFS embed.FS
 
 // 查询名常量：避免调用处写裸字符串，改名时编译器能兜住一半。
 const (
-	qVodList     = "vod_list"
-	qVodCount    = "vod_count"
-	qVodByID     = "vod_by_id"
-	qVodBanner   = "vod_banner"
-	qVodEpisodes = "vod_episodes"
-	qVodByIDs    = "vod_by_ids"
-	qCategoryAll = "category_list"
+	qVodList           = "vod_list"
+	qVodCount          = "vod_count"
+	qVodByID           = "vod_by_id"
+	qVodBanner         = "vod_banner"
+	qVodEpisodes       = "vod_episodes"
+	qVodEpisodesLegacy = "vod_episodes_legacy"
+	qVodByIDs          = "vod_by_ids"
+	qCategoryAll       = "category_list"
 
 	qBannerList = "banner_list"
 	qBlockList  = "block_list"

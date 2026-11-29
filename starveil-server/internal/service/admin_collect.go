@@ -44,6 +44,18 @@ type AdminCollectRepo interface {
 	SaveCollectBind(ctx context.Context, b mysql.CollectBindRow) error
 	DeleteCollectBind(ctx context.Context, sourceID, sourceTypeID int) error
 	ClearCollectBinds(ctx context.Context, sourceID int) (int64, error)
+
+	// 同源别名（duplicate 绑定）的只读列表与撤销：误判时后台要把内容放回来。
+	ListAliases(ctx context.Context, primaryVodID, sourceID, limit, offset int) ([]mysql.AliasRow, int, error)
+	UndoAlias(ctx context.Context, sourceSiteID int, sourceVodID, mode string) (int, error)
+
+	// 合并预检：只读计划，apply 会在事务内重算指纹。
+	MergePreflight(ctx context.Context, targetVodID int, mergedIDs []int) (mysql.MergePlan, error)
+	MergeApply(ctx context.Context, targetVodID int, mergedIDs []int, fingerprint, requestID, operator string) (mysql.MergeResult, error)
+	MergeSplit(ctx context.Context, mergeID int64, operator string) (int, error)
+	ListMergeCandidates(ctx context.Context, kind, status string, limit, offset int) ([]mysql.MergeCandidateRow, int, error)
+	RejectMergeCandidate(ctx context.Context, id int64, reason, operator string) error
+	RenumberVod(ctx context.Context, vodID int) (mysql.RenumberResult, error)
 }
 
 const (

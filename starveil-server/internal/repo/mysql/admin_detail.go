@@ -159,18 +159,21 @@ type VodDetail struct {
 	Score      float64 `json:"score"`
 	Hits       int     `json:"hits"`
 	Episodes   int     `json:"episodes"`
-	Content    string  `json:"content"`
+	// Sources 是 active 源绑定里的采集源个数（后台展示"几个源在供给"）。
+	Sources int    `json:"sources_count"`
+	Content string `json:"content"`
 }
 
 // AdminVodDetail 取单片详情。
 func (r *AdminOpsRepo) AdminVodDetail(ctx context.Context, id int) (VodDetail, error) {
 	var v VodDetail
 	err := r.db.db.QueryRowContext(ctx, `SELECT v.id, v.name, v.category_id, v.status, v.poster, v.backdrop,
- v.remarks, v.year, v.area, v.score, v.hits, v.content,
- (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id)
+ v.remarks, v.year, v.area, v.score, v.hits, COALESCE(v.content, ''),
+ (SELECT COUNT(*) FROM vod_episode e WHERE e.vod_id = v.id),
+ (SELECT COUNT(DISTINCT s.source_site_id) FROM vod_source s WHERE s.vod_id = v.id AND s.status = 'active')
 FROM vod v WHERE v.id = ? AND v.deleted_at IS NULL`, id).
 		Scan(&v.ID, &v.Name, &v.CategoryID, &v.Status, &v.Poster, &v.Backdrop, &v.Remarks, &v.Year,
-			&v.Area, &v.Score, &v.Hits, &v.Content, &v.Episodes)
+			&v.Area, &v.Score, &v.Hits, &v.Content, &v.Episodes, &v.Sources)
 	if errors.Is(err, sql.ErrNoRows) {
 		return VodDetail{}, ErrNotFound
 	}

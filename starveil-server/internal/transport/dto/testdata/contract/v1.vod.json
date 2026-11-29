@@ -14,7 +14,7 @@
     "type_parent_name": "短剧",
     "vod_play_list": [
       {
-        "sid": 1,
+        "sid": 0,
         "from": "ffm3u8",
         "show": "",
         "need_parse": 0,
@@ -44,7 +44,7 @@
         }
       },
       {
-        "sid": 2,
+        "sid": 1,
         "from": "hk",
         "show": "",
         "need_parse": 0,
@@ -70,6 +70,25 @@
           "issethead": "1",
           "headers": "",
           "hongguo": "0",
+          "hongguo_match": ""
+        }
+      },
+      {
+        "sid": 2,
+        "from": "legacy",
+        "show": "",
+        "need_parse": 0,
+        "has_player": false,
+        "parse_url": "",
+        "tip": "",
+        "url_count": 0,
+        "urls": [],
+        "player_info": {
+          "parse2": "",
+          "features": "",
+          "issethead": "",
+          "headers": "",
+          "hongguo": "",
           "hongguo_match": ""
         }
       }

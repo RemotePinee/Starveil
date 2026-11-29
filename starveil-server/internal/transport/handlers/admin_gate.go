@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -11,12 +12,37 @@ import (
 )
 
 // sessionInfo 返回当前会话是否有效及过期时间（前端据此区分"掉线"与"存储故障"）。
+//
+// 同时返回 username：前端只用它做显示；写操作的 operator 仍由服务端会话决定。
 func (a *AdminRouter) sessionInfo(w http.ResponseWriter, r *http.Request) {
 	if err := a.auth.Authorize(r.Context(), sessionToken(r)); err != nil {
 		transport.Fail(w, apierr.Unauthorized)
 		return
 	}
-	transport.OK(w, map[string]any{"ok": true})
+	out := map[string]any{"ok": true}
+	if user, err := a.auth.SessionAdmin(r.Context(), sessionToken(r)); err == nil {
+		out["admin_id"] = user.ID
+		out["username"] = user.Username
+	}
+	transport.OK(w, out)
+}
+
+// operatorKey 把服务端解析出的管理员用户名挂在 ctx 上，写操作 handler 直接取。
+type operatorKey struct{}
+
+// withOperator 用会话反查用户名；失败不阻断（handler 会拿到空串，审计仍记 id）。
+func (a *AdminRouter) withOperator(r *http.Request) *http.Request {
+	user, err := a.auth.SessionAdmin(r.Context(), sessionToken(r))
+	if err != nil || user.Username == "" {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), operatorKey{}, user.Username))
+}
+
+// operatorFrom 返回服务端认定的操作人；客户端传来的 operator 一律忽略。
+func operatorFrom(r *http.Request) string {
+	name, _ := r.Context().Value(operatorKey{}).(string)
+	return name
 }
 
 func (a *AdminRouter) audit(r *http.Request, action, target, result string) {
@@ -92,3 +118,13 @@ func atoiDigits(s string) int {
 // 原先这里另有一份"截到最后一个冒号"的实现，对 IPv6 的处理与 transport 那份
 // 不一致，会出现"审计记一个地址、登录频控记另一个"。合并后两边永远同源。
 func clientIP(r *http.Request) string { return transport.ClientIP(r) }
+
+// whoami 返回当前会话的管理员 id 与用户名：后台合并/拆分把它作为 operator。
+func (a *AdminRouter) whoami(w http.ResponseWriter, r *http.Request) {
+	user, err := a.auth.SessionAdmin(r.Context(), sessionToken(r))
+	if err != nil {
+		transport.Fail(w, apierr.Unauthorized)
+		return
+	}
+	transport.OK(w, map[string]any{"admin_id": user.ID, "username": user.Username})
+}
