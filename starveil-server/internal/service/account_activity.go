@@ -42,12 +42,12 @@ func (s *AccountService) RemoveFavorites(ctx context.Context, id int64, vodIDs [
 	return s.repo.RemoveFavorites(ctx, id, vodIDs)
 }
 
-// Progress 返回单部片的进度。
-func (s *AccountService) Progress(ctx context.Context, id int64, vodID int) (mysql.Progress, error) {
+// Progress 返回单部片的进度；episodeNo>0 精确到集，<=0 返回最近一条（兼容旧客户端）。
+func (s *AccountService) Progress(ctx context.Context, id int64, vodID, episodeNo int) (mysql.Progress, error) {
 	if vodID <= 0 {
 		return mysql.Progress{}, ErrWeakInput
 	}
-	return s.repo.GetProgress(ctx, id, vodID)
+	return s.repo.GetProgress(ctx, id, vodID, episodeNo)
 }
 
 // SaveProgress 保存进度。
