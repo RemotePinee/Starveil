@@ -1,10 +1,15 @@
 package com.starveil.feature.player
 
+import com.starveil.core.model.defaultSourceIndex
 import com.starveil.core.model.ShortPlay
 import com.starveil.core.model.Vod
 
-internal fun verticalStateOf(vod: Vod): VerticalPlayUiState {
-    val episodes = vod.playSources.getOrNull(VERTICAL_PLAY_SOURCE_INDEX)?.episodes.orEmpty()
+/**
+ * 竖屏状态。[sourceIndex] 由 `Vod.defaultSourceIndex()` 选出（退役线路已被跳过），
+ * 剧集列表、标题与「共 N 集」都取这条线路。
+ */
+internal fun verticalStateOf(vod: Vod, sourceIndex: Int): VerticalPlayUiState {
+    val episodes = vod.playSources.getOrNull(sourceIndex)?.episodes.orEmpty()
         .mapIndexed { index, playUrl ->
             VerticalEpisode(
                 index = index,
@@ -27,6 +32,12 @@ internal fun verticalStateOf(vod: Vod): VerticalPlayUiState {
     )
 }
 
+/**
+ * 首帧的「共 N 集」：快照里的线路可能是合并前的旧列表，按同一套选源规则取。
+ */
+private fun cachedEpisodeCount(cached: Vod?): Int? =
+    cached?.let { it.playSources.getOrNull(it.defaultSourceIndex())?.episodes?.size }
+
 /** 首帧只复用展示字段，地址与权限仍等本次详情请求。 */
 internal fun verticalInitialState(
     vodId: Int,
@@ -41,8 +52,7 @@ internal fun verticalInitialState(
     // 父分类也走首帧预览：详情没回来之前药丸就得是对的，否则会先显示上一部剧的父分类。
     categoryParent = preview?.categoryParent ?: cached?.typeParentName.orEmpty(),
     typeId = cached?.typeId ?: 0,
-    episodeCountHint = preview?.episodeCount
-        ?: cached?.playSources?.getOrNull(VERTICAL_PLAY_SOURCE_INDEX)?.episodes?.size ?: 0,
+    episodeCountHint = preview?.episodeCount ?: cachedEpisodeCount(cached) ?: 0,
 )
 
 internal fun VerticalPlayUiState.metadataOnly(): VerticalPlayUiState = VerticalPlayUiState(

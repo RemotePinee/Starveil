@@ -86,7 +86,11 @@ class PlayerViewModel(
         // nid 用 episodeIndex 原值：服务端 `v1.danmu` 的 nid 也是 0 起索引。
         // 后台列表里显示「源/集 0/215」的那条，对应客户端第 216 集（episodeIndex=215）。
         // 之前误按"1 起集号"加了 1，结果整体偏移一集，反而取不到。
-        videoRef = { DanmuTarget(vod.id, session.sourceIndex, session.episodeIndex) },
+        // sid 传线路主键，不传 session.sourceIndex：多线路同剧时服务端按 sid 精确匹配，
+        // 传下标会把弹幕画到别的线路上（字段缺失时 sid=0，与过渡期首条线路同值）。
+        videoRef = {
+            DanmuTarget(vod.id, sourceOf(vod, session)?.sid ?: session.sourceIndex, session.episodeIndex)
+        },
         clock = deps.clock,
         emit = ::sendEvent,
     )

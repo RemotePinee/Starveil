@@ -2,6 +2,7 @@ package com.starveil.feature.player
 
 import com.starveil.core.common.AppResult
 import com.starveil.core.hongguo.HongguoConfig
+import com.starveil.core.model.defaultSourceIndex
 import com.starveil.core.model.ParseRules
 import com.starveil.core.model.PlayerInfo
 import com.starveil.core.model.TrySeeGate
@@ -38,13 +39,17 @@ internal fun VerticalPlayViewModel.loadDetail() {
 
 /** 详情到手：补齐展示字段，然后把要播的那集装上。 */
 internal fun VerticalPlayViewModel.applyVod(vod: Vod) {
-    playerInfo = vod.playSources.getOrNull(VERTICAL_PLAY_SOURCE_INDEX)?.playerInfo
+    // 多源同剧合并后短剧也可能有多条线路：选第一条可播的，不再写死 0
+    val index = vod.defaultSourceIndex()
+    sourceIndex = index.coerceAtLeast(0)
+    sourceSid = vod.playSources.getOrNull(sourceIndex)?.sid ?: 0
+    playerInfo = vod.playSources.getOrNull(sourceIndex)?.playerInfo
     // 竖屏短剧有自己的 ViewModel，不像长剧那样经过 PlayerViewModel，
     // 所以红果配置要在这里也写一次，否则短剧那条链路拿不到开关。
     PlayerLog.warn { PlayerLog.describePlayerInfo("vertical", playerInfo) }
     syncHongguoConfig(playerInfo)
     val previous = stateFlow.value
-    val base = verticalStateOf(vod).copy(
+    val base = verticalStateOf(vod, sourceIndex).copy(
         title = vod.name.ifBlank { previous.title },
         cover = vod.poster?.takeIf(String::isNotBlank) ?: previous.cover,
         description = vod.blurb?.takeIf(String::isNotBlank) ?: previous.description,

@@ -70,10 +70,11 @@ data class Vod(
 /**
  * 播放源。后端的 vod_play_list 是「源 -> 集」两层结构。
  *
- * [index] 是数组下标（0 起），用来选集、换源、存观看记录，不能当后端主键用；
- * [sid] 是后端真正的主键（1 起），单集购买必须原样上报——后端 `array_values`
- * 重排过，两者不保证一致，按下标 + 1 猜 sid 会把钱付到别的源上。
- * 老数据/后端没下发时 [sid] 为 0，由仓库退回「下标 + 1」。
+ * [index] 是数组下标（0 起），用来选集、换源、存观看记录；
+ * [sid] 是后端线路主键（同一部片内唯一），弹幕、试看、旧购买协议都按它定位线路。
+ * 多源同剧合并后服务端保证 sid 在 vod 内稠密、按升序追加，过渡期恰好等于下标，
+ * 但二者仍然是两回事：不要拿 [sid] 当列表下标，也不要拿 [index] 当线路 id。
+ * 老数据/后端没下发时 [sid] 为 0。
  */
 data class PlaySource(
     val index: Int,
@@ -100,6 +101,38 @@ data class PlaySource(
     /** 线路下方的提示文案，可为空。 */
     val tip: String = "",
 )
+
+/**
+ * 这条线路现在有没有可播地址。
+ *
+ * 退役线路服务端保留行但 `urls=[]`；付费墙打开时地址被清空，那是「要解锁」而不是
+ * 「线路退役」，所以选源时先找有地址的，找不到再退回"有剧集"的源（见 [defaultSourceIndex]）。
+ */
+fun PlaySource.hasPlayableEpisode(): Boolean = episodes.any { it.url.isNotBlank() }
+
+/**
+ * 值得出现在界面上的线路：退役线路（剧集为空）不参与 Tab、换源列表与默认选中。
+ *
+ * 付费墙清空地址的线路**仍然算**：用户要能在解锁后继续用它播。
+ */
+fun Vod.lineSources(): List<PlaySource> = playSources.filter { it.episodes.isNotEmpty() }
+
+/**
+ * 默认要播的线路下标。
+ *
+ * 优先沿用 [preferred]（观看记录 / 深链带进来的那条）；它退役了就换第一条有地址的线路，
+ * 一条有地址的都没有（付费墙把地址全清了）再退回第一条有剧集的线路。
+ * 完全没有可播剧集的影片返回 -1，由调用方走空态。
+ */
+fun Vod.defaultSourceIndex(preferred: Int = 0): Int {
+    val usable = playSources.withIndex().filter { it.value.episodes.isNotEmpty() }
+    val preferredUsable = playSources.getOrNull(preferred)?.episodes?.isNotEmpty() == true
+    return when {
+        usable.isEmpty() -> -1
+        preferredUsable -> preferred
+        else -> (usable.firstOrNull { it.value.hasPlayableEpisode() } ?: usable.first()).index
+    }
+}
 
 /**
  * 单集。episodeNumber 对应后端 nid（1 起），接口调用需要它；
