@@ -8,7 +8,6 @@
  * 类型在 ./schema/types.ts，审核三件套（评论/留言/弹幕）在 ./schema/review.ts：
  * 审核资源的状态取值与后端逐字对齐，单列一处改。
  */
-import { createElement } from 'react';
 import { api } from '@/lib/api';
 import { groupsResource, plansResource, playersResource } from './schema/member';
 import {
@@ -73,11 +72,13 @@ export const RESOURCES: Record<string, ResourceConfig> = {
       { key: 'category', label: '分类' },
       { key: 'episodes', label: '集数' },
       { key: 'hits', label: '播放' },
+      /*
+       * 多源同剧归并的「来源数」列：后端 vods/list 还没补 sources_count 字段，
+       * 字段到位前先把列注释掉，避免列渲染成 undefined。后端补字段后取消注释即可。
       {
         key: 'sources_count',
         label: '来源',
         width: 'w-20',
-        // >1 时高亮：提醒运营这片有跨源多卡，需要去 collect/merge 看一下
         render: (row) => {
           const n = Number(row.sources_count ?? 0);
           return createElement(
@@ -87,6 +88,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
           );
         },
       },
+      */
       { key: 'status', label: '状态' },
       { key: 'updated_at', label: '更新' },
     ],
