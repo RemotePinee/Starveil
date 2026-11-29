@@ -29,7 +29,9 @@ jobs:
           # 与本地保持一致（Android Studio 自带的 JBR 是 21）。
           # AGP 8.13 支持 17–21，但两边大版本不同会出现「本地绿、CI 红」这类各自为政的问题。
           distribution: temurin
-          java-version: '21'
+          java-version: |
+            17
+            21
 
 
       # AGENTS.md 第 0 节：./gradlew check 是唯一闸门
