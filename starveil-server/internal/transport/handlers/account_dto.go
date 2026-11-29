@@ -1,11 +1,12 @@
 package handlers
 
 import (
+	"net/http"
+	"strconv"
+
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
-	"net/http"
-	"strconv"
 )
 
 // toUserInfoDTO 把账号视图转成客户端 UserInfoDto（字段名保持 snake_case）。
@@ -63,15 +64,15 @@ func statusCode(s account.Status) int {
 func setSessionCookies(w http.ResponseWriter, r *http.Request, s service.Session) {
 	secure := isHTTPS(r)
 	maxAge := 30 * 24 * 3600
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure 由 isHTTPS(r) 按请求协议动态设置；HttpOnly 与 SameSite 已显式开启
 		Name: account.CookieUserCheck, Value: s.UserCheck, Path: "/",
 		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure 由 isHTTPS(r) 按请求协议动态设置；HttpOnly 与 SameSite 已显式开启
 		Name: account.CookieUserName, Value: s.Username, Path: "/",
 		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure 由 isHTTPS(r) 按请求协议动态设置；HttpOnly 与 SameSite 已显式开启
 		Name: account.CookieUserID, Value: strconv.FormatInt(s.AccountID, 10), Path: "/",
 		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})

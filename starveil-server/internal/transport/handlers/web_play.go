@@ -66,7 +66,8 @@ func (h *Vod) PlayPage(w http.ResponseWriter, r *http.Request) {
 		if target == "" {
 			target = fmt.Sprintf("/detail/%d", vodID)
 		}
-		http.Redirect(w, r, target, http.StatusFound)
+		http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // target 来自站内 WatchHref 或 /detail/{vodID}，不含外部输入
+
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

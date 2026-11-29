@@ -92,7 +92,8 @@ type fileExemption struct {
 
 func loadExemptions() (map[string]fileExemption, error) {
 	path := filepath.Join("..", "config", "file-size-exemptions.json")
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // path 固定为仓库内 config/file-size-exemptions.json
+
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]fileExemption{}, nil
 	}
