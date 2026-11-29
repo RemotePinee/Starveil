@@ -20,7 +20,7 @@ import (
 func validateParseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("解析地址格式不合法：%v", err)
+		return fmt.Errorf("解析地址格式不合法：%w", err)
 	}
 	// url.Parse 对 "pay.example.com/?url=" 这种漏写 scheme 的串不报错，只给空 scheme，
 	// 拼进 WebView 会被当成相对路径，播不出来也看不出是地址写错了。

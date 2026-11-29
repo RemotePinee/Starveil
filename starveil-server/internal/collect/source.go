@@ -287,7 +287,7 @@ func (f *Fetcher) DetectFormat(ctx context.Context, base, extra string) (string,
 	if jsonErr == nil {
 		return "json", types, nil
 	}
-	return "", nil, fmt.Errorf("collect: XML 与 JSON 都解析失败；xml: %v；json: %v", xmlErr, jsonErr)
+	return "", nil, fmt.Errorf("collect: XML 与 JSON 都解析失败；xml: %w；json: %w", xmlErr, jsonErr)
 }
 
 // fetchAuto 按 apiType 分派；自动模式先 XML 后 JSON。
@@ -315,7 +315,7 @@ func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac st
 			return items, pg, types, nil
 		}
 		return nil, SourcePage{}, nil, fmt.Errorf(
-			"collect: XML 与 JSON 都解析失败；xml: %v；json: %v", xmlErr, jsonErr)
+			"collect: XML 与 JSON 都解析失败；xml: %w；json: %w", xmlErr, jsonErr)
 	}
 }
 
