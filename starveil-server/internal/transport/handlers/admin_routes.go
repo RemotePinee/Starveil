@@ -78,6 +78,7 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
 		"session":               {http.MethodGet: r.sessionInfo},
+		"whoami":                {http.MethodGet: r.whoami},
 		"overview":              {http.MethodGet: r.manage.Overview},
 		"overview/trend":        {http.MethodGet: r.manage.Trend},
 		"overview/orders-trend": {http.MethodGet: r.manage.OrdersTrend},

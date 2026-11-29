@@ -35,11 +35,17 @@ type MergePlan struct {
 	TargetName  string       `json:"target_name"`
 	Merged      []MergedPlan `json:"merged"`
 	// Blockers 是硬阻断（apply 直接拒绝）；Conflicts 是会被去重/覆盖的行数提示，
-	// 属于预期代价，不阻止执行，但要展示给操作员。
-	Blockers    []string       `json:"blockers"`
+	// 属于预期代价，不阻止执行，但要展示给操作员。Code 供前端/HTTP 映射具体错误码。
+	Blockers    []MergeBlocker `json:"blockers"`
 	Conflicts   []string       `json:"conflicts"`
 	Fingerprint string         `json:"fingerprint"`
 	Totals      map[string]int `json:"refs_total"`
+}
+
+// MergeBlocker 是一条硬阻断，code 是稳定的机器可读标识。
+type MergeBlocker struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // MergedPlan 是被并作品在这份计划里的分配。
@@ -67,6 +73,10 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 		TargetVodID: targetID, TargetName: target.name,
 		Totals: make(map[string]int),
 	}
+	if target.legacy {
+		plan.Blockers = append(plan.Blockers, MergeBlocker{
+			Code: "legacy_sparse", Message: "目标作品是存量稀疏 sid，需先重排"})
+	}
 	nextSid := target.maxSid + 1
 	targetSites := target.sites
 	var fp strings.Builder
@@ -77,12 +87,18 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 			return MergePlan{}, err
 		}
 		mp := MergedPlan{VodID: id, Name: src.name, SidBase: nextSid, SidMap: make(map[int]int)}
+		if src.legacy {
+			plan.Blockers = append(plan.Blockers, MergeBlocker{
+				Code: "legacy_sparse", Message: fmt.Sprintf("vod:%d 是存量稀疏 sid，需先重排", id)})
+		}
 		if len(src.sids) == 0 {
-			plan.Blockers = append(plan.Blockers, fmt.Sprintf("vod:%d 没有任何线路", id))
+			plan.Blockers = append(plan.Blockers, MergeBlocker{
+				Code: "no_lines", Message: fmt.Sprintf("vod:%d 没有任何线路", id)})
 		}
 		for _, sid := range src.sids {
 			if nextSid >= maxSidPerVod {
-				plan.Blockers = append(plan.Blockers, "sid_limit_exceeded")
+				plan.Blockers = append(plan.Blockers, MergeBlocker{
+					Code: "sid_limit_exceeded", Message: "线路数会超过 200 上限"})
 				break
 			}
 			mp.SidMap[sid] = nextSid
@@ -98,7 +114,8 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 			plan.Totals[table] += n
 		}
 		if overlaps(targetSites, src.sites) {
-			plan.Blockers = append(plan.Blockers, fmt.Sprintf("vod:%d 与目标共用采集源", id))
+			plan.Blockers = append(plan.Blockers, MergeBlocker{
+				Code: "same_source", Message: fmt.Sprintf("vod:%d 与目标共用采集源", id)})
 		}
 		conflicts, err := r.mergeConflicts(ctx, targetID, id)
 		if err != nil {
@@ -111,7 +128,7 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 	}
 	sum := sha256.Sum256([]byte(fp.String()))
 	plan.Fingerprint = hex.EncodeToString(sum[:])
-	sort.Strings(plan.Blockers)
+	sort.Slice(plan.Blockers, func(i, j int) bool { return plan.Blockers[i].Code < plan.Blockers[j].Code })
 	sort.Strings(plan.Conflicts)
 	return plan, nil
 }
@@ -140,8 +157,8 @@ func (r *AdminOpsRepo) mergeTarget(ctx context.Context, id int) (mergeTargetRow,
 	if err != nil {
 		return t, fmt.Errorf("mysql: 读取合并目标失败: %w", err)
 	}
-	if t.deleted || t.merged.Valid || t.legacy {
-		return t, fmt.Errorf("%w: 目标作品不可合并（已删/已合并/legacy_sparse）", ErrMergeBlocked)
+	if t.deleted || t.merged.Valid {
+		return t, fmt.Errorf("%w: 目标作品不可合并（已删/已合并）", ErrMergeBlocked)
 	}
 	t.sites, err = r.activeSourceSites(ctx, id)
 	if err != nil {
@@ -153,6 +170,7 @@ func (r *AdminOpsRepo) mergeTarget(ctx context.Context, id int) (mergeTargetRow,
 // mergeSourceRow 是被并作品的线路与来源信息。
 type mergeSourceRow struct {
 	name      string
+	legacy    bool
 	sids      []int
 	episodes  int
 	updatedAt string
@@ -163,17 +181,16 @@ func (r *AdminOpsRepo) mergeSource(ctx context.Context, id int) (mergeSourceRow,
 	var s mergeSourceRow
 	var deleted bool
 	var merged sql.NullInt64
-	var legacy bool
 	err := r.db.db.QueryRowContext(ctx, `SELECT name, deleted_at IS NOT NULL, merged_into,
- legacy_sparse, updated_at FROM vod WHERE id = ?`, id).Scan(&s.name, &deleted, &merged, &legacy, &s.updatedAt)
+ legacy_sparse, updated_at FROM vod WHERE id = ?`, id).Scan(&s.name, &deleted, &merged, &s.legacy, &s.updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, fmt.Errorf("vod:%d 不存在: %w", id, ErrNotFound)
 	}
 	if err != nil {
 		return s, fmt.Errorf("mysql: 读取被并作品失败: %w", err)
 	}
-	if deleted || merged.Valid || legacy {
-		return s, fmt.Errorf("%w: vod:%d 不可合并（已删/已合并/legacy_sparse）", ErrMergeBlocked, id)
+	if deleted || merged.Valid {
+		return s, fmt.Errorf("%w: vod:%d 不可合并（已删/已合并）", ErrMergeBlocked, id)
 	}
 	s.sites, err = r.activeSourceSites(ctx, id)
 	if err != nil {

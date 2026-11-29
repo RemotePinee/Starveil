@@ -92,3 +92,13 @@ func atoiDigits(s string) int {
 // 原先这里另有一份"截到最后一个冒号"的实现，对 IPv6 的处理与 transport 那份
 // 不一致，会出现"审计记一个地址、登录频控记另一个"。合并后两边永远同源。
 func clientIP(r *http.Request) string { return transport.ClientIP(r) }
+
+// whoami 返回当前会话的管理员 id 与用户名：后台合并/拆分把它作为 operator。
+func (a *AdminRouter) whoami(w http.ResponseWriter, r *http.Request) {
+	user, err := a.auth.SessionAdmin(r.Context(), sessionToken(r))
+	if err != nil {
+		transport.Fail(w, apierr.Unauthorized)
+		return
+	}
+	transport.OK(w, map[string]any{"admin_id": user.ID, "username": user.Username})
+}

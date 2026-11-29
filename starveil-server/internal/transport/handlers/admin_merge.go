@@ -74,8 +74,8 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, mysql.ErrMergeStateChanged):
 			transport.FailMsg(w, apierr.StateChanged, "数据已变化，请重新预检")
-		case errors.Is(err, mysql.ErrMergeConflicts):
-			transport.FailMsg(w, apierr.Conflict, "合并计划存在冲突，请重新预检")
+		case isBlocker(err):
+			transport.FailMsg(w, blockerCode(err), "合并计划存在硬阻断，请按 blockers 处理")
 		case errors.Is(err, mysql.ErrMergeBusy):
 			transport.FailMsg(w, apierr.MergeLocked, "另一个合并正在进行，请稍后重试")
 		case errors.Is(err, mysql.ErrMergeBlocked):
@@ -232,4 +232,27 @@ func (h *AdminCollect) RejectMergeCandidate(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	transport.OK(w, map[string]bool{"ok": true})
+}
+
+// isBlocker 判断是否为带机器码的硬阻断错误。
+func isBlocker(err error) bool {
+	var e *mysql.MergeBlockerError
+	return errors.As(err, &e)
+}
+
+// blockerCode 把阻断码映射到具体业务码：legacy_sparse→4416，sid_limit→4418，其余 409。
+func blockerCode(err error) apierr.Code {
+	var e *mysql.MergeBlockerError
+	if !errors.As(err, &e) {
+		return apierr.Conflict
+	}
+	for _, c := range e.Codes {
+		switch c {
+		case "legacy_sparse":
+			return apierr.LegacySparse
+		case "sid_limit_exceeded":
+			return apierr.SidLimitExceeded
+		}
+	}
+	return apierr.Conflict
 }

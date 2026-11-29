@@ -14,16 +14,18 @@ type AdminVodRow struct {
 	CategoryID int    `json:"category_id"`
 	Category   string `json:"category"`
 	// Poster 给概览页「最近入库」用：那格是海报墙，没有封面就只剩一行字
-	Poster    string  `json:"poster"`
-	Remarks   string  `json:"remarks"`
-	Year      string  `json:"year"`
-	Area      string  `json:"area"`
-	Score     float64 `json:"score"`
-	Hits      int     `json:"hits"`
-	Episodes  int     `json:"episodes"`
-	Status    string  `json:"status"`
-	CreatedAt string  `json:"created_at"`
-	UpdatedAt string  `json:"updated_at"`
+	Poster   string  `json:"poster"`
+	Remarks  string  `json:"remarks"`
+	Year     string  `json:"year"`
+	Area     string  `json:"area"`
+	Score    float64 `json:"score"`
+	Hits     int     `json:"hits"`
+	Episodes int     `json:"episodes"`
+	// Sources 是 active 源绑定里的采集源个数（同源多线路不重复计数）。
+	Sources   int    `json:"sources_count"`
+	Status    string `json:"status"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 // AdminVodFilter 是片库筛选条件。
@@ -164,7 +166,7 @@ func scanAdminVods(rows *sql.Rows, limit int) ([]AdminVodRow, error) {
 		var v AdminVodRow
 		var created, updated interface{ Format(string) string }
 		if err := rows.Scan(&v.ID, &v.Name, &v.CategoryID, &v.Category, &v.Poster, &v.Remarks, &v.Year, &v.Area,
-			&v.Score, &v.Hits, &v.Status, &created, &updated); err != nil {
+			&v.Score, &v.Hits, &v.Status, &created, &updated, &v.Sources); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描片库失败: %w", err)
 		}
 		v.CreatedAt = created.Format("2006-01-02 15:04")

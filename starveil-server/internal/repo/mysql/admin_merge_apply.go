@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // MergeApply 在锁与事务内执行合并：先重算指纹，再搬线路/引用、写日志、软删源作品。
@@ -21,8 +22,15 @@ type MergeResult struct {
 	Plan         MergePlan `json:"plan"`
 }
 
-// ErrMergeConflicts 表示计划里仍有冲突，未执行任何写入。
-var ErrMergeConflicts = errors.New("mysql: 合并计划存在冲突")
+// MergeBlockerError 携带硬阻断的机器码，handler 据此映射 4416/4418/409。
+// 软冲突（会被去重/覆盖的行）不在这里，放在计划里展示。
+type MergeBlockerError struct {
+	Codes []string
+}
+
+func (e *MergeBlockerError) Error() string {
+	return "mysql: 合并计划存在硬阻断: " + strings.Join(e.Codes, ",")
+}
 
 // ErrMergeStateChanged 表示 dry_run 之后数据漂移，apply 拒绝。
 var ErrMergeStateChanged = errors.New("mysql: 合并计划已过期")
@@ -69,7 +77,11 @@ func (r *AdminOpsRepo) MergeApply(ctx context.Context, targetID int, mergedIDs [
 		return MergeResult{Plan: plan}, ErrMergeStateChanged
 	}
 	if len(plan.Blockers) > 0 {
-		return MergeResult{Plan: plan}, ErrMergeConflicts
+		codes := make([]string, 0, len(plan.Blockers))
+		for _, b := range plan.Blockers {
+			codes = append(codes, b.Code)
+		}
+		return MergeResult{Plan: plan}, &MergeBlockerError{Codes: codes}
 	}
 	res := MergeResult{TargetVodID: targetID, MergedVodIDs: ids, Plan: plan}
 	for _, mp := range plan.Merged {
