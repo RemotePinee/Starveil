@@ -105,11 +105,13 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		// 同源别名：列表 + 撤销（promote 回原作品 / new_vod 拆成新作品）。
 		"collect/aliases":      {http.MethodGet: r.collect.ListAliases},
 		"collect/aliases/undo": {http.MethodPost: r.collect.UndoAlias},
-		"collect/types":        {http.MethodGet: r.collect.SourceTypes},
-		"collect/preview":      {http.MethodGet: r.collect.SourcePreview},
-		"collect/queue":        {http.MethodGet: r.collect.QueueLog},
-		"collect/queue/pause":  {http.MethodPost: r.collect.PauseQueue},
-		"collect/queue/clear":  {http.MethodPost: r.collect.ClearQueue},
+		// 合并预检（只读计划）；apply/split 见后续路由。
+		"collect/merge/preflight": {http.MethodPost: r.collect.MergePreflight},
+		"collect/types":           {http.MethodGet: r.collect.SourceTypes},
+		"collect/preview":         {http.MethodGet: r.collect.SourcePreview},
+		"collect/queue":           {http.MethodGet: r.collect.QueueLog},
+		"collect/queue/pause":     {http.MethodPost: r.collect.PauseQueue},
+		"collect/queue/clear":     {http.MethodPost: r.collect.ClearQueue},
 		// 当前任务 / 停止 / 日志 / 断点续采：状态一律读 collect_job，Redis 只提供队列长度与暂停位。
 		"collect/current":      {http.MethodGet: r.collect.Current},
 		"collect/active":       {http.MethodGet: r.collect.Active},

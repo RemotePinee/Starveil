@@ -48,6 +48,9 @@ type AdminCollectRepo interface {
 	// 同源别名（duplicate 绑定）的只读列表与撤销：误判时后台要把内容放回来。
 	ListAliases(ctx context.Context, primaryVodID, sourceID, limit, offset int) ([]mysql.AliasRow, int, error)
 	UndoAlias(ctx context.Context, sourceSiteID int, sourceVodID, mode string) (int, error)
+
+	// 合并预检：只读计划，apply 会在事务内重算指纹。
+	MergePreflight(ctx context.Context, targetVodID int, mergedIDs []int) (mysql.MergePlan, error)
 }
 
 const (
