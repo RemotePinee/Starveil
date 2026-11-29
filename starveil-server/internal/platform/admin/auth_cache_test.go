@@ -18,11 +18,11 @@ func (s *detailFakeStore) TouchSessionDetail(
 	ctx context.Context, hash string, now time.Time,
 ) (int, time.Time, bool, error) {
 	s.touchCalls.Add(1)
-	ok, err := s.fakeStore.TouchSession(ctx, hash, now)
+	ok, err := s.TouchSession(ctx, hash, now)
 	if !ok || err != nil {
 		return 0, time.Time{}, false, err
 	}
-	sess := s.fakeStore.sessions[hash]
+	sess := s.sessions[hash]
 	return sess.AdminID, sess.ExpiresAt, true, nil
 }
 
