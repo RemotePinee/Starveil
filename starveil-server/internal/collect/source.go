@@ -2,7 +2,7 @@ package collect
 
 import (
 	"context"
-	"crypto/md5"
+	"crypto/md5" //nolint:gosec // 苹果CMS 兼容：md5(采集地址) 用作绑定前缀，不是安全摘要
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -442,6 +442,6 @@ func macTime(raw string) time.Time {
 // 苹果CMS 用 md5($cjurl) 当前缀（Collect::check_flag），绑定表的键是
 // "<flag>_<源站分类id>"。这里保持一致，便于两端数据互通。
 func BindFlag(apiURL string) string {
-	sum := md5.Sum([]byte(apiURL))
+	sum := md5.Sum([]byte(apiURL)) //nolint:gosec // 同上：绑定前缀需与苹果CMS 互通，非安全用途
 	return hex.EncodeToString(sum[:])
 }

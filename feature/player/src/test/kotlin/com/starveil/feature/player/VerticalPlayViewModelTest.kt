@@ -123,7 +123,8 @@ class VerticalPlayViewModelTest {
 
         assertEquals(1, sink.reports.size)
         assertEquals(30L, sink.reports.first().seconds)
-        assertEquals(VERTICAL_PLAY_SOURCE_INDEX, sink.reports.first().sourceIndex)
+        // 进度按下标上报；单源短剧选中第 0 条
+        assertEquals(0, sink.reports.first().sourceIndex)
         assertEquals(0, sink.reports.first().episodeIndex)
     }
 
@@ -278,9 +279,9 @@ class VerticalPlayViewModelTest {
         viewModel.onProgress(positionMs = 1_000, durationMs = 90_000, isPlaying = true)
         advanceUntilIdle()
 
-        // 短剧：一条源，坐标为 (vodId, VERTICAL_PLAY_SOURCE_INDEX, 当前集下标)
+        // 短剧：弹幕坐标为 (vodId, 选中线路的 sid, 当前集下标)
         assertEquals(VOD_ID, source.loads.first().target.vodId)
-        assertEquals(VERTICAL_PLAY_SOURCE_INDEX, source.loads.first().target.sid)
+        assertEquals(0, source.loads.first().target.sid)
     }
 }
 

@@ -14,7 +14,6 @@ type countingVodReader struct {
 	catCalls   atomic.Int32
 	listCalls  atomic.Int32
 	facetCalls atomic.Int32
-	failRank   bool
 }
 
 func (r *countingVodReader) List(_ context.Context, _ vod.Filter) ([]vod.Item, int, error) {

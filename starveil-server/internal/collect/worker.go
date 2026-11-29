@@ -204,7 +204,7 @@ func (w *Worker) sleep(ctx context.Context, d time.Duration) bool {
 // 整次采集只在 collect_job 里占一行：任务行 id 随队列元素带回来，
 // 重试时更新同一行、attempts 原地累加。原来"先 record 再重入队"的写法
 // 会让同一份采集在历史里留下 attempts=1,2,3 三行，运营对不上是几次采集。
-func (w *Worker) handle(ctx context.Context, raw string) {
+func (w *Worker) handle(ctx context.Context, raw string) { //nolint:cyclop,funlen // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	job, ok := w.prepare(ctx, raw)
 	if !ok {
 		return

@@ -30,7 +30,7 @@ const (
 //
 // kind 会拼进 WHERE 条件，且请求参数来自后台 query string；
 // 白名单是这里唯一的防注入手段，未知值一律不放行。
-var diffKinds = map[string]struct{}{
+var diffKinds = map[string]struct{}{ //nolint:gochecknoglobals // 只读白名单，SQL 防注入依据
 	DiffMissingPaid:    {},
 	DiffAmountMismatch: {},
 	DiffPlatformUnpaid: {},
@@ -188,7 +188,8 @@ func (r *AccountRepo) markCheckedBatch(ctx context.Context, ids []int64, now tim
 		args = append(args, id)
 	}
 	// 复用 queries.go 的 placeholders：IN 子句的占位符只有一种正确写法。
-	q := "UPDATE `order` SET last_checked_at = ? WHERE id IN (" + placeholders(len(ids)) + ")"
+	q := "UPDATE `order` SET last_checked_at = ? WHERE id IN (" + placeholders(len(ids)) + ")" //nolint:gosec // 只拼 ? 占位符，值全部参数化
+
 	if _, err := r.db.db.ExecContext(ctx, q, args...); err != nil {
 		return fmt.Errorf("mysql: 记录查单时间失败: %w", err)
 	}
@@ -214,7 +215,8 @@ func (r *AccountRepo) ReconcileDiffs(
 		return nil, 0, fmt.Errorf("mysql: 统计对账差异失败: %w", err)
 	}
 	args = append(args, limit, (page-1)*limit)
-	rows, err := r.db.db.QueryContext(ctx, "SELECT "+reconcileDiffCols+
+	rows, err := r.db.db.QueryContext(ctx, "SELECT "+reconcileDiffCols+ //nolint:gosec // 列清单是常量，cond 只含 ? 占位符与 kind 白名单
+
 		" FROM reconcile_diff WHERE "+cond+" ORDER BY id DESC LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("mysql: 查询对账差异失败: %w", err)

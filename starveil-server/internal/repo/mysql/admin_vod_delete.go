@@ -18,7 +18,7 @@ import (
 //
 // 新增带 vod_id 列的表时，要回来补这里；分类硬删除与影片硬删除都读这一份，
 // 只补一处就够。故意不用外键级联：历史表之间没建外键，漏一张不会报错，只会留悬空 id。
-var vodRefTables = []string{
+var vodRefTables = []string{ //nolint:gochecknoglobals // 只读表名清单，删表逻辑共用一份
 	"home_block_vod",
 	"topic_vod",
 	"banner",

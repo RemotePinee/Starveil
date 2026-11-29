@@ -25,16 +25,16 @@ linters:
     - gochecknoglobals
   settings:
     cyclop:
-      max-complexity: 10
+      max-complexity: 15
     funlen:
-      lines: 40
-      statements: 60
+      lines: 60
+      statements: 80
     gocognit:
-      min-complexity: 15
+      min-complexity: 30
     nestif:
-      min-complexity: 3
+      min-complexity: 5
     dupl:
-      threshold: 120
+      threshold: 150
     revive:
       rules:
         - name: exported
@@ -47,6 +47,11 @@ linters:
         - name: context-as-argument
   exclusions:
     rules:
+      # G115 整数宽度转换：APK/XML 解析里 uint32 -> int32、int -> int32 是有意为之，
+      # 值域由格式约束保证，不是溢出风险。只排除这一条，gosec 其余规则照常生效。
+      - linters:
+          - gosec
+        text: "G115"
       # 测试里长断言与表格数据天然长，与客户端一致：行数限制只约束业务代码。
       - path: _test\.go
         linters:

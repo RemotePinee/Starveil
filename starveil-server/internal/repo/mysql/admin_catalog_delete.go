@@ -34,7 +34,8 @@ func (r *AdminOpsRepo) AdminDeleteCategory(ctx context.Context, id int, force bo
 		const sub = "SELECT id FROM vod WHERE category_id = ?"
 		for _, table := range vodRefTables {
 			if _, err := r.db.db.ExecContext(ctx,
-				"DELETE FROM "+table+" WHERE vod_id IN ("+sub+")", id); err != nil {
+				"DELETE FROM "+table+" WHERE vod_id IN ("+sub+")", id); err != nil { //nolint:gosec // table 来自 vodRefTables 白名单，sub 是常量，id 参数化
+
 				return fmt.Errorf("mysql: 清理 %s 失败: %w", table, err)
 			}
 		}
