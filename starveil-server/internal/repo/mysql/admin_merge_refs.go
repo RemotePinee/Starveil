@@ -71,17 +71,31 @@ func mergeFavorites(ctx context.Context, tx *sql.Tx, mergeID int64, target, sour
 }
 
 func mergePlayLogs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
-	join := ` FROM play_log f JOIN play_log t
- ON t.account_id = f.account_id AND t.vod_id = ?
- AND (f.updated_at < t.updated_at OR (f.updated_at = t.updated_at AND f.id < t.id))
- WHERE f.vod_id = ?`
+	// 两侧都可能输：源更新就删目标行，目标更新就删源行；否则改 vod_id 会撞 uk_account_vod。
+	srcLoser := `(f.updated_at < t.updated_at OR (f.updated_at = t.updated_at AND f.position_seconds < t.position_seconds)
+ OR (f.updated_at = t.updated_at AND f.position_seconds = t.position_seconds AND f.id < t.id))`
+	tgtLoser := `(t.updated_at < f.updated_at OR (t.updated_at = f.updated_at AND t.position_seconds < f.position_seconds)
+ OR (t.updated_at = f.updated_at AND t.position_seconds = f.position_seconds AND t.id < f.id))`
+	srcJoin := ` FROM play_log f JOIN play_log t ON t.account_id = f.account_id AND t.vod_id = ?
+ WHERE f.vod_id = ? AND ` + srcLoser
+	tgtJoin := ` FROM play_log t JOIN play_log f ON f.account_id = t.account_id AND f.vod_id = ?
+ WHERE t.vod_id = ? AND ` + tgtLoser
 	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'play_log', JSON_OBJECT(
  'id', f.id, 'account_id', f.account_id, 'vod_id', f.vod_id, 'source_index', f.source_index,
- 'episode_no', f.episode_no, 'position_seconds', f.position_seconds, 'updated_at', f.updated_at)`+join,
+ 'episode_no', f.episode_no, 'position_seconds', f.position_seconds, 'updated_at', f.updated_at)`+srcJoin,
 		target, source); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE f`+join, target, source); err != nil {
+	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'play_log', JSON_OBJECT(
+ 'id', t.id, 'account_id', t.account_id, 'vod_id', t.vod_id, 'source_index', t.source_index,
+ 'episode_no', t.episode_no, 'position_seconds', t.position_seconds, 'updated_at', t.updated_at)`+tgtJoin,
+		source, target); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE f`+srcJoin, target, source); err != nil {
+		return fmt.Errorf("mysql: 去重播放记录失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE t`+tgtJoin, source, target); err != nil {
 		return fmt.Errorf("mysql: 去重播放记录失败: %w", err)
 	}
 	_, err := tx.ExecContext(ctx, "UPDATE play_log SET vod_id = ? WHERE vod_id = ?", target, source)
@@ -89,15 +103,29 @@ func mergePlayLogs(ctx context.Context, tx *sql.Tx, mergeID int64, target, sourc
 }
 
 func mergeUnlocks(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
-	join := ` FROM episode_unlock f JOIN episode_unlock t
+	// 同一账号同一集只留一条：created_at 早的保留，并列取 id 小的；两侧都可能输。
+	srcLoser := `(f.created_at > t.created_at OR (f.created_at = t.created_at AND f.id > t.id))`
+	tgtLoser := `(t.created_at > f.created_at OR (t.created_at = f.created_at AND t.id > f.id))`
+	srcJoin := ` FROM episode_unlock f JOIN episode_unlock t
  ON t.account_id = f.account_id AND t.episode_no = f.episode_no AND t.vod_id = ?
- WHERE f.vod_id = ? AND f.id > t.id`
+ WHERE f.vod_id = ? AND ` + srcLoser
+	tgtJoin := ` FROM episode_unlock t JOIN episode_unlock f
+ ON f.account_id = t.account_id AND f.episode_no = t.episode_no AND f.vod_id = ?
+ WHERE t.vod_id = ? AND ` + tgtLoser
 	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'episode_unlock', JSON_OBJECT(
  'id', f.id, 'account_id', f.account_id, 'vod_id', f.vod_id, 'episode_no', f.episode_no,
- 'source', f.source, 'created_at', f.created_at)`+join, target, source); err != nil {
+ 'source', f.source, 'created_at', f.created_at)`+srcJoin, target, source); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE f`+join, target, source); err != nil {
+	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'episode_unlock', JSON_OBJECT(
+ 'id', t.id, 'account_id', t.account_id, 'vod_id', t.vod_id, 'episode_no', t.episode_no,
+ 'source', t.source, 'created_at', t.created_at)`+tgtJoin, source, target); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE f`+srcJoin, target, source); err != nil {
+		return fmt.Errorf("mysql: 去重解锁记录失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE t`+tgtJoin, source, target); err != nil {
 		return fmt.Errorf("mysql: 去重解锁记录失败: %w", err)
 	}
 	_, err := tx.ExecContext(ctx, "UPDATE episode_unlock SET vod_id = ? WHERE vod_id = ?", target, source)

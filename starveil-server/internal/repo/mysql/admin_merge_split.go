@@ -266,34 +266,34 @@ func restoreArchivedRefs(ctx context.Context, tx *sql.Tx, mergeID int64, merged 
 	statements := []string{
 		`INSERT IGNORE INTO favorite (id, account_id, vod_id, created_at)
  SELECT JSON_EXTRACT(row_json,'$.id'), JSON_EXTRACT(row_json,'$.account_id'), ?, JSON_EXTRACT(row_json,'$.created_at')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'favorite'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'favorite'`,
 		`INSERT IGNORE INTO play_log (id, account_id, vod_id, source_index, episode_no, position_seconds, updated_at)
  SELECT JSON_EXTRACT(row_json,'$.id'), JSON_EXTRACT(row_json,'$.account_id'), ?,
  JSON_EXTRACT(row_json,'$.source_index'), JSON_EXTRACT(row_json,'$.episode_no'),
  JSON_EXTRACT(row_json,'$.position_seconds'), JSON_EXTRACT(row_json,'$.updated_at')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'play_log'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'play_log'`,
 		`INSERT IGNORE INTO episode_unlock (id, account_id, vod_id, episode_no, source, created_at)
  SELECT JSON_EXTRACT(row_json,'$.id'), JSON_EXTRACT(row_json,'$.account_id'), ?,
  JSON_EXTRACT(row_json,'$.episode_no'), JSON_EXTRACT(row_json,'$.source'), JSON_EXTRACT(row_json,'$.created_at')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'episode_unlock'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'episode_unlock'`,
 		`INSERT IGNORE INTO home_block_vod (id, block_id, vod_id, sort)
  SELECT JSON_EXTRACT(row_json,'$.id'), JSON_EXTRACT(row_json,'$.block_id'), ?,
  JSON_EXTRACT(row_json,'$.sort')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'home_block_vod'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'home_block_vod'`,
 		`INSERT IGNORE INTO topic_vod (id, topic_id, vod_id, sort)
  SELECT JSON_EXTRACT(row_json,'$.id'), JSON_EXTRACT(row_json,'$.topic_id'), ?,
  JSON_EXTRACT(row_json,'$.sort')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'topic_vod'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'topic_vod'`,
 		`INSERT IGNORE INTO trailer_cutout (vod_id, url, source, width, height, updated_at)
  SELECT ?, JSON_UNQUOTE(JSON_EXTRACT(row_json,'$.url')), JSON_UNQUOTE(JSON_EXTRACT(row_json,'$.source')),
  JSON_EXTRACT(row_json,'$.width'), JSON_EXTRACT(row_json,'$.height'), JSON_EXTRACT(row_json,'$.updated_at')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'trailer_cutout'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'trailer_cutout'`,
 		`INSERT IGNORE INTO trailer_pick (vod_id, sort, created_at)
  SELECT ?, JSON_EXTRACT(row_json,'$.sort'), JSON_EXTRACT(row_json,'$.created_at')
- FROM vod_merge_ref WHERE merge_id = ? AND table_name = 'trailer_pick'`,
+ FROM vod_merge_ref WHERE merge_id = ? AND JSON_EXTRACT(row_json,'$.vod_id') = ? AND table_name = 'trailer_pick'`,
 	}
 	for _, sqlText := range statements {
-		if _, err := tx.ExecContext(ctx, sqlText, merged, mergeID); err != nil {
+		if _, err := tx.ExecContext(ctx, sqlText, merged, mergeID, merged); err != nil {
 			return fmt.Errorf("mysql: 恢复归档引用失败: %w", err)
 		}
 	}
