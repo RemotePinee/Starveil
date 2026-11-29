@@ -27,7 +27,6 @@ import com.starveil.core.common.AppResult
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.TrySeeGate
-import com.starveil.feature.player.VERTICAL_PLAY_SOURCE_INDEX
 import com.starveil.feature.player.VerticalPlayViewModel
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -62,7 +61,8 @@ internal fun rememberShortPlayGate(
         val response = container.accessRepository.checkTrySee(
             vodId = request.vodId,
             episodeNumber = request.episodeNumber,
-            sourceIndex = VERTICAL_PLAY_SOURCE_INDEX,
+            // 试看判定不按线路区分，sourceIndex 也不发往后端；短剧可能多线路，这里不猜。
+            sourceIndex = 0,
         )
         coroutineContext.ensureActive()
         if (!viewModel.acceptsShortPlayGate(request, playbackToken)) return@LaunchedEffect

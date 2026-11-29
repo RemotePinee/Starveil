@@ -43,7 +43,7 @@ type fulltextProbe struct {
 	ready     bool
 }
 
-var vodFulltext fulltextProbe
+var vodFulltext fulltextProbe //nolint:gochecknoglobals // 全文索引探测结果缓存，需跨请求共享
 
 // fulltextReady 探测 vod.name 上是否已经有 ngram 全文索引（带 60 秒缓存）。
 func fulltextReady(ctx context.Context, db *DB) bool {

@@ -27,6 +27,35 @@ fun playerErrorMessage(code: String, triedOtherSources: Boolean = true): String 
 }
 
 /**
+ * `v1.vod/playUrl` 的业务错误码（后端 `apierr` 的 int 码）→ 用户能看懂的文案。
+ *
+ * 与 [playerErrorMessage] 的 Media3 分支是两套：Media3 说的是"播放器为什么放不出来"，
+ * 这里说的是"服务端说这条线路/这一集没了"。返回 null 表示不是这四个码，调用方走原分支。
+ *
+ * 线路不存在/已下线时调用方还应落回 `Vod.defaultSourceIndex()` 选出的可播线路；
+ * 单集不存在/不可播时提示换集，不要落成通用播放失败。
+ */
+fun playLineErrorMessage(code: Int): String? = when (code) {
+    PLAY_LINE_NOT_FOUND -> "线路不存在，请重新选择"
+    PLAY_LINE_RETIRED -> "该线路已下线，请切换线路"
+    PLAY_EPISODE_NOT_FOUND -> "该集不存在"
+    PLAY_EPISODE_BROKEN -> "该集暂不可播，请换集或稍后再试"
+    else -> null
+}
+
+/** `line_not_found`（HTTP 404）。 */
+const val PLAY_LINE_NOT_FOUND = 4410
+
+/** `line_retired`（HTTP 409）：线路已退役，服务端仍保留空剧集行。 */
+const val PLAY_LINE_RETIRED = 4411
+
+/** `episode_not_found`（HTTP 404）。 */
+const val PLAY_EPISODE_NOT_FOUND = 4412
+
+/** `episode_broken`（HTTP 409）：这一集源站暂时放不出来。 */
+const val PLAY_EPISODE_BROKEN = 4413
+
+/**
  * 直播：比点播更需要说清"是源的问题还是网络的问题"，因为直播没有备用线路可换。
  *
  * [httpStatus] 由调用方从 Media3 的异常链里取（`InvalidResponseCodeException.responseCode`），

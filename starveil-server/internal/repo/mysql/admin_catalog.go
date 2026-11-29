@@ -146,7 +146,8 @@ func (r *AdminOpsRepo) AdminDeleteDanmakuBatch(ctx context.Context, ids []int64)
 	if len(ids) == 0 {
 		return 0, nil
 	}
-	q := "DELETE FROM danmaku WHERE danmaku_id IN (" + placeholders(len(ids)) + ")"
+	q := "DELETE FROM danmaku WHERE danmaku_id IN (" + placeholders(len(ids)) + ")" //nolint:gosec // 只拼 ? 占位符，id 全部走参数
+
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id

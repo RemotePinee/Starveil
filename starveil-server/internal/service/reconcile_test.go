@@ -91,7 +91,7 @@ func (f *fakeDayRepo) MarkOrdersChecked(_ context.Context, ids []int64, _ time.T
 	return nil
 }
 
-var reconcileTestDay = time.Date(2026, 11, 16, 0, 0, 0, 0, time.Local)
+var reconcileTestDay = time.Date(2026, 11, 16, 0, 0, 0, 0, time.Local) //nolint:gochecknoglobals // 测试固定日期，只读
 
 func newDaySvc(repo *fakeDayRepo, api string) *PaymentService {
 	return NewPaymentService(repo, PaymentConfig{PID: "1001", Key: payTestKey, API: api})

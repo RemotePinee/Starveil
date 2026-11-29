@@ -78,6 +78,44 @@ class DetailViewModelTest {
     }
 
     @Test
+    fun `retired first line falls back to the first playable line`() = runTest {
+        val vods = FakeVodRepository(
+            detailResult = AppResult.Success(
+                vod(
+                    playSources = listOf(
+                        source(0, episodes = emptyList()),
+                        source(1, episodes = episodes()),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = createViewModel(vods = vods)
+
+        // 合并后服务端会保留退役线路的空行：默认选中不能停在下标 0 的空选集上
+        assertEquals(1, contentOf(viewModel).sourceIndex)
+        assertEquals(2, contentOf(viewModel).episodeCount)
+    }
+
+    @Test
+    fun `selecting a retired line keeps the current line`() = runTest {
+        val vods = FakeVodRepository(
+            detailResult = AppResult.Success(
+                vod(
+                    playSources = listOf(
+                        source(0, episodes = episodes()),
+                        source(1, episodes = emptyList()),
+                    ),
+                ),
+            ),
+        )
+        val viewModel = createViewModel(vods = vods)
+
+        viewModel.selectSource(1)
+
+        assertEquals(0, contentOf(viewModel).sourceIndex)
+    }
+
+    @Test
     fun `signed out favorite tap asks for login without calling the api`() = runTest {
         val favorites = FakeFavoriteRepository()
         val viewModel = createViewModel(favorites = favorites, session = null)

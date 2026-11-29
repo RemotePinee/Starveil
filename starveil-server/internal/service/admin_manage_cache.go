@@ -93,7 +93,7 @@ func (s *AdminManageService) listVodsFast(ctx context.Context, f mysql.AdminVodF
 	}
 
 	// 无关键词翻页时总条数不随 page 变化：拆出 COUNT(*) 并走 15s 缓存，翻页/切页不再重扫 31 万行。
-	if !f.SkipTotal && f.Keyword == "" {
+	if !f.SkipTotal && f.Keyword == "" { //nolint:nestif // 缓存分支与统计开关耦合，拆开可读性更差
 		if counter, ok := s.repo.(adminVodCounter); ok {
 			key := vodCountKey{categoryID: f.CategoryID, status: f.Status}
 			total, err := s.caches.vodCount.get(ctx, key, func(c context.Context) (int, error) {

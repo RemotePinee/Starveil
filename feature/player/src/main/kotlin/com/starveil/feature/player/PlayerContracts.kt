@@ -103,7 +103,7 @@ interface ProgressSink {
  * 接口定义在本模块，:app 用 :core:data 的实现注入；feature 不直连仓库实现
  * （AGENTS.md 第 1 节依赖方向）。
  *
- * 三个坐标就是 `v1.danmu` 的 `vod_id` / `sid`(播放源下标) / `nid`(集下标)。
+ * 三个坐标就是 `v1.danmu` 的 `vod_id` / `sid`(线路 id，PlaySource.sid) / `nid`(集下标)。
  * 弹幕只存在服务端自己这张表里，App 不再假设后台是哪套 CMS。
  */
 interface DanmuSource {

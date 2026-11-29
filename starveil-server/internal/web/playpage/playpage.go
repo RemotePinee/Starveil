@@ -64,7 +64,7 @@ type Episode struct {
 	Locked bool
 }
 
-var tmpl = template.Must(template.ParseFS(templateFS, "template/play.html"))
+var tmpl = template.Must(template.ParseFS(templateFS, "template/play.html")) //nolint:gochecknoglobals // 编译期模板，只读
 
 // Render 输出整页 HTML。
 func Render(w io.Writer, p Page) error {

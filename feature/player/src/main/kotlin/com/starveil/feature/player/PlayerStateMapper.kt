@@ -3,6 +3,8 @@ package com.starveil.feature.player
 import com.starveil.core.model.ParseRules
 import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.PlaybackSession
+import com.starveil.core.model.defaultSourceIndex
+import com.starveil.core.model.lineSources
 import com.starveil.core.model.parseTargets
 import com.starveil.core.model.PlaySource
 import com.starveil.core.model.PlayUrl
@@ -17,9 +19,9 @@ import com.starveil.core.model.Vod
  * 以及"展示文案只在这里拼"——把提示语散在 Activity 里，改一句要全局搜。
  */
 
-/** 初始会话。集数越界时夹到最后一集；解析线路来自 PlayerInfo.parseTargets。 */
+/** 初始会话。请求的线路退役（剧集为空）时落回第一条可播线路；集数越界时夹到最后一集。 */
 internal fun initialSessionOf(vod: Vod, sourceIndex: Int, episodeIndex: Int): PlaybackSession {
-    val index = if (vod.playSources.getOrNull(sourceIndex) != null) sourceIndex else 0
+    val index = vod.defaultSourceIndex(sourceIndex).coerceAtLeast(0)
     val source = vod.playSources.getOrNull(index)
     val lastEpisode = (source?.episodes.orEmpty().size - 1).coerceAtLeast(0)
     return PlaybackSession(
@@ -42,7 +44,7 @@ internal fun sessionStateOf(
     episodeTitle = episodeOf(vod, session)?.title.orEmpty(),
     episodes = episodesOf(vod, session),
     qualities = qualitiesOf(vod),
-    sourceCount = vod.playSources.size,
+    sourceCount = vod.lineSources().size,
     trySeeNotice = trySeeNoticeOf(session.phase),
     errorMessage = errorMessageOf(session.phase),
     durationMs = base.durationMs,
@@ -56,7 +58,11 @@ internal fun sessionStateOf(
     pendingSeekMs = base.pendingSeekMs,
 )
 
-internal fun qualitiesOf(vod: Vod): List<QualityOption> = vod.playSources.map { source ->
+/**
+ * 换源列表。退役线路（剧集为空）不进列表：点进去只会是一屏空选集。
+ * 付费墙清空地址的线路照旧保留，解锁后还要用。
+ */
+internal fun qualitiesOf(vod: Vod): List<QualityOption> = vod.lineSources().map { source ->
     QualityOption(sourceIndex = source.index, label = source.name.ifBlank { "线路 ${source.index + 1}" })
 }
 

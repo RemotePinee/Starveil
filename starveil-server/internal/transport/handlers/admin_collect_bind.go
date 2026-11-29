@@ -76,19 +76,6 @@ func (h *AdminCollect) DeleteBind(w http.ResponseWriter, r *http.Request, id int
 	transport.OK(w, map[string]any{"ok": true})
 }
 
-// sourceTypesXML 是采集接口的分类段；只取 id 与名字。
-type sourceTypesXML struct {
-	Class struct {
-		Ty []sourceType `xml:"ty"`
-	} `xml:"class"`
-}
-
-// sourceType 是源站 <class> 下的一个分类：id 在属性上，名字是文本。
-type sourceType struct {
-	ID   string `xml:"id,attr"`
-	Name string `xml:",chardata"`
-}
-
 // SourceTypes 拉取采集源的分类列表，供绑定页做下拉。
 //
 // 走 collect.Fetcher 而不是这里自己发请求：格式分派（XML / JSON / 自动）
@@ -208,31 +195,6 @@ func (h *AdminCollect) TestSource(w http.ResponseWriter, r *http.Request) {
 		"type_count": len(types),
 		"types":      preview,
 	})
-}
-
-// sourceTypeRows 把源站分类转成下拉选项；id 或名字缺失的条目直接跳过，
-// 免得运营在绑定页选中一个空值。
-func sourceTypeRows(types []sourceType) []map[string]any {
-	out := make([]map[string]any, 0, len(types))
-	for _, ty := range types {
-		name := strings.TrimSpace(ty.Name)
-		if ty.ID == "" || name == "" {
-			continue
-		}
-		out = append(out, map[string]any{"type_id": ty.ID, "type_name": name})
-	}
-	return out
-}
-
-// withListParam 给采集地址补 ac=list；已经有 ac 参数就原样用。
-func withListParam(raw string) string {
-	if strings.Contains(raw, "ac=") {
-		return raw
-	}
-	if strings.Contains(raw, "?") {
-		return raw + "&ac=list"
-	}
-	return raw + "?ac=list"
 }
 
 // ClearBinds 清空某个采集源的全部绑定（苹果 CMS 的 clearbind）。

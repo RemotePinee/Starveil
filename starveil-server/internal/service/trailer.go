@@ -115,7 +115,7 @@ func (s *TrailerService) Config(ctx context.Context) (TrailerConfig, error) {
 }
 
 // 允许从后台写入的键：新增配置项不用改代码，只要先落迁移。
-var trailerConfigKeys = map[string]struct{}{
+var trailerConfigKeys = map[string]struct{}{ //nolint:gochecknoglobals // 只读配置键白名单
 	keyTrailerMode:     {},
 	keyTrailerProvider: {},
 	keyTrailerAK:       {},
@@ -195,7 +195,7 @@ func (s *TrailerService) Cutouts(ctx context.Context) (map[int]string, error) {
 //
 // 后者是必须的：运营可能通过「选片上传」给任意一部片配了透明图，
 // 如果只按分类列，传完就消失，看起来像没传成功。去重按 vod_id。
-func (s *TrailerService) Assets(ctx context.Context) ([]TrailerAsset, error) {
+func (s *TrailerService) Assets(ctx context.Context) ([]TrailerAsset, error) { //nolint:cyclop,funlen // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	values, err := s.settingsMap(ctx)
 	if err != nil {
 		return nil, err

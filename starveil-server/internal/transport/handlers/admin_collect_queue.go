@@ -177,7 +177,7 @@ func (h *AdminCollect) latestLast(ctx context.Context, rawRedis string) map[stri
 }
 
 // ResumeJob 从断点页继续采集：POST {job_id}（也可只传 source_id，自动匹配该源活跃断点）。
-func (h *AdminCollect) ResumeJob(w http.ResponseWriter, r *http.Request) {
+func (h *AdminCollect) ResumeJob(w http.ResponseWriter, r *http.Request) { //nolint:funlen // 恢复任务的校验顺序不可拆
 	if h.queue == nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "未配置 REDIS_ADDR")
 		return

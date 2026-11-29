@@ -33,7 +33,7 @@ const (
 //
 // 和客户端 `ParseRules.isDirectLink` 同一口径：宁可漏判成 page（iframe 里通常也能播），
 // 也不要把网页当媒体地址塞给 `<video>`——那会得到一个永远转圈的黑屏。
-var mediaExtensions = map[string]bool{
+var mediaExtensions = map[string]bool{ //nolint:gochecknoglobals // 只读扩展名白名单，启动后不再修改
 	".m3u8": true,
 	".mp4":  true,
 	".flv":  true,

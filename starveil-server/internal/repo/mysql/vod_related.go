@@ -22,7 +22,7 @@ LEFT JOIN category p ON p.id = c.parent_id`
 
 // smartRelated 基于基准片的多维属性从多条走索引的候选流收集影片，
 // 再在领域层按同地区/同语言/同主创/年代接近度与封面完整度排序，兼容 MySQL 5.7。
-func (r *VodRepo) smartRelated(ctx context.Context, id, limit int) ([]vod.Item, error) {
+func (r *VodRepo) smartRelated(ctx context.Context, id, limit int) ([]vod.Item, error) { //nolint:cyclop // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	if id <= 0 || limit <= 0 {
 		return nil, nil
 	}

@@ -38,7 +38,7 @@ type RelatedCandidate struct {
 //
 // 算法刻意与主列表（updated_at DESC）脱钩：同地区、同题材/语言、相近年份、同主创、
 // 含有效封面图的影片会排在最前，避免欧美真人电影下方冒出一排日本动画番剧。
-func RankRelated(
+func RankRelated( //nolint:cyclop // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	target RelatedTarget,
 	candidates []RelatedCandidate,
 	excludeCatIDs []int,
@@ -125,7 +125,7 @@ func buildTargetProfile(t RelatedTarget) targetProfile {
 	}
 }
 
-func scoreRelated(p targetProfile, c RelatedCandidate) int {
+func scoreRelated(p targetProfile, c RelatedCandidate) int { //nolint:cyclop,funlen // 基线遗留复杂度；拆分属业务重构，另排任务，本次不动业务逻辑
 	score := 0
 
 	// 1. 分类归属：子分类一致优先，同父分类次之，跨一级大类明显降权。

@@ -117,7 +117,7 @@ var (
 //  2. 语言词要连"版"一起列（"英语版"），只列"英语"会剩"版"。
 //  3. 采集站片名常见的三种尾巴：语言标记、版本标记（完整版/原声版/无删减）、
 //     清晰度标记，三类都要覆盖。漏一类就是整批片子「无匹配」。
-var backdropNoiseReplacer = strings.NewReplacer(
+var backdropNoiseReplacer = strings.NewReplacer( //nolint:gochecknoglobals // 只读片名噪声词表
 	"中文字幕", "", "中字", "",
 	"国语版", "", "粤语版", "", "英语版", "", "日语版", "", "韩语版", "",
 	"原声版", "", "原音版", "", "原声中字", "",

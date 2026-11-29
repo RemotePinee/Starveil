@@ -73,10 +73,10 @@ class VerticalPlayViewModel(
     internal val danmuController = DanmuController(
         source = deps.danmuSource.takeIf { danmuEnabled },
         scope = scope,
-        // 短剧只有一条源（VERTICAL_PLAY_SOURCE_INDEX），集号用当前集下标
+        // 短剧可能有多条线路：sid 用实际选中的线路 id，nid 用当前集下标
         // nid 用当前集下标原值：弹幕表存的也是 0 起索引，加 1 会整体偏移一集
         videoRef = {
-            DanmuTarget(currentVodId(), VERTICAL_PLAY_SOURCE_INDEX, currentEpisodeIndex())
+            DanmuTarget(currentVodId(), sourceSid.coerceAtLeast(0), currentEpisodeIndex())
         },
         clock = deps.clock,
     )
@@ -89,6 +89,15 @@ class VerticalPlayViewModel(
 
     /** 当前源的播放信息：请求头只在命中 issethead 正则时生效。 */
     internal var playerInfo: PlayerInfo? = null
+
+    /**
+     * 当前线路在 playSources 里的下标与后端 sid。
+     *
+     * 短剧以前写死 0；多源同剧合并后同一部短剧可能有多条线路，必须记住实际选中的那条：
+     * 进度上报按下标、弹幕按 sid，混用会把观看记录和弹幕挂到别的线路上。
+     */
+    internal var sourceIndex: Int = 0
+    internal var sourceSid: Int = 0
 
     private val _state = MutableStateFlow(
         verticalInitialState(vodId, initialMetadata, vodRepository.cachedDetail(vodId)),
@@ -175,6 +184,8 @@ class VerticalPlayViewModel(
         initialEpisodeNumber = episodeNumber
         pendingResumeMs = resumeMs.coerceAtLeast(0L)
         playerInfo = null
+        sourceIndex = 0
+        sourceSid = 0
         trySee.gate = trySeeDefault
         trySee.episodeNumber = null
         stateFlow.value = verticalInitialState(vodId, metadata, vodRepository.cachedDetail(vodId))
@@ -222,7 +233,7 @@ class VerticalPlayViewModel(
             it.copy(positionMs = positionMs.coerceAtLeast(0L), durationMs = durationMs.coerceAtLeast(0L))
         }
         if (applyGate(positionMs)) return
-        reporter.onTick(isPlaying, VERTICAL_PLAY_SOURCE_INDEX, _state.value.currentIndex)
+        reporter.onTick(isPlaying, sourceIndex, _state.value.currentIndex)
         persistPosition(positionMs)
         danmuController.onPosition()
     }
@@ -261,7 +272,7 @@ class VerticalPlayViewModel(
         lastSavedSec = seconds
         val index = _state.value.currentIndex
         scope.launch {
-            deps.progressSink.savePosition(vodId, VERTICAL_PLAY_SOURCE_INDEX, index, seconds)
+            deps.progressSink.savePosition(vodId, sourceIndex, index, seconds)
         }
     }
 

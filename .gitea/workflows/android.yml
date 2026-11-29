@@ -3,16 +3,33 @@ name: android
 on:
   push:
     branches: [main]
-    # 服务端在 starveil-server/ 有自己的 CI（server.yml），Android 闸门不重复跑。
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - 'starveil-server/**'
+    paths:
+      - 'app/**'
+      - 'core/**'
+      - 'feature/**'
+      - 'gradle/**'
+      - 'tools/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.gitea/workflows/android.yml'
+      - '.github/workflows/android.yml'
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - 'starveil-server/**'
+    paths:
+      - 'app/**'
+      - 'core/**'
+      - 'feature/**'
+      - 'gradle/**'
+      - 'tools/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.gitea/workflows/android.yml'
+      - '.github/workflows/android.yml'
 
 concurrency:
   group: android-${{ github.ref }}

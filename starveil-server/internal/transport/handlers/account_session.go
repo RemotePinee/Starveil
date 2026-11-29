@@ -25,7 +25,7 @@ func clearSessionCookies(w http.ResponseWriter, r *http.Request) {
 	secure := isHTTPS(r)
 	names := []string{account.CookieUserCheck, account.CookieUserName, account.CookieUserID}
 	for _, name := range names {
-		http.SetCookie(w, &http.Cookie{
+		http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure 由 isHTTPS(r) 按请求协议动态设置；HttpOnly 与 SameSite 已显式开启
 			Name: name, Value: "", Path: "/", MaxAge: -1,
 			Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		})

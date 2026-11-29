@@ -279,12 +279,15 @@ class ContractSnapshotVodTest {
     @Test
     fun vodDetailParses() {
         val detail = fixture<VodDto>("v1.vod.detail")
-        assertEquals(2, detail.playSources.size)
+        // 多源同剧合并后是稠密 sid 0/1/2，最后一条是退役线路（urls 为空但保留行）
+        assertEquals(3, detail.playSources.size)
+        assertEquals(listOf(0, 1, 2), detail.playSources.map { it.sid })
         assertEquals(2, detail.playSources[0].urlCount)
         assertEquals(2, detail.playSources[0].urls.size)
         assertEquals("第2集", detail.playSources[0].urls[1].name)
         assertEquals("https://jiexi.example.com/?url=", detail.playSources[0].playerInfo.parse2)
-        assertEquals(2, detail.playSources[1].sid)
+        assertEquals(0, detail.playSources[2].urlCount)
+        assertTrue(detail.playSources[2].urls.isEmpty())
     }
 
     @Test

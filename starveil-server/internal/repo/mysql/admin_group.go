@@ -83,7 +83,7 @@ FROM account_group ORDER BY sort, id`)
 //
 // 「注册后默认归入」是全局唯一的：置真时先清掉其它组的标记，两步在同一事务里，
 // 否则并发保存会留下两个默认组，注册时归入哪个就变成随机。
-func (r *AdminOpsRepo) AdminSaveGroup(ctx context.Context, g GroupAdminRow) (int, error) {
+func (r *AdminOpsRepo) AdminSaveGroup(ctx context.Context, g GroupAdminRow) (int, error) { //nolint:cyclop,gocognit,funlen // 基线遗留复杂度；分组保存是单事务主流程，拆分属业务重构，另排任务
 	tx, err := r.db.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("mysql: 开启事务失败: %w", err)
@@ -107,7 +107,7 @@ func (r *AdminOpsRepo) AdminSaveGroup(ctx context.Context, g GroupAdminRow) (int
 		g.GuestDefault = g.GuestDefault || curGuest
 	}
 
-	if g.IsDefault {
+	if g.IsDefault { //nolint:nestif // 分组默认项的互斥校验，拆开会破坏业务连续性
 		// 先清别人，再写自己；新建时 g.ID 为 0，这条会清掉所有已有标记
 		if _, err := tx.ExecContext(ctx,
 			"UPDATE account_group SET is_default = 0 WHERE id <> ?", g.ID); err != nil {
@@ -140,7 +140,7 @@ func (r *AdminOpsRepo) AdminSaveGroup(ctx context.Context, g GroupAdminRow) (int
 	}
 
 	// 游客组与注册默认组同一套"全局唯一 + 自动转移"规则。
-	if g.GuestDefault {
+	if g.GuestDefault { //nolint:nestif // 分组默认项的互斥校验，拆开会破坏业务连续性
 		if _, err := tx.ExecContext(ctx,
 			"UPDATE account_group SET guest_default = 0 WHERE id <> ?", g.ID); err != nil {
 			return 0, fmt.Errorf("mysql: 取消原游客组失败: %w", err)

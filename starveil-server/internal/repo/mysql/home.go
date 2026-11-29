@@ -25,7 +25,8 @@ func NewHomeRepo(db *DB) *HomeRepo { return &HomeRepo{db: db} }
 // categoryID=0 只返回首页（category_id=0）配置；categoryID>0 额外带上该分类，
 // 不把其它分类的轮播串进当前分类。
 func (r *HomeRepo) Banners(ctx context.Context, categoryID int) ([]home.Banner, error) {
-	sqlText := query(qBannerList) + " AND (b.category_id = 0 OR b.category_id = ?)"
+	sqlText := query(qBannerList) + " AND (b.category_id = 0 OR b.category_id = ?)" //nolint:gosec // 查询模板是常量，categoryID 参数化
+
 	args := []any{max(categoryID, 0)}
 	sqlText += " ORDER BY b.sort, b.id"
 

@@ -162,7 +162,7 @@ func (h *AdminCollect) enqueueInput(w http.ResponseWriter, r *http.Request) (enq
  * 苹果CMS 的采集页就是这个形状：先浏览目录、勾选或按时间一键采，
  * 而不是闭着眼睛填页数入库。之前我们只有后者，运营看不到采进来的是什么。
  */
-func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) {
+func (h *AdminCollect) SourcePreview(w http.ResponseWriter, r *http.Request) { //nolint:funlen // 预览链路顺序固定，拆开会破坏业务连续性
 	q := r.URL.Query()
 	sourceID := atoi(q.Get("source_id"))
 	if sourceID <= 0 {
