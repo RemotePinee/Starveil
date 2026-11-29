@@ -36,7 +36,7 @@ func moveRefs(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int
 	if err := moveFacetTags(ctx, tx, target, source); err != nil {
 		return err
 	}
-	for _, table := range []string{"banner", "danmaku", "comment", "ad_session"} {
+	for _, table := range []string{"banner", "comment", "ad_session"} {
 		if _, err := tx.ExecContext(ctx,
 			"UPDATE "+table+" SET vod_id = ? WHERE vod_id = ?", target, source); err != nil {
 			return fmt.Errorf("mysql: 迁移 %s 失败: %w", table, err)
@@ -111,7 +111,9 @@ func mergePlayLogs(ctx context.Context, tx *sql.Tx, mergeID int64, target, sourc
 	if _, err := tx.ExecContext(ctx, `DELETE t`+tgtJoin, source, target); err != nil {
 		return fmt.Errorf("mysql: 去重播放记录失败: %w", err)
 	}
-	_, err := tx.ExecContext(ctx, "UPDATE play_log SET vod_id = ? WHERE vod_id = ?", target, source)
+	// updated_at 有 ON UPDATE：显式赋回自身值，避免最近观看排序被合并刷新成当前时刻。
+	_, err := tx.ExecContext(ctx,
+		"UPDATE play_log SET vod_id = ?, updated_at = updated_at WHERE vod_id = ?", target, source)
 	return wrapMoveErr(err, "播放记录")
 }
 

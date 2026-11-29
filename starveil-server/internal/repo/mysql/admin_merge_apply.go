@@ -218,6 +218,17 @@ func moveLines(ctx context.Context, tx *sql.Tx, target int, mp MergedPlan) error
 			target, newSid, mp.VodID, oldSid); err != nil {
 			return fmt.Errorf("mysql: 迁移剧集失败: %w", err)
 		}
+		// 弹幕按线路号分开存：只改 vod_id 会把所有 sid 堆到 0，按集取数就串了。
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE danmaku SET vod_id = ?, vod_sid = ? WHERE vod_id = ? AND vod_sid = ?",
+			target, newSid, mp.VodID, oldSid); err != nil {
+			return fmt.Errorf("mysql: 迁移弹幕失败: %w", err)
+		}
+	}
+	// 映射表之外的脏弹幕行（vod_sid 不在线路里）也别留成孤儿：跟着 vod 走、sid 原样保留。
+	if _, err := tx.ExecContext(ctx,
+		"UPDATE danmaku SET vod_id = ? WHERE vod_id = ?", target, mp.VodID); err != nil {
+		return fmt.Errorf("mysql: 迁移弹幕失败: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		"UPDATE vod_source SET vod_id = ?, priority = GREATEST(priority, 100) WHERE vod_id = ?",

@@ -216,6 +216,10 @@ func splitLines(ctx context.Context, tx *sql.Tx, target, merged int, sidMap map[
  WHERE vod_id = ? AND source_index = ?`, merged, oldSid, target, newSid); err != nil {
 			return fmt.Errorf("mysql: 迁回剧集失败: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `UPDATE danmaku SET vod_id = ?, vod_sid = ?
+ WHERE vod_id = ? AND vod_sid = ?`, merged, oldSid, target, newSid); err != nil {
+			return fmt.Errorf("mysql: 迁回弹幕失败: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE vod_line SET status = 'retired'
  WHERE vod_id = ? AND sid = ?`, target, newSid); err != nil {
 			return fmt.Errorf("mysql: 标记墓碑线路失败: %w", err)
