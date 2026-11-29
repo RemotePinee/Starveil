@@ -129,6 +129,8 @@ const (
 	gbookCooldown = 60 * time.Second
 	// 弹幕：10 秒一条（弹幕本身就是高频互动，卡太久播放页会没人说话）。
 	danmakuCooldown = 10 * time.Second
+	// 播放失败上报：30 秒一次（一次失败只需报一次，客户端自己会换线路）。
+	lineFeedbackCooldown = 30 * time.Second
 	// 下单：10 秒一次。下单不是高频互动，10 秒足够挡住脚本连点；
 	// 也不影响正常用户「发现套餐选错 → 退回去重选」的一次往返。
 	orderCooldown = 10 * time.Second
@@ -137,6 +139,8 @@ const (
 	scopeCooldownGbook   ratelimit.Scope = "cooldown_gbook"
 	scopeCooldownDanmaku ratelimit.Scope = "cooldown_danmaku"
 	scopeCooldownOrder   ratelimit.Scope = "cooldown_order"
+	// 播放失败上报：同一账号/IP 30 秒一次，够上报真实失败，又挡住刷接口。
+	scopeCooldownLineFeedback ratelimit.Scope = "cooldown_line_feedback"
 )
 
 // cooldownWindow 是"内容种类 → 冷却时长"的策略表（唯一出处）。
@@ -148,6 +152,8 @@ func cooldownWindow(scope ratelimit.Scope) time.Duration {
 		return gbookCooldown
 	case scopeCooldownOrder:
 		return orderCooldown
+	case scopeCooldownLineFeedback:
+		return lineFeedbackCooldown
 	default:
 		return danmakuCooldown
 	}
@@ -158,10 +164,14 @@ func cooldownWindow(scope ratelimit.Scope) time.Duration {
 // 「下单太频繁」和「发送太频繁」不是一回事：同一条 ContentThrottleError 从两个
 // 业务入口出来，文案得跟着入口走，否则用户在下单页看到「发送太频繁」只会困惑。
 func cooldownAction(scope ratelimit.Scope) string {
-	if scope == scopeCooldownOrder {
+	switch scope {
+	case scopeCooldownOrder:
 		return "下单"
+	case scopeCooldownLineFeedback:
+		return "上报"
+	default:
+		return ""
 	}
-	return ""
 }
 
 // ContentThrottleError 表示互动内容发得太快。
