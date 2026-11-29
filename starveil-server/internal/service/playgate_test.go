@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
 
 // gateNow 是签名过期时间的基准：用固定时钟断言 TTL，不依赖真实时间。
@@ -60,6 +61,12 @@ func (f *gateRepo) IsUnlocked(context.Context, int64, int, int) (bool, error) { 
 
 func (f *gateRepo) EpisodeURL(context.Context, int, int, int) (string, error) {
 	return f.episodeURL, nil
+}
+
+// EpisodeLines 必须跟着 EpisodeURL 一起实现：PlayURL 现在走「多线路 + 自动换源」，
+// 只给一条可播线路，行为与旧的单线路口径一致。
+func (f *gateRepo) EpisodeLines(context.Context, int, int) ([]mysql.EpisodeLine, error) {
+	return []mysql.EpisodeLine{{SID: 1, From: "test", URL: f.episodeURL, LineReady: true, EpReady: true}}, nil
 }
 
 // newGateSvc 用固定时钟构造服务：签名里的过期时间必须可预期。

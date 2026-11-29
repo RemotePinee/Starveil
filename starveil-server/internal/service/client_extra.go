@@ -26,10 +26,16 @@ import (
 // 曾经这两件事挤在同一个 `unlock_points` 里，于是同名键在两条链路上分别是
 // "单价"和"余额"——客户端按名字取一次，就会把余额显示成价格，或反过来。
 type PlayInfo struct {
-	URL        string `json:"url"`
-	Episode    int    `json:"episode_index"`
-	Locked     bool   `json:"locked"`
-	TrySeeSecs int    `json:"try_see_seconds"`
+	URL     string `json:"url"`
+	Episode int    `json:"episode_index"`
+	// Sid/From 是本次实际下发的线路：请求的 sid 缺集或不可播时，会自动落到下一条可播线路。
+	Sid  int    `json:"sid"`
+	From string `json:"from"`
+	// Lines 是同一集在所有线路上的状态与地址（可播的已按 CDN 规则签名），
+	// 客户端播放失败时直接切下一条，不需要再请求详情或重新进页。
+	Lines      []PlayLine `json:"lines"`
+	Locked     bool       `json:"locked"`
+	TrySeeSecs int        `json:"try_see_seconds"`
 	// PointsPrice 是这一集的解锁单价（积分），与试看接口的 points_price 同源。
 	PointsPrice int `json:"points_price"`
 	// PointsBalance 是**解锁后的积分余额**，不是本次消耗。
@@ -57,42 +63,6 @@ func (s *AccountService) TrailerURL(ctx context.Context, vodID int) (string, err
 		return "", fmt.Errorf("service: 读取预告地址失败: %w", err)
 	}
 	return url, nil
-}
-
-// PlayURL 按集取播放地址；付费墙开启且未解锁时按试看规则处理。
-func (s *AccountService) PlayURL(ctx context.Context, accountID int64, vodID, sid, nid int) (PlayInfo, error) {
-	if vodID <= 0 || nid <= 0 {
-		return PlayInfo{}, ErrWeakInput
-	}
-	url, err := s.repo.EpisodeURL(ctx, vodID, sid, nid)
-	if errors.Is(err, mysql.ErrNotFound) {
-		return PlayInfo{}, ErrOrderNotFound
-	}
-	if err != nil {
-		return PlayInfo{}, fmt.Errorf("service: 读取播放地址失败: %w", err)
-	}
-
-	info := PlayInfo{Episode: nid}
-	// 签名配置一次读齐：解不解锁、试看窗口、签名有效期三处共用同一份，
-	// 两次读之间改配置会让"下发的秒数"和"签出的有效期"对不上。
-	cdn := s.loadCDNConfig(ctx)
-	open, err := s.canPlay(ctx, accountID, vodID, nid)
-	if err != nil {
-		return PlayInfo{}, err
-	}
-	if open {
-		// 已解锁/免费：按常规 6 小时签发
-		info.URL = cdn.sign(url, 0)
-		info.AlreadyOpen = true
-		return info, nil
-	}
-	// 未解锁：先定试看窗口，再按窗口长度签地址——
-	// CDN 到点直接 403，等于服务端替客户端兜底，抓包也拿不到更长的片子。
-	info = s.withTrySee(ctx, info)
-	if info.TrySeeSecs > 0 {
-		info.URL = cdn.sign(url, info.TrySeeSecs)
-	}
-	return info, nil
 }
 
 // canPlay 判断当前账号能否直接播放：付费墙关闭 / 已解锁 / 会员。

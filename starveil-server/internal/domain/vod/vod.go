@@ -92,9 +92,15 @@ type Source struct {
 	// Target 是播放器的打开方式（苹果CMS 的 `_self` / `_blank`）。
 	// Web 端在被解析站拒绝嵌入（X-Frame-Options）时按它改在新窗口打开；
 	// App 不读这个字段，它有自己的播放层。
-	Target   string
-	Tip      string
-	Episodes []Episode
+	Target string
+	Tip    string
+	// EpisodeCount / BrokenCount 是这条线路在库里的总集数与不可播集数。
+	//
+	// 详情页用它提示「24 集 / 2 集失效」，播放端据此优先选完整线路；
+	// 退役线没有剧集，两个值都是 0。
+	EpisodeCount int
+	BrokenCount  int
+	Episodes     []Episode
 }
 
 // Detail 是详情页需要的全部字段。
