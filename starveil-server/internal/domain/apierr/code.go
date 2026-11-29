@@ -59,7 +59,7 @@ const (
 //
 // 4410-4419 的文案只给客户端兜底；真正的用户提示（换线路/换集）由客户端按码决定，
 // 服务端不要在这里写操作指引。
-func (c Code) Message() string {
+func (c Code) Message() string { //nolint:cyclop // 纯错误码文案表：一码一行便于和契约对照，无嵌套分支
 	switch c {
 	case OK:
 		return "ok"

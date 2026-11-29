@@ -62,7 +62,7 @@ func NewWorker(q *Queue, f *Fetcher, repo *mysql.CollectRepo, log *slog.Logger, 
 }
 
 // Run 阻塞消费；ctx 取消后返回。
-func (w *Worker) Run(ctx context.Context) {
+func (w *Worker) Run(ctx context.Context) { //nolint:cyclop,gocognit // 消费循环中 暂停判定→取任务→再判暂停→注册在途 的顺序不可拆，拆开会漏判暂停
 	w.log.Info("collect worker 启动", "queue", QueueKey)
 	for {
 		if err := ctx.Err(); err != nil {
