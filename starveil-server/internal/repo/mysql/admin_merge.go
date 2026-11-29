@@ -31,9 +31,12 @@ var mergeRefTables = []string{
 
 // MergePlan 是一次合并预检的完整结果。
 type MergePlan struct {
-	TargetVodID int            `json:"target_vod_id"`
-	TargetName  string         `json:"target_name"`
-	Merged      []MergedPlan   `json:"merged"`
+	TargetVodID int          `json:"target_vod_id"`
+	TargetName  string       `json:"target_name"`
+	Merged      []MergedPlan `json:"merged"`
+	// Blockers 是硬阻断（apply 直接拒绝）；Conflicts 是会被去重/覆盖的行数提示，
+	// 属于预期代价，不阻止执行，但要展示给操作员。
+	Blockers    []string       `json:"blockers"`
 	Conflicts   []string       `json:"conflicts"`
 	Fingerprint string         `json:"fingerprint"`
 	Totals      map[string]int `json:"refs_total"`
@@ -67,7 +70,7 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 	nextSid := target.maxSid + 1
 	targetSites := target.sites
 	var fp strings.Builder
-	fmt.Fprintf(&fp, "t:%d;u:%s;max:%d;", targetID, target.updatedAt, target.maxSid)
+	fmt.Fprintf(&fp, "t:%d;u:%s;max:%d;sites:%v;", targetID, target.updatedAt, target.maxSid, target.sites)
 	for _, id := range ids {
 		src, err := r.mergeSource(ctx, id)
 		if err != nil {
@@ -75,11 +78,11 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 		}
 		mp := MergedPlan{VodID: id, Name: src.name, SidBase: nextSid, SidMap: make(map[int]int)}
 		if len(src.sids) == 0 {
-			plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("vod:%d 没有任何线路", id))
+			plan.Blockers = append(plan.Blockers, fmt.Sprintf("vod:%d 没有任何线路", id))
 		}
 		for _, sid := range src.sids {
 			if nextSid >= maxSidPerVod {
-				plan.Conflicts = append(plan.Conflicts, "sid_limit_exceeded")
+				plan.Blockers = append(plan.Blockers, "sid_limit_exceeded")
 				break
 			}
 			mp.SidMap[sid] = nextSid
@@ -95,7 +98,7 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 			plan.Totals[table] += n
 		}
 		if overlaps(targetSites, src.sites) {
-			plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("vod:%d 与目标共用采集源", id))
+			plan.Blockers = append(plan.Blockers, fmt.Sprintf("vod:%d 与目标共用采集源", id))
 		}
 		conflicts, err := r.mergeConflicts(ctx, targetID, id)
 		if err != nil {
@@ -103,11 +106,12 @@ func (r *AdminOpsRepo) MergePreflight(ctx context.Context, targetID int, mergedI
 		}
 		plan.Conflicts = append(plan.Conflicts, conflicts...)
 		plan.Merged = append(plan.Merged, mp)
-		fmt.Fprintf(&fp, "m:%d;u:%s;l:%d;e:%d;", id, src.updatedAt, mp.Lines, mp.Episodes)
+		fmt.Fprintf(&fp, "m:%d;u:%s;l:%d;e:%d;sites:%v;", id, src.updatedAt, mp.Lines, mp.Episodes, src.sites)
 		appendRefs(&fp, mp.Refs)
 	}
 	sum := sha256.Sum256([]byte(fp.String()))
 	plan.Fingerprint = hex.EncodeToString(sum[:])
+	sort.Strings(plan.Blockers)
 	sort.Strings(plan.Conflicts)
 	return plan, nil
 }

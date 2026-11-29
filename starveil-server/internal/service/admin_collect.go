@@ -51,6 +51,7 @@ type AdminCollectRepo interface {
 
 	// 合并预检：只读计划，apply 会在事务内重算指纹。
 	MergePreflight(ctx context.Context, targetVodID int, mergedIDs []int) (mysql.MergePlan, error)
+	MergeApply(ctx context.Context, targetVodID int, mergedIDs []int, fingerprint, requestID, operator string) (mysql.MergeResult, error)
 }
 
 const (

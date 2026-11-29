@@ -105,8 +105,9 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		// 同源别名：列表 + 撤销（promote 回原作品 / new_vod 拆成新作品）。
 		"collect/aliases":      {http.MethodGet: r.collect.ListAliases},
 		"collect/aliases/undo": {http.MethodPost: r.collect.UndoAlias},
-		// 合并预检（只读计划）；apply/split 见后续路由。
+		// 合并预检（只读计划）与执行（队列暂停 + 在途为 0 + 命名锁）。
 		"collect/merge/preflight": {http.MethodPost: r.collect.MergePreflight},
+		"collect/merge":           {http.MethodPost: r.collect.MergeApply},
 		"collect/types":           {http.MethodGet: r.collect.SourceTypes},
 		"collect/preview":         {http.MethodGet: r.collect.SourcePreview},
 		"collect/queue":           {http.MethodGet: r.collect.QueueLog},

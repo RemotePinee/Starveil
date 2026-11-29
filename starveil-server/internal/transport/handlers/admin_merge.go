@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
@@ -43,4 +44,65 @@ func (h *AdminCollect) MergePreflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, plan)
+}
+
+// MergeApply 执行合并：POST collect/merge
+//
+// body: {"target_vod_id":1,"merge_vod_ids":[2],"fingerprint":"64hex","request_id":"uuid","operator":"name"}
+//
+// 闸门：队列必须已暂停且在途为 0（fail-closed：快照读失败也拒绝）；
+// 随后 repo 在命名锁 + 事务里重算指纹，不一致返回 4419，冲突返回 409。
+func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		TargetVodID int    `json:"target_vod_id"`
+		MergeVodIDs []int  `json:"merge_vod_ids"`
+		Fingerprint string `json:"fingerprint"`
+		RequestID   string `json:"request_id"`
+		Operator    string `json:"operator"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	if h.queue == nil {
+		transport.FailMsg(w, apierr.MergeLocked, "采集队列不可用，无法确认在途任务")
+		return
+	}
+	if !h.queue.PausedRemote(r.Context()) {
+		transport.FailMsg(w, apierr.QueueRunning, "请先暂停采集队列再合并")
+		return
+	}
+	snap, err := h.queue.InflightSnapshot(r.Context())
+	if err != nil {
+		// 读不到在途 = 不能证明空闲：fail-closed。
+		transport.FailMsg(w, apierr.MergeLocked, "无法确认在途采集任务，已拒绝执行")
+		return
+	}
+	if snap.Count > 0 {
+		transport.FailMsg(w, apierr.QueueRunning,
+			fmt.Sprintf("仍有 %d 个在途采集任务（最老 %ds），请等待退出", snap.Count, snap.OldestSeconds))
+		return
+	}
+	res, err := h.svc.MergeApply(r.Context(), in.TargetVodID, in.MergeVodIDs,
+		in.Fingerprint, in.RequestID, in.Operator)
+	if err != nil {
+		switch {
+		case errors.Is(err, mysql.ErrMergeStateChanged):
+			transport.FailMsg(w, apierr.StateChanged, "数据已变化，请重新预检")
+		case errors.Is(err, mysql.ErrMergeConflicts):
+			transport.FailMsg(w, apierr.Conflict, "合并计划存在冲突，请重新预检")
+		case errors.Is(err, mysql.ErrMergeBusy):
+			transport.FailMsg(w, apierr.MergeLocked, "另一个合并正在进行，请稍后重试")
+		case errors.Is(err, mysql.ErrMergeBlocked):
+			transport.FailMsg(w, apierr.Conflict, "作品不可合并（已删/已合并/legacy_sparse）")
+		case errors.Is(err, mysql.ErrWeakMergeInput), errors.Is(err, service.ErrWeakInput):
+			transport.Fail(w, apierr.ParamInvalid)
+		case errors.Is(err, mysql.ErrNotFound):
+			transport.Fail(w, apierr.NotFound)
+		default:
+			failInternal(w, r, "合并执行失败", err)
+		}
+		return
+	}
+	transport.OK(w, res)
 }

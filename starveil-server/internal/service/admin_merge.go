@@ -21,3 +21,19 @@ func (s *AdminCollectService) MergePreflight(ctx context.Context, targetVodID in
 	}
 	return plan, nil
 }
+
+// MergeApply 执行合并：指纹与请求 id 必填，落地由 repo 在锁与事务内完成。
+//
+// 指纹不匹配返回 ErrMergeStateChanged（前端重新预检），冲突返回 ErrMergeConflicts；
+// 两者都不会产生任何写入。
+func (s *AdminCollectService) MergeApply(ctx context.Context, targetVodID int, mergedIDs []int,
+	fingerprint, requestID, operator string) (mysql.MergeResult, error) {
+	if targetVodID <= 0 || len(fingerprint) != 64 || len(requestID) == 0 || len(requestID) > 36 {
+		return mysql.MergeResult{}, ErrWeakInput
+	}
+	res, err := s.repo.MergeApply(ctx, targetVodID, mergedIDs, fingerprint, requestID, operator)
+	if err != nil {
+		return res, fmt.Errorf("service: 合并执行失败: %w", err)
+	}
+	return res, nil
+}
