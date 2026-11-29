@@ -204,3 +204,32 @@ func (h *AdminCollect) MergeCandidates(w http.ResponseWriter, r *http.Request) {
 	}
 	transport.OK(w, out)
 }
+
+// RejectMergeCandidate 驳回候选：POST collect/merge-candidates/reject
+// body {"id":1,"reason":"其实是两部剧","operator":"name"}
+// 只允许 pending→rejected；非 pending 返回 4419（state_changed）。
+func (h *AdminCollect) RejectMergeCandidate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID       int64  `json:"id"`
+		Reason   string `json:"reason"`
+		Operator string `json:"operator"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	if err := h.svc.RejectMergeCandidate(r.Context(), in.ID, in.Reason, in.Operator); err != nil {
+		switch {
+		case errors.Is(err, mysql.ErrCandidateNotPending):
+			transport.Fail(w, apierr.StateChanged)
+		case errors.Is(err, mysql.ErrNotFound):
+			transport.Fail(w, apierr.NotFound)
+		case errors.Is(err, service.ErrWeakInput):
+			transport.Fail(w, apierr.ParamInvalid)
+		default:
+			failInternal(w, r, "驳回候选失败", err)
+		}
+		return
+	}
+	transport.OK(w, map[string]bool{"ok": true})
+}

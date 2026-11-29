@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -68,4 +69,29 @@ func (r *AdminOpsRepo) ListMergeCandidates(ctx context.Context, kind, status str
 		return nil, 0, fmt.Errorf("mysql: 遍历候选失败: %w", err)
 	}
 	return out, total, nil
+}
+
+// ErrCandidateNotPending 表示候选已处理过（merged/rejected），不能再驳回。
+var ErrCandidateNotPending = errors.New("mysql: 候选不是待处理状态")
+
+// RejectMergeCandidate 把 pending 候选标记为 rejected，记录处理人与理由。
+func (r *AdminOpsRepo) RejectMergeCandidate(ctx context.Context, id int64, reason, operator string) error {
+	var status string
+	err := r.db.db.QueryRowContext(ctx,
+		"SELECT status FROM vod_merge_candidate WHERE id = ?", id).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("mysql: 读取候选状态失败: %w", err)
+	}
+	if status != "pending" {
+		return fmt.Errorf("%w: 当前状态 %s", ErrCandidateNotPending, status)
+	}
+	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod_merge_candidate
+ SET status = 'rejected', decided_by = ?, decided_at = NOW(3), reason = ?
+ WHERE id = ? AND status = 'pending'`, operator, reason, id); err != nil {
+		return fmt.Errorf("mysql: 驳回候选失败: %w", err)
+	}
+	return nil
 }

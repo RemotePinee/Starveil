@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
@@ -74,4 +75,16 @@ func (s *AdminCollectService) MergeCandidates(ctx context.Context, kind, status 
 		return MergeCandidateList{}, fmt.Errorf("service: 候选列表失败: %w", err)
 	}
 	return MergeCandidateList{List: list, Total: total, Page: page, Limit: limit}, nil
+}
+
+// RejectMergeCandidate 把待处理候选驳回；理由必填，供后续复核与追责。
+func (s *AdminCollectService) RejectMergeCandidate(ctx context.Context, id int64, reason, operator string) error {
+	reason = strings.TrimSpace(reason)
+	if id <= 0 || reason == "" || len(reason) > 255 {
+		return ErrWeakInput
+	}
+	if err := s.repo.RejectMergeCandidate(ctx, id, reason, operator); err != nil {
+		return fmt.Errorf("service: 驳回候选失败: %w", err)
+	}
+	return nil
 }
