@@ -108,6 +108,7 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		// 合并预检（只读计划）与执行（队列暂停 + 在途为 0 + 命名锁）。
 		"collect/merge/preflight": {http.MethodPost: r.collect.MergePreflight},
 		"collect/merge":           {http.MethodPost: r.collect.MergeApply},
+		"collect/merge/split":     {http.MethodPost: r.collect.MergeSplit},
 		"collect/types":           {http.MethodGet: r.collect.SourceTypes},
 		"collect/preview":         {http.MethodGet: r.collect.SourcePreview},
 		"collect/queue":           {http.MethodGet: r.collect.QueueLog},

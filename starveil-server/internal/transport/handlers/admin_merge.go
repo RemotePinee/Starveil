@@ -64,23 +64,7 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.ParamInvalid)
 		return
 	}
-	if h.queue == nil {
-		transport.FailMsg(w, apierr.MergeLocked, "采集队列不可用，无法确认在途任务")
-		return
-	}
-	if !h.queue.PausedRemote(r.Context()) {
-		transport.FailMsg(w, apierr.QueueRunning, "请先暂停采集队列再合并")
-		return
-	}
-	snap, err := h.queue.InflightSnapshot(r.Context())
-	if err != nil {
-		// 读不到在途 = 不能证明空闲：fail-closed。
-		transport.FailMsg(w, apierr.MergeLocked, "无法确认在途采集任务，已拒绝执行")
-		return
-	}
-	if snap.Count > 0 {
-		transport.FailMsg(w, apierr.QueueRunning,
-			fmt.Sprintf("仍有 %d 个在途采集任务（最老 %ds），请等待退出", snap.Count, snap.OldestSeconds))
+	if !h.mergeGate(w, r) {
 		return
 	}
 	res, err := h.svc.MergeApply(r.Context(), in.TargetVodID, in.MergeVodIDs,
@@ -105,4 +89,64 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, res)
+}
+
+// mergeGate 是合并/拆分的共同闸门：暂停 + 在途为 0；读不到在途时 fail-closed。
+func (h *AdminCollect) mergeGate(w http.ResponseWriter, r *http.Request) bool {
+	if h.queue == nil {
+		transport.FailMsg(w, apierr.MergeLocked, "采集队列不可用，无法确认在途任务")
+		return false
+	}
+	if !h.queue.PausedRemote(r.Context()) {
+		transport.FailMsg(w, apierr.QueueRunning, "请先暂停采集队列再操作")
+		return false
+	}
+	snap, err := h.queue.InflightSnapshot(r.Context())
+	if err != nil {
+		transport.FailMsg(w, apierr.MergeLocked, "无法确认在途采集任务，已拒绝执行")
+		return false
+	}
+	if snap.Count > 0 {
+		transport.FailMsg(w, apierr.QueueRunning,
+			fmt.Sprintf("仍有 %d 个在途采集任务（最老 %ds），请等待退出", snap.Count, snap.OldestSeconds))
+		return false
+	}
+	return true
+}
+
+// MergeSplit 拆分一次合并：POST collect/merge/split {"merge_id":1,"operator":"name"}
+//
+// 结构还原（线路/剧集/绑定），归档的收藏/进度/解锁等插回源作品；
+// 存活行留在目标；目标线路留 retired 墓碑保持 sid 稠密。
+func (h *AdminCollect) MergeSplit(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		MergeID  int64  `json:"merge_id"`
+		Operator string `json:"operator"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	if !h.mergeGate(w, r) {
+		return
+	}
+	id, err := h.svc.MergeSplit(r.Context(), in.MergeID, in.Operator)
+	if err != nil {
+		switch {
+		case errors.Is(err, mysql.ErrMergeChain):
+			transport.Fail(w, apierr.MergeChain)
+		case errors.Is(err, mysql.ErrAlreadySplit):
+			transport.FailMsg(w, apierr.Conflict, "该合并已拆分")
+		case errors.Is(err, mysql.ErrNotFound):
+			transport.Fail(w, apierr.NotFound)
+		case errors.Is(err, mysql.ErrMergeBusy):
+			transport.FailMsg(w, apierr.MergeLocked, "另一个合并正在进行，请稍后重试")
+		case errors.Is(err, mysql.ErrWeakMergeInput), errors.Is(err, service.ErrWeakInput):
+			transport.Fail(w, apierr.ParamInvalid)
+		default:
+			failInternal(w, r, "拆分失败", err)
+		}
+		return
+	}
+	transport.OK(w, map[string]int{"vod_id": id})
 }

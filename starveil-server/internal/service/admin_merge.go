@@ -37,3 +37,18 @@ func (s *AdminCollectService) MergeApply(ctx context.Context, targetVodID int, m
 	}
 	return res, nil
 }
+
+// MergeSplit 按 merge_id 拆分一对合并：结构还原 + 归档个人数据插回源作品。
+//
+// 存活行（合并后新建/保留的收藏、进度等）留在目标，这是方案已定口径；
+// 4417 只拦「目标后来又被合并」的链式拆分。
+func (s *AdminCollectService) MergeSplit(ctx context.Context, mergeID int64, operator string) (int, error) {
+	if mergeID <= 0 {
+		return 0, ErrWeakInput
+	}
+	id, err := s.repo.MergeSplit(ctx, mergeID, operator)
+	if err != nil {
+		return 0, fmt.Errorf("service: 拆分失败: %w", err)
+	}
+	return id, nil
+}

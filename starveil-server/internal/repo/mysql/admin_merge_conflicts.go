@@ -9,6 +9,7 @@ import (
 // 合并参数/状态不合法。handler 分别映射到 400 与 409。
 var (
 	ErrMergeBlocked   = errors.New("mysql: 作品不可合并")
+	ErrMergeChain     = errors.New("mysql: 合并链已变化，不能拆分")
 	ErrWeakMergeInput = errors.New("mysql: 合并参数不合法")
 )
 
