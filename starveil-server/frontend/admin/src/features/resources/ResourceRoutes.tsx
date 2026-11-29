@@ -19,7 +19,7 @@ export function ContentRoute() {
             key="merge"
             to="/collect/merge"
             search={{ vod_id: Number(row.id), tab: 'same' }}
-            className="btn btn-secondary btn-sm"
+            className="row-act"
           >
             查看来源
           </Link>
