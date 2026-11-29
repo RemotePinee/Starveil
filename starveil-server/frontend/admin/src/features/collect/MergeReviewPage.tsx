@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
 import { useToast } from '@/components/ui/Toast';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
+import { Select } from '@/components/ui/Select';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { AuthError } from '@/lib/api';
 import { errorText } from '@/lib/errors';
@@ -140,117 +141,117 @@ export function MergeReviewPage() {
   const crossPages = Math.max(1, Math.ceil(crossTotal / PAGE_SIZE));
 
   return (
-    <div className="page">
-      <header className="page-head">
-        <h1 className="page-title">多源同剧归并</h1>
-        <p className="page-sub">跨源合并 · 同源别名 · 合并审计</p>
-      </header>
-
-      <div className="flex gap-1 border-b border-line">
-        {(
-          [
-            { key: 'cross', label: '跨源多卡组' },
-            { key: 'same', label: '同源别名' },
-            { key: 'audit', label: '合并审计' },
-          ] as Array<{ key: TabKey; label: string }>
-        ).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => {
-              setTab(t.key);
-              setPage(1);
-            }}
-            className={`px-4 py-2 text-sm font-medium ${
-              tab === t.key ? 'border-b-2 border-lime text-fg' : 'text-fg3 hover:text-fg'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'cross' ? (
-        <div className="mt-3 flex items-center gap-3">
-          <label htmlFor="candidate-status" className="text-xs text-fg3">
-            状态
-          </label>
-          <select
-            id="candidate-status"
-            className="ctl w-32"
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value as CandidateStatus | '');
-              setPage(1);
-            }}
-          >
-            <option value="pending">待处理</option>
-            <option value="merged">已合并</option>
-            <option value="rejected">已驳回</option>
-            <option value="">全部</option>
-          </select>
-          <span className="text-xs text-fg3">共 {crossTotal} 组</span>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
+      <section className="pane min-h-0">
+        <div className="pane-head">
+          <h2 className="text-sm font-semibold text-fg">多源同剧归并</h2>
+          <span className="text-xs text-fg3">跨源合并 · 同源别名 · 合并审计</span>
+          <span className="flex-1" />
+          {tab === 'cross' ? (
+            <>
+              <Select
+                ariaLabel="候选状态"
+                value={status}
+                onChange={(v) => {
+                  setStatus(v as CandidateStatus | '');
+                  setPage(1);
+                }}
+                options={[
+                  { value: 'pending', label: '待处理' },
+                  { value: 'merged', label: '已合并' },
+                  { value: 'rejected', label: '已驳回' },
+                  { value: '', label: '全部' },
+                ]}
+                className="w-32"
+              />
+              <span className="text-xs text-fg3">共 {crossTotal} 组</span>
+            </>
+          ) : null}
         </div>
-      ) : null}
 
-      <div className="mt-4">
-        {tab === 'cross' ? (
-          <>
-            <MergeCandidateList
-              rows={crossQuery.data?.list ?? []}
-              loading={crossQuery.isLoading}
+        <div className="flex gap-1 border-b border-line px-3">
+          {(
+            [
+              { key: 'cross', label: '跨源多卡组' },
+              { key: 'same', label: '同源别名' },
+              { key: 'audit', label: '合并审计' },
+            ] as Array<{ key: TabKey; label: string }>
+          ).map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => {
+                setTab(t.key);
+                setPage(1);
+              }}
+              className={`px-4 py-2 text-sm font-medium ${
+                tab === t.key ? 'border-b-2 border-lime text-fg' : 'text-fg3 hover:text-fg'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="pane-body">
+          {tab === 'cross' ? (
+            <>
+              <MergeCandidateList
+                rows={crossQuery.data?.list ?? []}
+                loading={crossQuery.isLoading}
+                busy={busy}
+                onMerge={setMerging}
+                onReject={setRejecting}
+              />
+              {crossPages > 1 ? (
+                <div className="mt-3 flex items-center justify-end gap-2 px-4 pb-3 text-xs text-fg3">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    上一页
+                  </button>
+                  <span>
+                    {page} / {crossPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={page >= crossPages}
+                    onClick={() => setPage((p) => Math.min(crossPages, p + 1))}
+                  >
+                    下一页
+                  </button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+          {tab === 'same' ? (
+            search.vod_id ? (
+              <DuplicateAliasList
+                rows={sameQuery.data?.list ?? []}
+                loading={sameQuery.isLoading}
+                busy={busy}
+                onUndo={setUndoingAlias}
+              />
+            ) : (
+              <p className="p-8 text-center text-sm text-fg3">
+                从片库列表点「查看来源」跳到本页，会带上 vod_id 过滤。
+              </p>
+            )
+          ) : null}
+          {tab === 'audit' ? (
+            <MergeAuditList
+              rows={auditQuery.data?.list ?? []}
+              loading={auditQuery.isLoading}
               busy={busy}
-              onMerge={setMerging}
-              onReject={setRejecting}
+              onUndo={(row) => void handleUndoMerge(row)}
             />
-            {crossPages > 1 ? (
-              <div className="mt-3 flex items-center justify-end gap-2 text-xs text-fg3">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  上一页
-                </button>
-                <span>
-                  {page} / {crossPages}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={page >= crossPages}
-                  onClick={() => setPage((p) => Math.min(crossPages, p + 1))}
-                >
-                  下一页
-                </button>
-              </div>
-            ) : null}
-          </>
-        ) : null}
-        {tab === 'same' ? (
-          search.vod_id ? (
-            <DuplicateAliasList
-              rows={sameQuery.data?.list ?? []}
-              loading={sameQuery.isLoading}
-              busy={busy}
-              onUndo={setUndoingAlias}
-            />
-          ) : (
-            <p className="p-8 text-center text-sm text-fg3">
-              从片库列表点「查看来源」跳到本页，会带上 vod_id 过滤。
-            </p>
-          )
-        ) : null}
-        {tab === 'audit' ? (
-          <MergeAuditList
-            rows={auditQuery.data?.list ?? []}
-            loading={auditQuery.isLoading}
-            busy={busy}
-            onUndo={(row) => void handleUndoMerge(row)}
-          />
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      </section>
 
       <MergeConfirmDialog
         candidate={merging}
