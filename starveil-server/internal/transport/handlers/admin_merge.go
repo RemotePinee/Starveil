@@ -192,3 +192,15 @@ func (h *AdminCollect) MergeSplit(w http.ResponseWriter, r *http.Request) {
 	}
 	transport.OK(w, map[string]int{"vod_id": id})
 }
+
+// MergeCandidates 列出归并候选：GET collect/merge-candidates?kind=&status=&page=&limit=
+func (h *AdminCollect) MergeCandidates(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	out, err := h.svc.MergeCandidates(r.Context(), q.Get("kind"), q.Get("status"),
+		atoi(q.Get("page")), atoi(q.Get("limit")))
+	if err != nil {
+		failInternal(w, r, "候选列表查询失败", err)
+		return
+	}
+	transport.OK(w, out)
+}

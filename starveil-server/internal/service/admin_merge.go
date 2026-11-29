@@ -52,3 +52,26 @@ func (s *AdminCollectService) MergeSplit(ctx context.Context, mergeID int64, ope
 	}
 	return id, nil
 }
+
+// MergeCandidateList 是候选分页结果。
+type MergeCandidateList struct {
+	List  []mysql.MergeCandidateRow `json:"list"`
+	Total int                       `json:"total"`
+	Page  int                       `json:"page"`
+	Limit int                       `json:"limit"`
+}
+
+// MergeCandidates 列出归并候选；kind=cross|same，status 为空表示全部。
+func (s *AdminCollectService) MergeCandidates(ctx context.Context, kind, status string, page, limit int) (MergeCandidateList, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+	list, total, err := s.repo.ListMergeCandidates(ctx, kind, status, limit, (page-1)*limit)
+	if err != nil {
+		return MergeCandidateList{}, fmt.Errorf("service: 候选列表失败: %w", err)
+	}
+	return MergeCandidateList{List: list, Total: total, Page: page, Limit: limit}, nil
+}

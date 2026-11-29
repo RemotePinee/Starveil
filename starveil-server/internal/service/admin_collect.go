@@ -53,6 +53,7 @@ type AdminCollectRepo interface {
 	MergePreflight(ctx context.Context, targetVodID int, mergedIDs []int) (mysql.MergePlan, error)
 	MergeApply(ctx context.Context, targetVodID int, mergedIDs []int, fingerprint, requestID, operator string) (mysql.MergeResult, error)
 	MergeSplit(ctx context.Context, mergeID int64, operator string) (int, error)
+	ListMergeCandidates(ctx context.Context, kind, status string, limit, offset int) ([]mysql.MergeCandidateRow, int, error)
 }
 
 const (

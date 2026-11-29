@@ -102,8 +102,9 @@ func (w *Worker) Run(ctx context.Context) {
 			}
 			continue
 		}
-		taskCtx, cancelTask := context.WithCancel(ctx)
-		track, lost, terr := w.trackInflight(taskCtx, cancelTask)
+		lost := &atomic.Bool{}
+		taskCtx, cancelTask := context.WithCancel(context.WithValue(ctx, inflightLostKey{}, lost))
+		track, terr := w.trackInflight(taskCtx, cancelTask, lost)
 		if terr != nil {
 			cancelTask()
 			// 注册失败不得 handle：闸门会以为没有在途而放行合并。
@@ -121,7 +122,7 @@ func (w *Worker) Run(ctx context.Context) {
 			w.handle(taskCtx, raw)
 		}()
 		cancelTask()
-		if lost() {
+		if lost.Load() {
 			// 心跳连续失败：已经中止 handle（断点由 handle 的 ctx.Err 分支保存）。
 			// 不再回队，避免同一任务在两个 worker 上并行；闸门侧另有 DB running 检查兜底。
 			w.log.Warn("collect 心跳连续失败，已中止任务并保留断点", "worker", w.id)
@@ -132,12 +133,13 @@ func (w *Worker) Run(ctx context.Context) {
 // trackInflight 注册在途并起心跳；返回的函数在 handle 结束（含 panic）后调用。
 //
 // 成员名每次唯一，回队后另一 worker 接手不会覆盖/误删对方心跳。
-func (w *Worker) trackInflight(ctx context.Context, cancel context.CancelFunc) (func(), func() bool, error) {
+type inflightLostKey struct{}
+
+func (w *Worker) trackInflight(ctx context.Context, cancel context.CancelFunc, lost *atomic.Bool) (func(), error) {
 	token := NewInflightToken(w.id)
 	if err := w.queue.InflightStart(token); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	var lost atomic.Bool
 	stop := make(chan struct{})
 	go func() {
 		t := time.NewTicker(inflightHeartbeat)
@@ -168,7 +170,7 @@ func (w *Worker) trackInflight(ctx context.Context, cancel context.CancelFunc) (
 		close(stop)
 		w.queue.InflightEnd(ctx, token)
 	}
-	return stopFn, lost.Load, nil
+	return stopFn, nil
 }
 
 // recoverPoll 处理取任务失败；返回 false 表示 worker 应当退出。
@@ -242,15 +244,20 @@ func (w *Worker) handle(ctx context.Context, raw string) {
 			"imported", imported, "updated", updated, "next_page", prog.nextPage)
 		return
 	}
-	// 服务本身重启或关闭导致的取消：收尾为中断并保存断点，不把关闭信号当源站故障或塞进死信
+	// 服务本身重启或关闭导致的中断：收尾为中断并保存断点，不把关闭信号当源站故障或塞进死信。
+	// 心跳连续失败也会走到这里（闸门侧用 DB running 兜底），文案要能让运营直接断点续采。
 	if ctx.Err() != nil {
+		reason := "服务重启中断，可点击断点续采继续"
+		if flag, ok := ctx.Value(inflightLostKey{}).(*atomic.Bool); ok && flag != nil && flag.Load() {
+			reason = "采集心跳丢失，已中止；断点已保留，可在采集页断点续采"
+		}
 		pCtx, cancel := persistCtx(ctx)
 		defer cancel()
 		prog.event("warn", fmt.Sprintf("服务重启或关闭，任务中断（新增 %d 部 · 更新 %d 部，断点第 %d 页）",
 			imported, updated, prog.nextPage))
 		if err := w.repo.FinishJob(pCtx, job.JobID, mysql.CollectJobOutcome{
 			Imported: imported, Updated: updated, Skipped: skipped, Attempts: job.Attempts,
-			Status: statusFailed, ErrText: "服务重启中断，可点击断点续采继续",
+			Status: statusFailed, ErrText: reason,
 		}); err != nil {
 			w.log.Warn("标记服务中断失败", "id", job.ID, "err", err)
 		}
