@@ -56,14 +56,27 @@ func archiveSelect(ctx context.Context, tx *sql.Tx, mergeID int64, selectSQL str
 }
 
 func mergeFavorites(ctx context.Context, tx *sql.Tx, mergeID int64, target, source int) error {
-	join := ` FROM favorite f JOIN favorite t
- ON t.account_id = f.account_id AND t.vod_id = ? WHERE f.vod_id = ?`
+	// 保留最早收藏（并列 id 小）；两侧都可能输，输的一侧归档后删除，否则拆回会丢更早的那条。
+	srcLoser := `(f.created_at > t.created_at OR (f.created_at = t.created_at AND f.id > t.id))`
+	tgtLoser := `(t.created_at > f.created_at OR (t.created_at = f.created_at AND t.id > f.id))`
+	srcJoin := ` FROM favorite f JOIN favorite t ON t.account_id = f.account_id AND t.vod_id = ?
+ WHERE f.vod_id = ? AND ` + srcLoser
+	tgtJoin := ` FROM favorite t JOIN favorite f ON f.account_id = t.account_id AND f.vod_id = ?
+ WHERE t.vod_id = ? AND ` + tgtLoser
 	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'favorite', JSON_OBJECT(
- 'id', f.id, 'account_id', f.account_id, 'vod_id', f.vod_id, 'created_at', f.created_at)`+join,
+ 'id', f.id, 'account_id', f.account_id, 'vod_id', f.vod_id, 'created_at', f.created_at)`+srcJoin,
 		target, source); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE f`+join, target, source); err != nil {
+	if err := archiveSelect(ctx, tx, mergeID, `SELECT ?, 'favorite', JSON_OBJECT(
+ 'id', t.id, 'account_id', t.account_id, 'vod_id', t.vod_id, 'created_at', t.created_at)`+tgtJoin,
+		source, target); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE f`+srcJoin, target, source); err != nil {
+		return fmt.Errorf("mysql: 去重收藏失败: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE t`+tgtJoin, source, target); err != nil {
 		return fmt.Errorf("mysql: 去重收藏失败: %w", err)
 	}
 	_, err := tx.ExecContext(ctx, "UPDATE favorite SET vod_id = ? WHERE vod_id = ?", target, source)
