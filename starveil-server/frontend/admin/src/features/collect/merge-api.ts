@@ -1,17 +1,20 @@
 /**
  * 多源同剧归并：候选/合并/拆分/审计/别名的接口封装与类型。
  *
- * 契约来源：架构 2026-11-29 在工程大队确认，后端 974f0de 落地。
+ * 契约来源：架构 2026-11-29 在工程大队确认，后端 974f0de / 6320861 落地。
  * - 候选：GET collect/merge-candidates?kind=cross|same&status=&page=&limit=
- * - 驳回：POST collect/merge-candidates/reject {id, reason, operator}
+ * - 驳回：POST collect/merge-candidates/reject {id, reason}
  *   仅 pending 可驳回，非 pending 回 4419 state_changed；reason 必填。
  * - 预检：POST collect/merge/preflight {target_vod_id, merge_vod_ids}
  *   返回 plan + fingerprint，apply 必须带 fingerprint。
- * - 合并：POST collect/merge {target_vod_id, merge_vod_ids, fingerprint, request_id, operator}
- * - 拆分：POST collect/merge/split {merge_id, operator}
+ * - 合并：POST collect/merge {target_vod_id, merge_vod_ids, fingerprint, request_id}
+ * - 拆分：POST collect/merge/split {merge_id}
  * - 审计：GET collect/merge-audits
  * - 别名：GET collect/aliases?primary_vod_id=&source_id=&page=&limit=
  * - 撤销别名：POST collect/aliases/undo {source_site_id, source_vod_id, mode: promote|new_vod}
+ *
+ * operator 字段已从请求体移除：后端从 admin session 取当前用户落审计，
+ * 前端 sessionStorage 的 username 只用于显示/预填，不作审计依据。
  *
  * 错误码（int，看 ApiEnvelope.code 不看 HTTP status）：
  * - 4414 queue_running：采集队列有任务，禁止合并/拆分。
@@ -150,7 +153,7 @@ export function fetchMergeCandidates(input: {
   return api.get<CandidatePage>(`collect/merge-candidates?${qs.toString()}`);
 }
 
-export function rejectCandidate(input: { id: string; reason: string; operator: string }) {
+export function rejectCandidate(input: { id: string; reason: string }) {
   return api.post<{ rejected: boolean }>('collect/merge-candidates/reject', input);
 }
 
@@ -191,11 +194,10 @@ export function applyMerge(input: {
   merge_vod_ids: number[];
   fingerprint: string;
   request_id: string;
-  operator: string;
 }) {
   return api.post<{ merged: number }>('collect/merge', input);
 }
 
-export function postMergeSplit(input: { merge_id: string; operator: string }) {
+export function postMergeSplit(input: { merge_id: string }) {
   return api.post<{ undone: boolean }>('collect/merge/split', input);
 }
