@@ -151,20 +151,10 @@ export type RankCatalog = {
 };
 
 /**
- * `v1.vod/playUrl` 与 `v1.shortPlay/unlock` 的返回。
- *
- * `try_see_seconds` 是本次签名地址的有效时长：到点 CDN 直接 403，
- * 所以到点要重新拉一次地址，不要把它判成"播放失败"。
+ * `v1.vod/playUrl` 与 `v1.shortPlay/unlock` 的返回：已拆到 ./play-types.ts（PlayInfo + PlayLine）。
+ * 这里只 re-export，调用方不用改 import。
  */
-export type PlayInfo = {
-  url: string;
-  episode_index: number;
-  locked: boolean;
-  try_see_seconds: number;
-  points_price: number;
-  points_balance: number;
-  unlocked: boolean;
-};
+export type { PlayInfo, PlayLine } from './play-types';
 
 /** `v1.user/checkVodTrySee`；能力位 null 表示服务端没说，不是 0。 */
 export type TrySee = {
