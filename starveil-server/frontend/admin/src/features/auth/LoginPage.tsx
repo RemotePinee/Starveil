@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { GithubLogo } from '@phosphor-icons/react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { ApiError, login } from '@/lib/api';
+import { ApiError, login, rememberOperator } from '@/lib/api';
 import { safeNextPath } from '@/lib/safe-next';
 import { useToast } from '@/components/ui/Toast';
 import { MeshBackdrop } from '@/components/ui/mesh-backdrop';
@@ -61,6 +61,7 @@ export function LoginPage() {
     try {
       await login(username.trim(), password, totp);
       localStorage.setItem('sf_last_user', username.trim());
+      rememberOperator(username.trim());
       /*
        * 丢掉失效期间的查询缓存。
        *

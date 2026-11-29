@@ -185,3 +185,42 @@ export async function login(username: string, password: string, totpCode = ''): 
 export async function logout(): Promise<void> {
   await api.post('logout', {});
 }
+
+/* ---------- 当前登录人 ----------
+ *
+ * 后台所有需要落审计的接口都要带 operator，它必须等于登录用户名。
+ * 后端 sessionInfo 当前只回 ok:true，等后端在 sessionInfo 里补 username 字段后
+ * fetchOperator 就能拿到真名；在那之前用 sessionStorage 兜底——登录时写一次，
+ * 刷新页面后还在。sessionStorage 不敏感（用户名本来就是登录表单输入的）。
+ */
+
+const OPERATOR_KEY = 'sf_operator';
+
+/** 登录成功后立刻调用：把用户名写进 sessionStorage，供 operator 兜底。 */
+export function rememberOperator(username: string) {
+  try {
+    sessionStorage.setItem(OPERATOR_KEY, username);
+  } catch {
+    /* 隐私模式下 sessionStorage 可能抛错，忽略——fetchOperator 会再试一次 sessionInfo */
+  }
+}
+
+export type SessionInfo = { ok: boolean; username?: string };
+
+/** 取当前登录用户名。优先从 sessionInfo 读，取不到回退 sessionStorage。 */
+export async function fetchOperator(): Promise<string> {
+  try {
+    const info = await api.get<SessionInfo>('session', undefined, { silent: true });
+    if (info.username) {
+      rememberOperator(info.username);
+      return info.username;
+    }
+  } catch {
+    /* sessionInfo 失败：可能是 401（auth-guard 会处理），先用兜底 */
+  }
+  try {
+    return sessionStorage.getItem(OPERATOR_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}

@@ -99,10 +99,10 @@ export function DetailPage() {
       <DetailHero vod={data} meta={meta} showScore={showScore} playTarget={first} />
 
       <div className="page-shell">
-        {data.vod_play_list.map((line) => (
+        {data.vod_play_list.map((line, index) => (
           <section key={line.sid} className="detail-section">
             <div className="detail-section-head">
-              <h2 className="detail-section-title">{line.show || line.from || `线路 ${line.sid + 1}`}</h2>
+              <h2 className="detail-section-title">{line.show || line.from || `线路 ${index + 1}`}</h2>
               <span className="detail-count">{line.urls.length} 集</span>
             </div>
             <EpisodePager vodId={data.vod_id} sid={line.sid} urls={line.urls} variant="detail" />
