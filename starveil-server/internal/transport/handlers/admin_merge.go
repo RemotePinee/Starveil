@@ -59,7 +59,6 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 		MergeVodIDs []int  `json:"merge_vod_ids"`
 		Fingerprint string `json:"fingerprint"`
 		RequestID   string `json:"request_id"`
-		Operator    string `json:"operator"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		transport.Fail(w, apierr.ParamInvalid)
@@ -69,7 +68,7 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.svc.MergeApply(r.Context(), in.TargetVodID, in.MergeVodIDs,
-		in.Fingerprint, in.RequestID, in.Operator)
+		in.Fingerprint, in.RequestID, operatorFrom(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, mysql.ErrMergeStateChanged):
@@ -162,8 +161,7 @@ func mergePauseState(r *http.Request, h *AdminCollect) (bool, apierr.Code, strin
 // 存活行留在目标；目标线路留 retired 墓碑保持 sid 稠密。
 func (h *AdminCollect) MergeSplit(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		MergeID  int64  `json:"merge_id"`
-		Operator string `json:"operator"`
+		MergeID int64 `json:"merge_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		transport.Fail(w, apierr.ParamInvalid)
@@ -172,7 +170,7 @@ func (h *AdminCollect) MergeSplit(w http.ResponseWriter, r *http.Request) {
 	if !h.mergeGate(w, r) {
 		return
 	}
-	id, err := h.svc.MergeSplit(r.Context(), in.MergeID, in.Operator)
+	id, err := h.svc.MergeSplit(r.Context(), in.MergeID, operatorFrom(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, mysql.ErrMergeChain):
@@ -210,15 +208,14 @@ func (h *AdminCollect) MergeCandidates(w http.ResponseWriter, r *http.Request) {
 // 只允许 pending→rejected；非 pending 返回 4419（state_changed）。
 func (h *AdminCollect) RejectMergeCandidate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID       int64  `json:"id"`
-		Reason   string `json:"reason"`
-		Operator string `json:"operator"`
+		ID     int64  `json:"id"`
+		Reason string `json:"reason"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		transport.Fail(w, apierr.ParamInvalid)
 		return
 	}
-	if err := h.svc.RejectMergeCandidate(r.Context(), in.ID, in.Reason, in.Operator); err != nil {
+	if err := h.svc.RejectMergeCandidate(r.Context(), in.ID, in.Reason, operatorFrom(r)); err != nil {
 		switch {
 		case errors.Is(err, mysql.ErrCandidateNotPending):
 			transport.Fail(w, apierr.StateChanged)

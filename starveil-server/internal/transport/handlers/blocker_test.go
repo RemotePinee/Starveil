@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
@@ -23,5 +26,17 @@ func TestBlockerCode(t *testing.T) {
 		if got := blockerCode(c.err); got != c.want {
 			t.Fatalf("err=%v got=%d want=%d", c.err, got, c.want)
 		}
+	}
+}
+
+// TestOperatorFromSession 确认 operator 只从 ctx（服务端会话）取，body 值不参与。
+func TestOperatorFromSession(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/admin/api/collect/merge", nil)
+	if got := operatorFrom(req); got != "" {
+		t.Fatalf("无会话时 operator 应为空，得到 %q", got)
+	}
+	ctx := context.WithValue(req.Context(), operatorKey{}, "session-admin")
+	if got := operatorFrom(req.WithContext(ctx)); got != "session-admin" {
+		t.Fatalf("ctx operator=%q", got)
 	}
 }
