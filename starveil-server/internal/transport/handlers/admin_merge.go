@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
@@ -91,27 +92,57 @@ func (h *AdminCollect) MergeApply(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, res)
 }
 
-// mergeGate 是合并/拆分的共同闸门：暂停 + 在途为 0；读不到在途时 fail-closed。
+// mergeGateGap 是两次在途判定之间的最小间隔；窗口 60s、心跳 10s，5s 足够抓住
+// 「第一次读之后才注册」的 worker。
+const mergeGateGap = 5 * time.Second
+
+// mergeGate 是合并/拆分的共同闸门：暂停 + 两次在途为 0；任一 Redis 错误 fail-closed。
 func (h *AdminCollect) mergeGate(w http.ResponseWriter, r *http.Request) bool {
 	if h.queue == nil {
 		transport.FailMsg(w, apierr.MergeLocked, "采集队列不可用，无法确认在途任务")
 		return false
 	}
-	if !h.queue.PausedRemote(r.Context()) {
-		transport.FailMsg(w, apierr.QueueRunning, "请先暂停采集队列再操作")
+	if ok, code, msg := mergePauseState(r, h); !ok {
+		transport.FailMsg(w, code, msg)
 		return false
 	}
-	snap, err := h.queue.InflightSnapshot(r.Context())
+	for i := 0; i < 2; i++ {
+		snap, err := h.queue.InflightSnapshot(r.Context())
+		if err != nil {
+			transport.FailMsg(w, apierr.MergeLocked, "无法确认在途采集任务，已拒绝执行")
+			return false
+		}
+		if snap.Count > 0 {
+			transport.FailMsg(w, apierr.QueueRunning,
+				fmt.Sprintf("仍有 %d 个在途采集任务（最老 %ds），请等待退出", snap.Count, snap.OldestSeconds))
+			return false
+		}
+		if i == 0 {
+			select {
+			case <-r.Context().Done():
+				return false
+			case <-time.After(mergeGateGap):
+			}
+		}
+	}
+	// 二次读之间暂停位被恢复也要拦。
+	ok, code, msg := mergePauseState(r, h)
+	if !ok {
+		transport.FailMsg(w, code, msg)
+	}
+	return ok
+}
+
+// mergePauseState 严格读暂停位：Redis 错误 fail-closed。
+func mergePauseState(r *http.Request, h *AdminCollect) (bool, apierr.Code, string) {
+	paused, err := h.queue.PauseState(r.Context())
 	if err != nil {
-		transport.FailMsg(w, apierr.MergeLocked, "无法确认在途采集任务，已拒绝执行")
-		return false
+		return false, apierr.MergeLocked, "无法确认暂停状态，已拒绝执行"
 	}
-	if snap.Count > 0 {
-		transport.FailMsg(w, apierr.QueueRunning,
-			fmt.Sprintf("仍有 %d 个在途采集任务（最老 %ds），请等待退出", snap.Count, snap.OldestSeconds))
-		return false
+	if !paused {
+		return false, apierr.QueueRunning, "请先暂停采集队列再操作"
 	}
-	return true
+	return true, apierr.OK, ""
 }
 
 // MergeSplit 拆分一次合并：POST collect/merge/split {"merge_id":1,"operator":"name"}

@@ -35,6 +35,16 @@ func (r *AdminOpsRepo) MergeApply(ctx context.Context, targetID int, mergedIDs [
 	if err != nil {
 		return MergeResult{}, err
 	}
+	if existing, err := r.existingMerges(ctx, targetID, requestID, ids); err != nil {
+		return MergeResult{}, err
+	} else if len(existing) > 0 {
+		// 网络重试：同一 request_id 已经落过。全中直接返回，半中说明状态坏了。
+		res := MergeResult{TargetVodID: targetID, MergedVodIDs: ids, MergeIDs: existing}
+		if len(existing) == len(ids) {
+			return res, nil
+		}
+		return res, ErrMergeStateChanged
+	}
 	release, err := r.lockMerge(ctx, targetID, ids)
 	if err != nil {
 		return MergeResult{}, err
@@ -84,12 +94,13 @@ func (r *AdminOpsRepo) lockMerge(ctx context.Context, targetID int, ids []int) (
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 获取合并锁连接失败: %w", err)
 	}
-	keys := make([]string, 0, len(ids)+2)
-	keys = append(keys, "merge:batch", "vod:"+strconv.Itoa(targetID))
-	for _, id := range ids {
+	all := append([]int{targetID}, ids...)
+	sort.Ints(all) // target 也进升序：target=10/merged=5 与 target=5/merged=10 才不会反序
+	keys := make([]string, 0, len(all)+1)
+	keys = append(keys, "merge:batch")
+	for _, id := range all {
 		keys = append(keys, "vod:"+strconv.Itoa(id))
 	}
-	sort.Strings(keys[2:]) // target 固定在 batch 之后；其余升序，避免成环
 	held := make([]string, 0, len(keys))
 	releaseAll := func() {
 		for i := len(held) - 1; i >= 0; i-- {
@@ -170,6 +181,9 @@ func (r *AdminOpsRepo) applyOne(ctx context.Context, tx *sql.Tx, target int, mp 
 	if err := mergeSourceInto(ctx, tx, target, mp.VodID); err != nil {
 		return 0, err
 	}
+	if err := markCandidateMerged(ctx, tx, target, mp.VodID, operator); err != nil {
+		return 0, err
+	}
 	return mergeID, nil
 }
 
@@ -210,6 +224,50 @@ func mergeSourceInto(ctx context.Context, tx *sql.Tx, target, source int) error 
 	if _, err := tx.ExecContext(ctx, `UPDATE vod SET deleted_at = NOW(3), merged_into = ?,
  source_site_id = 0, source_vod_id = NULL WHERE id = ?`, target, source); err != nil {
 		return fmt.Errorf("mysql: 软删被并作品失败: %w", err)
+	}
+	return nil
+}
+
+// existingMerges 按 request_id 找已落地的合并（幂等重试）。
+func (r *AdminOpsRepo) existingMerges(ctx context.Context, targetID int, requestID string, ids []int) ([]int64, error) {
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, requestID)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	rows, err := r.db.db.QueryContext(ctx, `SELECT id, target_vod_id FROM vod_merge_log
+ WHERE request_id = ? AND split_at IS NULL AND merged_vod_id IN (`+placeholders(len(ids))+`)`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 读取合并幂等记录失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []int64
+	for rows.Next() {
+		var (
+			id     int64
+			target int
+		)
+		if err := rows.Scan(&id, &target); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描合并幂等记录失败: %w", err)
+		}
+		if target != targetID {
+			return nil, ErrMergeStateChanged
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// markCandidateMerged 把这对作品的候选标记为已合并，避免一直挂在待处理队列。
+func markCandidateMerged(ctx context.Context, tx *sql.Tx, target, merged int, operator string) error {
+	a, b := target, merged
+	if a > b {
+		a, b = b, a
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE vod_merge_candidate
+ SET status = 'manual_merged', decided_by = ?, decided_at = NOW(3), reason = 'merge apply'
+ WHERE kind = 'cross' AND vod_a_id = ? AND vod_b_id = ?`, operator, a, b); err != nil {
+		return fmt.Errorf("mysql: 标记候选已合并失败: %w", err)
 	}
 	return nil
 }
