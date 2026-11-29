@@ -100,3 +100,26 @@ func (s *AdminCollectService) RenumberVod(ctx context.Context, vodID int) (mysql
 	}
 	return res, nil
 }
+
+// MergeAuditList 是合并审计分页结果。
+type MergeAuditList struct {
+	List  []mysql.MergeAuditRow `json:"list"`
+	Total int                   `json:"total"`
+	Page  int                   `json:"page"`
+	Limit int                   `json:"limit"`
+}
+
+// MergeAudits 列出合并记录（时间倒序）；默认最近 100 条，最多 500。
+func (s *AdminCollectService) MergeAudits(ctx context.Context, page, limit int) (MergeAuditList, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 500 {
+		limit = 100
+	}
+	list, total, err := s.repo.ListMergeAudits(ctx, limit, (page-1)*limit)
+	if err != nil {
+		return MergeAuditList{}, fmt.Errorf("service: 合并审计查询失败: %w", err)
+	}
+	return MergeAuditList{List: list, Total: total, Page: page, Limit: limit}, nil
+}
