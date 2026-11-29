@@ -18,6 +18,7 @@ import (
 func (h *ClientContent) RegisterClientExtra(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.vod", "playUrl", h.playURL)
 	d.Handle(http.MethodGet, "v1.vod", "trailerUrl", h.trailerURL)
+	d.Handle(http.MethodPost, "v1.vod", "lineFeedback", h.lineFeedback)
 	d.Handle(http.MethodGet, "v1.vod", "trailerStream", h.trailerStream)
 	d.Handle(http.MethodPost, "v1.shortPlay", "unlock", h.unlockEpisode)
 	d.Handle(http.MethodGet, "v1.ad", "ssv", h.adSsvGet)
@@ -45,6 +46,35 @@ func (h *ClientContent) playURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, info)
+}
+
+// lineFeedback 上报播放失败：POST v1.vod/lineFeedback（form: vod_id,sid,nid）
+//
+// 匿名也能报（免费集没有登录态），按账号/IP 做 30 秒冷却；
+// 连续失败到阈值后该集置 broken，下次 playUrl 的 lines 里自然排到后面。
+func (h *ClientContent) lineFeedback(w http.ResponseWriter, r *http.Request) {
+	accountID := int64(0)
+	if id, ok := h.accounts.currentAccountOrZero(r); ok {
+		accountID = id
+	}
+	_ = r.ParseForm()
+	out, err := h.accounts.svc.ReportLineFailure(r.Context(), accountID, clientIP(r),
+		atoi(r.PostFormValue("vod_id")), atoi(r.PostFormValue("sid")), atoi(r.PostFormValue("nid")))
+	if err != nil {
+		var te *service.ContentThrottleError
+		switch {
+		case errors.As(err, &te):
+			transport.FailMsg(w, apierr.TooManyRequests, te.UserMessage())
+		case errors.Is(err, service.ErrWeakInput):
+			transport.Fail(w, apierr.ParamInvalid)
+		case errors.Is(err, service.ErrOrderNotFound):
+			transport.Fail(w, apierr.NotFound)
+		default:
+			failInternal(w, r, "记录播放失败失败", err)
+		}
+		return
+	}
+	transport.OK(w, map[string]any{"ok": true, "fail_count": out.FailCount, "status": out.Status})
 }
 
 // trailerURL 取预告片的首条地址：?vod_id=

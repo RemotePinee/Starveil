@@ -75,37 +75,6 @@ type SourcePage struct {
 // 回字符串 "1"，而 int 字段碰上 "1" 会让 json.Unmarshal 整个响应解析失败——一个字段的
 // 形态问题升级成整条采集任务失败，比丢一个字段糟得多。flexInt 是包内已有的容错数字类型
 // （见 source_json.go 的分页字段），数字与数字字符串都收，认不出来当 0。
-type SourceItem struct {
-	// 四个数字字段用 flexInt / flexString 收：同一字段在各家源站上的类型不一致
-	// （1080zyku 的 vod_id 给字符串 "111008"，量子给数字 84646；vod_score 有的给 "0.0"、
-	// 有的给 0.0）。用 int / string 硬接会让整个响应 unmarshal 失败——
-	// 一个字段的形态问题升级成整条采集任务失败，比丢一个字段糟得多。
-	VodID       flexInt    `json:"vod_id"`
-	VodName     string     `json:"vod_name"`
-	TypeID      flexInt    `json:"type_id"`
-	TypeName    string     `json:"type_name"`
-	VodPic      string     `json:"vod_pic"`
-	VodRemarks  string     `json:"vod_remarks"`
-	VodYear     string     `json:"vod_year"`
-	VodArea     string     `json:"vod_area"`
-	VodScore    flexString `json:"vod_score"`
-	VodContent  string     `json:"vod_content"`
-	VodHits     flexInt    `json:"vod_hits"`
-	VodTime     string     `json:"vod_time"`
-	VodPlayURL  string     `json:"vod_play_url"`
-	VodPlayFrom string     `json:"vod_play_from"`
-
-	VodSub         string  `json:"vod_sub"`
-	VodClass       string  `json:"vod_class"`
-	VodLang        string  `json:"vod_lang"`
-	VodActor       string  `json:"vod_actor"`
-	VodDirector    string  `json:"vod_director"`
-	VodBlurb       string  `json:"vod_blurb"`
-	VodPublishTime string  `json:"vod_publish_time"`
-	VodPicSlide    string  `json:"vod_pic_slide"`
-	VodIsEnd       flexInt `json:"vod_isend"`
-}
-
 // Fetcher 拉取采集源数据。
 type Fetcher struct {
 	client *http.Client
@@ -321,6 +290,7 @@ func (f *Fetcher) fetchAuto(ctx context.Context, base string, apiType int, ac st
 
 // ConvertedVod 是转换成新库模型的影片；时间零值表示「源站没给」，写库时落 NULL。
 type ConvertedVod struct {
+	DoubanID        int
 	Name            string
 	SubName         string
 	SourceTypeID    int
@@ -362,6 +332,7 @@ func Convert(item SourceItem) (ConvertedVod, error) {
 	// 解析失败不丢数据：影片照样入库，剧集为空，等人工处理
 	sources := vod.ParsePlaySources(item.VodPlayFrom, item.VodPlayURL)
 	return ConvertedVod{
+		DoubanID:        int(item.VodDoubanID),
 		Name:            name,
 		SubName:         clip(item.VodSub, maxSubName),
 		SourceTypeID:    int(item.TypeID),
