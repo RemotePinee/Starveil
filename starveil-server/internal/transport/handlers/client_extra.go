@@ -118,7 +118,9 @@ func (h *ClientContent) clientEvent(w http.ResponseWriter, r *http.Request) {
 // eventOriginAllowed 校验埋点来源：环境变量白名单优先，否则要求同源。
 func eventOriginAllowed(r *http.Request) bool {
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
+	// 原生 App（Android）没有 Origin；浏览器把 file:// 等场景发成 "null"。
+	// 两者都放行，存在真实 Origin 时才校验白名单。
+	if origin == "" || strings.EqualFold(origin, "null") {
 		return true
 	}
 	if allow := strings.TrimSpace(os.Getenv("ASSISTANT_EVENT_ORIGINS")); allow != "" {
