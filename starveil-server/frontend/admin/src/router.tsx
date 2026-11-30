@@ -231,6 +231,11 @@ const sourcesRoute = createRoute({
   path: '/sources',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'SourcesRoute'),
 });
+const assistantRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/assistant',
+  component: lazyRouteComponent(() => import('@/features/assistant/AssistantPage'), 'AssistantPage'),
+});
 
 const routeTree = rootRoute.addChildren([
   // 登录页与外壳同级：进出后台时不会有一帧同时挂着"外壳 + 另一侧的页面"
@@ -254,6 +259,7 @@ const routeTree = rootRoute.addChildren([
     collectRoute,
     collectLogRoute,
     collectMergeRoute,
+    assistantRoute,
     backdropRoute,
     cardsRoute,
     cronRoute,
