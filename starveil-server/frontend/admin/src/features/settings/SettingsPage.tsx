@@ -12,6 +12,8 @@ import { PlansEditor } from './PlansEditor';
 import { ImageField } from './ImageField';
 import { JsonArrayEditor, MultiPicker, PlayerInfoEditor } from './JsonEditors';
 import { SETTING_GROUPS, type SettingField } from './schema';
+import { LlmApiKeyField } from './LlmApiKeyField';
+import { useLlmApiKey } from './useLlmApiKey';
 
 /**
  * 会员体系关闭时要灰掉的键：套餐、会员组、付费墙、短剧自签、单集积分、签到/观看奖励。
@@ -44,6 +46,8 @@ export function SettingsPage() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
+  // 模型密钥的掩码状态与读写（拆到 useLlmApiKey，页面守 450 行）
+  const { apiKey, saveApiKey, clearApiKey } = useLlmApiKey();
 
   const queryClient = useQueryClient();
 
@@ -236,6 +240,19 @@ export function SettingsPage() {
                             onChange={(v) => setValue(field, v)}
                           />
                         ))}
+                        {/*
+                          API Key 只写不读，不能走 schema 的通用 Field：
+                          需要掩码展示 + 清除二次确认 + 保存后立即清空输入框。
+                        */}
+                        {group.title === 'AI 助手' ? (
+                          <div className="xl:col-span-2">
+                            <LlmApiKeyField
+                              state={apiKey}
+                              onSave={saveApiKey}
+                              onClear={clearApiKey}
+                            />
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   ))}
