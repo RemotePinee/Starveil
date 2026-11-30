@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 )
@@ -232,13 +233,30 @@ func TestReportClientEventValidatesFields(t *testing.T) {
 	}
 }
 
-func TestReportClientEventWrites(t *testing.T) {
+func TestReportClientEventWritesWithLimiter(t *testing.T) {
 	repo := &fakeEventRepo{}
-	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
+	svc := &AccountService{repo: repo, cool: NewContentGuard(nil), eventGuard: allowLimiter{}}
 	if err := svc.ReportClientEvent(context.Background(), 7, "1.2.3.4", "vod_card_click", "play", "assistant:2", "android", 952); err != nil {
 		t.Fatalf("合法埋点应通过: %v", err)
 	}
 	if repo.calls != 1 {
 		t.Fatalf("应写 1 次，实际 %d", repo.calls)
 	}
+}
+
+func TestReportClientEventDropsWhenLimiterUnavailable(t *testing.T) {
+	repo := &fakeEventRepo{}
+	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
+	if err := svc.ReportClientEvent(context.Background(), 7, "1.2.3.4", "vod_card_click", "play", "assistant:2", "android", 952); err != nil {
+		t.Fatalf("限频不可用应静默丢弃: %v", err)
+	}
+	if repo.calls != 0 {
+		t.Fatalf("限频不可用时不得写库，实际 %d", repo.calls)
+	}
+}
+
+type allowLimiter struct{}
+
+func (allowLimiter) Allow(context.Context, string, int, time.Duration) (bool, time.Duration, error) {
+	return true, 0, nil
 }
