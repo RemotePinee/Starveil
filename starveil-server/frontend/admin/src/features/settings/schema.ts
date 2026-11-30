@@ -52,7 +52,10 @@ export type SettingGroup = {
 
 const SWITCH = 'switch' as const;
 
+import { ASSISTANT_GROUP } from './schema/assistant';
+
 export const SETTING_GROUPS: SettingGroup[] = [
+  ASSISTANT_GROUP,
   {
     /*
      * 站点信息：Web 端的标题、Logo、备案与 SEO 都从这里读。
@@ -340,94 +343,6 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'collect_user_agent', label: '采集 UA（留空用浏览器 UA）' },
       { key: 'collect_timeout_seconds', label: '单次超时（秒）', type: 'number' },
       { key: 'collect_concurrency', label: '并发数（1–8）', type: 'number' },
-    ],
-  },
-  {
-    /*
-     * AI 助手：额度三档（guest/user/member）全部后台可改，不写死。
-     * 模型只做意图解析，回答由服务端模板拼；rerank 默认关。
-     * 密钥（base_url/model/api_key）不在设置页，只走 .env。
-     */
-    title: 'AI 助手',
-    note: '额度按用户消息计，超限降级为关键词搜索不报错；后台助手不限次但单独计成本。',
-    fields: [
-      {
-        key: 'assistant.quota.guest.ip_daily',
-        label: '未登录 · 每 IP 每日次数',
-        type: 'number',
-        section: 'C 端额度',
-        hint: '未登录按单轮关键词搜索；耗尽后提示',
-      },
-      {
-        key: 'assistant.quota.user.account_daily',
-        label: '登录非会员 · 每账号每日次数',
-        type: 'number',
-        section: 'C 端额度',
-        hint: '与 IP 额度取更严',
-      },
-      {
-        key: 'assistant.quota.user.ip_daily',
-        label: '登录非会员 · 每 IP 每日次数',
-        type: 'number',
-        section: 'C 端额度',
-        hint: '与账号额度取更严',
-      },
-      {
-        key: 'assistant.quota.member.account_daily',
-        label: '会员 · 每账号每日次数',
-        type: 'number',
-        section: 'C 端额度',
-        hint: '默认继承登录非会员，可单独调高',
-      },
-      {
-        key: 'assistant.quota.member.ip_daily',
-        label: '会员 · 每 IP 每日次数',
-        type: 'number',
-        section: 'C 端额度',
-        hint: '与账号额度取更严',
-      },
-      {
-        key: 'assistant.quota.window_hours',
-        label: '额度窗口（小时）',
-        type: 'number',
-        section: 'C 端额度',
-        hint: '默认 24；滑动窗口，不用固定窗口',
-      },
-      {
-        key: 'assistant.session.turns',
-        label: '单会话保留轮数',
-        type: 'number',
-        section: '会话与超时',
-        hint: '默认 20 轮，超出丢最旧',
-      },
-      {
-        key: 'assistant.response_timeout_ms',
-        label: '单次响应超时（毫秒）',
-        type: 'number',
-        section: '会话与超时',
-        hint: '默认 15000；超时降级关键词搜索',
-      },
-      {
-        key: 'assistant.rerank.enabled',
-        label: '相似推荐重排',
-        type: SWITCH,
-        section: '相似推荐',
-        hint: '默认关；开启后模型只对候选 ≤N 条打分排序，不生成结果集',
-      },
-      {
-        key: 'assistant.rerank.max_candidates',
-        label: '重排候选上限',
-        type: 'number',
-        section: '相似推荐',
-        hint: '默认 8；只给片名+分类+简介前 80 字',
-      },
-      {
-        key: 'assistant.admin.model_enabled',
-        label: '后台助手调用模型',
-        type: SWITCH,
-        section: '后台',
-        hint: '关掉退化为本地检索；不限次数，单独计成本',
-      },
     ],
   },
   /*
