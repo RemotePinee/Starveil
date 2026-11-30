@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
@@ -82,11 +84,19 @@ func (h *ClientContent) lineFeedback(w http.ResponseWriter, r *http.Request) {
 //
 // 白名单事件 + 按账号/IP 1 秒冷却；成功回 204，body 为空，不阻塞客户端跳转。
 func (h *ClientContent) clientEvent(w http.ResponseWriter, r *http.Request) {
+	if !eventOriginAllowed(r) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	if err := r.ParseForm(); err != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	accountID := int64(0)
 	if id, ok := h.accounts.currentAccountOrZero(r); ok {
 		accountID = id
 	}
-	_ = r.ParseForm()
 	err := h.accounts.svc.ReportClientEvent(r.Context(), accountID, clientIP(r),
 		r.PostFormValue("event"), r.PostFormValue("target"), r.PostFormValue("position"),
 		r.PostFormValue("platform"), atoi(r.PostFormValue("vod_id")))
@@ -103,6 +113,27 @@ func (h *ClientContent) clientEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// eventOriginAllowed 校验埋点来源：环境变量白名单优先，否则要求同源。
+func eventOriginAllowed(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	if allow := strings.TrimSpace(os.Getenv("ASSISTANT_EVENT_ORIGINS")); allow != "" {
+		for _, item := range strings.Split(allow, ",") {
+			if strings.EqualFold(strings.TrimSpace(item), origin) {
+				return true
+			}
+		}
+		return false
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, r.Host)
 }
 
 // trailerURL 取预告片的首条地址：?vod_id=

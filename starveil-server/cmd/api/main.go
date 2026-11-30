@@ -323,7 +323,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 			PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
 			NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
 		})
-		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, cfg.AdminBase)
+		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, cfg.AdminBase, cfg.RedisAddr)
 		accounts, webPlay, webSEO = cw.accounts, cw.webPlay, cw.webSEO
 		// 后台改分类 / 改片库（上下架、硬删除）后，前台的分类、列表、榜单缓存一起失效：
 		// 三份缓存 TTL 不同（分类 5min、列表 20s、榜单 60s），只清其中一份就会
