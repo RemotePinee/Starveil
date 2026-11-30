@@ -1,62 +1,172 @@
+import { API_BASE } from './client';
+
 /**
- * AI 助手接口契约（等后端 DTO 定稿后替换为真实调用）。
+ * AI 助手 C 端契约（后端 `v1.assistant/chat`，SSE）。
  *
- * 后端分工：`internal/assistant/` 独立 bounded context，C 端走 SSE
- * `v1.assistant/chat`，事件 `meta/delta/tool/cards/done/error`。
+ * 请求：POST JSON `{message}`，服务端 HttpOnly cookie `sf_assistant` 带会话，客户端不传历史。
+ * 响应：`text/event-stream`，每条 `data: <json>\n\n`，事件按序：
+ *   meta → delta* → cards? → done
+ * 降级时 HTTP 仍 200，`meta.degraded=true` + `degraded_reason`。
  *
- * 当前用 typed mock 搭壳：类型按架构 v7 描述写，后端 DTO 一到位只替换
- * fetchAssistantStream 的实现，页面不用改。
+ * 不走 api 封装：api 统一解析 `{code,msg,data}` 信封，SSE 是流式裸 body，
+ * 必须自己读 ReadableStream。
  */
 
-/** 助手返回的一张片卡：只含 DB 真实字段，不含模型编造的清晰度/权益/可播状态。 */
+export type AssistantTier = 'guest' | 'user' | 'member';
+
+export type AssistantDegradedReason =
+  | 'quota_exceeded'
+  | 'redis_unavailable'
+  | 'model_unavailable'
+  | 'guest_keyword';
+
+/** 助手返回的一张片卡：只含 DB 真实字段。 */
 export type AssistantCard = {
   vod_id: number;
   vod_name: string;
   vod_pic: string;
-  vod_pic_slide?: string;
-  type_name?: string;
-  vod_year?: string;
-  vod_area?: string;
-  vod_remarks?: string;
-  /** 只展示真实字段，无则不显示 */
-  vod_score?: string;
-  /** 播放目标：没有可播线路时为 undefined，卡片右下播放按钮隐藏 */
-  play_target?: { sid: number; ep: number };
-  /** 相似推荐重排理由，只在 rerank 开启时出现 */
-  reason?: string;
+  vod_pic_slide?: string | null;
+  vod_year?: string | null;
+  vod_area?: string | null;
+  type_name?: string | null;
+  /** 已截断 ≤80 字 */
+  vod_blurb?: string | null;
+  vod_score?: string | null;
+  url_count?: number;
+  /** 无可播线路时为 null，卡片播放按钮隐藏 */
+  play_target?: { sid: number; episode: number } | null;
+  /** 仅 rerank 开启时下发 */
+  reason?: string | null;
 };
 
-/** 一次对话的降级状态：超配额或模型不可用时走关键词搜索。 */
-export type AssistantDegraded = {
-  degraded: true;
-  /** 只有日额度完全耗尽时才有，一次性提示 */
-  notice?: string;
+export type AssistantMeta = {
+  type: 'meta';
+  session_id: string;
+  tier: AssistantTier;
+  degraded: boolean;
+  degraded_reason: AssistantDegradedReason | '';
 };
 
+export type AssistantDelta = { type: 'delta'; text: string };
+export type AssistantCards = { type: 'cards'; cards: AssistantCard[] };
+export type AssistantDone = { type: 'done' };
+export type AssistantError = { type: 'error'; code: string; message: string };
+
+export type AssistantEvent =
+  | AssistantMeta
+  | AssistantDelta
+  | AssistantCards
+  | AssistantDone
+  | AssistantError;
+
+/** 一次对话的累积结果，页面直接渲染。 */
 export type AssistantResult = {
-  /** 服务端模板拼的回答文本 */
   text: string;
   cards: AssistantCard[];
-  degraded?: AssistantDegraded;
+  degraded: boolean;
+  degradedReason: AssistantDegradedReason | '';
+  tier: AssistantTier;
+  sessionId: string;
 };
 
 /**
- * 发一条消息并流式接收。
+ * 发一条消息并消费 SSE 流。
  *
- * 现在返回 Promise<AssistantResult>（mock）；后端 SSE 就绪后改成
- * 读取 ReadableStream、按事件回调更新 onDelta。
+ * onEvent 用于增量渲染（delta 逐段追加）；Promise 在 done/error 或流结束时 resolve。
+ * 传入 signal 可在组件卸载时取消请求（后端会跟着取消上游 LLM）。
  */
 export async function askAssistant(
-  _message: string,
-  _sessionId?: string,
+  message: string,
+  options: {
+    signal?: AbortSignal;
+    onEvent?: (event: AssistantEvent) => void;
+  } = {},
 ): Promise<AssistantResult> {
-  // TODO(DTO): 后端 v1.assistant/chat 落地后替换为真实 SSE 调用
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 300);
+  const response = await fetch(`${API_BASE}v1.assistant/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ message }),
+    signal: options.signal,
   });
-  return {
-    text: '助手接口还没接通（等后端 DTO）。这里是占位回答。',
+
+  if (!response.ok || !response.body) {
+    throw new Error(`助手接口失败（HTTP ${response.status}）`);
+  }
+
+  const result: AssistantResult = {
+    text: '',
     cards: [],
-    degraded: { degraded: true, notice: 'AI 助手正在接入中' },
+    degraded: false,
+    degradedReason: '',
+    tier: 'guest',
+    sessionId: '',
   };
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      // SSE 以空行分隔事件；最后一段可能不完整，留在 buffer 等下一块
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary >= 0) {
+        const chunk = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const event = parseEvent(chunk);
+        if (event) {
+          applyEvent(result, event);
+          options.onEvent?.(event);
+        }
+        boundary = buffer.indexOf('\n\n');
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  return result;
+}
+
+/** 解析一个 SSE 块：只取 `data:` 行，JSON 解不出来就当心跳丢弃。 */
+function parseEvent(chunk: string): AssistantEvent | null {
+  const data = chunk
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trimStart())
+    .join('');
+  if (!data) return null;
+  try {
+    return JSON.parse(data) as AssistantEvent;
+  } catch {
+    return null;
+  }
+}
+
+/** 把单个事件合并进累积结果。 */
+function applyEvent(result: AssistantResult, event: AssistantEvent): void {
+  switch (event.type) {
+    case 'meta':
+      result.sessionId = event.session_id;
+      result.tier = event.tier;
+      result.degraded = event.degraded;
+      result.degradedReason = event.degraded_reason;
+      break;
+    case 'delta':
+      result.text += event.text;
+      break;
+    case 'cards':
+      result.cards = event.cards;
+      break;
+    case 'error':
+      throw new Error(event.message || '助手返回错误');
+    case 'done':
+    default:
+      break;
+  }
 }
