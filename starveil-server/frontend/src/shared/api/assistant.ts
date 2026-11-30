@@ -18,7 +18,9 @@ export type AssistantDegradedReason =
   | 'quota_exceeded'
   | 'redis_unavailable'
   | 'model_unavailable'
-  | 'guest_keyword';
+  | 'guest_keyword'
+  /** 同一 IP 并发流超限（后端 ≤2），本次降级为关键词搜索 */
+  | 'too_many_streams';
 
 /** 助手返回的一张片卡：只含 DB 真实字段。 */
 export type AssistantCard = {
