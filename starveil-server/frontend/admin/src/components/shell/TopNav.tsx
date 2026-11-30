@@ -78,6 +78,7 @@ const GROUPS: NavGroup[] = [
       { to: '/release', label: '版本' },
       { to: '/adminusers', label: '管理员' },
       { to: '/settings', label: '设置' },
+      { to: '/assistant', label: 'AI 助手' },
     ],
   },
 ];
