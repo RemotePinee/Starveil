@@ -22,6 +22,7 @@ function MethodSelect({ value, onChange }: { value: MethodCode; onChange: (next:
   const current = METHODS.find((item) => item.code === value) ?? METHODS[0];
   return (
     <Dropdown
+      fullWidth
       ariaLabel="收款方式"
       value={value}
       onChange={(next) => onChange(next as MethodCode)}

@@ -69,6 +69,7 @@ export function PopoverPanel({
   className = '',
   role,
   ariaLabel,
+  minAnchorWidth = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -79,9 +80,11 @@ export function PopoverPanel({
   className?: string;
   role?: string;
   ariaLabel?: string;
+  /** 面板最小宽度跟随触发器（下拉菜单与表单对齐时用） */
+  minAnchorWidth?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; anchorWidth: number } | null>(null);
 
   const update = useCallback(() => {
     const anchor = anchorRef.current;
@@ -89,13 +92,12 @@ export function PopoverPanel({
     if (!anchor || !panel) return;
     const rect = anchor.getBoundingClientRect();
     const panelRect = panel.getBoundingClientRect();
-    setPos(
-      computePosition(
-        { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
-        { width: panelRect.width, height: panelRect.height },
-        placement,
-      ),
+    const placementPos = computePosition(
+      { top: rect.top, left: rect.left, width: rect.width, height: rect.height },
+      { width: panelRect.width, height: panelRect.height },
+      placement,
     );
+    setPos({ ...placementPos, anchorWidth: rect.width });
   }, [anchorRef, placement]);
 
   // 打开时测量一次，并在滚动/缩放时重算（面板是 fixed，不跟随文档流）
@@ -130,6 +132,7 @@ export function PopoverPanel({
         // 首帧测量前不可见，避免面板在 (0,0) 闪一下
         visibility: pos ? 'visible' : 'hidden',
         zIndex: 1000,
+        minWidth: minAnchorWidth ? pos?.anchorWidth : undefined,
       }}
     >
       {children}
