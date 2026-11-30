@@ -27,6 +27,9 @@ import { registerRoute } from '@/routes/web/register';
 import { findpassRoute } from '@/routes/web/findpass';
 import { pointsRoute } from '@/routes/web/points';
 import { watchRoute } from '@/routes/web/watch';
+import { vodAliasRoute } from '@/routes/web/vodAlias';
+import { playAliasRoute } from '@/routes/web/playAlias';
+import { assistantRoute } from '@/routes/web/assistant';
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
@@ -54,6 +57,10 @@ const routeTree = rootRoute.addChildren([
   shortplayRoute,
   shortplayDetailRoute,
   watchRoute,
+  // 对外别名：助手卡片/外链用短路径，旧路由保留为 canonical
+  vodAliasRoute,
+  playAliasRoute,
+  assistantRoute,
 ]);
 
 export const router = createRouter({
