@@ -1,0 +1,41 @@
+name: pr / size
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # 先观察一周再改成阻断
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 检查 diff 规模
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "${{ github.base_ref }}" || true
+          BASE=$(git merge-base "origin/${{ github.base_ref }}" HEAD \
+            || echo "${{ github.event.pull_request.base.sha }}")
+          # 只排除锁文件：不要用 \.json$ 一刀切，否则 i18n/契约 JSON 的几千行可以被绕过
+          EXCL='(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum)$'
+          FILES=$(git diff --name-only "$BASE...HEAD" | wc -l)
+          EFFECTIVE=$(git diff --numstat "$BASE...HEAD" | grep -vE "$EXCL" || true)  # || true: 全是锁文件时 grep 返回 1，pipefail 会误红
+          ADD=$(printf '%s\n' "$EFFECTIVE" | awk '{a+=$1} END {print a+0}')
+          DEL=$(printf '%s\n' "$EFFECTIVE" | awk '{d+=$2} END {print d+0}')
+          LINES=$((ADD + DEL))
+          echo "文件 $FILES 个，有效改动 +$ADD/-$DEL（$LINES 行）"
+          MAX_FILES=30
+          MAX_LINES=1500
+          if [ "$FILES" -gt $MAX_FILES ] || [ "$LINES" -gt $MAX_LINES ]; then
+            echo "::error::PR 过大 — $FILES 个文件 / $LINES 行（上限 $MAX_FILES 文件 / $MAX_LINES 行）"
+            echo "拆分，或在 PR 描述里说明理由后由维护者加 label: large-pr"
+            exit 1
+          fi
