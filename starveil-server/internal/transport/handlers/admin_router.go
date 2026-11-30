@@ -362,6 +362,9 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 // 按"内容/交易"与"系统/采集"分组也更接近后台菜单的划分。
 func buildTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	table := buildContentTable(r)
+	for k, v := range buildAssistantTable(r) {
+		table[k] = v
+	}
 	for name, handlers := range buildSystemTable(r) {
 		table[name] = handlers
 	}
