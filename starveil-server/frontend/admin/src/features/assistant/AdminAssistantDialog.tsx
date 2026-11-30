@@ -1,16 +1,13 @@
 /**
  * 后台 AI 助手浮层：锚定右上角的对话框（不是独立页面）。
  *
- * 与 C 端助手不同：后台是管理员上下文，可调模型、不限次数、单独计成本；
- * 回答只基于设置项值与帮助文档，不生成 C 端卡片。
+ * 按 Ui设计 最终稿的数值实现：
+ * - 宽 420（380–460 区间），高 70vh，`bg-elevated` + `rounded-card` + `shadow-pop`；
+ * - 进 180ms / 出 120ms，`opacity + translateY(6px)`，只动 transform/opacity；
+ * - 窄屏改底部抽屉，无遮罩、不锁背景滚动（后台场景要能边看设置边问）；
+ * - 层级用 `--sf-layer-assistant`（导航 dropdown 之上、Modal 之下）。
  *
- * 复用：
- * - `Modal`（后台唯一弹层实现）：portal、Esc、focus trap、滚动锁定、焦点还原；
- * - `Toast`：错误提示；
- * - `pane` / `ctl` / `btn` 与全局 token。
- *
- * 与现有 Modal 的差别只在定位：Modal 居中，这里锚定右上（宽 380–460px）。
- * 通过 `placement="top-right"` 扩展，不新建第二套弹层。
+ * 与 Modal 联动：监听 `app:modal-open` 自动关闭，不改 Modal 全局 API。
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PaperPlaneRight, Sparkle, X } from '@phosphor-icons/react';
@@ -22,16 +19,28 @@ import { askAdminAssistant, type AdminAssistantResult } from '@/features/assista
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** 示例问题：点击即发送。 */
+const EXAMPLES = ['怎么配置 CDN 签名', '采集队列怎么看'];
+
 type Message = { question: string; result?: AdminAssistantResult; pending?: boolean };
 
-export function AdminAssistantDialog({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
+/** 窄屏判定：<640px 用底部抽屉。 */
+function useIsNarrow(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = () => setNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return narrow;
+}
+
+export function AdminAssistantDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
+  const narrow = useIsNarrow();
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
@@ -39,12 +48,17 @@ export function AdminAssistantDialog({
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
 
+  // 与 Modal 联动：Modal 打开时自动关闭浮层（轻量事件，不改 Modal API）
+  useEffect(() => {
+    const onModalOpen = () => onClose();
+    document.addEventListener('app:modal-open', onModalOpen);
+    return () => document.removeEventListener('app:modal-open', onModalOpen);
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement;
     restoreRef.current = previous instanceof HTMLElement ? previous : null;
-
-    // 打开即聚焦输入框：管理员点开就想打字
     inputRef.current?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -54,7 +68,6 @@ export function AdminAssistantDialog({
         return;
       }
       if (event.key !== 'Tab' || !panelRef.current) return;
-      // focus trap：Tab 到头绕回开头
       const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (items.length === 0) return;
       const first = items[0]!;
@@ -71,23 +84,20 @@ export function AdminAssistantDialog({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      // 关闭后焦点回到触发按钮
       restoreRef.current?.focus();
     };
   }, [open, onClose]);
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    const message = input.trim();
-    if (!message || busy) return;
+  async function send(message: string) {
+    if (!message.trim() || busy) return;
     setBusy(true);
     setInput('');
     const index = messages.length;
-    setMessages((prev) => [...prev, { question: message, pending: true }]);
+    setMessages((prev) => [...prev, { question: message.trim(), pending: true }]);
     try {
-      const result = await askAdminAssistant(message);
+      const result = await askAdminAssistant(message.trim());
       setMessages((prev) =>
-        prev.map((item, i) => (i === index ? { question: message, result } : item)),
+        prev.map((item, i) => (i === index ? { question: item.question, result } : item)),
       );
     } catch (err) {
       setMessages((prev) => prev.filter((_, i) => i !== index));
@@ -98,18 +108,35 @@ export function AdminAssistantDialog({
     }
   }
 
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void send(input);
+  }
+
   if (!open) return null;
 
   return createPortal(
     <>
-      {/* 轻遮罩：点外部关闭，但不影响正在编辑的设置页（设置页的 dirty 状态在组件内，不随遮罩变化） */}
-      <div className="fixed inset-0 z-[1090] bg-scrim/40" aria-hidden onClick={onClose} />
+      {/* 桌面轻遮罩可点关闭；窄屏抽屉不遮罩（后台要能边看设置边问） */}
+      {!narrow ? (
+        <div
+          className="assistant-scrim fixed inset-0 bg-scrim/40"
+          aria-hidden
+          onClick={onClose}
+        />
+      ) : null}
       <div
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={!narrow}
         aria-label="AI 助手"
-        className="fixed right-4 top-16 z-[1100] flex h-[min(560px,72vh)] w-[min(440px,calc(100vw-2rem))] flex-col overflow-hidden rounded-panel bg-elevated shadow-[var(--sf-shadow-soft)]"
+        className={[
+          'fixed flex flex-col overflow-hidden bg-elevated shadow-(--shadow-pop)',
+          narrow
+            ? 'assistant-dialog-sheet bottom-0 left-0 right-0 h-[min(70dvh,560px)] rounded-t-card'
+            : 'assistant-dialog-pop right-6 top-16 h-[70vh] w-[min(420px,calc(100vw-3rem))] rounded-card',
+        ].join(' ')}
+        style={{ zIndex: 'var(--sf-layer-assistant)' }}
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3">
           <Sparkle className="size-4 text-lime" aria-hidden />
@@ -127,9 +154,21 @@ export function AdminAssistantDialog({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {messages.length === 0 ? (
-            <p className="py-6 text-center text-xs text-fg3">
-              问点什么吧，例如「助手额度在哪改」「采集并发怎么调」。
-            </p>
+            <div className="flex flex-col gap-2">
+              <p className="text-xs text-fg3">试试这些：</p>
+              <div className="flex flex-wrap gap-2">
+                {EXAMPLES.map((example) => (
+                  <button
+                    key={example}
+                    type="button"
+                    onClick={() => void send(example)}
+                    className="rounded-pill bg-tile2 px-3 py-1.5 text-xs text-fg2 transition-colors hover:bg-tile3 hover:text-fg"
+                  >
+                    {example}
+                  </button>
+                ))}
+              </div>
+            </div>
           ) : (
             messages.map((item, index) => (
               <div key={index} className="mb-3 flex flex-col gap-1.5">

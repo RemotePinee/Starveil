@@ -90,6 +90,8 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
+    // 通知其他浮层（如助手面板）让位：不改 Modal API，只发一个轻量事件
+    document.dispatchEvent(new CustomEvent('app:modal-open'));
     // 记住是谁打开的：关闭后焦点要还回去，否则键盘用户被丢回页面顶部
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
