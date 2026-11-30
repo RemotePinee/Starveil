@@ -6,6 +6,7 @@ package quota
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -13,7 +14,13 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
 )
 
-// Guard 是滑动窗口限流器；nil 或未接 Redis 时一律放行（调用方决定是否 fail-open）。
+// ErrUnavailable 表示配额存储不可用。
+//
+// 助手额度必须 fail-closed：调用方收到它要直接降级关键词搜索，不能放行；
+// 埋点可以 fail-open（丢了不影响业务），由调用方自己决定。
+var ErrUnavailable = errors.New("quota: Redis 不可用")
+
+// Guard 是滑动窗口限流器。
 type Guard struct {
 	client *redisx.Client
 }
@@ -26,7 +33,7 @@ func NewGuard(c *redisx.Client) *Guard {
 	return &Guard{client: c}
 }
 
-// sliding 的 KEYS[1]=key；ARGV=now_ms, window_ms, limit, member。
+// sliding 的 KEYS[1]=key；ARGV=now_ms, window_ms, limit, member, ttl_ms。
 // 返回 {allowed, retry_after_ms, count}。
 const sliding = `local key=KEYS[1]
 local now=tonumber(ARGV[1])
@@ -44,21 +51,31 @@ if n >= limit then
   return {0, wait, n}
 end
 redis.call('ZADD', key, now, member)
-redis.call('PEXPIRE', key, window)
+redis.call('PEXPIRE', key, ARGV[5])
 return {1, 0, n+1}`
 
-// Allow 原子检查并占用一个名额；err 非空时调用方决定降级策略。
+// Available 报告配额存储是否可用；false 时调用方必须降级，不能放行。
+func (g *Guard) Available() bool { return g != nil && g.client != nil }
+
+// Allow 原子检查并占用一个名额。
+//
+// 存储不可用返回 ErrUnavailable（fail-closed 信号）；limit<=0 视为不限，直接放行。
 func (g *Guard) Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
-	if g == nil || g.client == nil || limit <= 0 || window <= 0 {
+	if !g.Available() {
+		return false, 0, ErrUnavailable
+	}
+	if limit <= 0 || window <= 0 {
 		return true, 0, nil
 	}
 	now := time.Now().UnixMilli()
 	member := strconv.FormatInt(now, 10) + ":" + strconv.FormatInt(now%1000, 10)
+	// TTL 比窗口多 1 小时：窗口内不 evict，过期后自动回收。
+	ttl := window.Milliseconds() + time.Hour.Milliseconds()
 	out, err := g.client.Do(ctx, "EVAL", sliding, "1", key,
 		strconv.FormatInt(now, 10), strconv.FormatInt(window.Milliseconds(), 10),
-		strconv.Itoa(limit), member)
+		strconv.Itoa(limit), member, strconv.FormatInt(ttl, 10))
 	if err != nil {
-		return false, 0, fmt.Errorf("quota: 滑动窗口失败: %w", err)
+		return false, 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	list, ok := out.([]any)
 	if !ok || len(list) < 3 {
