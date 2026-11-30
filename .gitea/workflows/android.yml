@@ -45,11 +45,14 @@ jobs:
         shell: bash
         working-directory: ${{ github.workspace }}
         run: |
-          server="${GITHUB_SERVER_URL:-http://192.168.1.2:3001}"
+          # GITHUB_SERVER_URL 在 act 里不一定是 Gitea 地址，两个都试；任一可达即继续。
           for i in $(seq 1 30); do
-            if curl -fsS --max-time 5 -o /dev/null "${server}/api/v1/version"; then
-              exit 0
-            fi
+            for base in "${GITHUB_SERVER_URL:-}" "http://192.168.1.2:3001"; do
+              [ -n "$base" ] || continue
+              if curl -fsS --max-time 5 -o /dev/null "$base/api/v1/version"; then
+                exit 0
+              fi
+            done
             echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
             sleep 10
           done
