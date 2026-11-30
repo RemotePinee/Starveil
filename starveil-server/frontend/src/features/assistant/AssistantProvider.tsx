@@ -1,5 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 
 /**
  * AI 助手面板的全局开关状态。
@@ -7,7 +6,10 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
  * 挂 App 级：FAB 触发、`/assistant` 深链兜底都调它，
  * 避免两套并行的 UI 与各自为政的 state。
  *
- * 不用 URL search 承载：列表页/详情页的 URL 不该被助手状态污染。
+ * 注意：本组件**不能**用任何 Router hook（useNavigate/useRouterState）——
+ * 它挂在 `RouterProvider` 外面，拿不到 Router context，首屏会直接抛错白屏。
+ * 深链兜底的重定向放在路由层（`routes/web/assistant.tsx`），
+ * 打开面板的信号通过 `AssistantRouteBridge`（Router 内部）转进来。
  */
 type AssistantContextValue = {
   open: boolean;
@@ -19,16 +21,6 @@ const AssistantContext = createContext<AssistantContextValue | null>(null);
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const navigate = useNavigate();
-  // /assistant 深链重定向到 /?assistant=1，读到标记就开面板并清掉
-  const wantOpen = useRouterState({
-    select: (s) => (s.location.search as { assistant?: number } | undefined)?.assistant,
-  });
-  useEffect(() => {
-    if (wantOpen !== 1) return;
-    setOpen(true);
-    void navigate({ to: '/', search: {}, replace: true });
-  }, [wantOpen, navigate]);
   const openAssistant = useCallback(() => setOpen(true), []);
   const closeAssistant = useCallback(() => setOpen(false), []);
   const value = useMemo(

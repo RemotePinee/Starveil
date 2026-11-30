@@ -5,7 +5,6 @@ import { SiteHeader } from './SiteHeader';
 import { SiteFooter } from './SiteFooter';
 import { SiteMeta } from './SiteMeta';
 import { TopProgress } from '@/shared/ui/TopProgress';
-
 export function WebLayout() {
   const location = useLocation();
   /*
