@@ -22,6 +22,7 @@ const DEGRADED_TEXT: Record<AssistantDegradedReason, string> = {
   redis_unavailable: 'AI 服务暂时不可用，已改为关键词搜索',
   model_unavailable: 'AI 服务暂时不可用，已改为关键词搜索',
   guest_keyword: '登录后可使用完整 AI 找片，当前为关键词搜索',
+  too_many_streams: '同时问的人太多，本次已改为关键词搜索',
 };
 
 export function AssistantPage() {
