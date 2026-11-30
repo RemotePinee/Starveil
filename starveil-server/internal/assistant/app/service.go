@@ -107,7 +107,7 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 	emit(Event{Type: "meta", Tier: tier, Degraded: degraded, DegradedReason: reason})
 	cards, total := s.search(ctx, in2)
 	if len(cards) > 0 {
-		s.maybeRerank(ctx, in2, tier, cards)
+		s.maybeRerank(ctx, in2, in, tier, cards)
 	}
 	answer := answerText(in2, len(cards), total, degraded, reason)
 	emit(Event{Type: "delta", Text: answer})
@@ -183,6 +183,7 @@ func (s *Service) understand(ctx context.Context, in ChatInput, tier string, deg
 	}
 	s.recordUsage(ctx, UsageRecord{
 		Caller: "c_end", CallType: "intent", Tier: tier,
+		SessionID: in.SessionID, RequestID: in.RequestID,
 		Provider: s.Model.Provider, Model: s.Model.Model,
 		InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
 		LatencyMS: latency, TTFBMS: res.TTFB, FinishReason: string(res.FinishReason), At: s.Now(),
@@ -202,10 +203,10 @@ func (s *Service) search(ctx context.Context, in intent.Intent) ([]Card, int) {
 	return cards, len(cards)
 }
 
-func (s *Service) maybeRerank(ctx context.Context, in intent.Intent, tier string, cards []Card) {
+func (s *Service) maybeRerank(ctx context.Context, in intent.Intent, chat ChatInput, tier string, cards []Card) {
 	// rerank 默认关闭；只有开启且候选 ≤ 上限才调模型，失败保持原序。
 	if s.settingEnabled("assistant.rerank.enabled") {
-		s.rerank(ctx, in, tier, cards)
+		s.rerank(ctx, in, chat, tier, cards)
 	}
 }
 

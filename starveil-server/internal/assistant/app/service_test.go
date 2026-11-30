@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -235,17 +236,51 @@ func TestInvalidMessage(t *testing.T) {
 func TestAdminAnswerDisabledAndMetered(t *testing.T) {
 	m := &fakeModel{text: "ok"}
 	off := newSvc(Model{Client: m}, nil, fakeSettings{"assistant.admin.model_enabled": 0}, nil, &fakeUsage{}, nil)
-	if _, err := off.AdminAnswer(context.Background(), "hi"); !errors.Is(err, ErrAdminDisabled) {
+	if _, err := off.AdminAnswer(context.Background(), AdminInput{Message: "hi"}); !errors.Is(err, ErrAdminDisabled) {
 		t.Fatalf("off err = %v", err)
 	}
 	us := &fakeUsage{}
 	on := newSvc(Model{Client: m, Provider: "p", Model: "mm"}, nil, fakeSettings{}, nil, us, nil)
-	ans, err := on.AdminAnswer(context.Background(), "帮我写个活动文案")
+	ans, err := on.AdminAnswer(context.Background(), AdminInput{AdminID: 42, RequestID: "rid-1", Message: "帮我写个活动文案"})
 	if err != nil || ans.Text != "ok" {
 		t.Fatalf("ans=%+v err=%v", ans, err)
 	}
 	if len(us.records) != 1 || us.records[0].Caller != "admin" || us.records[0].CallType != "admin_help" {
 		t.Fatalf("usage = %+v", us.records)
+	}
+	if us.records[0].AdminID != 42 || us.records[0].RequestID != "rid-1" {
+		t.Fatalf("audit fields = %+v", us.records[0])
+	}
+}
+
+func TestAdminPromptCoversAllowlistOnly(t *testing.T) {
+	settings := fakeSettings{}
+	specs := adminSettingSpecs()
+	for _, sp := range specs {
+		settings[sp.Key] = sp.Default
+	}
+	m := &fakeModel{text: "ok"}
+	us := &fakeUsage{}
+	s := newSvc(Model{Client: m}, nil, settings, nil, us, nil)
+	if _, err := s.AdminAnswer(context.Background(), AdminInput{Message: "怎么调额度"}); err != nil {
+		t.Fatal(err)
+	}
+	sys := m.calls[0].Messages[0].Content
+	if len(specs) != 11 {
+		t.Fatalf("allowlist = %d, want 11", len(specs))
+	}
+	for _, sp := range specs {
+		if !strings.Contains(sys, sp.Key) {
+			t.Fatalf("prompt missing key %s", sp.Key)
+		}
+		if !strings.Contains(sys, fmt.Sprintf("- %s = %d", sp.Key, sp.Default)) {
+			t.Fatalf("prompt missing value of %s", sp.Key)
+		}
+	}
+	for _, forbidden := range []string{"assistant_usage", "client_event", "CREATE TABLE", "SELECT ", "ASSISTANT_LLM", "API_KEY"} {
+		if strings.Contains(sys, forbidden) {
+			t.Fatalf("prompt leaked %q", forbidden)
+		}
 	}
 }
 

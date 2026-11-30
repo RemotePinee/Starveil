@@ -24,7 +24,7 @@ type rerankResp struct {
 }
 
 // rerank 调模型重排候选；失败保持原顺序，不降级整次回答。
-func (s *Service) rerank(ctx context.Context, in intent.Intent, tier string, cards []Card) {
+func (s *Service) rerank(ctx context.Context, in intent.Intent, chat ChatInput, tier string, cards []Card) {
 	if s.Model.Client == nil || len(cards) == 0 {
 		return
 	}
@@ -70,6 +70,7 @@ func (s *Service) rerank(ctx context.Context, in intent.Intent, tier string, car
 	}
 	s.recordUsage(ctx, UsageRecord{
 		Caller: "c_end", CallType: "rerank", Tier: tier,
+		SessionID: chat.SessionID, RequestID: chat.RequestID,
 		Provider: s.Model.Provider, Model: s.Model.Model,
 		InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
 		LatencyMS: latency, TTFBMS: res.TTFB, FinishReason: string(res.FinishReason), At: s.Now(),

@@ -72,3 +72,25 @@ func TestChatRejectsNonJSONContentType(t *testing.T) {
 type flushingRecorder struct{ *httptest.ResponseRecorder }
 
 func (f *flushingRecorder) Flush() { f.ResponseRecorder.Flush() }
+
+func TestChatStreamLimitReturnsDegradedMeta(t *testing.T) {
+	svc := app.New(app.Model{}, nil, nil, nil, nil, nil)
+	if _, ok := svc.Acquire("192.0.2.1"); !ok {
+		t.Fatal("first stream")
+	}
+	if _, ok := svc.Acquire("192.0.2.1"); !ok {
+		t.Fatal("second stream")
+	}
+	h := NewAssistant(svc, &Account{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1.assistant/chat", strings.NewReader(`{"message":"繁花"}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.chat(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, `"degraded_reason":"too_many_streams"`) || !strings.Contains(body, `"type":"done"`) {
+		t.Fatalf("body = %s", body)
+	}
+	if strings.Contains(body, `"type":"error"`) {
+		t.Fatalf("too_many_streams 必须走 meta 降级，不是 error: %s", body)
+	}
+}

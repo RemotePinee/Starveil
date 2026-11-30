@@ -77,6 +77,14 @@ type ChatInput struct {
 	IP        string
 	Message   string
 	SessionID string
+	RequestID string
+}
+
+// AdminInput 是后台一次问答。
+type AdminInput struct {
+	AdminID   int64
+	RequestID string
+	Message   string
 }
 
 // Settings 读后台配置；实现由 mysql 适配器提供。
@@ -103,8 +111,11 @@ type SessionStore interface {
 // UsageRecord 是一次模型调用的成本标签。
 type UsageRecord struct {
 	Caller       string
+	AdminID      int64
 	CallType     string
 	Tier         string
+	SessionID    string
+	RequestID    string
 	Provider     string
 	Model        string
 	InputTokens  int
