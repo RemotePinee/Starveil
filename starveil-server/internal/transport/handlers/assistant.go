@@ -74,7 +74,9 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 
 	release, ok := h.svc.Acquire(clientIP(r))
 	if !ok {
-		writeSSE(w, flusher, app.Event{Type: "error", Code: "too_many_streams", Message: "请求太频繁，稍后再试"})
+		// 按契约走降级而不是 error：客户端只认 meta.degraded_reason。
+		writeSSE(w, flusher, app.Event{Type: "meta", Degraded: true, DegradedReason: app.DegradeTooManyFlow})
+		writeSSE(w, flusher, app.Event{Type: "done"})
 		return
 	}
 	defer release()
@@ -83,7 +85,7 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	err := h.svc.Chat(ctx, app.ChatInput{
 		AccountID: accountID, Member: member, IP: clientIP(r),
-		Message: in.Message, SessionID: sessionID,
+		Message: in.Message, SessionID: sessionID, RequestID: transport.RequestIDFrom(r.Context()),
 	}, func(ev app.Event) {
 		writeSSE(w, flusher, ev)
 	})

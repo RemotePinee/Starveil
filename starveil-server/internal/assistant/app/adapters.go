@@ -99,7 +99,8 @@ type MySQLUsage struct{ Repo *mysql.AssistantRepo }
 // RecordUsage 落一行 assistant_usage；失败只丢成本数据，不影响回答。
 func (u MySQLUsage) RecordUsage(ctx context.Context, r UsageRecord) error {
 	return u.Repo.InsertUsage(ctx, mysql.AssistantUsage{
-		Caller: r.Caller, CallType: r.CallType, Tier: r.Tier,
+		Caller: r.Caller, AdminID: r.AdminID, SessionID: r.SessionID, RequestID: r.RequestID,
+		CallType: r.CallType, Tier: r.Tier,
 		Provider: r.Provider, Model: r.Model,
 		InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 		LatencyMS: r.LatencyMS, TTFBMS: r.TTFBMS, FinishReason: r.FinishReason, At: r.At,

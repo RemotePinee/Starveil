@@ -30,19 +30,32 @@ func (a *AdminRouter) sessionInfo(w http.ResponseWriter, r *http.Request) {
 // operatorKey 把服务端解析出的管理员用户名挂在 ctx 上，写操作 handler 直接取。
 type operatorKey struct{}
 
+// adminIDKey 把管理员 id 也挂到 ctx，成本计量与审计用它归属到人。
+type adminIDKey struct{}
+
 // withOperator 用会话反查用户名；失败不阻断（handler 会拿到空串，审计仍记 id）。
 func (a *AdminRouter) withOperator(r *http.Request) *http.Request {
 	user, err := a.auth.SessionAdmin(r.Context(), sessionToken(r))
-	if err != nil || user.Username == "" {
+	if err != nil {
 		return r
 	}
-	return r.WithContext(context.WithValue(r.Context(), operatorKey{}, user.Username))
+	ctx := context.WithValue(r.Context(), adminIDKey{}, int64(user.ID))
+	if user.Username != "" {
+		ctx = context.WithValue(ctx, operatorKey{}, user.Username)
+	}
+	return r.WithContext(ctx)
 }
 
 // operatorFrom 返回服务端认定的操作人；客户端传来的 operator 一律忽略。
 func operatorFrom(r *http.Request) string {
 	name, _ := r.Context().Value(operatorKey{}).(string)
 	return name
+}
+
+// adminIDFrom 返回服务端会话里的管理员 id；取不到为 0。
+func adminIDFrom(r *http.Request) int64 {
+	id, _ := r.Context().Value(adminIDKey{}).(int64)
+	return id
 }
 
 func (a *AdminRouter) audit(r *http.Request, action, target, result string) {

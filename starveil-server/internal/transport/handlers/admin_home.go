@@ -213,7 +213,9 @@ func (h *AdminHome) AssistantChat(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "后台模型未启用")
 		return
 	}
-	ans, err := h.assistant.AdminAnswer(r.Context(), in.Message)
+	ans, err := h.assistant.AdminAnswer(r.Context(), assistantapp.AdminInput{
+		AdminID: adminIDFrom(r), RequestID: transport.RequestIDFrom(r.Context()), Message: in.Message,
+	})
 	if errors.Is(err, assistantapp.ErrAdminDisabled) {
 		transport.FailMsg(w, apierr.ParamInvalid, "后台模型未启用")
 		return
