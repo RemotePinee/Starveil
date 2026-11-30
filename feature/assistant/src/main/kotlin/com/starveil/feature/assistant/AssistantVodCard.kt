@@ -19,7 +19,7 @@ import com.starveil.core.designsystem.interaction.hapticClick
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Spacing
-import com.starveil.core.model.Vod
+import com.starveil.core.model.AssistantCard
 
 /** 海报宽高比：与全站 2:3 一致，不在这里另定一套。 */
 private const val POSTER_ASPECT = 2f / 3f
@@ -30,15 +30,15 @@ private const val BLURB_MAX_LINES = 3
 /**
  * 助手结果卡（Android variant）。
  *
- * 和全站 VOD 卡分开的只有视觉：数据仍是 [Vod]、点击仍由调用方决定跳哪，卡片本身
- * 不查库、不拼文案、不判断可播状态——清晰度/免费权益/实时可播这些只来自服务端，
- * 模型生成的 `reason` 只按纯文本展示，且 rerank 关闭时整行不渲染。
+ * 和全站 VOD 卡分开的只有视觉：数据是 [AssistantCard]、点击由调用方决定跳哪，
+ * 卡片本身不查库、不拼文案、不判断可播状态——清晰度/免费权益/实时可播这些只来自
+ * 服务端，模型生成的 `reason` 只按纯文本展示，且 rerank 关闭时整行不渲染。
  *
  * 整卡一个点击区，没有独立播放按钮（小屏误触），点击进详情内嵌播放态由 :app 决定。
  */
 @Composable
 fun AssistantVodCard(
-    vod: Vod,
+    card: AssistantCard,
     reason: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -48,12 +48,12 @@ fun AssistantVodCard(
             .fillMaxWidth()
             .clip(AppShape.large)
             .background(starveilExtraColors.surfaceCard)
-            .hapticClick(onClickLabel = "查看 ${vod.name}", onClick = onClick)
+            .hapticClick(onClickLabel = "查看 ${card.name}", onClick = onClick)
             .padding(Spacing.lg),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         PosterImage(
-            url = vod.poster,
+            url = card.poster,
             contentDescription = null,
             shape = AppShape.small,
             modifier = Modifier
@@ -65,13 +65,13 @@ fun AssistantVodCard(
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             Text(
-                text = vod.name,
+                text = card.name,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            val meta = metaLine(vod)
+            val meta = metaLine(card)
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
@@ -81,7 +81,7 @@ fun AssistantVodCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            vod.blurb?.trim()?.takeIf { it.isNotEmpty() }?.let { blurb ->
+            card.blurb?.trim()?.takeIf { it.isNotEmpty() }?.let { blurb ->
                 Text(
                     text = blurb,
                     style = MaterialTheme.typography.bodyMedium,
@@ -105,8 +105,8 @@ fun AssistantVodCard(
 }
 
 /** 「年份 · 地区 · 分类」：空字段直接跳过，不补「未知」。 */
-private fun metaLine(vod: Vod): String = buildList {
-    vod.year?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
-    vod.area?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
-    vod.typeName?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+private fun metaLine(card: AssistantCard): String = buildList {
+    card.year?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+    card.area?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+    card.typeName?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
 }.joinToString(" · ")

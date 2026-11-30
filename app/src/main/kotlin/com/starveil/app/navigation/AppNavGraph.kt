@@ -48,7 +48,7 @@ internal fun AppNavGraph(
         },
     ) {
         homeDestination(navController, container)
-        assistantDestination(navController)
+        assistantDestination(navController, container)
         playerDestinations(navController, container, context)
         catalogDestinations(navController, container)
         userDestinations(navController, container, openAuthForm)
