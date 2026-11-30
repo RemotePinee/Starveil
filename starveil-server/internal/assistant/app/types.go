@@ -102,10 +102,11 @@ type UsageStore interface {
 	RecordUsage(ctx context.Context, u UsageRecord) error
 }
 
-// SessionStore 存取会话历史；Redis 不可用返回 error。
+// SessionStore 存取会话历史与归属账号；Redis 不可用返回 error。
+// Load 的 owner 为 0 表示旧格式/未绑定；非 0 且与当前账号不一致时必须丢弃。
 type SessionStore interface {
-	Load(ctx context.Context, id string) ([]Turn, error)
-	Save(ctx context.Context, id string, turns []Turn) error
+	Load(ctx context.Context, id string) (owner int64, turns []Turn, err error)
+	Save(ctx context.Context, id string, owner int64, turns []Turn) error
 }
 
 // UsageRecord 是一次模型调用的成本标签。

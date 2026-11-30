@@ -51,8 +51,12 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "请求体不是合法 JSON")
 		return
 	}
-	sessionID := h.sessionID(w, r)
 	accountID, _ := h.accounts.currentAccountOrZero(r)
+	sessionID := h.sessionID(w, r)
+	if accountID > 0 && !h.svc.SessionValid(r.Context(), accountID, sessionID) {
+		// 换号/登出后复用同一 cookie：重发一个干净会话，避免把上一个人的历史喂给模型。
+		sessionID = h.issueSessionID(w)
+	}
 	member := false
 	if accountID > 0 {
 		ok, err := h.accounts.svc.IsMember(r.Context(), accountID)
@@ -104,6 +108,11 @@ func (h *Assistant) sessionID(w http.ResponseWriter, r *http.Request) string {
 	if c, err := r.Cookie(assistantCookie); err == nil && sessionIDPattern.MatchString(c.Value) {
 		return c.Value
 	}
+	return h.issueSessionID(w)
+}
+
+// issueSessionID 生成并下发新的助手会话 cookie。
+func (h *Assistant) issueSessionID(w http.ResponseWriter) string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return ""
@@ -117,6 +126,14 @@ func (h *Assistant) sessionID(w http.ResponseWriter, r *http.Request) string {
 		SameSite: http.SameSiteLaxMode,
 	})
 	return id
+}
+
+// expireAssistantCookie 清掉助手会话 cookie；属性必须与签发时一致。
+func expireAssistantCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // 与签发一致：Secure/HttpOnly/SameSite 均显式开启
+		Name: assistantCookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func writeSSE(w http.ResponseWriter, f http.Flusher, ev app.Event) {

@@ -53,12 +53,17 @@ func (f *fakeUsage) RecordUsage(_ context.Context, u UsageRecord) error {
 }
 
 type fakeSessions struct {
+	owner int64
 	turns []Turn
 	saved bool
 }
 
-func (f *fakeSessions) Load(context.Context, string) ([]Turn, error) { return f.turns, nil }
-func (f *fakeSessions) Save(_ context.Context, _ string, t []Turn) error {
+func (f *fakeSessions) Load(context.Context, string) (int64, []Turn, error) {
+	return f.owner, f.turns, nil
+}
+
+func (f *fakeSessions) Save(_ context.Context, _ string, owner int64, t []Turn) error {
+	f.owner = owner
 	f.turns = t
 	f.saved = true
 	return nil
@@ -347,5 +352,39 @@ func TestUsageSessionIsDigested(t *testing.T) {
 	got := us.records[0].SessionID
 	if got == "raw-cookie-value" || got != sessionDigest("raw-cookie-value") || len(got) != 32 {
 		t.Fatalf("session digest = %q", got)
+	}
+}
+
+func TestSessionOwnerMismatchDropsHistory(t *testing.T) {
+	sess := &fakeSessions{owner: 1, turns: []Turn{
+		{Role: "user", Content: "SECRET-A"},
+		{Role: "assistant", Content: "intent=search; keyword=secret"},
+	}}
+	m := &fakeModel{text: intentJSON}
+	svc := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true}, fakeSettings{}, &fakeSearcher{}, &fakeUsage{}, sess)
+	if _, err := collect(t, svc, ChatInput{AccountID: 2, IP: "7.7.7.7", Message: "找繁花", SessionID: "same-cookie"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range m.calls[0].Messages {
+		if strings.Contains(msg.Content, "SECRET-A") {
+			t.Fatalf("账号 B 收到了账号 A 的历史: %q", msg.Content)
+		}
+	}
+	if sess.owner != 2 {
+		t.Fatalf("保存后 owner = %d, want 2", sess.owner)
+	}
+}
+
+func TestSessionValidOwner(t *testing.T) {
+	sess := &fakeSessions{owner: 5}
+	svc := newSvc(Model{}, nil, nil, nil, nil, sess)
+	if !svc.SessionValid(context.Background(), 5, "id") {
+		t.Fatal("同账号应有效")
+	}
+	if svc.SessionValid(context.Background(), 6, "id") {
+		t.Fatal("换号应失效")
+	}
+	if !svc.SessionValid(context.Background(), 0, "id") {
+		t.Fatal("游客不校验")
 	}
 }

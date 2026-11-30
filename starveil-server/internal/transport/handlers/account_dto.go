@@ -76,6 +76,8 @@ func setSessionCookies(w http.ResponseWriter, r *http.Request, s service.Session
 		Name: account.CookieUserID, Value: strconv.FormatInt(s.AccountID, 10), Path: "/",
 		MaxAge: maxAge, Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	})
+	// 登录成功轮换助手会话：上一会话可能属于别的账号或游客。
+	expireAssistantCookie(w)
 }
 
 // atoi64 解析失败返回 0（cookie 被篡改时按未登录处理）。
