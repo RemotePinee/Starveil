@@ -25,9 +25,14 @@ type DropdownProps = {
   items: DropdownItem[];
   value?: string;
   onChange?: (value: string) => void;
-  trigger: ReactElement;
+  trigger: ReactElement<{ className?: string }>;
   placement?: Placement;
   ariaLabel?: string;
+  /**
+   * 根节点撑满父容器宽度（表单里和输入框对齐时用）。
+   * 默认 inline-flex 是内容宽，触发器的 w-full 会因此失效。
+   */
+  fullWidth?: boolean;
 };
 
 export function Dropdown({
@@ -37,6 +42,7 @@ export function Dropdown({
   trigger,
   placement = 'bottom-start',
   ariaLabel,
+  fullWidth = false,
 }: DropdownProps) {
   const anchorRef = useRef<HTMLSpanElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -102,19 +108,26 @@ export function Dropdown({
     }
   }
 
+  // 触发器的原 className 需要保留（业务样式），fullWidth 时再追加 flex-1
+  const triggerClassName =
+    typeof trigger.props.className === 'string' ? trigger.props.className : '';
+
   return (
-    <span ref={anchorRef} className="inline-flex">
+    <span ref={anchorRef} className={fullWidth ? 'flex w-full' : 'inline-flex'}>
       {cloneElement(trigger, {
         'aria-haspopup': 'listbox',
         'aria-expanded': open,
         'data-dropdown-trigger': '',
         onClick: () => (open ? setOpen(false) : openMenu()),
+        // fullWidth 时触发器作为 flex item 撑满根节点，否则 w-full 只是内容宽
+        ...(fullWidth ? { className: cn(triggerClassName, 'flex-1') } : {}),
       } as Record<string, unknown>)}
       <PopoverPanel
         open={open}
         onClose={() => setOpen(false)}
         anchorRef={anchorRef}
         placement={placement}
+        minAnchorWidth={fullWidth}
         role="listbox"
         ariaLabel={ariaLabel}
         className="min-w-40 rounded-panel bg-elevated p-1 shadow-[var(--sf-shadow-soft)]"
