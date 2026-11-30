@@ -52,20 +52,19 @@ func (s *AccountService) ReportClientEvent(ctx context.Context, accountID int64,
 	if !validEventPosition(position) || vodID <= 0 {
 		return ErrWeakInput
 	}
-	if s.eventGuard != nil {
-		key := "assistant:event:acct:" + strconv.FormatInt(accountID, 10)
-		if accountID <= 0 {
-			key = "assistant:event:ip:" + ip
-		}
-		allowed, wait, err := s.eventGuard.Allow(ctx, key, 1, time.Second)
-		if err != nil {
-			// 限频器故障不阻塞埋点（fire-and-forget），但由调用方日志体现代价。
-			return nil
-		}
-		if !allowed {
-			_ = wait
-			return nil
-		}
+	// 限频器不可用（未配 Redis / 连接失败 / 脚本错误）时直接丢弃事件：
+	// 埋点是 fire-and-forget，但绝不能因为限频故障变成无限写库。
+	if s.eventGuard == nil {
+		return nil
+	}
+	key := "assistant:event:acct:" + strconv.FormatInt(accountID, 10)
+	if accountID <= 0 {
+		key = "assistant:event:ip:" + ip
+	}
+	allowed, wait, err := s.eventGuard.Allow(ctx, key, 1, time.Second)
+	if err != nil || !allowed {
+		_ = wait
+		return nil
 	}
 	if err := s.repo.InsertClientEvent(ctx, event, vodID, target, position, platform); err != nil {
 		return fmt.Errorf("service: 记录埋点失败: %w", err)

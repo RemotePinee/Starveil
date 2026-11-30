@@ -5,10 +5,11 @@ import "net/http"
 // buildContentTable 首页装修 / 内容 / 交易 / 用户相关的路由。
 func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
-		"home/banners": {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
-		"home/blocks":  {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
-		"home/links":   {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
-		"settings":     {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
+		"home/banners":   {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
+		"home/blocks":    {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
+		"home/links":     {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
+		"settings":       {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
+		"assistant/chat": {http.MethodPost: r.home.AssistantChat},
 		// 新片预告专属配置：模式 / 服务商 / 密钥，以及每部片的透明主视觉。
 		"trailer/config":  {http.MethodGet: r.trailer.Config, http.MethodPost: r.trailer.SaveConfig},
 		"trailer/assets":  {http.MethodGet: r.trailer.Assets},
