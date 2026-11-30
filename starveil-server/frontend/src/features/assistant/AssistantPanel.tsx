@@ -18,13 +18,18 @@ import { AssistantResultCard } from './AssistantResultCard';
 /** 预选提示词：一键发送，不额外确认。 */
 const PRESETS = ['恐怖片', '2024 高分悬疑', '类似《繁花》的剧', '下饭喜剧'];
 
+/** 降级/加载/空态文案：逐字取自 Ui设计 稿，不要改写。 */
 const DEGRADED_TEXT: Record<AssistantDegradedReason, string> = {
-  quota_exceeded: '今日 AI 次数已用完，已改为关键词搜索',
-  redis_unavailable: 'AI 服务暂时不可用，已改为关键词搜索',
-  model_unavailable: 'AI 服务暂时不可用，已改为关键词搜索',
-  guest_keyword: '登录后可使用完整 AI 找片，当前为关键词搜索',
-  too_many_streams: '同时问的人太多，本次已改为关键词搜索',
+  quota_exceeded: '今日 AI 找片次数已用完，已改为关键词搜索。',
+  redis_unavailable: '智能会话暂时不可用，本次按关键词查找。',
+  model_unavailable: '智能解析暂时不可用，已按关键词为你查找。',
+  guest_keyword: '游客可使用关键词找片；登录后可按剧情、演员和相似作品描述。',
+  too_many_streams: '当前同时使用的人较多，已改为关键词搜索。',
 };
+
+const LOADING_TEXT = '正在理解你的描述，并从片库查找…';
+const EMPTY_TEXT = '没有找到完全匹配的影片。可以减少年份或地区限制，再试一次。';
+const ERROR_TEXT = '这次查找没有完成。';
 
 /** 窄屏判定：<640px 用底部抽屉。 */
 function useIsNarrow(): boolean {
@@ -49,12 +54,15 @@ export function AssistantPanel({ open, onClose }: { open: boolean; onClose: () =
   const [degraded, setDegraded] = useState<AssistantDegradedReason | ''>('');
   const [error, setError] = useState('');
   const [asked, setAsked] = useState(false);
+  // 上次提问：错误态「重试」按钮要重发同一条
+  const [lastQuery, setLastQuery] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   async function send(message: string) {
     if (!message.trim() || busy) return;
+    setLastQuery(message);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -77,7 +85,7 @@ export function AssistantPanel({ open, onClose }: { open: boolean; onClose: () =
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError('助手暂时不可用，请稍后重试');
+      setError('failed');
     } finally {
       setBusy(false);
     }
@@ -140,11 +148,22 @@ export function AssistantPanel({ open, onClose }: { open: boolean; onClose: () =
               {DEGRADED_TEXT[degraded]}
             </p>
           ) : null}
-          {error ? <p className="text-micro text-danger">{error}</p> : null}
+          {error ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-micro text-danger">{ERROR_TEXT}</p>
+              <button
+                type="button"
+                className={buttonClass('secondary', 'sm', 'self-start')}
+                onClick={() => void send(lastQuery)}
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
           {text ? (
             <p className="whitespace-pre-wrap text-body leading-6 text-primary">{text}</p>
           ) : null}
-          {busy && !text ? <p className="text-micro text-tertiary">正在找片…</p> : null}
+          {busy && !text ? <p className="text-micro text-tertiary">{LOADING_TEXT}</p> : null}
           {cards.length > 0 ? (
             <div className="flex flex-col gap-2">
               {cards.map((card, index) => (
@@ -153,7 +172,7 @@ export function AssistantPanel({ open, onClose }: { open: boolean; onClose: () =
             </div>
           ) : null}
           {!busy && !text && cards.length === 0 && !degraded && !error ? (
-            <p className="text-micro text-tertiary">没有找到相关影片，换个说法试试。</p>
+            <p className="text-micro text-tertiary">{EMPTY_TEXT}</p>
           ) : null}
         </div>
       )}
