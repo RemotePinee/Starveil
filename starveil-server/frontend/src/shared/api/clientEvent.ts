@@ -32,6 +32,10 @@ const POSITION_PATTERN = /^[a-z_]{1,32}:[0-9]{1,4}$/;
  *
  * 参数不合法时静默丢弃：埋点错误不能影响用户操作，
  * 也不该把脏数据写进 `client_event` 表。
+ *
+ * 编码：后端契约（0095 / PR#17）是 form，`event/vod_id/target/position/platform`
+ * 五个字段走 `r.ParseForm()`。sendBeacon 用 `text/plain` 免预检但 body 仍是 form 串；
+ * fetch 兜底走 api.post，同样是 x-www-form-urlencoded。
  */
 export function trackClientEvent(input: ClientEventInput): void {
   if (!input.event) return;
@@ -39,26 +43,30 @@ export function trackClientEvent(input: ClientEventInput): void {
   if (input.target !== 'detail' && input.target !== 'play') return;
   if (!POSITION_PATTERN.test(input.position)) return;
 
-  const body = JSON.stringify({
+  const fields = {
     event: input.event,
     vod_id: input.vod_id,
     target: input.target,
     position: input.position,
     platform: 'web',
-  });
+  };
 
-  // sendBeacon 用 text/plain 才免预检；后端按 Origin + 限频防灌库，不依赖 CSRF。
   if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
     try {
-      const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+      const form = new URLSearchParams({
+        event: fields.event,
+        vod_id: String(fields.vod_id),
+        target: fields.target,
+        position: fields.position,
+        platform: fields.platform,
+      });
+      const blob = new Blob([form.toString()], { type: 'text/plain;charset=UTF-8' });
       if (navigator.sendBeacon(apiUrl('v1.client/event'), blob)) return;
     } catch {
       // 落到下面的 fetch 兜底
     }
   }
-  void api
-    .post<unknown>('v1.client/event', JSON.parse(body))
-    .catch(() => undefined);
+  void api.post<unknown>('v1.client/event', fields).catch(() => undefined);
 }
 
 /** sendBeacon 需要绝对路径：拼上 API 前缀。 */
