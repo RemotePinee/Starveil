@@ -52,8 +52,9 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accountID, _ := h.accounts.currentAccountOrZero(r)
-	sessionID := h.sessionID(w, r)
-	if accountID > 0 && !h.svc.SessionValid(r.Context(), accountID, sessionID) {
+	sessionID, issued := h.sessionID(w, r)
+	// 本次刚签发的 id 还没写 owner，跳过校验；只有请求带来的旧 cookie 校验不过才轮换。
+	if accountID > 0 && !issued && !h.svc.SessionValid(r.Context(), accountID, sessionID) {
 		// 换号/登出后复用同一 cookie：重发一个干净会话，避免把上一个人的历史喂给模型。
 		sessionID = h.issueSessionID(w)
 	}
@@ -103,12 +104,13 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// sessionID 读写 HttpOnly 会话 cookie；非法值丢弃重发。
-func (h *Assistant) sessionID(w http.ResponseWriter, r *http.Request) string {
+// sessionID 读 HttpOnly 会话 cookie；非法/缺失时签发新值。
+// issued 表示本次刚签发：调用方不要再做 owner 校验并二次轮换。
+func (h *Assistant) sessionID(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if c, err := r.Cookie(assistantCookie); err == nil && sessionIDPattern.MatchString(c.Value) {
-		return c.Value
+		return c.Value, false
 	}
-	return h.issueSessionID(w)
+	return h.issueSessionID(w), true
 }
 
 // issueSessionID 生成并下发新的助手会话 cookie。

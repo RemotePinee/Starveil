@@ -111,3 +111,28 @@ func TestExpireAssistantCookieOnLogout(t *testing.T) {
 		t.Fatal("登出必须清 sf_assistant")
 	}
 }
+
+func TestSessionIDIssuedOnce(t *testing.T) {
+	h := NewAssistant(app.New(app.Model{}, nil, nil, nil, nil, nil), &Account{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1.assistant/chat", nil)
+	id, issued := h.sessionID(rec, req)
+	if !issued || id == "" {
+		t.Fatalf("首次应签发新会话: id=%q issued=%v", id, issued)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != assistantCookie || cookies[0].Value != id {
+		t.Fatalf("首次只能下发一条 sf_assistant: %+v", cookies)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1.assistant/chat", nil)
+	req2.AddCookie(&http.Cookie{Name: assistantCookie, Value: id})
+	rec2 := httptest.NewRecorder()
+	id2, issued2 := h.sessionID(rec2, req2)
+	if issued2 || id2 != id {
+		t.Fatalf("已有 cookie 不应重发: id=%q issued=%v", id2, issued2)
+	}
+	if len(rec2.Result().Cookies()) != 0 {
+		t.Fatalf("已有 cookie 不应再 Set-Cookie: %+v", rec2.Result().Cookies())
+	}
+}
