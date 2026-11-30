@@ -20,11 +20,12 @@ func (r *AdminOpsRepo) mergeConflicts(ctx context.Context, targetID, mergedID in
 		table string
 		sql   string
 	}{
-		// 唯一键 (account_id, vod_id)：同一账号两边都收藏/看过 → 留 updated/created 更晚的一条。
+		// favorite 唯一键 (account_id, vod_id)；play_log 唯一键已改 (account_id, vod_id, episode_no)。
 		{"favorite", `SELECT COUNT(*) FROM favorite f
  JOIN favorite t ON t.account_id = f.account_id AND t.vod_id = ? WHERE f.vod_id = ?`},
 		{"play_log", `SELECT COUNT(*) FROM play_log f
- JOIN play_log t ON t.account_id = f.account_id AND t.vod_id = ? WHERE f.vod_id = ?`},
+ JOIN play_log t ON t.account_id = f.account_id AND t.episode_no = f.episode_no AND t.vod_id = ?
+ WHERE f.vod_id = ?`},
 		// 唯一键 (account_id, vod_id, episode_no)：同账号同集两边都解锁 → 取并集，重复一条。
 		{"episode_unlock", `SELECT COUNT(*) FROM episode_unlock f
  JOIN episode_unlock t ON t.account_id = f.account_id AND t.episode_no = f.episode_no AND t.vod_id = ?
