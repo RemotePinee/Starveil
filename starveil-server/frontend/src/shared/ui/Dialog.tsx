@@ -37,6 +37,10 @@ type DialogProps = {
   placement?: 'center' | 'bottom-right' | 'bottom-sheet';
   /** 遮罩透明度：默认实底；助手浮层用 0.35 轻遮罩 */
   scrimOpacity?: number;
+  /** 面板额外类：助手浮层用来挂进出场动画 */
+  panelClassName?: string;
+  /** 遮罩额外类 */
+  scrimClassName?: string;
 };
 
 const SIZE: Record<NonNullable<DialogProps['size']>, string> = {
@@ -57,6 +61,8 @@ export function Dialog({
   size = 'md',
   placement = 'center',
   scrimOpacity,
+  panelClassName,
+  scrimClassName,
 }: DialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -120,7 +126,11 @@ export function Dialog({
       )}
     >
       <div
-        className={cn('absolute inset-0 bg-scrim', scrimOpacity !== undefined && 'opacity-[var(--assistant-scrim)]')}
+        className={cn(
+          'absolute inset-0 bg-scrim',
+          scrimOpacity !== undefined && 'opacity-[var(--assistant-scrim)]',
+          scrimClassName,
+        )}
         style={scrimOpacity !== undefined ? ({ '--assistant-scrim': String(scrimOpacity) } as React.CSSProperties) : undefined}
         aria-hidden
         onClick={closeOnBackdrop ? onClose : undefined}
@@ -135,9 +145,10 @@ export function Dialog({
         className={cn(
           'relative flex flex-col overflow-hidden bg-elevated shadow-[var(--sf-shadow-soft)]',
           anchored ? 'rounded-panel' : 'max-h-[85vh] w-full rounded-panel',
-          placement === 'bottom-right' && 'h-[min(560px,72vh)] w-[min(440px,calc(100vw-3rem))]',
-          placement === 'bottom-sheet' && 'h-[min(78vh,640px)] w-full rounded-b-none',
+          placement === 'bottom-right' && 'h-[min(700px,82vh)] w-[min(560px,calc(100vw-3rem))]',
+          placement === 'bottom-sheet' && 'h-[78dvh] w-full rounded-b-none',
           placement === 'center' && SIZE[size],
+          panelClassName,
         )}
       >
         <div className="flex items-start gap-4 px-6 pt-5">
