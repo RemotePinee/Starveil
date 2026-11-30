@@ -33,6 +33,13 @@ data class HomeActions(
     val onTopicClick: (Topic) -> Unit = {},
     /** 直播卡片点击；同上。 */
     val onLiveClick: (LiveChannel) -> Unit = {},
+    /**
+     * AI 找片入口。
+     *
+     * 目前没有可见控件调用它：首页 logo 与资源本轮不动，等 owner 的 Lottie 落地后
+     * 由那个入口调这里。`null` 语义是"本版本没有入口"，与空实现区分开。
+     */
+    val onAssistant: (() -> Unit)? = null,
 )
 
 /** 首页模块标题右侧「更多」的跳转目标，由 `:app` 映射到对应目的地。 */

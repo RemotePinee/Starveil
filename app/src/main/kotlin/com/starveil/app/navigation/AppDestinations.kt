@@ -32,6 +32,7 @@ import com.starveil.core.model.RegisterMethod
 import com.starveil.core.model.StartupConfig
 import com.starveil.feature.user.RegisterMode
 import com.starveil.core.model.UserCenterVariant
+import com.starveil.feature.assistant.ASSISTANT_ROUTE
 import com.starveil.feature.detail.detailRoute
 import com.starveil.feature.home.HomeActions
 import com.starveil.feature.home.HomeRoute
@@ -224,6 +225,8 @@ private fun homeActions(
     onFilterType = { typeId -> nav.navigate(filterRoute(typeId = typeId)) },
     onMore = { target -> nav.openHomeMore(target, container) },
     onShortcut = { shortcut -> nav.openHomeShortcut(shortcut, memberEnabled, context) },
+    // 本轮没有可见入口；Lottie 落地后调这个回调即可进来
+    onAssistant = { nav.navigateSingleTop(ASSISTANT_ROUTE) },
 )
 
 /**

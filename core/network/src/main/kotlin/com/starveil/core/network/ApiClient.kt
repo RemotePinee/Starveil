@@ -211,6 +211,9 @@ class ApiClient(
     /** 消息中心与在线更新，见 [MessageApi]。 */
     val messageApi: MessageApi = retrofit.create(MessageApi::class.java)
 
+    /** 客户端埋点（204 空 body），见 [ClientEventApi]。 */
+    val clientEventApi: ClientEventApi = retrofit.create(ClientEventApi::class.java)
+
     fun clearSession() = cookieJar.clear()
 
     /** 用持久化的会话 cookie 填充内存 jar（冷启动调用一次）。 */

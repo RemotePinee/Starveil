@@ -171,6 +171,7 @@ val verifyModuleGraph by tasks.registering {
         ":feature:rank",
         ":feature:pay",
         ":feature:detail",
+        ":feature:assistant",
     )
     // app 可以依赖任意 feature 与 core
     val appAllowed = coreModules + featureModules
