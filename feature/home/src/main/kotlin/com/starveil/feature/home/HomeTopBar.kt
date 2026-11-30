@@ -207,7 +207,7 @@ fun HomeTopBar(
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandLogo(coverProgress)
+                BrandLogo(coverProgress, onClick = actions.onAssistant)
                 Spacer(Modifier.width(Spacing.sm))
                 SearchPill(
                     hotWord = hotWord,
@@ -243,11 +243,17 @@ fun HomeTopBar(
  * 所以这里不加底板、也不裁圆角——形状由图片自己决定。
  */
 @Composable
-private fun BrandLogo(coverProgress: Float) {
+private fun BrandLogo(coverProgress: Float, onClick: (() -> Unit)?) {
     // 浅色模式下顶栏落到页面底色上时换成黑+粉那一版；深色模式的底色本身就是深的，白粉版才对
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < DARK_LUMINANCE
     val inkAlpha = if (darkTheme) 0f else coverProgress
-    Box(modifier = Modifier.size(LogoSize)) {
+    // 点击进 AI 助手：入口由 HomeActions.onAssistant 提供，为 null 时保持纯装饰（老版本没有助手页）。
+    val clickModifier = if (onClick == null) {
+        Modifier
+    } else {
+        Modifier.hapticClick(onClickLabel = "打开 AI 助手", onClick = onClick)
+    }
+    Box(modifier = Modifier.size(LogoSize).then(clickModifier)) {
         Image(
             painter = painterResource(R.drawable.feature_home_logo),
             contentDescription = null,
