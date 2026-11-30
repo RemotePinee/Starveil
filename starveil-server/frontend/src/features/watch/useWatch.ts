@@ -55,31 +55,54 @@ export function useTrySee(vodId: number, nid: number) {
 /**
  * 断点续播：只在已登录时查询（接口对游客是 401）。
  *
- * 只有同一线路、同一集才续播——换集还把上一集的位置套进来，
- * 用户会看到进度条从一半开始。
+ * 后端 PR#13 之后按 (account_id, vod_id, episode_no) 存多条断点，前端按 nid 精确查；
+ * queryKey 带 nid 保证切集重新拉，不使用上一集的缓存。
+ *
+ * sid 不进 queryKey：同一集换线路不该丢断点（后端按集存，sid 只是"最近用哪条线路播"）。
  */
 export function useResumePoint(vodId: number, sid: number, nid: number): number {
   const session = useSession();
   const query = useQuery({
-    queryKey: watchKeys.progress(vodId),
-    queryFn: () => fetchWatchProgress(vodId),
-    enabled: Boolean(session.data) && vodId > 0,
+    queryKey: watchKeys.progress(vodId, nid),
+    queryFn: () => fetchWatchProgress(vodId, nid),
+    enabled: Boolean(session.data) && vodId > 0 && nid > 0,
     retry: false,
     staleTime: 0,
   });
   const stored = query.data;
-  if (!stored || stored.source_index !== sid || stored.episode_index !== nid) return 0;
+  // 后端按 nid 精确返回；再校验一次 episode_index 防止旧客户端缓存兼容路径误命中。
+  if (!stored || stored.episode_index !== nid) return 0;
   return stored.progress_sec > 0 ? stored.progress_sec : 0;
 }
 
-/** 节流上报观看进度与观影时长，并在组件卸载时兜底上报一次当前进度。 */
+/**
+ * 节流上报观看进度与观影时长，并在组件卸载时兜底上报一次当前进度。
+ *
+ * 切集保护：nid/sid 变化时重置 timeRef 与节流窗口。否则上一集的播放位置会残留，
+ * 新一集还没真正起播时若触发上报（卸载兜底、暂停、节流窗口到点），
+ * 就会用「旧位置 + 新集号」写库，表现就是切集从旧断点开始。
+ */
 export function useProgressReporter(vodId: number, sid: number, nid: number, detail?: VodDetail) {
   const session = useSession();
   const timeRef = useRef(0);
   const reportRef = useRef({ wall: 0 });
+  /** 新一集是否已收到真实播放位置；未收到前拒绝上报，避免旧位置污染新集。 */
+  const armedRef = useRef(false);
+
+  // 切集/换线路：清空上一集的播放位置与节流状态
+  useEffect(() => {
+    timeRef.current = 0;
+    armedRef.current = false;
+    reportRef.current = { wall: 0 };
+  }, [vodId, sid, nid]);
 
   const report = (position: number, force = false) => {
     if (!session.data || !detail) return;
+    // 新一集还没拿到真实播放位置前不上报；position>0 即视为已起播
+    if (!armedRef.current) {
+      if (position <= 0) return;
+      armedRef.current = true;
+    }
     const now = Date.now();
     const last = reportRef.current;
     if (!force && now - last.wall < REPORT_INTERVAL) return;
