@@ -15,8 +15,8 @@ func TestSessionCookiesAreHTTPOnly(t *testing.T) {
 	setSessionCookies(rec, req, service.Session{AccountID: 7, Username: "demo", UserCheck: "check"})
 
 	cookies := rec.Result().Cookies()
-	if len(cookies) != 3 {
-		t.Fatalf("期望 3 个会话 cookie，实际 %d", len(cookies))
+	if len(cookies) != 4 {
+		t.Fatalf("期望 3 个会话 cookie + 1 个助手会话清理，实际 %d", len(cookies))
 	}
 	for _, c := range cookies {
 		if !c.HttpOnly {
@@ -24,6 +24,9 @@ func TestSessionCookiesAreHTTPOnly(t *testing.T) {
 		}
 		if !c.Secure {
 			t.Fatalf("%s 在 https 请求下必须 Secure", c.Name)
+		}
+		if c.Name == assistantCookie && c.MaxAge >= 0 {
+			t.Fatalf("登录时必须轮换助手会话，cookie = %+v", c)
 		}
 	}
 }

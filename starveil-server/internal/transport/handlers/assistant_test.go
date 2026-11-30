@@ -94,3 +94,20 @@ func TestChatStreamLimitReturnsDegradedMeta(t *testing.T) {
 		t.Fatalf("too_many_streams 必须走 meta 降级，不是 error: %s", body)
 	}
 }
+
+func TestExpireAssistantCookieOnLogout(t *testing.T) {
+	rec := httptest.NewRecorder()
+	clearSessionCookies(rec, httptest.NewRequest(http.MethodPost, "/api/v1.auth/logout", nil))
+	var found bool
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == assistantCookie {
+			found = true
+			if c.MaxAge >= 0 || c.Value != "" || c.Path != "/" || !c.HttpOnly || !c.Secure {
+				t.Fatalf("cookie = %+v", c)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("登出必须清 sf_assistant")
+	}
+}

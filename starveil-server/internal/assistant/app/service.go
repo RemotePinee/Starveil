@@ -104,7 +104,7 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 		}
 		degraded = true
 	}
-	history := s.loadHistory(ctx, tier, in.SessionID)
+	history := s.loadHistory(ctx, tier, in)
 	in2, modelFailed := s.understand(ctx, in, tier, degraded, history)
 	if modelFailed && !degraded {
 		degraded, reason = true, DegradeModel
@@ -217,15 +217,31 @@ func (s *Service) maybeRerank(ctx context.Context, in intent.Intent, chat ChatIn
 }
 
 // loadHistory 读最近会话并裁剪；Redis 异常按空历史处理（配额已单独 fail-closed）。
-func (s *Service) loadHistory(ctx context.Context, tier, sessionID string) []Turn {
-	if tier == TierGuest || s.Sessions == nil || sessionID == "" {
+func (s *Service) loadHistory(ctx context.Context, tier string, in ChatInput) []Turn {
+	if tier == TierGuest || s.Sessions == nil || in.SessionID == "" {
 		return nil
 	}
-	turns, err := s.Sessions.Load(ctx, sessionID)
+	owner, turns, err := s.Sessions.Load(ctx, in.SessionID)
 	if err != nil {
 		return nil
 	}
+	if owner != 0 && owner != in.AccountID {
+		// 换号/登出后复用同一 cookie：旧账号历史一律丢弃。
+		return nil
+	}
 	return trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
+}
+
+// SessionValid 报告当前 cookie 能否继续用于该账号；换号时由 handler 重发 cookie。
+func (s *Service) SessionValid(ctx context.Context, accountID int64, sessionID string) bool {
+	if accountID <= 0 || s.Sessions == nil || sessionID == "" {
+		return true
+	}
+	owner, _, err := s.Sessions.Load(ctx, sessionID)
+	if err != nil {
+		return true
+	}
+	return owner == 0 || owner == accountID
 }
 
 func (s *Service) saveSession(ctx context.Context, in ChatInput, msg string, out intent.Intent, history []Turn, tier string) {
@@ -237,7 +253,7 @@ func (s *Service) saveSession(ctx context.Context, in ChatInput, msg string, out
 		Turn{Role: "assistant", Content: intentSummary(out)},
 	)
 	turns = trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
-	_ = s.Sessions.Save(ctx, in.SessionID, turns)
+	_ = s.Sessions.Save(ctx, in.SessionID, in.AccountID, turns)
 }
 
 // trimHistory 只留最近 maxTurns 轮，且总字符不超过 maxRunes；开头必须是 user。

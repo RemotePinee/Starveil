@@ -30,4 +30,5 @@ func clearSessionCookies(w http.ResponseWriter, r *http.Request) {
 			Secure: secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		})
 	}
+	expireAssistantCookie(w)
 }
