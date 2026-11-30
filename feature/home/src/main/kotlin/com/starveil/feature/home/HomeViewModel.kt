@@ -14,7 +14,6 @@ import com.starveil.core.data.StartupRepository
 import com.starveil.core.data.TopicRepository
 import com.starveil.core.data.VodRepository
 import com.starveil.core.model.ContinueWatching
-import com.starveil.core.model.HomeBanner
 import com.starveil.core.model.HomeBlock
 import com.starveil.core.model.HomeLink
 import com.starveil.core.model.HomeModule
@@ -27,10 +26,7 @@ import com.starveil.core.model.StartupConfig
 import com.starveil.core.model.Topic
 import com.starveil.core.model.VodType
 import com.starveil.core.model.Vod
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +35,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 首页状态持有者。只调仓库，不发 HTTP（AGENTS.md 第 3 节）。

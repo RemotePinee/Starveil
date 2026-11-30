@@ -1,10 +1,6 @@
 package com.starveil.app.navigation
 
-import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Rect
-import kotlin.math.roundToInt
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -23,8 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -39,14 +33,12 @@ import com.starveil.app.floating.FloatingPlayerManager
 import com.starveil.app.floating.FloatingSession
 import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.core.common.ad.AdSlot
-import com.starveil.core.designsystem.LoginPrompt
 import com.starveil.core.designsystem.LocalLoginPrompt
 import com.starveil.core.designsystem.LoginReason
 import com.starveil.core.designsystem.component.LocalRewardAd
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
-import com.starveil.core.model.PlaybackPhase
 import com.starveil.core.model.Vod
 import com.starveil.feature.player.PlayerEvent
 import com.starveil.feature.player.Media3Player
@@ -61,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.starveil.feature.player.PlayerViewModel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import com.starveil.core.common.AppResult
 
 /** 半屏播放器比例，与详情页头图一致（`DetailHero` 的 HERO_ASPECT）。 */

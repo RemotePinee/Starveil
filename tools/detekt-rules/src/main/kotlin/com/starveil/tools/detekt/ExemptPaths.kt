@@ -1,7 +1,6 @@
 package com.starveil.tools.detekt
 
 import org.jetbrains.kotlin.psi.KtElement
-import org.jetbrains.kotlin.psi.KtFile
 
 /**
  * 只有设计令牌包可以写颜色字面量与裸 dp：规则本身的定义域就在那里。

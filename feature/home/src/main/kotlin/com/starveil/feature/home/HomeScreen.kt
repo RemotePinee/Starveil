@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -43,11 +42,8 @@ import com.starveil.core.designsystem.LocalDockInset
 import com.starveil.core.designsystem.LocalSplashCovering
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
-import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.HomeModule
-import com.starveil.core.model.VodType
-import com.starveil.core.model.Vod
 import com.starveil.core.model.StartupConfig
 
 /**

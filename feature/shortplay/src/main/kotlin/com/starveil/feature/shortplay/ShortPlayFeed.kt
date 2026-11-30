@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.component.LocalAdClick
 import com.starveil.core.designsystem.component.LocalAdPlacements
 import com.starveil.core.designsystem.starveilExtraColors

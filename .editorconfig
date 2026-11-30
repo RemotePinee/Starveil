@@ -1,0 +1,34 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+indent_size = 4
+max_line_length = 120
+
+[*.go]
+indent_style = tab
+max_line_length = 120
+
+[*.{ts,tsx,js,jsx,mjs}]
+indent_size = 2
+max_line_length = 120
+
+[*.{css,scss,json,jsonc,yml,yaml,toml}]
+indent_size = 2
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+max_line_length = off
+
+[Makefile]
+indent_style = tab
+
+[*.{bat,cmd,ps1}]
+end_of_line = crlf

@@ -19,10 +19,7 @@ import com.starveil.feature.user.LoginScreen
 import com.starveil.feature.user.LoginViewModel
 import com.starveil.feature.user.PointsScreen
 import com.starveil.feature.user.PointsViewModel
-import com.starveil.feature.user.RegisterScreen
 import com.starveil.feature.user.RegisterViewModel
-import com.starveil.feature.user.ResetPasswordScreen
-import com.starveil.feature.user.ResetPasswordViewModel
 import com.starveil.feature.user.UserNavigation
 import com.starveil.feature.user.WithdrawScreen
 import com.starveil.feature.user.WithdrawViewModel

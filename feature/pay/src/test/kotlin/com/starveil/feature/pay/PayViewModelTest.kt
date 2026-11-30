@@ -2,10 +2,7 @@ package com.starveil.feature.pay
 
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
-import com.starveil.core.model.CardRedeem
-import com.starveil.core.model.CardType
 import com.starveil.core.model.PayOrderState
-import com.starveil.core.model.PayPeriod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals

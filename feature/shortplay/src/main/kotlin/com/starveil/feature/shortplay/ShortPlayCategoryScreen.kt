@@ -1,7 +1,6 @@
 package com.starveil.feature.shortplay
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -39,7 +38,6 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.starveil.core.designsystem.LocalDockInset
 import com.starveil.core.designsystem.interaction.hapticClick
-import com.starveil.core.designsystem.component.StarveilLoadingScreen
 import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
