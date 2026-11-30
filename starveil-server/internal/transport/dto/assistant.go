@@ -2,7 +2,10 @@ package dto
 
 // AssistantPlayTarget 是卡片可播目标。
 type AssistantPlayTarget struct {
-	SID     int `json:"sid"`
+	// SID 是线路数组下标（vod.Source.Index），不是 v1.danmu 里的 sid；
+	// 客户端直接当详情页 sourceIndex 用，不要拿它去查弹幕。
+	SID int `json:"sid"`
+	// Episode 是 1 起集号；客户端转详情下标时减 1。
 	Episode int `json:"episode"`
 }
 
