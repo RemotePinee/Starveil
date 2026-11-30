@@ -299,7 +299,7 @@ func TestSessionHistoryInjectedAndTrimmed(t *testing.T) {
 			Turn{Role: "assistant", Content: strings.Repeat("a", 300)},
 		)
 	}
-	sess := &fakeSessions{turns: turns}
+	sess := &fakeSessions{owner: 7, turns: turns}
 	m := &fakeModel{text: intentJSON}
 	se := &fakeSearcher{}
 	svc := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true},
@@ -386,5 +386,24 @@ func TestSessionValidOwner(t *testing.T) {
 	}
 	if !svc.SessionValid(context.Background(), 0, "id") {
 		t.Fatal("游客不校验")
+	}
+	legacy := &fakeSessions{owner: 0, turns: []Turn{{Role: "user", Content: "legacy"}}}
+	svc2 := newSvc(Model{}, nil, nil, nil, nil, legacy)
+	if svc2.SessionValid(context.Background(), 5, "id") {
+		t.Fatal("owner=0 的旧会话不应继续给登录账号用")
+	}
+}
+
+func TestLegacyOwnerZeroHistoryDropped(t *testing.T) {
+	sess := &fakeSessions{owner: 0, turns: []Turn{{Role: "user", Content: "LEGACY-SECRET"}}}
+	m := &fakeModel{text: intentJSON}
+	svc := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true}, fakeSettings{}, &fakeSearcher{}, &fakeUsage{}, sess)
+	if _, err := collect(t, svc, ChatInput{AccountID: 7, IP: "8.8.8.8", Message: "找繁花", SessionID: "legacy-id"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, msg := range m.calls[0].Messages {
+		if strings.Contains(msg.Content, "LEGACY-SECRET") {
+			t.Fatalf("owner=0 历史不应注入: %q", msg.Content)
+		}
 	}
 }
