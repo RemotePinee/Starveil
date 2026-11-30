@@ -20,12 +20,16 @@ import (
 type ClientContent struct {
 	accounts *Account
 	svc      *service.ClientContentService
+	origins  func(context.Context) []string
 }
 
 // NewClientContent 构造处理器。
 func NewClientContent(accounts *Account, svc *service.ClientContentService) *ClientContent {
 	return &ClientContent{accounts: accounts, svc: svc}
 }
+
+// SetEventOrigins 注入埋点来源白名单（后台设置优先、env 回退、30s 缓存）。
+func (h *ClientContent) SetEventOrigins(fn func(context.Context) []string) { h.origins = fn }
 
 // Register 挂载接口。
 func (h *ClientContent) Register(d *transport.Dispatcher) {
