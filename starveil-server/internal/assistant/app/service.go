@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/intent"
+	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
 )
 
 // ErrInvalidInput 是用户输入本身不合法；handler 回 error 事件。
@@ -43,6 +46,8 @@ const (
 	modelBudget = 10 * time.Second
 	// maxMessageRunes 单条用户消息上限。
 	maxMessageRunes = 300
+	// maxHistoryRunes 是注入模型的历史摘要预算（约 4000 token），超出丢最旧轮次。
+	maxHistoryRunes = 4000
 )
 
 // New 构造服务；Now 为空时用 time.Now。
@@ -99,7 +104,8 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 		}
 		degraded = true
 	}
-	in2, modelFailed := s.understand(ctx, in, tier, degraded)
+	history := s.loadHistory(ctx, tier, in.SessionID)
+	in2, modelFailed := s.understand(ctx, in, tier, degraded, history)
 	if modelFailed && !degraded {
 		degraded, reason = true, DegradeModel
 	}
@@ -115,7 +121,7 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 		emit(Event{Type: "cards", Cards: cards})
 	}
 	emit(Event{Type: "done"})
-	s.saveSession(ctx, in, msg, answer, tier)
+	s.saveSession(ctx, in, msg, in2, history, tier)
 	return nil
 }
 
@@ -164,7 +170,7 @@ func (s *Service) checkQuota(ctx context.Context, tier string, in ChatInput, win
 }
 
 // understand 在未降级时调模型解析意图；失败只降级不报错。
-func (s *Service) understand(ctx context.Context, in ChatInput, tier string, degraded bool) (intent.Intent, bool) {
+func (s *Service) understand(ctx context.Context, in ChatInput, tier string, degraded bool, history []Turn) (intent.Intent, bool) {
 	if degraded || s.Model.Client == nil {
 		return intent.Intent{Intent: "search", Keyword: keywordFallback(in.Message), Confidence: 1}, false
 	}
@@ -176,14 +182,14 @@ func (s *Service) understand(ctx context.Context, in ChatInput, tier string, deg
 	defer cancel()
 
 	start := s.Now()
-	in2, res, err := intent.ExtractResult(mctx, s.Model.Client, in.Message)
+	in2, res, err := intent.ExtractResultWithHistory(mctx, s.Model.Client, in.Message, historyMessages(history))
 	latency := int(s.Now().Sub(start).Milliseconds())
 	if err != nil {
 		return intent.Intent{Intent: "search", Keyword: keywordFallback(in.Message), Confidence: 1}, true
 	}
 	s.recordUsage(ctx, UsageRecord{
 		Caller: "c_end", CallType: "intent", Tier: tier,
-		SessionID: in.SessionID, RequestID: in.RequestID,
+		SessionID: sessionDigest(in.SessionID), RequestID: in.RequestID,
 		Provider: s.Model.Provider, Model: s.Model.Model,
 		InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
 		LatencyMS: latency, TTFBMS: res.TTFB, FinishReason: string(res.FinishReason), At: s.Now(),
@@ -210,20 +216,79 @@ func (s *Service) maybeRerank(ctx context.Context, in intent.Intent, chat ChatIn
 	}
 }
 
-func (s *Service) saveSession(ctx context.Context, in ChatInput, msg, answer, tier string) {
+// loadHistory 读最近会话并裁剪；Redis 异常按空历史处理（配额已单独 fail-closed）。
+func (s *Service) loadHistory(ctx context.Context, tier, sessionID string) []Turn {
+	if tier == TierGuest || s.Sessions == nil || sessionID == "" {
+		return nil
+	}
+	turns, err := s.Sessions.Load(ctx, sessionID)
+	if err != nil {
+		return nil
+	}
+	return trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
+}
+
+func (s *Service) saveSession(ctx context.Context, in ChatInput, msg string, out intent.Intent, history []Turn, tier string) {
 	if tier == TierGuest || s.Sessions == nil {
 		return
 	}
-	turns, err := s.Sessions.Load(ctx, in.SessionID)
-	if err != nil {
-		return
-	}
-	turns = append(turns, Turn{Role: "user", Content: msg}, Turn{Role: "assistant", Content: answer})
-	maxTurns := s.settingInt("assistant.session.turns", 20, 1, 100)
+	turns := append(history,
+		Turn{Role: "user", Content: msg},
+		Turn{Role: "assistant", Content: intentSummary(out)},
+	)
+	turns = trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
+	_ = s.Sessions.Save(ctx, in.SessionID, turns)
+}
+
+// trimHistory 只留最近 maxTurns 轮，且总字符不超过 maxRunes；开头必须是 user。
+func trimHistory(turns []Turn, maxTurns, maxRunes int) []Turn {
 	if len(turns) > maxTurns {
 		turns = turns[len(turns)-maxTurns:]
 	}
-	_ = s.Sessions.Save(ctx, in.SessionID, turns)
+	total := 0
+	for _, t := range turns {
+		total += len([]rune(t.Content))
+	}
+	for len(turns) > 0 && total > maxRunes {
+		total -= len([]rune(turns[0].Content))
+		turns = turns[1:]
+	}
+	for len(turns) > 0 && turns[0].Role != "user" {
+		turns = turns[1:]
+	}
+	return turns
+}
+
+// historyMessages 把历史转成模型消息；单轮太长时截断，避免一轮挤掉其余轮次。
+func historyMessages(turns []Turn) []llm.Message {
+	out := make([]llm.Message, 0, len(turns))
+	for _, t := range turns {
+		if t.Role != "user" && t.Role != "assistant" {
+			continue
+		}
+		c := t.Content
+		if r := []rune(c); len(r) > 400 {
+			c = string(r[:400])
+		}
+		out = append(out, llm.Message{Role: t.Role, Content: c})
+	}
+	return out
+}
+
+// intentSummary 存进会话的是意图摘要而不是完整回答，控制 token 且不含卡片。
+func intentSummary(in intent.Intent) string {
+	return "intent=" + in.Intent + "; keyword=" + in.Keyword +
+		"; category=" + in.Category + "; area=" + in.Area + "; year=" + in.Year +
+		"; language=" + in.Language + "; quality=" + in.Quality
+}
+
+// sessionDigest 是成本表里的会话指纹：sha256 前 32 hex，不落原始 cookie。
+func sessionDigest(id string) string {
+	if id == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])[:32]
 }
 
 func (s *Service) recordUsage(ctx context.Context, u UsageRecord) {
