@@ -12,8 +12,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { PaperPlaneRight, Sparkle, X } from '@phosphor-icons/react';
 import { createPortal } from 'react-dom';
-import { useToast } from '@/components/ui/Toast';
-import { errorText } from '@/lib/errors';
 import { askAdminAssistant, type AdminAssistantResult } from '@/features/assistant/admin-assistant-api';
 
 const FOCUSABLE =
@@ -22,7 +20,12 @@ const FOCUSABLE =
 /** 示例问题：点击即发送。 */
 const EXAMPLES = ['怎么配置 CDN 签名', '采集队列怎么看'];
 
-type Message = { question: string; result?: AdminAssistantResult; pending?: boolean };
+/** 文案逐字取自 Ui设计 稿，不要改写。 */
+const LOADING_TEXT = '正在整理相关配置与帮助文档…';
+const EMPTY_TEXT = '没有找到相关说明。请补充功能名称或具体操作。';
+const ERROR_TEXT = '这次回答没有完成。';
+
+type Message = { question: string; result?: AdminAssistantResult; pending?: boolean; failed?: boolean };
 
 /** 窄屏判定：<640px 用底部抽屉。 */
 function useIsNarrow(): boolean {
@@ -39,7 +42,6 @@ function useIsNarrow(): boolean {
 }
 
 export function AdminAssistantDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const toast = useToast();
   const narrow = useIsNarrow();
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -99,10 +101,11 @@ export function AdminAssistantDialog({ open, onClose }: { open: boolean; onClose
       setMessages((prev) =>
         prev.map((item, i) => (i === index ? { question: item.question, result } : item)),
       );
-    } catch (err) {
-      setMessages((prev) => prev.filter((_, i) => i !== index));
-      setInput(message);
-      toast.error(errorText(err, '助手调用失败'));
+    } catch {
+      // 与当前问题相关的错误留在消息区（带重试）；Toast 只留给无关的系统提示
+      setMessages((prev) =>
+        prev.map((item, i) => (i === index ? { question: item.question, failed: true } : item)),
+      );
     } finally {
       setBusy(false);
     }
@@ -155,7 +158,7 @@ export function AdminAssistantDialog({ open, onClose }: { open: boolean; onClose
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {messages.length === 0 ? (
             <div className="flex flex-col gap-2">
-              <p className="text-xs text-fg3">试试这些：</p>
+              <p className="text-xs text-fg3">{EMPTY_TEXT}</p>
               <div className="flex flex-wrap gap-2">
                 {EXAMPLES.map((example) => (
                   <button
@@ -177,7 +180,18 @@ export function AdminAssistantDialog({ open, onClose }: { open: boolean; onClose
                 </p>
                 <div className="rounded-control bg-surface px-3 py-2">
                   {item.pending ? (
-                    <span className="text-xs text-fg3">思考中…</span>
+                    <span className="text-xs text-fg3">{LOADING_TEXT}</span>
+                  ) : item.failed ? (
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-xs text-danger">{ERROR_TEXT}</p>
+                      <button
+                        type="button"
+                        onClick={() => void send(item.question)}
+                        className="self-start rounded-control bg-tile2 px-2 py-1 text-xs text-fg2 hover:bg-tile3"
+                      >
+                        重试
+                      </button>
+                    </div>
                   ) : (
                     <p className="whitespace-pre-wrap text-xs leading-5 text-fg2">
                       {item.result?.answer}
