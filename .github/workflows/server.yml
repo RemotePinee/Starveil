@@ -1,19 +1,27 @@
 name: server
 
-# Go 后端（starveil-server/）的闸门。
+# Go 后端与前端（starveil-server/）的闸门。
 #
-# 放在仓库根的 .github/workflows/ 下：GitHub Actions 只扫描根目录这一处，
-# 之前放在 starveil-server/.github/workflows/ 里的 go.yml 永远不会被触发。
+# 本文件是 GitHub 上的终态版本，也是唯一真源：这里不得出现任何自建 Gitea /
+# 内网地址 / 宿主环境专属的步骤。过渡期在本机 Gitea 上跑的那份
+# （.gitea/workflows/server.yml）只允许比本文件多两样东西：
+#   1. 每个 job 开头的"等 Gitea 可达"护栏（本机 runner 出网抖动）
+#   2. e2e 装浏览器时不带 --with-deps（本机 apt 不可达）
+# 其余内容必须逐字一致，改一边就必须同步另一边。
 on:
   push:
     branches: [main]
     paths:
       - 'starveil-server/**'
+      # 契约快照的 Kotlin 副本：Go 侧 TestContractFixturesInSync 会读它，
+      # 只改副本不触发后端就等于漂移无人发现。
+      - 'core/network/src/test/resources/contract/**'
       - '.github/workflows/server.yml'
       - '.gitea/workflows/server.yml'
   pull_request:
     paths:
       - 'starveil-server/**'
+      - 'core/network/src/test/resources/contract/**'
       - '.github/workflows/server.yml'
       - '.gitea/workflows/server.yml'
 
@@ -35,28 +43,11 @@ env:
 
 jobs:
   # 与本地 `go run ./tools/gate` 完全一致，避免"本地绿、CI 红"。
+  # gate 内含 gofmt + 文件规模 + vet + 单测，拆开就会有人只跑其中一半。
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
-      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
-      - name: 等 Gitea 可达（网络抖动护栏）
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: |
-          # GITHUB_SERVER_URL 在 act 里不一定是 Gitea 地址，两个都试；任一可达即继续。
-          for i in $(seq 1 30); do
-            for base in "${GITHUB_SERVER_URL:-}" "http://192.168.1.2:3001"; do
-              [ -n "$base" ] || continue
-              if curl -fsS --max-time 5 -o /dev/null "$base/api/v1/version"; then
-                exit 0
-              fi
-            done
-            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
-            sleep 10
-          done
-          echo "gitea 300s 内仍不可达"
-          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -71,26 +62,8 @@ jobs:
   # 竞态检测单独一个 job：Windows 本地缺 cgo，跑不了 -race。
   race:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
-      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
-      - name: 等 Gitea 可达（网络抖动护栏）
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: |
-          # GITHUB_SERVER_URL 在 act 里不一定是 Gitea 地址，两个都试；任一可达即继续。
-          for i in $(seq 1 30); do
-            for base in "${GITHUB_SERVER_URL:-}" "http://192.168.1.2:3001"; do
-              [ -n "$base" ] || continue
-              if curl -fsS --max-time 5 -o /dev/null "$base/api/v1/version"; then
-                exit 0
-              fi
-            done
-            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
-            sleep 10
-          done
-          echo "gitea 300s 内仍不可达"
-          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -101,26 +74,8 @@ jobs:
 
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
-      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
-      - name: 等 Gitea 可达（网络抖动护栏）
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: |
-          # GITHUB_SERVER_URL 在 act 里不一定是 Gitea 地址，两个都试；任一可达即继续。
-          for i in $(seq 1 30); do
-            for base in "${GITHUB_SERVER_URL:-}" "http://192.168.1.2:3001"; do
-              [ -n "$base" ] || continue
-              if curl -fsS --max-time 5 -o /dev/null "$base/api/v1/version"; then
-                exit 0
-              fi
-            done
-            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
-            sleep 10
-          done
-          echo "gitea 300s 内仍不可达"
-          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -140,33 +95,16 @@ jobs:
       - name: golangci-lint run
         run: golangci-lint run ./...
 
-  # 前端（C 端 + 后台同一个 package）：依赖方向 + 文件规模 + 令牌 + typecheck
-  # + 单测（两边都跑），再打两个入口（dist/ 与 dist/admin/）。
-  web:
+  # 前端闸门（C 端 + 后台同一个 package）：typecheck + lint + 令牌 + 文件规模
+  # + 依赖方向 + 单测（两边都跑），再打两个入口（dist/ 与 dist/admin/）。
+  # e2e 不在这个 job 里：浏览器安装/交互失败不应该把闸门结论一起染红。
+  web-gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: starveil-server/frontend
     steps:
-      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
-      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
-      - name: 等 Gitea 可达（网络抖动护栏）
-        shell: bash
-        working-directory: ${{ github.workspace }}
-        run: |
-          # GITHUB_SERVER_URL 在 act 里不一定是 Gitea 地址，两个都试；任一可达即继续。
-          for i in $(seq 1 30); do
-            for base in "${GITHUB_SERVER_URL:-}" "http://192.168.1.2:3001"; do
-              [ -n "$base" ] || continue
-              if curl -fsS --max-time 5 -o /dev/null "$base/api/v1/version"; then
-                exit 0
-              fi
-            done
-            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
-            sleep 10
-          done
-          echo "gitea 300s 内仍不可达"
-          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -175,13 +113,52 @@ jobs:
           cache-dependency-path: starveil-server/frontend/package-lock.json
       - name: npm ci
         run: npm ci
-      - name: npm audit（high/critical 阻断）
-        run: npm audit --audit-level=high
+      # npm ci 已经跑过一次 audit（日志里会有 found N vulnerabilities）。
+      # 这里再查一次是为了拿 high/critical 的详情，但 registry 抖动不能把 PR 打红：
+      # 只有真正解析出漏洞才失败，网络类错误降级为 warning。
+      - name: npm audit（有 high/critical 才失败，网络故障只告警）
+        shell: bash
+        run: |
+          log=$(mktemp)
+          if npm audit --audit-level=high >"$log" 2>&1; then
+            echo "npm audit 通过（无 high/critical）"
+            exit 0
+          fi
+          if grep -qE 'ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|no such host|audit endpoint returned an error| 403 ' "$log"; then
+            echo "::warning::npm audit 连不上 registry，跳过（npm ci 已内置一次 audit）"
+            exit 0
+          fi
+          cat "$log"
+          exit 1
       - name: gate
         run: npm run gate
       - name: build
         run: npm run build
-      # E2E 跑在构建产物上：浏览器交互（付费墙、弹幕、评论）不是单测能覆盖的。
+
+  # E2E 跑在构建产物上：浏览器交互（付费墙、弹幕、评论）不是单测能覆盖的。
+  # 独立 job，失败时 web-gate 的结论仍然清晰可读。
+  web-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: starveil-server/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: starveil-server/frontend/package-lock.json
+      - name: npm ci
+        run: npm ci
+      - name: build（e2e 跑在构建产物上）
+        run: npm run build
+      # 浏览器缓存：每个 PR 重下 ~150MB 既慢又会被 cdn 抖动打红。
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('starveil-server/frontend/package-lock.json') }}
       - name: install browser
         run: npx playwright install --with-deps chromium
       - name: e2e
