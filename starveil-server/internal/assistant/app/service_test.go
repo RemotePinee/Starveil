@@ -1,0 +1,252 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/assistant/intent"
+	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
+)
+
+type fakeSettings map[string]int
+
+func (f fakeSettings) SettingInt(_ context.Context, key string, def int) (int, error) {
+	if v, ok := f[key]; ok {
+		return v, nil
+	}
+	return def, nil
+}
+
+type fakeQuota struct {
+	available bool
+	allow     bool
+	err       error
+	calls     []string
+}
+
+func (f *fakeQuota) Available() bool { return f.available }
+func (f *fakeQuota) Allow(_ context.Context, key string, _ int, _ time.Duration) (bool, time.Duration, error) {
+	f.calls = append(f.calls, key)
+	return f.allow, 0, f.err
+}
+
+type fakeSearcher struct {
+	cards []Card
+	got   intent.Intent
+}
+
+func (f *fakeSearcher) Search(_ context.Context, in intent.Intent, _ int) ([]Card, error) {
+	f.got = in
+	return f.cards, nil
+}
+
+type fakeUsage struct{ records []UsageRecord }
+
+func (f *fakeUsage) RecordUsage(_ context.Context, u UsageRecord) error {
+	f.records = append(f.records, u)
+	return nil
+}
+
+type fakeSessions struct {
+	turns []Turn
+	saved bool
+}
+
+func (f *fakeSessions) Load(context.Context, string) ([]Turn, error) { return f.turns, nil }
+func (f *fakeSessions) Save(_ context.Context, _ string, t []Turn) error {
+	f.turns = t
+	f.saved = true
+	return nil
+}
+
+// fakeModel 记录请求；reply 为空时返回 ctx 错误，用于取消/故障用例。
+type fakeModel struct {
+	calls []llm.ChatRequest
+	text  string
+	err   error
+	block bool
+}
+
+func (f *fakeModel) Chat(ctx context.Context, req llm.ChatRequest) (llm.Result, error) {
+	f.calls = append(f.calls, req)
+	if f.block {
+		<-ctx.Done()
+		return llm.Result{}, ctx.Err()
+	}
+	if f.err != nil {
+		return llm.Result{}, f.err
+	}
+	return llm.Result{Text: f.text, FinishReason: llm.FinishStop, Usage: llm.Usage{InputTokens: 11, OutputTokens: 7}}, nil
+}
+
+func collect(t *testing.T, s *Service, in ChatInput) ([]Event, error) {
+	t.Helper()
+	var evs []Event
+	err := s.Chat(context.Background(), in, func(e Event) { evs = append(evs, e) })
+	return evs, err
+}
+
+func newSvc(m Model, q Quota, st Settings, se Searcher, us UsageStore, sess SessionStore) *Service {
+	s := New(m, q, st, se, us, sess)
+	s.Now = func() time.Time { return time.Unix(1700000000, 0) }
+	return s
+}
+
+const intentJSON = `{"intent":"search","keyword":"繁花","confidence":0.9}`
+
+func TestGuestAlwaysKeywordAndNoModel(t *testing.T) {
+	se := &fakeSearcher{cards: []Card{{VodID: 1, VodName: "繁花"}}}
+	m := &fakeModel{text: intentJSON}
+	s := newSvc(Model{Client: m, Provider: "x", Model: "m1"}, &fakeQuota{available: true, allow: true},
+		fakeSettings{}, se, &fakeUsage{}, &fakeSessions{})
+	evs, err := collect(t, s, ChatInput{IP: "1.1.1.1", Message: "找繁花"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.calls) != 0 {
+		t.Fatalf("guest must not call model, got %d", len(m.calls))
+	}
+	meta := evs[0]
+	if meta.Type != "meta" || meta.Tier != TierGuest || !meta.Degraded || meta.DegradedReason != DegradeGuest {
+		t.Fatalf("meta = %+v", meta)
+	}
+	if evs[len(evs)-1].Type != "done" {
+		t.Fatalf("last = %+v", evs[len(evs)-1])
+	}
+}
+
+func TestQuotaExceededDegradesBeforeModel(t *testing.T) {
+	m := &fakeModel{text: intentJSON}
+	se := &fakeSearcher{}
+	s := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: false}, fakeSettings{}, se, &fakeUsage{}, &fakeSessions{})
+	evs, _ := collect(t, s, ChatInput{AccountID: 7, IP: "1.1.1.1", Message: "找繁花"})
+	if len(m.calls) != 0 {
+		t.Fatalf("quota exceeded must not call model")
+	}
+	if !evs[0].Degraded || evs[0].DegradedReason != DegradeQuota {
+		t.Fatalf("meta = %+v", evs[0])
+	}
+	if se.got.Keyword != "找繁花" && se.got.Keyword != "繁花" {
+		t.Fatalf("fallback keyword = %q", se.got.Keyword)
+	}
+}
+
+func TestRedisDownIsFailClosed(t *testing.T) {
+	m := &fakeModel{text: intentJSON}
+	se := &fakeSearcher{}
+	s := newSvc(Model{Client: m}, nil, fakeSettings{}, se, &fakeUsage{}, nil)
+	evs, _ := collect(t, s, ChatInput{AccountID: 9, Member: true, IP: "1.1.1.1", Message: "找繁花"})
+	if len(m.calls) != 0 {
+		t.Fatal("redis down must not call model")
+	}
+	if evs[0].DegradedReason != DegradeRedis {
+		t.Fatalf("meta = %+v", evs[0])
+	}
+	if evs[0].Tier != TierMember {
+		t.Fatalf("tier = %s", evs[0].Tier)
+	}
+}
+
+func TestModelFailureDegradesWithKeyword(t *testing.T) {
+	m := &fakeModel{err: errors.New("upstream 500")}
+	se := &fakeSearcher{}
+	s := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true}, fakeSettings{}, se, &fakeUsage{}, &fakeSessions{})
+	evs, _ := collect(t, s, ChatInput{AccountID: 7, IP: "2.2.2.2", Message: "2024 悬疑"})
+	if evs[0].DegradedReason != DegradeModel {
+		t.Fatalf("meta = %+v", evs[0])
+	}
+	if se.got.Keyword == "" {
+		t.Fatal("search must run with fallback keyword")
+	}
+}
+
+func TestModelGetsNoCardsNoSecrets(t *testing.T) {
+	m := &fakeModel{text: intentJSON}
+	us := &fakeUsage{}
+	s := newSvc(Model{Client: m, Provider: "openai", Model: "gpt-test"},
+		&fakeQuota{available: true, allow: true}, fakeSettings{}, &fakeSearcher{}, us, &fakeSessions{})
+	evs, err := collect(t, s, ChatInput{AccountID: 7, Member: true, IP: "3.3.3.3", Message: "找繁花"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evs[0].Tier != TierMember || evs[0].Degraded {
+		t.Fatalf("meta = %+v", evs[0])
+	}
+	msg := m.calls[0].Messages[len(m.calls[0].Messages)-1].Content
+	if !strings.Contains(msg, "找繁花") {
+		t.Fatalf("model input = %q", msg)
+	}
+	for _, forbidden := range []string{"vod_pic", "assistant_usage", "ASSISTANT_LLM_API_KEY", "setting"} {
+		if strings.Contains(msg, forbidden) {
+			t.Fatalf("model prompt leaked %q", forbidden)
+		}
+	}
+	if len(us.records) != 1 || us.records[0].Caller != "c_end" || us.records[0].Tier != TierMember {
+		t.Fatalf("usage = %+v", us.records)
+	}
+	if us.records[0].InputTokens != 11 || us.records[0].OutputTokens != 7 {
+		t.Fatalf("usage tokens = %+v", us.records[0])
+	}
+}
+
+func TestStreamCancelPropagatesToModel(t *testing.T) {
+	m := &fakeModel{block: true}
+	s := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true}, fakeSettings{}, &fakeSearcher{}, &fakeUsage{}, &fakeSessions{})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	var evs []Event
+	err := s.Chat(ctx, ChatInput{AccountID: 7, IP: "4.4.4.4", Message: "找繁花"}, func(e Event) { evs = append(evs, e) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) == 0 || evs[0].DegradedReason != DegradeModel {
+		t.Fatalf("events = %+v", evs)
+	}
+}
+
+func TestStreamLimitPerIP(t *testing.T) {
+	s := newSvc(Model{}, nil, nil, nil, nil, nil)
+	r1, ok1 := s.Acquire("9.9.9.9")
+	r2, ok2 := s.Acquire("9.9.9.9")
+	if !ok1 || !ok2 {
+		t.Fatal("first two streams must pass")
+	}
+	if _, ok := s.Acquire("9.9.9.9"); ok {
+		t.Fatal("third stream on same IP must be rejected")
+	}
+	r1()
+	if _, ok := s.Acquire("9.9.9.9"); !ok {
+		t.Fatal("released slot must be reusable")
+	}
+	r2()
+}
+
+func TestInvalidMessage(t *testing.T) {
+	s := newSvc(Model{}, nil, nil, nil, nil, nil)
+	if err := s.Chat(context.Background(), ChatInput{Message: "   "}, func(Event) {}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAdminAnswerDisabledAndMetered(t *testing.T) {
+	m := &fakeModel{text: "ok"}
+	off := newSvc(Model{Client: m}, nil, fakeSettings{"assistant.admin.model_enabled": 0}, nil, &fakeUsage{}, nil)
+	if _, err := off.AdminAnswer(context.Background(), "hi"); !errors.Is(err, ErrAdminDisabled) {
+		t.Fatalf("off err = %v", err)
+	}
+	us := &fakeUsage{}
+	on := newSvc(Model{Client: m, Provider: "p", Model: "mm"}, nil, fakeSettings{}, nil, us, nil)
+	ans, err := on.AdminAnswer(context.Background(), "帮我写个活动文案")
+	if err != nil || ans.Text != "ok" {
+		t.Fatalf("ans=%+v err=%v", ans, err)
+	}
+	if len(us.records) != 1 || us.records[0].Caller != "admin" || us.records[0].CallType != "admin_help" {
+		t.Fatalf("usage = %+v", us.records)
+	}
+}
+
+var _ = sync.WaitGroup{}

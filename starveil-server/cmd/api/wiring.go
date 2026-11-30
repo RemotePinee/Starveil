@@ -12,6 +12,8 @@ import (
 	"os"
 	"time"
 
+	assistantapp "github.com/RemotePinee/starveil-server/internal/assistant/app"
+	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
 	"github.com/RemotePinee/starveil-server/internal/assistant/quota"
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
 
@@ -39,15 +41,18 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
 	paySvc *service.PaymentService, adminBase, redisAddr string) clientWiring {
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
+	var rds *redisx.Client
 	if redisAddr != "" {
 		if rc, err := redisx.DialAuth(redisAddr, 3*time.Second, os.Getenv("REDIS_PASSWORD")); err != nil {
 			logger.Warn("埋点限频 Redis 不可用，埋点不限频", "err", err.Error())
 		} else {
+			rds = rc
 			accountSvc.SetEventGuard(quota.NewGuard(rc))
 		}
 	}
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
+	handlers.NewAssistant(newAssistantService(rds, db), accountHandler).Register(d)
 	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
 	if paySvc != nil {
 		accountHandler.SetPayConfig(paySvc.Config())
@@ -230,8 +235,10 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		catalogSvc.Warm(warmCtx)
 		manageSvc.Warm(warmCtx)
 	}
+	adminHome := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db)))
+	adminHome.SetAssistant(newAssistantService(nil, a.db))
 	return handlers.AdminDeps{
-		Home:   handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db))),
+		Home:   adminHome,
 		Vod:    handlers.NewAdminVod(adminVodSvc),
 		Ops:    handlers.NewAdminOps(service.NewAdminOpsService(opsRepo)),
 		Manage: handlers.NewAdminManage(manageSvc),
@@ -267,4 +274,25 @@ func startBackdropWorker(ctx context.Context, logger *slog.Logger, a *app) *serv
 		svc.Run(ctx)
 	}()
 	return svc
+}
+
+// newAssistantService 装配 C 端助手；Redis 缺失时配额 fail-closed、会话不可用，均走降级。
+func newAssistantService(rds *redisx.Client, db *mysql.DB) *assistantapp.Service {
+	var q assistantapp.Quota
+	var sessions assistantapp.SessionStore
+	if rds != nil {
+		q = quota.NewGuard(rds)
+		sessions = assistantapp.RedisSessions{Client: rds}
+	}
+	model := assistantapp.Model{}
+	if env, ok := llm.FromEnv(); ok {
+		model.Client = llm.NewOpenAI(env)
+		model.Provider = "openai"
+		model.Model = env.Model
+	}
+	return assistantapp.New(model, q,
+		assistantapp.MySQLSettings{Repo: mysql.NewAdminHomeRepo(db)},
+		assistantapp.MySQLSearch{Vod: mysql.NewVodRepo(db)},
+		assistantapp.MySQLUsage{Repo: mysql.NewAssistantRepo(db)},
+		sessions)
 }

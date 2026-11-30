@@ -67,9 +67,16 @@ func BuildMessages(message string) []llm.Message {
 
 // Extract 调用模型解析意图；JSON 非法只重试一次，再失败返回 ErrInvalid。
 func Extract(ctx context.Context, client llm.Client, message string) (Intent, error) {
+	in, _, err := ExtractResult(ctx, client, message)
+	return in, err
+}
+
+// ExtractResult 同时返回最后一次模型响应，供调用方记录 token/耗时。
+func ExtractResult(ctx context.Context, client llm.Client, message string) (Intent, llm.Result, error) {
 	if client == nil {
-		return Intent{}, llmCodeErr(llm.CodeNotConfigured)
+		return Intent{}, llm.Result{}, llmCodeErr(llm.CodeNotConfigured)
 	}
+	var last llm.Result
 	for attempt := 0; attempt < 2; attempt++ {
 		res, err := client.Chat(ctx, llm.ChatRequest{
 			Messages:       BuildMessages(message),
@@ -78,17 +85,18 @@ func Extract(ctx context.Context, client llm.Client, message string) (Intent, er
 			ResponseFormat: "json_object",
 		})
 		if err != nil {
-			return Intent{}, err
+			return Intent{}, llm.Result{}, err
 		}
+		last = res
 		in, perr := Parse(res.Text)
 		if perr == nil {
-			return in, nil
+			return in, res, nil
 		}
 		if attempt == 1 {
-			return Intent{}, ErrInvalid
+			return Intent{}, last, ErrInvalid
 		}
 	}
-	return Intent{}, ErrInvalid
+	return Intent{}, last, ErrInvalid
 }
 
 func llmCodeErr(code string) error {
