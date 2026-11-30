@@ -10,7 +10,7 @@ import { fetchDanmu, sendDanmu, socialKeys } from '@/shared/api/social';
 import type { PlaySource } from '@/shared/api/types';
 import { safeFrameUrl } from '@/shared/lib/format';
 import { isShortPlayCategory } from '@/shared/lib/shortplay';
-import { ErrorState, WatchSkeleton } from '@/shared/ui/States';
+import { EmptyState, ErrorState, WatchSkeleton } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 import { Player, type PlayerController, type PlayerDanmaku } from './Player';
 import { EpisodeRail } from './EpisodeRail';
@@ -405,7 +405,7 @@ export function WatchPage() {
               {source ? (
                 <EpisodeRail bare vodId={vodId} sources={detail.data.vod_play_list} sid={source.sid} nid={nid} />
               ) : (
-                <p className="text-body text-secondary">暂无可播放线路。</p>
+                <EmptyState title="暂无可播放线路" compact />
               )}
             </div>
           </aside>
@@ -429,7 +429,7 @@ export function WatchPage() {
           {source ? (
             <EpisodeRail bare layout="inline" vodId={vodId} sources={detail.data.vod_play_list} sid={source.sid} nid={nid} />
           ) : (
-            <p className="text-body text-secondary">暂无可播放线路。</p>
+            <EmptyState title="暂无可播放线路" compact />
           )}
         </div>
 
