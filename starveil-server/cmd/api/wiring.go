@@ -44,7 +44,7 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	var rds *redisx.Client
 	if redisAddr != "" {
 		if rc, err := redisx.DialAuth(redisAddr, 3*time.Second, os.Getenv("REDIS_PASSWORD")); err != nil {
-			logger.Warn("埋点限频 Redis 不可用，埋点不限频", "err", err.Error())
+			logger.Warn("埋点限频 Redis 不可用，事件直接丢弃（fail-closed）", "err", err.Error())
 		} else {
 			rds = rc
 			accountSvc.SetEventGuard(quota.NewGuard(rc))

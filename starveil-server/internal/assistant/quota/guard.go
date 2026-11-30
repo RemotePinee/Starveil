@@ -6,6 +6,8 @@ package quota
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -59,16 +61,16 @@ func (g *Guard) Available() bool { return g != nil && g.client != nil }
 
 // Allow 原子检查并占用一个名额。
 //
-// 存储不可用返回 ErrUnavailable（fail-closed 信号）；limit<=0 视为不限，直接放行。
+// 存储不可用返回 ErrUnavailable（fail-closed 信号）；limit<=0 视为配置错误，拒绝。
 func (g *Guard) Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
 	if !g.Available() {
 		return false, 0, ErrUnavailable
 	}
 	if limit <= 0 || window <= 0 {
-		return true, 0, nil
+		return false, 0, ErrUnavailable
 	}
 	now := time.Now().UnixMilli()
-	member := strconv.FormatInt(now, 10) + ":" + strconv.FormatInt(now%1000, 10)
+	member := memberID()
 	// TTL 比窗口多 1 小时：窗口内不 evict，过期后自动回收。
 	ttl := window.Milliseconds() + time.Hour.Milliseconds()
 	out, err := g.client.Do(ctx, "EVAL", sliding, "1", key,
@@ -84,6 +86,16 @@ func (g *Guard) Allow(ctx context.Context, key string, limit int, window time.Du
 	allowed := toInt(list[0]) == 1
 	wait := time.Duration(toInt(list[1])) * time.Millisecond
 	return allowed, wait, nil
+}
+
+// memberID 必须全局唯一：同一毫秒的并发请求若用相同 member，
+// ZADD 会覆盖同一个 ZSET 元素，ZCARD 不增长，配额被并发打穿。
+func memberID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return "ts:" + strconv.FormatInt(time.Now().UnixNano(), 10)
 }
 
 func toInt(v any) int64 {

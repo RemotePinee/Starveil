@@ -146,8 +146,8 @@ type AccountService struct {
 	// cool 是「同一账号冷却」防线：评论 / 留言 / 弹幕 / 下单共用一套实现。
 	// 与 guard 共用同一把 limiter，多一道冷却不需要再开一份存储连接。
 	cool *ContentGuard
-	// eventGuard 是埋点专用的 Redis 滑动窗口；nil 时放行（未配 Redis 的开发环境）。
-	eventGuard *quota.Guard
+	// eventGuard 是埋点专用的 Redis 滑动窗口；nil 时事件直接丢弃（fail-closed）。
+	eventGuard eventLimiter
 	// payReady 判断支付通道是否配置完整；nil 表示不检查（单测与未接支付的装配）。
 	// 不检查会在未配置时留下一堆 pending 单：用户点进收银台只看到「支付通道未配置」，
 	// 半小时后又被关单机制收走——纯废数据，不如在下单前就拒。
@@ -167,7 +167,12 @@ func (s *AccountService) IsMember(ctx context.Context, id int64) (bool, error) {
 	return a.IsVIP, nil
 }
 
-// SetEventGuard 注入埋点限频器；nil 表示不限（开发/单测）。
+// eventLimiter 是埋点限频的最小接口，便于单测注入。
+type eventLimiter interface {
+	Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error)
+}
+
+// SetEventGuard 注入埋点限频器；nil 表示不可用，事件丢弃。
 func (s *AccountService) SetEventGuard(g *quota.Guard) { s.eventGuard = g }
 
 // SetPayReady 注入"支付是否可用"的判断。nil 或不调用表示不检查。

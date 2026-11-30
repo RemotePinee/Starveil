@@ -69,8 +69,10 @@ func (s *Service) Acquire(ip string) (func(), bool) {
 	s.streamMu.Unlock()
 	return func() {
 		s.streamMu.Lock()
-		if s.streams[ip] > 0 {
+		if s.streams[ip] > 1 {
 			s.streams[ip]--
+		} else {
+			delete(s.streams, ip)
 		}
 		s.streamMu.Unlock()
 		s.global.Add(-1)
@@ -102,7 +104,7 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 		degraded, reason = true, DegradeModel
 	}
 
-	emit(Event{Type: "meta", SessionID: in.SessionID, Tier: tier, Degraded: degraded, DegradedReason: reason})
+	emit(Event{Type: "meta", Tier: tier, Degraded: degraded, DegradedReason: reason})
 	cards, total := s.search(ctx, in2)
 	if len(cards) > 0 {
 		s.maybeRerank(ctx, in2, tier, cards)

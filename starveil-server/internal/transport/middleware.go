@@ -146,6 +146,17 @@ func (s *statusRecorder) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Flush 必须委托底层：SSE handler 会断言 http.Flusher，中间件包一层后
+// 断言失败会让整个流式接口直接 500（单测的 recorder 自带 Flush 暴露不了）。
+func (s *statusRecorder) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap 让 http.NewResponseController 能拿到底层 writer。
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // AccessLog 打一条结构化访问日志。
 //
 // 只记 path，不记 query：查询串里有 `user_pwd`（找回密码是 GET 带密码）与播放签名，

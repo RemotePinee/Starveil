@@ -17,6 +17,7 @@ type AssistantCard struct {
 	TypeName    string               `json:"type_name"`
 	VodBlurb    string               `json:"vod_blurb"`
 	VodScore    string               `json:"vod_score"`
+	URLCount    int                  `json:"url_count"`
 	PlayTarget  *AssistantPlayTarget `json:"play_target"`
 	Reason      string               `json:"reason"`
 }

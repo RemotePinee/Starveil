@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/app"
@@ -31,3 +34,41 @@ func TestCardsForWirePlayTargetAndNull(t *testing.T) {
 		t.Fatalf("play_target must be null, got %#v", got["play_target"])
 	}
 }
+
+func TestChatSSEWritesEventsThroughFlusher(t *testing.T) {
+	svc := app.New(app.Model{}, nil, nil, nil, nil, nil)
+	h := NewAssistant(svc, &Account{})
+	rec := httptest.NewRecorder()
+	recw := &flushingRecorder{ResponseRecorder: rec}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1.assistant/chat", strings.NewReader(`{"message":"繁花"}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.chat(recw, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("content-type = %q", ct)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"data: ", `"type":"meta"`, `"degraded_reason":"redis_unavailable"`, `"type":"done"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("body missing %q: %s", want, body)
+		}
+	}
+}
+
+func TestChatRejectsNonJSONContentType(t *testing.T) {
+	h := NewAssistant(app.New(app.Model{}, nil, nil, nil, nil, nil), &Account{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1.assistant/chat", strings.NewReader("message=hi"))
+	h.chat(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":400`) {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// flushingRecorder 模拟中间件包装后仍实现 http.Flusher 的 writer。
+type flushingRecorder struct{ *httptest.ResponseRecorder }
+
+func (f *flushingRecorder) Flush() { f.ResponseRecorder.Flush() }

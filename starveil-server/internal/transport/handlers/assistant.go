@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/app"
@@ -40,6 +42,10 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Message string `json:"message"`
 	}
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		transport.FailMsg(w, apierr.ParamInvalid, "Content-Type 必须是 application/json")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "请求体不是合法 JSON")
@@ -60,6 +66,12 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+
 	release, ok := h.svc.Acquire(clientIP(r))
 	if !ok {
 		writeSSE(w, flusher, app.Event{Type: "error", Code: "too_many_streams", Message: "请求太频繁，稍后再试"})
@@ -67,13 +79,9 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
-
-	err := h.svc.Chat(r.Context(), app.ChatInput{
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	err := h.svc.Chat(ctx, app.ChatInput{
 		AccountID: accountID, Member: member, IP: clientIP(r),
 		Message: in.Message, SessionID: sessionID,
 	}, func(ev app.Event) {
@@ -136,7 +144,7 @@ func cardsForWire(in []app.Card) []dto.AssistantCard {
 		card := dto.AssistantCard{
 			VodID: c.VodID, VodName: c.VodName, VodPic: c.VodPic, VodPicSlide: c.VodPicSlide,
 			VodYear: c.VodYear, VodArea: c.VodArea, TypeName: c.TypeName,
-			VodBlurb: c.VodBlurb, VodScore: c.VodScore, Reason: c.Reason,
+			VodBlurb: c.VodBlurb, VodScore: c.VodScore, URLCount: c.URLCount, Reason: c.Reason,
 		}
 		if c.HasPlay {
 			card.PlayTarget = &dto.AssistantPlayTarget{SID: c.PlaySID, Episode: c.PlayEpisode}
