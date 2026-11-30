@@ -43,8 +43,8 @@ export function AssistantResultCard({
           <div className="min-w-0 flex-1">
             <h3 className="truncate text-body font-semibold text-primary">{card.vod_name}</h3>
             {meta ? <p className="mt-1 truncate text-micro text-tertiary">{meta}</p> : null}
-            {card.vod_remarks ? (
-              <p className="mt-2 line-clamp-1 text-micro text-secondary">{card.vod_remarks}</p>
+            {card.vod_blurb ? (
+              <p className="mt-2 line-clamp-2 text-micro leading-5 text-secondary">{card.vod_blurb}</p>
             ) : null}
             {card.reason ? (
               // 安全检查 P1 第 8 条：reason 来自采集脏数据，只按纯文本渲染。
@@ -59,7 +59,7 @@ export function AssistantResultCard({
         <Link
           to="/play/$id"
           params={{ id: String(card.vod_id) }}
-          search={{ sid: String(card.play_target.sid), ep: String(card.play_target.ep) }}
+          search={{ sid: String(card.play_target.sid), ep: String(card.play_target.episode) }}
           aria-label={`播放 ${card.vod_name}`}
           className="absolute bottom-4 right-4 grid size-11 place-items-center rounded-full bg-accent text-on-accent transition-transform hover:scale-105"
           onClick={(event) => {
