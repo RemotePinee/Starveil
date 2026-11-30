@@ -4,11 +4,9 @@ import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.AvatarDto
 import com.starveil.core.network.dto.BuyCardResultDto
 import com.starveil.core.network.dto.DanmuListDataDto
-import com.starveil.core.network.dto.DeviceLoginDto
 import com.starveil.core.network.dto.FavoriteDto
 import com.starveil.core.network.dto.GoldTipDto
 import com.starveil.core.network.dto.GroupUpgradeDto
-import com.starveil.core.network.dto.LiveDto
 import com.starveil.core.network.dto.LivePageDto
 import com.starveil.core.network.dto.MemberGroupCatalogDto
 import com.starveil.core.network.dto.OrderDto
@@ -37,8 +35,6 @@ import retrofit2.http.Query
 import retrofit2.http.Multipart
 import retrofit2.http.Part
 import kotlinx.serialization.json.JsonElement
-import com.starveil.core.network.dto.SignStateDto
-import com.starveil.core.network.dto.PointsTaskListDto
 
 /**
  * 后端接口定义。baseUrl 已包含 /api/ 前缀（见 [ApiClient]）。

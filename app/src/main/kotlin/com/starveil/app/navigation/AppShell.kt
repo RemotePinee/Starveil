@@ -1,15 +1,6 @@
 package com.starveil.app.navigation
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -52,25 +43,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 import androidx.navigation.NavHostController
 import com.starveil.core.designsystem.LocalIsDarkTheme
-import com.starveil.core.designsystem.LocalDockInset
 import com.starveil.core.designsystem.interaction.HapticKind
 import com.starveil.core.designsystem.interaction.rememberHaptics
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.IconSize
-import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.designsystem.LocalLoginPrompt
 import com.starveil.core.designsystem.LoginReason
-import com.starveil.feature.player.PLAYER_ROUTE
 import com.starveil.feature.player.VERTICAL_PLAY_ROUTE
 import com.starveil.feature.shortplay.SHORT_PLAY_ROUTE
-import com.starveil.feature.user.UserNavigation
 
 /** 短剧前景在完整 viewport 中避让的实测占位；其它页面已在宿主扣除，不再重复传递。 */
 internal val LocalAppContentPadding = compositionLocalOf<PaddingValues> { PaddingValues() }

@@ -27,7 +27,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.starveil.app.R
 import com.starveil.core.designsystem.component.StarveilDialog
 import com.starveil.core.designsystem.starveilExtraColors

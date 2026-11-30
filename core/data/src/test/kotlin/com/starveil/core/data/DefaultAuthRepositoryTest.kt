@@ -3,11 +3,9 @@ package com.starveil.core.data
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.model.Session
-import com.starveil.core.network.StarveilApi
 import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.FavoriteDto
 import com.starveil.core.network.dto.PageDto
-import com.starveil.core.network.dto.ScoreDto
 import com.starveil.core.network.dto.StartupDto
 import com.starveil.core.network.dto.UserInfoDto
 import com.starveil.core.network.dto.VodDto

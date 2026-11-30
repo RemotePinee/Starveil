@@ -26,7 +26,6 @@ import com.starveil.feature.detail.CommentList
 import com.starveil.feature.detail.CommentPanelDeps
 import com.starveil.feature.detail.CommentPanelEvent
 import com.starveil.feature.detail.CommentPanelViewModel
-import kotlin.math.roundToInt
 
 private const val COMMENT_POSTED = "评论已发布"
 
