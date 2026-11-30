@@ -30,7 +30,6 @@ import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 
-import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 /**
  * 详情页顶栏：返回键浮在头图上，标题随滚动吸顶（§18.3）。

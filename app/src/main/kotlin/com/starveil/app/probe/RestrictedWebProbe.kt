@@ -3,7 +3,6 @@ package com.starveil.app.probe
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.http.SslError
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager

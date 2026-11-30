@@ -1,8 +1,6 @@
 package com.starveil.app.navigation
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.size.Size
@@ -24,14 +22,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.starveil.app.AppContainer
 import com.starveil.app.ads.AdSplashGate
-import com.starveil.app.R
-import com.starveil.core.common.AppResult
-import com.starveil.core.model.Skins
 import com.starveil.core.model.Vod
-import com.starveil.core.model.RegisterMethod
-import com.starveil.core.model.StartupConfig
-import com.starveil.feature.user.RegisterMode
-import com.starveil.core.model.UserCenterVariant
 import com.starveil.feature.assistant.ASSISTANT_ROUTE
 import com.starveil.feature.detail.detailRoute
 import com.starveil.feature.home.HomeActions
@@ -47,7 +38,6 @@ import com.starveil.feature.home.FilterRoute
 import com.starveil.feature.home.FilterViewModel
 import com.starveil.feature.home.filterRoute
 import com.starveil.feature.live.LIVE_ROUTE
-import com.starveil.feature.live.LivePlayerViewModel
 import com.starveil.feature.live.LiveRoute
 import com.starveil.feature.live.LiveViewModel
 import com.starveil.feature.pay.ARG_EPISODE_NUMBER as PAY_ARG_EPISODE
@@ -68,8 +58,6 @@ import com.starveil.feature.player.ARG_EPISODE_INDEX
 import com.starveil.feature.player.ARG_SOURCE_INDEX
 import com.starveil.feature.player.ARG_VOD_ID as PLAYER_ARG_VOD_ID
 import com.starveil.feature.player.PLAYER_ROUTE_PATTERN
-import com.starveil.feature.player.PlayerEvent
-import com.starveil.feature.player.playerRoute
 import com.starveil.feature.player.verticalPlayRoute
 import com.starveil.feature.rank.RANK_ROUTE
 import com.starveil.feature.rank.RankRoute
@@ -82,27 +70,6 @@ import com.starveil.feature.topic.TopicDetailViewModel
 import com.starveil.feature.topic.TopicRoute
 import com.starveil.feature.topic.TopicViewModel
 import com.starveil.feature.topic.topicDetailRoute
-import com.starveil.feature.user.FavoriteScreen
-import com.starveil.feature.user.FavoriteViewModel
-import com.starveil.feature.user.LoginScreen
-import com.starveil.feature.user.LoginViewModel
-import com.starveil.feature.user.ProfileScreen
-import com.starveil.feature.user.ProfileViewModel
-import com.starveil.feature.user.RegisterScreen
-import com.starveil.feature.user.RegisterViewModel
-import com.starveil.feature.user.ResetPasswordScreen
-import com.starveil.feature.user.ResetPasswordViewModel
-import com.starveil.feature.user.UserCenterScreen
-import com.starveil.feature.user.UserCenterViewModel
-import com.starveil.feature.user.UserNavigation
-import com.starveil.feature.user.WithdrawScreen
-import com.starveil.feature.user.WithdrawViewModel
-import com.starveil.feature.user.PointsViewModel
-import com.starveil.feature.user.PointsScreen
-import com.starveil.feature.user.FeedbackScreen
-import com.starveil.feature.user.FeedbackViewModel
-import com.starveil.feature.user.HistoryScreen
-import com.starveil.feature.user.HistoryViewModel
 
 /** 首页。历史版本首页卡片点进去是详情页，不是直接起播。 */
 internal fun NavGraphBuilder.homeDestination(nav: NavHostController, container: AppContainer) {

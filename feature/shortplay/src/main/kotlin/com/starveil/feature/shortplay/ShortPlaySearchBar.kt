@@ -38,13 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.transformations
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.MagnifyingGlass
@@ -55,7 +49,6 @@ import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.Spacing
-import com.starveil.core.designsystem.component.ImageBlurTransformation
 import com.starveil.core.designsystem.starveilExtraColors
 
 /** 收起与展开共用的高度：和列表行同档，展开时页面不抖。 */

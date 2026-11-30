@@ -76,7 +76,6 @@ import com.starveil.feature.player.DanmuSource
 import com.starveil.feature.player.Media3Player
 import com.starveil.feature.player.PlayCountSink
 import com.starveil.feature.player.PlayerDeps
-import com.starveil.feature.player.ProgressSink
 import com.starveil.feature.player.VodDetailLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
