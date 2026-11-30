@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CaretDown, Check, UploadSimple, Wallet } from '@phosphor-icons/react';
+import { ArrowLeft, CaretDown, UploadSimple, Wallet } from '@phosphor-icons/react';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { sessionKeys, useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
-import { cn } from '@/shared/lib/cn';
+import { Dropdown } from '@/shared/ui/Dropdown';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { FormField } from '@/shared/ui/FormField';
 import { buttonClass } from '@/shared/ui/Button';
@@ -19,56 +19,23 @@ const METHODS = [
 type MethodCode = (typeof METHODS)[number]['code'];
 
 function MethodSelect({ value, onChange }: { value: MethodCode; onChange: (next: MethodCode) => void }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
   const current = METHODS.find((item) => item.code === value) ?? METHODS[0];
-
-  useEffect(() => {
-    if (!open) return;
-    const onOutside = (event: MouseEvent) => {
-      if (root.current && !root.current.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, [open]);
-
   return (
-    <div ref={root} className="relative">
-      <button
-        type="button"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label="收款方式"
-        onClick={() => setOpen((next) => !next)}
-        className="flex h-12 w-full items-center justify-between rounded-control bg-raised px-3.5 text-body text-primary outline-none transition-colors hover:bg-overlay"
-      >
-        <span>{current.label}</span>
-        <CaretDown
-          className={cn('size-4 text-tertiary transition-transform duration-200', open && 'rotate-180')}
-          aria-hidden
-        />
-      </button>
-      {open ? (
-        <div role="listbox" aria-label="收款方式" className="absolute inset-x-0 z-20 mt-1.5 rounded-control bg-overlay p-1 shadow-xl">
-          {METHODS.map((item) => (
-            <button
-              key={item.code}
-              type="button"
-              role="option"
-              aria-selected={item.code === value}
-              onClick={() => {
-                onChange(item.code);
-                setOpen(false);
-              }}
-              className="flex w-full items-center justify-between rounded-control px-3 py-2.5 text-left text-body text-primary transition-colors hover:bg-raised"
-            >
-              {item.label}
-              {item.code === value ? <Check className="size-4 text-accent" aria-hidden /> : null}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
+    <Dropdown
+      ariaLabel="收款方式"
+      value={value}
+      onChange={(next) => onChange(next as MethodCode)}
+      items={METHODS.map((item) => ({ value: item.code, label: item.label }))}
+      trigger={
+        <button
+          type="button"
+          className="flex h-12 w-full items-center justify-between rounded-control bg-raised px-3.5 text-body text-primary outline-none transition-colors hover:bg-overlay"
+        >
+          <span>{current.label}</span>
+          <CaretDown className="size-4 text-tertiary" aria-hidden />
+        </button>
+      }
+    />
   );
 }
 

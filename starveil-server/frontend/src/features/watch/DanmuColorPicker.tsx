@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Check, Palette } from '@phosphor-icons/react';
+import { useDismissable } from '@/shared/lib/useDismissable';
 
 export type DanmuColor = { name: string; token: string };
 
@@ -32,14 +33,9 @@ export function DanmuColorPicker({ mode, color, onMode, onColor }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, [open]);
+  // 关闭逻辑收敛到共享 hook；色板内容与定位保持不变（Popover 语义，不是菜单）。
+  const close = useCallback(() => setOpen(false), []);
+  useDismissable({ open, onDismiss: close, refs: [rootRef] });
 
   return (
     <div ref={rootRef}>

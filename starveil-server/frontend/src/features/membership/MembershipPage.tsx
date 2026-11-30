@@ -13,6 +13,7 @@ import type { MemberPlan, OrderCreate } from '@/shared/api/types';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Chip } from '@/shared/ui/Chip';
 import { buttonClass } from '@/shared/ui/Button';
+import { EmptyState } from '@/shared/ui/States';
 import { createOrder, fetchMemberCatalog, fetchOrderStatus, fetchPayChannels, fetchPayTip, redeemPlan, vipPlans } from './api';
 import { payPageUrl } from './card';
 
@@ -197,7 +198,9 @@ export function MembershipPage() {
               </p>
             ) : null}
             {!catalog.isLoading && plans.length === 0 ? (
-              <p className="mt-5 rounded-panel bg-surface p-6 text-kicker text-secondary">暂无可购买的套餐，请稍后刷新。</p>
+              <div className="mt-5">
+                <EmptyState title="暂无可购买的套餐" hint="请稍后刷新" compact />
+              </div>
             ) : null}
             <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {plans.map((plan) => (
