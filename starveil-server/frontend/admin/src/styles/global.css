@@ -41,3 +41,53 @@ html.theme-switch *::before,
 html.theme-switch *::after {
   transition: none !important;
 }
+
+/* 后台助手浮层：进 180ms / 出 120ms，只动 transform/opacity */
+.assistant-dialog-pop {
+  animation: assistant-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes assistant-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.assistant-dialog-sheet {
+  animation: assistant-sheet-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes assistant-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.assistant-scrim {
+  animation: assistant-scrim-in 180ms ease both;
+}
+
+@keyframes assistant-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-dialog-pop,
+  .assistant-dialog-sheet,
+  .assistant-scrim {
+    animation-duration: 0.01ms !important;
+  }
+}
