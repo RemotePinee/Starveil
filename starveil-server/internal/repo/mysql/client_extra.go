@@ -287,5 +287,40 @@ func (r *AccountRepo) EpisodeLines(ctx context.Context, vodID, episodeNo int) ([
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("mysql: 遍历线路剧集失败: %w", err)
 	}
+	if len(out) == 0 {
+		// 回填完成前 vod_line 仍可能是 0 行：详情页会回落旧查询，
+		// 播放接口不回落的话，所有 playUrl 都会 404/4413。
+		return r.episodeLinesLegacy(ctx, vodID, episodeNo)
+	}
+	return out, nil
+}
+
+// episodeLinesLegacy 是 vod_line 为空时的兼容查询（与详情页的 sourcesLegacy 同口径）。
+func (r *AccountRepo) episodeLinesLegacy(ctx context.Context, vodID, episodeNo int) ([]EpisodeLine, error) {
+	rows, err := r.db.db.QueryContext(ctx, `SELECT source_index, source_name, url, (status = 'ready')
+ FROM vod_episode WHERE vod_id = ? AND episode_no = ?
+ ORDER BY (status = 'ready') DESC, source_index
+ LIMIT 200`, vodID, episodeNo)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询旧剧集失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]EpisodeLine, 0, 4)
+	for rows.Next() {
+		var (
+			line EpisodeLine
+			epOK int
+		)
+		if err := rows.Scan(&line.SID, &line.From, &line.URL, &epOK); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描旧剧集失败: %w", err)
+		}
+		line.LineReady = true // 没有 vod_line 时，线路可用性只能看剧集本身
+		line.EpReady = epOK != 0
+		out = append(out, line)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("mysql: 遍历旧剧集失败: %w", err)
+	}
 	return out, nil
 }
