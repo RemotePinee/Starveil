@@ -225,8 +225,8 @@ func (s *Service) loadHistory(ctx context.Context, tier string, in ChatInput) []
 	if err != nil {
 		return nil
 	}
-	if owner != 0 && owner != in.AccountID {
-		// 换号/登出后复用同一 cookie：旧账号历史一律丢弃。
+	if owner != in.AccountID {
+		// 换号/登出后复用同一 cookie，或旧格式 owner=0：一律丢弃历史。
 		return nil
 	}
 	return trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
@@ -241,7 +241,7 @@ func (s *Service) SessionValid(ctx context.Context, accountID int64, sessionID s
 	if err != nil {
 		return true
 	}
-	return owner == 0 || owner == accountID
+	return owner == accountID
 }
 
 func (s *Service) saveSession(ctx context.Context, in ChatInput, msg string, out intent.Intent, history []Turn, tier string) {
