@@ -76,6 +76,12 @@ object Spacing {
     /** 全屏选台面板里左侧分类栏的宽度：分组名本来就短，再窄会挤掉每组数量。 */
     val livePickerGroupWidth: Dp = 96.dp
 
+    /**
+     * 助手结果卡里的 2:3 海报宽度：横向卡一行放下海报、片名与三行简介，
+     * 再宽会把文字挤成两行；页面不允许为它另写裸 dp。
+     */
+    val assistantPosterWidth: Dp = 84.dp
+
     /** 直播卡无台标时的占位图：约半个封面高，扫过一屏不显得空。 */
     val livePlaceholder: Dp = 44.dp
 
