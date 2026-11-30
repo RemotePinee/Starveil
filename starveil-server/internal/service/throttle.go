@@ -139,6 +139,8 @@ const (
 	scopeCooldownGbook   ratelimit.Scope = "cooldown_gbook"
 	scopeCooldownDanmaku ratelimit.Scope = "cooldown_danmaku"
 	scopeCooldownOrder   ratelimit.Scope = "cooldown_order"
+	// 客户端埋点：1 秒一次，fire-and-forget 但不允许脚本刷表。
+	scopeCooldownClientEvent ratelimit.Scope = "cooldown_client_event"
 	// 播放失败上报：同一账号/IP 30 秒一次，够上报真实失败，又挡住刷接口。
 	scopeCooldownLineFeedback ratelimit.Scope = "cooldown_line_feedback"
 )
@@ -152,6 +154,8 @@ func cooldownWindow(scope ratelimit.Scope) time.Duration {
 		return gbookCooldown
 	case scopeCooldownOrder:
 		return orderCooldown
+	case scopeCooldownClientEvent:
+		return time.Second
 	case scopeCooldownLineFeedback:
 		return lineFeedbackCooldown
 	default:

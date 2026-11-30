@@ -186,3 +186,45 @@ func TestReportLineFailureRejectsWeakInput(t *testing.T) {
 		t.Fatalf("弱参数不应写库，实际调用 %d 次", repo.calls)
 	}
 }
+
+// fakeEventRepo 只实现埋点写入。
+type fakeEventRepo struct {
+	AccountRepo
+	calls int
+}
+
+func (f *fakeEventRepo) InsertClientEvent(context.Context, string, int, string, string, string) error {
+	f.calls++
+	return nil
+}
+
+func TestReportClientEventValidatesWhitelist(t *testing.T) {
+	repo := &fakeEventRepo{}
+	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
+	cases := []struct {
+		event, target, position, platform string
+	}{
+		{"page_view", "detail", "assistant:1", "web"},
+		{"vod_card_click", "other", "assistant:1", "web"},
+		{"vod_card_click", "play", "assistant:1", "ios"},
+	}
+	for _, c := range cases {
+		if err := svc.ReportClientEvent(context.Background(), 0, "", c.event, c.target, c.position, c.platform, 1); !errors.Is(err, ErrWeakInput) {
+			t.Fatalf("%+v 应拒绝，实际 %v", c, err)
+		}
+	}
+	if repo.calls != 0 {
+		t.Fatalf("非法事件不应写库，实际 %d", repo.calls)
+	}
+}
+
+func TestReportClientEventWrites(t *testing.T) {
+	repo := &fakeEventRepo{}
+	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
+	if err := svc.ReportClientEvent(context.Background(), 7, "1.2.3.4", "vod_card_click", "play", "assistant:2", "android", 952); err != nil {
+		t.Fatalf("合法埋点应通过: %v", err)
+	}
+	if repo.calls != 1 {
+		t.Fatalf("应写 1 次，实际 %d", repo.calls)
+	}
+}
