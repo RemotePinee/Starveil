@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewTreeObserver
@@ -26,6 +27,7 @@ import coil3.size.Size
 import com.starveil.app.ads.AdSplashGate
 import com.starveil.app.floating.FloatingPlayerManager
 import com.starveil.app.floating.FloatingSessionTracker
+import com.starveil.feature.assistant.ASSISTANT_ROUTE
 import com.starveil.feature.detail.detailRoute
 import com.starveil.feature.player.PlayerEngineWarmUp
 import kotlinx.coroutines.delay
@@ -37,6 +39,9 @@ private const val SPLASH_MAX_MS = 2500L
 private const val PLAYER_WARMUP_DELAY_MS = 600L
 private const val COMPOSE_FALLBACK_MS = 800L
 private const val EXTRA_NAVIGATE_ROUTE = "navigate_route"
+/** debug 专用深链，release 不解析；见 [routeFromIntent]。 */
+private const val DEEP_LINK_SCHEME = "starveil"
+private const val DEEP_LINK_ASSISTANT_HOST = "assistant"
 
 class MainActivity : ComponentActivity() {
 
@@ -76,7 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        intent?.getStringExtra(EXTRA_NAVIGATE_ROUTE)?.let { pendingNavRoute = it }
+        routeFromIntent(intent)?.let { pendingNavRoute = it }
         applyInitialSystemBars()
         val appContainer = (application as StarveilApplication).container.also { holdSplashUntilComposed(splash) }
         setContent {
@@ -100,7 +105,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(EXTRA_NAVIGATE_ROUTE)?.let { pendingNavRoute = it }
+        routeFromIntent(intent)?.let { pendingNavRoute = it }
     }
 
     /**
@@ -189,6 +194,25 @@ class MainActivity : ComponentActivity() {
             )
         }
 }
+
+/**
+ * 从启动 Intent 取要导航的路由。
+ *
+ * 常规路径是内部 extra（小窗回到详情）。`starveil://assistant` 是 **debug 专用**深链：
+ * 只在 [BuildConfig.DEBUG] 下解析，release 里即使外部构造同名 URI 也不会导航；
+ * 对应 intent-filter 也只存在于 `app/src/debug/AndroidManifest.xml`。
+ */
+private fun routeFromIntent(intent: Intent?): String? =
+    intent?.getStringExtra(EXTRA_NAVIGATE_ROUTE)
+        ?: if (BuildConfig.DEBUG) assistantDebugRoute(intent?.data) else null
+
+/** `starveil://assistant`：只在 debug 生效的测试入口。 */
+private fun assistantDebugRoute(data: Uri?): String? =
+    if (data?.scheme == DEEP_LINK_SCHEME && data.host == DEEP_LINK_ASSISTANT_HOST) {
+        ASSISTANT_ROUTE
+    } else {
+        null
+    }
 
 internal fun bringMainActivityToFront(context: Context, route: String) {
     val intent = Intent(context, MainActivity::class.java).apply {
