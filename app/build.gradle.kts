@@ -138,6 +138,7 @@ dependencies {
     implementation(project(":feature:rank"))
     implementation(project(":feature:pay"))
     implementation(project(":feature:detail"))
+    implementation(project(":feature:assistant"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
