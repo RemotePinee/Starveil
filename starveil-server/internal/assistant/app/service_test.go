@@ -285,3 +285,67 @@ func TestAdminPromptCoversAllowlistOnly(t *testing.T) {
 }
 
 var _ = sync.WaitGroup{}
+
+func TestSessionHistoryInjectedAndTrimmed(t *testing.T) {
+	var turns []Turn
+	for i := 0; i < 30; i++ {
+		turns = append(turns,
+			Turn{Role: "user", Content: strings.Repeat("u", 300)},
+			Turn{Role: "assistant", Content: strings.Repeat("a", 300)},
+		)
+	}
+	sess := &fakeSessions{turns: turns}
+	m := &fakeModel{text: intentJSON}
+	se := &fakeSearcher{}
+	svc := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true},
+		fakeSettings{"assistant.session.turns": 20}, se, &fakeUsage{}, sess)
+	if _, err := collect(t, svc, ChatInput{AccountID: 7, IP: "5.5.5.5", Message: "那去年的呢", SessionID: "sess-1"}); err != nil {
+		t.Fatal(err)
+	}
+	msgs := m.calls[0].Messages
+	history := msgs[1 : len(msgs)-1]
+	if len(history) == 0 || len(history) > 20 {
+		t.Fatalf("history len = %d", len(history))
+	}
+	total := 0
+	for _, msg := range history {
+		total += len([]rune(msg.Content))
+		if msg.Role != "user" && msg.Role != "assistant" {
+			t.Fatalf("role = %q", msg.Role)
+		}
+	}
+	if total > maxHistoryRunes {
+		t.Fatalf("history runes = %d, want <= %d", total, maxHistoryRunes)
+	}
+	if history[0].Role != "user" {
+		t.Fatalf("history must start with user, got %q", history[0].Role)
+	}
+	if history[len(history)-1].Role != "assistant" {
+		t.Fatalf("history must end with assistant, got %q", history[len(history)-1].Role)
+	}
+	if sess.saved {
+		last := sess.turns[len(sess.turns)-1]
+		if last.Role != "assistant" || !strings.Contains(last.Content, "intent=") {
+			t.Fatalf("saved assistant turn = %+v", last)
+		}
+		if strings.Contains(last.Content, "找到") {
+			t.Fatalf("session must store intent summary, not full answer: %q", last.Content)
+		}
+	}
+}
+
+func TestUsageSessionIsDigested(t *testing.T) {
+	us := &fakeUsage{}
+	m := &fakeModel{text: intentJSON}
+	svc := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true}, fakeSettings{}, &fakeSearcher{}, us, &fakeSessions{})
+	if _, err := collect(t, svc, ChatInput{AccountID: 7, IP: "6.6.6.6", Message: "找繁花", SessionID: "raw-cookie-value"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(us.records) == 0 {
+		t.Fatal("no usage recorded")
+	}
+	got := us.records[0].SessionID
+	if got == "raw-cookie-value" || got != sessionDigest("raw-cookie-value") || len(got) != 32 {
+		t.Fatalf("session digest = %q", got)
+	}
+}

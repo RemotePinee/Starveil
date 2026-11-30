@@ -70,7 +70,7 @@ func (s *Service) rerank(ctx context.Context, in intent.Intent, chat ChatInput, 
 	}
 	s.recordUsage(ctx, UsageRecord{
 		Caller: "c_end", CallType: "rerank", Tier: tier,
-		SessionID: chat.SessionID, RequestID: chat.RequestID,
+		SessionID: sessionDigest(chat.SessionID), RequestID: chat.RequestID,
 		Provider: s.Model.Provider, Model: s.Model.Model,
 		InputTokens: res.Usage.InputTokens, OutputTokens: res.Usage.OutputTokens,
 		LatencyMS: latency, TTFBMS: res.TTFB, FinishReason: string(res.FinishReason), At: s.Now(),
