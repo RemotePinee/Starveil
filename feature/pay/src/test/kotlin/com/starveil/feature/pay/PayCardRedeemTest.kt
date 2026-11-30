@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -18,6 +19,15 @@ import org.junit.Test
  * 拆分在仓库层做，页面只看到一个输入框。
  */
 class PayCardRedeemTest {
+
+    /**
+     * `viewModelScope` 跑在 `Dispatchers.Main` 上。JVM 测试必须替换成
+     * `UnconfinedTestDispatcher`（[MainDispatcherRule] 的默认值），否则兑换成功后
+     * 的 `refreshProfile()` 和断言之间是竞态：CI 上出现过 `loadCalls` 还没 +1
+     * 就断言失败（PayCardRedeemTest.kt:53），本地却稳定通过。
+     */
+    @get:Rule
+    val rule = MainDispatcherRule()
 
     @Test
     fun `redeem card success clears input and notifies membership days`() = runTest {
