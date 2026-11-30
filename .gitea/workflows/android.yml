@@ -1,6 +1,15 @@
 name: android
 
+# 过渡期在本机 Gitea（WSL runner）上跑的那份，是终态版 .github/workflows/android.yml
+# 的 overlay：差异只允许是下面几条，其余逐字一致。
+#
+#   [GITEA-ONLY 1] "等 Gitea 可达"护栏（本机 runner 出网抖动）
+#   [GITEA-ONLY 2] 手装 cmdline-tools SDK（runner 镜像里没有预装 Android SDK）
+#   [GITHUB-ONLY]  gradle/actions/setup-gradle（依赖 GitHub 托管的缓存服务，这里不挂）
+#
+# 迁移到 GitHub 时直接删掉本文件，不要把 GITEA-ONLY 段抄进 .github/。
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -9,6 +18,8 @@ on:
       - 'feature/**'
       - 'gradle/**'
       - 'tools/**'
+      # detekt 阈值与自定义规则集：改了不跑 Android 等于没约束
+      - 'config/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -23,6 +34,7 @@ on:
       - 'feature/**'
       - 'gradle/**'
       - 'tools/**'
+      - 'config/**'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -31,6 +43,9 @@ on:
       - '.gitea/workflows/android.yml'
       - '.github/workflows/android.yml'
 
+permissions:
+  contents: read
+
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -38,8 +53,9 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
+      # [GITEA-ONLY 1] 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
       # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
       - name: 等 Gitea 可达（网络抖动护栏）
         shell: bash
@@ -63,14 +79,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           # 与本地保持一致（Android Studio 自带的 JBR 是 21）。
-          # AGP 8.13 支持 17–21，但两边大版本不同会出现「本地绿、CI 红」这类各自为政的问题。
           distribution: temurin
-          java-version: |
-            17
-            21
+          java-version: '21'
 
-
-      # compileSdk/targetSdk = 36（见 app/build.gradle.kts），build-tools 跟随 AGP 8.13
+      # [GITEA-ONLY 2] runner 镜像不带 Android SDK；GitHub 的 ubuntu-latest 自带。
+      # compileSdk/targetSdk = 36（见 app/build.gradle.kts），build-tools 跟随 AGP 8.13。
       - name: Android SDK
         run: |
           set -euo pipefail
