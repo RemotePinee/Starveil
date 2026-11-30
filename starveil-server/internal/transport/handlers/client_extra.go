@@ -19,6 +19,7 @@ func (h *ClientContent) RegisterClientExtra(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.vod", "playUrl", h.playURL)
 	d.Handle(http.MethodGet, "v1.vod", "trailerUrl", h.trailerURL)
 	d.Handle(http.MethodPost, "v1.vod", "lineFeedback", h.lineFeedback)
+	d.Handle(http.MethodPost, "v1.client", "event", h.clientEvent)
 	d.Handle(http.MethodGet, "v1.vod", "trailerStream", h.trailerStream)
 	d.Handle(http.MethodPost, "v1.shortPlay", "unlock", h.unlockEpisode)
 	d.Handle(http.MethodGet, "v1.ad", "ssv", h.adSsvGet)
@@ -75,6 +76,33 @@ func (h *ClientContent) lineFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OK(w, map[string]any{"ok": true, "fail_count": out.FailCount, "status": out.Status})
+}
+
+// clientEvent 客户端埋点：POST v1.client/event（form: event,vod_id,target,position,platform）
+//
+// 白名单事件 + 按账号/IP 1 秒冷却；成功回 204，body 为空，不阻塞客户端跳转。
+func (h *ClientContent) clientEvent(w http.ResponseWriter, r *http.Request) {
+	accountID := int64(0)
+	if id, ok := h.accounts.currentAccountOrZero(r); ok {
+		accountID = id
+	}
+	_ = r.ParseForm()
+	err := h.accounts.svc.ReportClientEvent(r.Context(), accountID, clientIP(r),
+		r.PostFormValue("event"), r.PostFormValue("target"), r.PostFormValue("position"),
+		r.PostFormValue("platform"), atoi(r.PostFormValue("vod_id")))
+	if err != nil {
+		var te *service.ContentThrottleError
+		switch {
+		case errors.As(err, &te):
+			transport.FailMsg(w, apierr.TooManyRequests, te.UserMessage())
+		case errors.Is(err, service.ErrWeakInput):
+			transport.Fail(w, apierr.ParamInvalid)
+		default:
+			failInternal(w, r, "记录埋点失败", err)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // trailerURL 取预告片的首条地址：?vod_id=

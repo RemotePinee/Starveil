@@ -93,6 +93,8 @@ type AccountRepo interface {
 	EpisodeLines(ctx context.Context, vodID, episodeNo int) ([]mysql.EpisodeLine, error)
 	// ReportLineFailure 记录一次播放失败；达到阈值把该集置 broken。
 	ReportLineFailure(ctx context.Context, vodID, sid, nid int) (mysql.EpisodeFailure, error)
+	// InsertClientEvent 落客户端埋点（白名单与频控在 service）。
+	InsertClientEvent(ctx context.Context, event string, vodID int, target, position, platform string) error
 	// FirstEpisodeURL 取该片第一条可用地址（按播放源、集号排序），预告片用。
 	FirstEpisodeURL(ctx context.Context, vodID int) (string, error)
 	IsUnlocked(ctx context.Context, accountID int64, vodID, episodeNo int) (bool, error)
