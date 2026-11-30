@@ -51,16 +51,22 @@ export function trackClientEvent(input: ClientEventInput): void {
     platform: 'web',
   };
 
+  const form = new URLSearchParams({
+    event: fields.event,
+    vod_id: String(fields.vod_id),
+    target: fields.target,
+    position: fields.position,
+    platform: fields.platform,
+  });
+  const payload = form.toString();
+  // 后端上限 2KB：超了直接丢弃，不发一个必然被拒的请求
+  if (payload.length > 2048) return;
+
   if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
     try {
-      const form = new URLSearchParams({
-        event: fields.event,
-        vod_id: String(fields.vod_id),
-        target: fields.target,
-        position: fields.position,
-        platform: fields.platform,
-      });
-      const blob = new Blob([form.toString()], { type: 'text/plain;charset=UTF-8' });
+      // 契约固定 application/x-www-form-urlencoded（Go ParseForm 不保证 multipart）。
+      // 非 simple content-type 会触发 CORS 预检；同源 /api 无跨域，预检不产生额外往返。
+      const blob = new Blob([payload], { type: 'application/x-www-form-urlencoded' });
       if (navigator.sendBeacon(apiUrl('v1.client/event'), blob)) return;
     } catch {
       // 落到下面的 fetch 兜底
