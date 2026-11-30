@@ -3,6 +3,7 @@ package quota
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 )
 
@@ -22,5 +23,27 @@ func TestGuardZeroLimitIsUnlimited(t *testing.T) {
 	g := NewGuard(nil)
 	if g != nil {
 		t.Fatal("nil client 应返回 nil guard")
+	}
+}
+
+func TestMemberIDUniqueUnderConcurrency(t *testing.T) {
+	const n = 2000
+	seen := make(chan string, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); seen <- memberID() }()
+	}
+	wg.Wait()
+	close(seen)
+	set := make(map[string]bool, n)
+	for m := range seen {
+		if set[m] {
+			t.Fatalf("member 碰撞: %s", m)
+		}
+		set[m] = true
+	}
+	if len(set) != n {
+		t.Fatalf("unique = %d, want %d", len(set), n)
 	}
 }

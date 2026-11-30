@@ -75,3 +75,16 @@ func TestTimeoutCancelsContext(t *testing.T) {
 		t.Fatalf("超时后 context 应被取消，实际 %d", rec.Code)
 	}
 }
+
+func TestStatusRecorderFlushes(t *testing.T) {
+	rec := httptest.NewRecorder()
+	w := &statusRecorder{ResponseWriter: rec}
+	f, ok := any(w).(http.Flusher)
+	if !ok {
+		t.Fatal("statusRecorder 必须实现 http.Flusher，否则 SSE 在访问日志后 500")
+	}
+	f.Flush()
+	if !rec.Flushed {
+		t.Fatal("Flush 未委托到底层 writer")
+	}
+}
