@@ -10,10 +10,12 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	assistantapp "github.com/RemotePinee/starveil-server/internal/assistant/app"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
+	"github.com/RemotePinee/starveil-server/internal/assistant/llmconfig"
 	"github.com/RemotePinee/starveil-server/internal/assistant/quota"
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
 
@@ -52,7 +54,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	}
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
-	handlers.NewAssistant(newAssistantService(rds, db), accountHandler).Register(d)
+	llmResolver := newLLMResolver(db)
+	llmResolver.SetLogger(logger)
+	handlers.NewAssistant(newAssistantService(rds, db, llmResolver), accountHandler).Register(d)
 	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
 	if paySvc != nil {
 		accountHandler.SetPayConfig(paySvc.Config())
@@ -97,7 +101,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		logger.Warn("试看未接 CDN，只靠客户端到点停播（抓包可绕过）",
 			"hint", "要服务端兜底请配置 cdn_enabled + cdn_sign_key", "setting", "trysee_minutes")
 	}
-	handlers.NewClientContent(accountHandler, contentSvc).Register(d)
+	contentHandler := handlers.NewClientContent(accountHandler, contentSvc)
+	contentHandler.SetEventOrigins(llmResolver.Origins)
+	contentHandler.Register(d)
 
 	handlers.NewPayment(paySvc).Register(d)
 	// Web 播放页复用同一个 Vod handler：付费墙、线路/剧集选取与 App 完全同源，
@@ -236,7 +242,10 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		manageSvc.Warm(warmCtx)
 	}
 	adminHome := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db)))
-	adminHome.SetAssistant(newAssistantService(nil, a.db))
+	adminLLM := newLLMResolver(a.db)
+	adminHome.SetAssistant(newAssistantService(nil, a.db, adminLLM))
+	adminHome.SetAssistantLLM(adminLLM)
+	adminHome.SetAudit(auth.Audit)
 	return handlers.AdminDeps{
 		Home:   adminHome,
 		Vod:    handlers.NewAdminVod(adminVodSvc),
@@ -277,17 +286,19 @@ func startBackdropWorker(ctx context.Context, logger *slog.Logger, a *app) *serv
 }
 
 // newAssistantService 装配 C 端助手；Redis 缺失时配额 fail-closed、会话不可用，均走降级。
-func newAssistantService(rds *redisx.Client, db *mysql.DB) *assistantapp.Service {
+func newAssistantService(rds *redisx.Client, db *mysql.DB, resolver *llmconfig.Resolver) *assistantapp.Service {
 	var q assistantapp.Quota
 	var sessions assistantapp.SessionStore
 	if rds != nil {
 		q = quota.NewGuard(rds)
 		sessions = assistantapp.RedisSessions{Client: rds}
 	}
-	model := assistantapp.Model{}
-	if env, ok := llm.FromEnv(); ok {
+	model := assistantapp.Model{Provider: "openai"}
+	if resolver != nil {
+		// 每次调用按 30s 缓存解析设置组/env，保存后无需重启。
+		model.Client = dynamicLLM{resolver: resolver}
+	} else if env, ok := llm.FromEnv(); ok {
 		model.Client = llm.NewOpenAI(env)
-		model.Provider = "openai"
 		model.Model = env.Model
 	}
 	return assistantapp.New(model, q,
@@ -295,4 +306,45 @@ func newAssistantService(rds *redisx.Client, db *mysql.DB) *assistantapp.Service
 		assistantapp.MySQLSearch{Vod: mysql.NewVodRepo(db)},
 		assistantapp.MySQLUsage{Repo: mysql.NewAssistantRepo(db)},
 		sessions)
+}
+
+// dynamicLLM 把配置解析推迟到每次请求，后台改设置 30s 内生效。
+type dynamicLLM struct{ resolver *llmconfig.Resolver }
+
+func (d dynamicLLM) Chat(ctx context.Context, req llm.ChatRequest) (llm.Result, error) {
+	client, _, err := d.resolver.Client(ctx)
+	if err != nil {
+		return llm.Result{}, err
+	}
+	return client.Chat(ctx, req)
+}
+
+// newLLMResolver 读 setting 表 + env 回退；主密钥缺失时设置组不可用（只走 env）。
+func newLLMResolver(db *mysql.DB) *llmconfig.Resolver {
+	settings := func(ctx context.Context) (map[string]string, error) {
+		pairs, err := mysql.NewAdminHomeRepo(db).ListSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string]string, len(pairs))
+		for _, p := range pairs {
+			out[p.Key] = p.Value
+		}
+		return out, nil
+	}
+	env := llmconfig.Env{}
+	if e, ok := llm.FromEnv(); ok {
+		env = llmconfig.Env{BaseURL: e.BaseURL, Model: e.Model, APIKey: e.APIKey}
+	}
+	secret, err := llmconfig.SecretFromEnv()
+	if err != nil {
+		secret = nil
+	}
+	var hosts []string
+	for _, h := range strings.Split(os.Getenv("ASSISTANT_LLM_ALLOWED_HOSTS"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	return llmconfig.NewResolver(settings, secret, env, os.Getenv("ASSISTANT_EVENT_ORIGINS"), hosts, nil)
 }

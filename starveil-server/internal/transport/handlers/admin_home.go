@@ -1,13 +1,19 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"sort"
+	"strings"
 
 	assistantapp "github.com/RemotePinee/starveil-server/internal/assistant/app"
+	"github.com/RemotePinee/starveil-server/internal/assistant/llmconfig"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/domain/home"
+	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/service"
@@ -18,6 +24,8 @@ import (
 type AdminHome struct {
 	svc       *service.AdminHomeService
 	assistant *assistantapp.Service
+	llm       *llmconfig.Resolver
+	audit     func(context.Context, admin.AuditEntry) error
 }
 
 // NewAdminHome 构造处理器。
@@ -25,6 +33,12 @@ func NewAdminHome(svc *service.AdminHomeService) *AdminHome { return &AdminHome{
 
 // SetAssistant 注入后台模型服务；nil 时接口回"未启用"。
 func (h *AdminHome) SetAssistant(svc *assistantapp.Service) { h.assistant = svc }
+
+// SetAssistantLLM 注入模型配置解析器：设置列表脱敏、保存加密与生效都靠它。
+func (h *AdminHome) SetAssistantLLM(r *llmconfig.Resolver) { h.llm = r }
+
+// SetAudit 注入审计写入口；记录键名，不含值。
+func (h *AdminHome) SetAudit(fn func(context.Context, admin.AuditEntry) error) { h.audit = fn }
 
 // bannerIn 是后台提交的轮播载荷（字段与前端表单一一对应）。
 type bannerIn struct {
@@ -177,16 +191,24 @@ func (h *AdminHome) DeleteLink(w http.ResponseWriter, r *http.Request, id int) {
 }
 
 // ListSettings 返回全部配置键值，前端按分组渲染。
+// assistant.llm.api_key 整行过滤：密钥只走 /assistant/llm-key，不进批量接口。
 func (h *AdminHome) ListSettings(w http.ResponseWriter, r *http.Request) {
 	pairs, err := h.svc.Settings(r.Context())
 	if err != nil {
 		failInternal(w, r, "后台配置列表失败", err)
 		return
 	}
-	transport.OK(w, map[string]any{"list": pairs})
+	out := make([]mysql.SettingPair, 0, len(pairs))
+	for _, p := range pairs {
+		if p.Key == llmconfig.KeyAPIKey {
+			continue
+		}
+		out = append(out, p)
+	}
+	transport.OK(w, map[string]any{"list": out})
 }
 
-// SaveSettings 批量保存配置：请求体 {items: {"key": "value"}}。
+// SaveSettings 批量保存普通配置；密钥必须走单独的 /assistant/llm-key。
 func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Items map[string]string `json:"items"`
@@ -194,11 +216,117 @@ func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	if _, ok := in.Items[llmconfig.KeyAPIKey]; ok {
+		transport.FailMsg(w, apierr.ParamInvalid, "模型密钥请使用 /admin/api/assistant/llm-key")
+		return
+	}
+	if base := strings.TrimSpace(in.Items[llmconfig.KeyBaseURL]); base != "" {
+		if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" {
+			transport.FailMsg(w, apierr.ParamInvalid, "模型地址必须是公网 HTTPS")
+			return
+		}
+	}
 	if err := h.svc.SaveSettings(r.Context(), in.Items); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
+	if h.llm != nil {
+		h.llm.Invalidate()
+	}
+	h.auditSettingKeys(r, in.Items)
 	transport.OKMsg(w, "已保存", map[string]int{"updated": len(in.Items)})
+}
+
+// GetLLMKey 只回配置状态与掩码，绝不回明文/密文。
+func (h *AdminHome) GetLLMKey(w http.ResponseWriter, r *http.Request) {
+	enc, err := h.llmKeyCipher(r.Context())
+	if err != nil {
+		failInternal(w, r, "读取模型密钥状态失败", err)
+		return
+	}
+	out := map[string]any{"configured": enc != "", "masked": ""}
+	if enc != "" {
+		out["masked"] = "****"
+		if h.llm != nil && h.llm.Secret() != nil {
+			if plain, derr := h.llm.Secret().Decrypt(enc); derr == nil {
+				out["masked"] = llmconfig.Mask(plain)
+			} else {
+				applog.From(r.Context()).Warn("助手模型密钥解密失败", "err", derr.Error())
+			}
+		}
+	}
+	transport.OK(w, out)
+}
+
+// SaveLLMKey 写密钥：api_key 空/省略=不改，clear=true 清除；落库前 AES-GCM 加密。
+func (h *AdminHome) SaveLLMKey(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		APIKey string `json:"api_key"`
+		Clear  bool   `json:"clear"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	updates := map[string]string{}
+	switch {
+	case in.Clear:
+		updates[llmconfig.KeyAPIKey] = ""
+	case strings.TrimSpace(in.APIKey) != "":
+		if h.llm == nil || h.llm.Secret() == nil {
+			transport.FailMsg(w, apierr.ParamInvalid, "未配置 ASSISTANT_SECRET_KEY，无法保存模型密钥")
+			return
+		}
+		enc, err := h.llm.Secret().Encrypt(in.APIKey)
+		if err != nil {
+			failInternal(w, r, "模型密钥加密失败", err)
+			return
+		}
+		updates[llmconfig.KeyAPIKey] = enc
+	default:
+		transport.OKMsg(w, "未修改", map[string]int{"updated": 0})
+		return
+	}
+	if err := h.svc.SaveSettings(r.Context(), updates); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
+		return
+	}
+	if h.llm != nil {
+		h.llm.Invalidate()
+	}
+	h.auditSettingKeys(r, updates)
+	transport.OKMsg(w, "已保存", map[string]int{"updated": 1})
+}
+
+// llmKeyCipher 读当前 api_key 密文；键不存在返回空串。
+func (h *AdminHome) llmKeyCipher(ctx context.Context) (string, error) {
+	pairs, err := h.svc.Settings(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range pairs {
+		if p.Key == llmconfig.KeyAPIKey {
+			return p.Value, nil
+		}
+	}
+	return "", nil
+}
+
+// auditSettingKeys 记录 actor + 键名；detail 不含值。
+func (h *AdminHome) auditSettingKeys(r *http.Request, items map[string]string) {
+	if h.audit == nil {
+		return
+	}
+	keys := make([]string, 0, len(items))
+	for k := range items {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		_ = h.audit(r.Context(), admin.AuditEntry{
+			AdminID: int(adminIDFrom(r)), Action: "settings.assistant_llm", Target: k,
+			Result: "ok", IP: clientIP(r), UserAgent: r.UserAgent(),
+		})
+	}
 }
 
 // AssistantChat 是后台模型问答：JSON 同步返回，不限次，caller=admin 计量。
