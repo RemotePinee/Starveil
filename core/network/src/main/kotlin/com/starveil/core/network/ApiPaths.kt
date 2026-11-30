@@ -78,6 +78,14 @@ object ApiPaths {
      */
     const val WITHDRAW_QRCODE = "v1.upload/withdraw"
 
+    // ---- 客户端埋点 ---------------------------------------------------------
+    /**
+     * 客户端事件上报：表单 `event/vod_id/target/position/platform`。
+     * 成功回 **204 空 body**（不是统一 `{code,msg,data}` 壳），所以走独立 Retrofit 接口、
+     * 用 `Response<Unit>` 判状态码；未知事件 400、频控 429。
+     */
+    const val CLIENT_EVENT = "v1.client/event"
+
     // ---- 会员 / 金币 --------------------------------------------------------
     const val BUY_CARD = "v1.user/buy"
     /**
