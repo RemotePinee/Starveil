@@ -28,6 +28,15 @@ type DialogProps = {
   /** 有未保存内容时设为 false，由业务层自己拦 Esc */
   closeOnEscape?: boolean;
   size?: 'sm' | 'md' | 'lg';
+  /**
+   * 面板位置：
+   * - center：默认，居中模态（现有调用方不变）；
+   * - bottom-right：右下锚定浮层（助手 FAB 桌面端），距底 96px、右 24px；
+   * - bottom-sheet：移动端底部抽屉，圆角只在上方、宽度撑满。
+   */
+  placement?: 'center' | 'bottom-right' | 'bottom-sheet';
+  /** 遮罩透明度：默认实底；助手浮层用 0.35 轻遮罩 */
+  scrimOpacity?: number;
 };
 
 const SIZE: Record<NonNullable<DialogProps['size']>, string> = {
@@ -46,6 +55,8 @@ export function Dialog({
   closeOnBackdrop = true,
   closeOnEscape = true,
   size = 'md',
+  placement = 'center',
+  scrimOpacity,
 }: DialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -97,10 +108,20 @@ export function Dialog({
 
   if (!open) return null;
 
+  const anchored = placement !== 'center';
+
   return createPortal(
-    <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4">
+    <div
+      className={cn(
+        'fixed inset-0 z-[1100]',
+        placement === 'center' && 'flex items-center justify-center p-4',
+        placement === 'bottom-right' && 'flex items-end justify-end p-6 pb-24',
+        placement === 'bottom-sheet' && 'flex items-end justify-center',
+      )}
+    >
       <div
-        className="absolute inset-0 bg-scrim"
+        className={cn('absolute inset-0 bg-scrim', scrimOpacity !== undefined && 'opacity-[var(--assistant-scrim)]')}
+        style={scrimOpacity !== undefined ? ({ '--assistant-scrim': String(scrimOpacity) } as React.CSSProperties) : undefined}
         aria-hidden
         onClick={closeOnBackdrop ? onClose : undefined}
       />
@@ -112,8 +133,11 @@ export function Dialog({
         aria-describedby={description ? descId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative flex max-h-[85vh] w-full flex-col overflow-hidden rounded-panel bg-elevated shadow-[var(--sf-shadow-soft)]',
-          SIZE[size],
+          'relative flex flex-col overflow-hidden bg-elevated shadow-[var(--sf-shadow-soft)]',
+          anchored ? 'rounded-panel' : 'max-h-[85vh] w-full rounded-panel',
+          placement === 'bottom-right' && 'h-[min(560px,72vh)] w-[min(440px,calc(100vw-3rem))]',
+          placement === 'bottom-sheet' && 'h-[min(78vh,640px)] w-full rounded-b-none',
+          placement === 'center' && SIZE[size],
         )}
       >
         <div className="flex items-start gap-4 px-6 pt-5">

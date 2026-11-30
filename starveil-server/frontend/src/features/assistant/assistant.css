@@ -1,0 +1,45 @@
+/** AI 助手 FAB 与预选 chip 的动效/定位；reduced-motion 由 global.css 的全局规则归零。 */
+
+/* AI 助手 FAB：进出场 160ms 淡入 + 4px 上移；reduced-motion 由下方全局规则归零 */
+.assistant-fab-default {
+  bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+/* 播放页上移到控制条上方，避开音量/全屏/画中画 */
+.assistant-fab-watch {
+  bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+.assistant-fab {
+  animation: assistant-fab-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes assistant-fab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 预选 chip 逐个进入：40ms stagger */
+.assistant-preset {
+  display: inline-flex;
+  animation: assistant-preset-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+
+@keyframes assistant-preset-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
