@@ -12,6 +12,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/RemotePinee/starveil-server/internal/assistant/quota"
+	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
+
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
 	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
@@ -34,8 +37,15 @@ type clientWiring struct {
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
 func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Dispatcher,
 	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
-	paySvc *service.PaymentService, adminBase string) clientWiring {
+	paySvc *service.PaymentService, adminBase, redisAddr string) clientWiring {
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
+	if redisAddr != "" {
+		if rc, err := redisx.DialAuth(redisAddr, 3*time.Second, os.Getenv("REDIS_PASSWORD")); err != nil {
+			logger.Warn("埋点限频 Redis 不可用，埋点不限频", "err", err.Error())
+		} else {
+			accountSvc.SetEventGuard(quota.NewGuard(rc))
+		}
+	}
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
 	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
