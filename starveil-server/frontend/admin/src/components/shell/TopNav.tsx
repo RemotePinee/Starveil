@@ -5,6 +5,8 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { logout } from '@/lib/api';
 import { RunStatus } from './RunStatus';
 import { ThemeToggle } from './ThemeToggle';
+import { AdminAssistantDialog } from '@/features/assistant/AdminAssistantDialog';
+import { Sparkle } from '@phosphor-icons/react';
 
 /**
  * 顶栏：品牌字标 + 分组导航 + 右侧操作。
@@ -87,8 +89,20 @@ export function TopNav() {
   const confirm = useConfirm();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+
   const navRef = useRef<HTMLElement | null>(null);
   const navigate = useNavigate();
+
+  // /assistant 深链重定向到 /?assistant=1，这里读到就自动打开浮层并清掉标记
+  const wantAssistant = useRouterState({
+    select: (s) => (s.location.search as { assistant?: number } | undefined)?.assistant,
+  });
+  useEffect(() => {
+    if (wantAssistant !== 1) return;
+    setAssistantOpen(true);
+    void navigate({ to: '/', search: {}, replace: true });
+  }, [wantAssistant, navigate]);
   const [signingOut, setSigningOut] = useState(false);
   /*
    * 注意：这里拿到的 pathname **带 basepath**（形如 `/admin/home`），
@@ -220,6 +234,15 @@ export function TopNav() {
         {/* 长任务状态：只在补图 / 采集真的在跑时出现，切到别的页面也看得见 */}
         <RunStatus />
         <ThemeToggle />
+        <button
+          type="button"
+          onClick={() => setAssistantOpen(true)}
+          aria-label="AI 助手"
+          className="flex h-7 items-center gap-1 rounded-pill bg-tile2 px-2.5 text-sm font-semibold text-fg2 transition-colors hover:bg-tile3 hover:text-fg"
+        >
+          <Sparkle className="size-3.5" aria-hidden />
+          助手
+        </button>
         <Link to="/collect" className="h-7 rounded-pill bg-lime px-3 text-sm font-bold leading-7 text-ink">
           采集
         </Link>
@@ -232,6 +255,8 @@ export function TopNav() {
           {signingOut ? '退出中…' : '退出'}
         </button>
       </div>
+
+      <AdminAssistantDialog open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </header>
   );
 }
