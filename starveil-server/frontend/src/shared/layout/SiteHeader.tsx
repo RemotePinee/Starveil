@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
-import { Moon, SidebarSimple, Sparkle, Sun, UserCircle, X, Bell } from '@phosphor-icons/react';
+import { Moon, SidebarSimple, Sun, UserCircle, X, Bell } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/shared/api/auth';
 import { useSite } from '@/shared/api/config';
@@ -139,14 +139,6 @@ export function SiteHeader() {
 
           <div className="sf-head-actions">
             <HeaderSearch />
-            <Link
-              to="/assistant"
-              aria-label="AI 找片"
-              title="AI 找片"
-              className="sf-icon-btn"
-            >
-              <Sparkle className="size-5" aria-hidden />
-            </Link>
             <HeaderAppDownload />
             <button
               type="button"
