@@ -201,6 +201,7 @@ private fun degradedText(reason: String?): String = when (reason) {
     "redis_unavailable" -> "助手暂时降级为关键词搜索"
     "model_unavailable" -> "AI 暂时不可用，已改为关键词搜索"
     "guest_keyword" -> "登录后可以连续追问；当前用关键词搜索"
+    "too_many_streams" -> "当前同时对话的人太多，请稍后再试"
     else -> "已改为关键词搜索"
 }
 
