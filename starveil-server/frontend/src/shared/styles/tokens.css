@@ -89,7 +89,6 @@
   /* 助手浮层层级：导航 dropdown 之上、Modal 之下 */
   --sf-layer-assistant: 1080;
   /* 触控最小尺寸与 FAB 尺寸 */
-  --sf-control-touch: 44px;
   --sf-fab-size: 56px;
   --sf-fab-size-mobile: 52px;
   --radius-panel: 12px;
