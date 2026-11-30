@@ -43,7 +43,6 @@ import com.adamglin.phosphoricons.bold.SkipBack
 import com.adamglin.phosphoricons.bold.SkipForward
 import com.starveil.core.designsystem.interaction.HapticKind
 import com.starveil.core.designsystem.interaction.rememberHaptics
-import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.Motion

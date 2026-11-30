@@ -12,7 +12,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import retrofit2.HttpException
-import java.net.URL
 
 /**
  * 网络层契约测试：走真实 OkHttp + Retrofit + kotlinx.serialization，

@@ -13,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.Spacing
-import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.model.LoginMethod
 
 /**

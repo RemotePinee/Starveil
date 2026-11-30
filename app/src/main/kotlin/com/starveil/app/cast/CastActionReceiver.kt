@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.starveil.app.StarveilApplication
-import com.starveil.core.data.cast.CastRepository
 import com.starveil.core.model.CastUiStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

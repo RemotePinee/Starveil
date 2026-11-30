@@ -1,7 +1,5 @@
 package com.starveil.app.navigation
 
-import android.graphics.Rect
-import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -13,7 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,8 +18,6 @@ import com.starveil.app.AppContainer
 import com.starveil.app.ads.RewardRequestContext
 import com.starveil.app.floating.FloatingPlaceholder
 import com.starveil.app.floating.FloatingPlayerManager
-import com.starveil.app.floating.FloatingSession
-import com.starveil.app.floating.FloatingSessionTracker
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.ad.AdSlot
@@ -41,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 import com.starveil.feature.player.PlayerViewModel
-import com.starveil.app.navigation.LocalEnterPip
 
 /**
  * 独立播放页装配：先取详情，再交给 [rememberGate] / [rememberPlayerViewModel]。

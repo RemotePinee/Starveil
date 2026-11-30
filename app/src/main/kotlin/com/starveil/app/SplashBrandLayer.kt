@@ -29,16 +29,12 @@ import androidx.compose.ui.Modifier
 // import androidx.compose.ui.graphics.asImageBitmap
 // import androidx.compose.ui.layout.ContentScale
 // import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.colorResource
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.core.view.WindowCompat
-import com.airbnb.lottie.RenderMode
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionResult
 import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.starveil.app.ads.AdSplashGate
 import com.starveil.core.designsystem.token.Spacing

@@ -9,7 +9,6 @@ import com.starveil.core.network.dto.FavoriteTypeDto
 import com.starveil.core.network.dto.FavoriteVodDto
 import com.starveil.core.network.dto.PageDto
 import java.io.IOException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
