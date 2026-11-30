@@ -43,7 +43,6 @@ export type AssistantCard = {
 
 export type AssistantMeta = {
   type: 'meta';
-  session_id: string;
   tier: AssistantTier;
   degraded: boolean;
   degraded_reason: AssistantDegradedReason | '';
@@ -68,7 +67,6 @@ export type AssistantResult = {
   degraded: boolean;
   degradedReason: AssistantDegradedReason | '';
   tier: AssistantTier;
-  sessionId: string;
 };
 
 /**
@@ -102,7 +100,6 @@ export async function askAssistant(
     degraded: false,
     degradedReason: '',
     tier: 'guest',
-    sessionId: '',
   };
 
   const reader = response.body.getReader();
@@ -154,7 +151,6 @@ function parseEvent(chunk: string): AssistantEvent | null {
 function applyEvent(result: AssistantResult, event: AssistantEvent): void {
   switch (event.type) {
     case 'meta':
-      result.sessionId = event.session_id;
       result.tier = event.tier;
       result.degraded = event.degraded;
       result.degradedReason = event.degraded_reason;
