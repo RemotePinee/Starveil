@@ -86,9 +86,10 @@
   /* 圆角：海报/卡片/控件三档，药丸只用于标签 */
   --radius-poster: 6px;
   --radius-card: 8px;
-  /* 助手浮层层级：导航 dropdown 之上、Modal 之下 */
+  /* 助手浮层层级：在导航 dropdown 之上、Modal 之下 */
   --sf-layer-assistant: 1080;
   /* 触控最小尺寸与 FAB 尺寸 */
+  --sf-control-touch: 44px;
   --sf-fab-size: 56px;
   --sf-fab-size-mobile: 52px;
   --radius-panel: 12px;
@@ -141,6 +142,7 @@
   --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 18%, transparent);
   --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #111319);
   --sf-shadow-soft: 0 24px 60px rgb(0 0 0 / 42%);
+  --sf-shadow-pop: 0 16px 40px rgb(0 0 0 / 38%);
   --sf-shadow-card: 0 18px 40px rgb(0 0 0 / 32%);
 }
 
@@ -164,6 +166,7 @@
   --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
   --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 52%, #121418);
   --sf-shadow-soft: 0 24px 60px rgb(18 20 24 / 12%);
+  --sf-shadow-pop: 0 16px 40px rgb(18 20 24 / 10%);
   --sf-shadow-card: 0 18px 40px rgb(18 20 24 / 8%);
 }
 
