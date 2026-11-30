@@ -27,7 +27,10 @@ function firstPlayable(source: PlaySource | undefined) {
  * 公开分享仍由 Go 的 /vod/{id} 承担；这里负责登录态、导航和交互。
  */
 export function DetailPage() {
-  const { vodId } = useParams({ from: '/detail/$vodId' });
+  // strict: false：/detail/$vodId 与别名 /vod/$id 共用同一个页面组件，
+  // 两边参数名不同（vodId vs id），统一按宽松模式取。
+  const params = useParams({ strict: false }) as { vodId?: string; id?: string };
+  const vodId = params.vodId ?? params.id;
   // 列表卡片会把封面带进来（见 PosterCard 的 state）：详情接口回来之前先用它铺 hero
   const navState = useLocation({
     select: (s) => s.state as { poster?: string; name?: string; meta?: string[]; blurb?: string } | undefined,

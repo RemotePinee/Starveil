@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from '@tanstack/react-router';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useSession, sessionKeys } from '@/shared/api/auth';
@@ -21,7 +21,6 @@ import { WatchActionBar } from './WatchActionBar';
 import { WatchBelow } from './WatchBelow';
 import { NeedsApp, ParseUnavailable } from './WatchFallbacks';
 import {
-  toId,
   usePlayInfo,
   useProgressReporter,
   useReportVodPlay,
@@ -29,15 +28,13 @@ import {
   useTrySee,
   useWatchDetail,
 } from './useWatch';
+import { useWatchParams } from './useWatchParams';
 import { buildPlayerStandby, isDetailAutoplayEnabled } from './watchPlayback';
 import { playErrorText, playRetryable } from './playErrors';
 
 export function WatchPage() {
-  const params = useParams({ from: '/watch/$vodId/$sid/$nid' });
+  const { vodId, sid, nid } = useWatchParams();
   const navigate = useNavigate();
-  const vodId = toId(params.vodId);
-  const sid = toId(params.sid);
-  const nid = toId(params.nid);
   const location = useLocation();
 
   const detail = useWatchDetail(vodId);
