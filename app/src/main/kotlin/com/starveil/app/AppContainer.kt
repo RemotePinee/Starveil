@@ -191,9 +191,9 @@ class AppContainer(
     private val sessionStore: SessionStore =
         PreferenceSessionStore(appContext.sessionDataStore)
     val searchHistoryStore: SearchHistoryStore = DefaultSearchHistoryStore(appContext.sessionDataStore)
-
-    /** 客户端埋点：离线队列，成功才出队；与会话共用 DataStore。 */
     val clientEventRepository: ClientEventRepository = newClientEventRepository(apiClient, appContext.sessionDataStore)
+
+    fun assistantRepository() = newAssistantRepository(apiClient)
 
     /** 皮肤本地选择：优先级高于服务端 `app_theme_ui`，见 [ThemePreference]。 */
     val themePreference: ThemePreference =

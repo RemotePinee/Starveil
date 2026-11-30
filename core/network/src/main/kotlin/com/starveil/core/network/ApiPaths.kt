@@ -78,6 +78,13 @@ object ApiPaths {
      */
     const val WITHDRAW_QRCODE = "v1.upload/withdraw"
 
+    // ---- AI 助手 -----------------------------------------------------------
+    /**
+     * C 端聊天：JSON 请求、SSE 响应（`data: {type,...}`）。
+     * 与埋点一样不走统一壳；错误极少时以 SSE `type=error` 事件下发。
+     */
+    const val ASSISTANT_CHAT = "v1.assistant/chat"
+
     // ---- 客户端埋点 ---------------------------------------------------------
     /**
      * 客户端事件上报：表单 `event/vod_id/target/position/platform`。
