@@ -5,6 +5,8 @@ name: server
 #
 #   [GITEA-ONLY 1] 每个 job 开头的"等 Gitea 可达"护栏（本机 runner 出网抖动）
 #   [GITEA-ONLY 2] web-e2e 装浏览器不带 --with-deps（本机 apt 经代理不可达）
+#   [GITEA-ONLY 4] web-gate / web-e2e 限制 npm 并发连接（软路由 conntrack）
+#   [GITEA-ONLY 5] web-e2e continue-on-error（本机 cdn / apt 均不可达）
 #
 # 迁移到 GitHub 时直接删掉本文件，不要把 GITEA-ONLY 段抄进 .github/。
 on:
@@ -154,6 +156,10 @@ jobs:
   web-gate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # [GITEA-ONLY 4] 限制 npm 并发连接：默认并发会把软路由 conntrack 打满，
+    # 表现为主机短暂断网。终态（GitHub）不需要。
+    env:
+      NPM_CONFIG_MAXSOCKETS: '4'
     defaults:
       run:
         working-directory: starveil-server/frontend
@@ -210,6 +216,12 @@ jobs:
   web-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # [GITEA-ONLY 5] 本机 cdn.playwright.dev 与 apt 都不可达，e2e 在过渡期不阻断：
+    # job 照跑、日志照留，但不把 PR 判红。终态（GitHub）恢复阻断。
+    continue-on-error: true
+    # [GITEA-ONLY 4] 同上：限制 npm 并发连接。
+    env:
+      NPM_CONFIG_MAXSOCKETS: '4'
     defaults:
       run:
         working-directory: starveil-server/frontend

@@ -5,6 +5,7 @@ name: android
 #
 #   [GITEA-ONLY 1] "等 Gitea 可达"护栏（本机 runner 出网抖动）
 #   [GITEA-ONLY 2] 手装 cmdline-tools SDK（runner 镜像里没有预装 Android SDK）
+#   [GITEA-ONLY 3] setup-java 同时装 17 与 21（:tools:detekt-rules 用 17 toolchain）
 #   [GITHUB-ONLY]  gradle/actions/setup-gradle（依赖 GitHub 托管的缓存服务，这里不挂）
 #
 # 迁移到 GitHub 时直接删掉本文件，不要把 GITEA-ONLY 段抄进 .github/。
@@ -78,9 +79,14 @@ jobs:
 
       - uses: actions/setup-java@v4
         with:
-          # 与本地保持一致（Android Studio 自带的 JBR 是 21）。
+          # [GITEA-ONLY 3] 本机 runner 镜像里只有 setup-java 现装的那几个 JDK，
+          # 而 :tools:detekt-rules 用 Java 17 toolchain 编译，必须同时装 17，
+          # 否则 Gradle 报 "Cannot find a Java installation ... languageVersion=17"。
+          # GitHub 的 ubuntu-latest 预装了 8/11/17/21，终态版只装 21 即可。
           distribution: temurin
-          java-version: '21'
+          java-version: |
+            17
+            21
 
       # [GITEA-ONLY 2] runner 镜像不带 Android SDK；GitHub 的 ubuntu-latest 自带。
       # compileSdk/targetSdk = 36（见 app/build.gradle.kts），build-tools 跟随 AGP 8.13。
