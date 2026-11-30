@@ -39,6 +39,25 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      # 护栏：WSL 里容器出网偶发 3s 连接超时，checkout 会在 job 启动瞬间被拖死。
+      # 先等 Gitea 可达（最多 5 分钟）再 checkout；不改任何测试语义。
+      - name: 等 Gitea 可达（网络抖动护栏）
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: |
+          # GITHUB_SERVER_URL 在 act 里不一定是 Gitea 地址，两个都试；任一可达即继续。
+          for i in $(seq 1 30); do
+            for base in "${GITHUB_SERVER_URL:-}" "http://192.168.1.2:3001"; do
+              [ -n "$base" ] || continue
+              if curl -fsS --max-time 5 -o /dev/null "$base/api/v1/version"; then
+                exit 0
+              fi
+            done
+            echo "gitea 不可达，第 ${i}/30 次，10s 后重试"
+            sleep 10
+          done
+          echo "gitea 300s 内仍不可达"
+          exit 1
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
