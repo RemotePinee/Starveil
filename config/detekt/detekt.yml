@@ -85,6 +85,10 @@ style:
       - reason: '禁止用 STOPSHIP 标记绕过发布检查'
         value: 'STOPSHIP'
 
+  # 未使用的 import 一律清掉，避免重构后残留死引用
+  UnusedImports:
+    active: true
+
   MaxLineLength:
     active: true
     maxLineLength: 120
