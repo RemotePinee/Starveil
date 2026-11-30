@@ -47,6 +47,8 @@ export function AssistantResultCard({
               <p className="mt-2 line-clamp-1 text-micro text-secondary">{card.vod_remarks}</p>
             ) : null}
             {card.reason ? (
+              // 安全检查 P1 第 8 条：reason 来自采集脏数据，只按纯文本渲染。
+              // React 默认转义，这里不做 dangerouslySetInnerHTML，也不渲染链接。
               <p className="mt-2 line-clamp-2 text-micro leading-5 text-tertiary">{card.reason}</p>
             ) : null}
           </div>
