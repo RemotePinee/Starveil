@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router';
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router';
 import { Shell } from '@/components/shell/Shell';
 import { AdminError } from '@/components/shell/AdminError';
 import { RoutePending } from '@/components/shell/RoutePending';
@@ -231,10 +231,17 @@ const sourcesRoute = createRoute({
   path: '/sources',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'SourcesRoute'),
 });
+/*
+ * /assistant 只做深链兜底：后台助手已改为顶栏按钮 + 浮层，
+ * 不再有独立页面。直接访问该路径时重定向回首页，并带上 openAssistant 标记，
+ * 由 TopNav 读到后自动打开浮层——不留第二套并行 UI，也不会 404。
+ */
 const assistantRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/assistant',
-  component: lazyRouteComponent(() => import('@/features/assistant/AssistantPage'), 'AssistantPage'),
+  beforeLoad: () => {
+    throw redirect({ to: '/', search: { assistant: 1 } });
+  },
 });
 
 const routeTree = rootRoute.addChildren([

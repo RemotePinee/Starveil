@@ -153,6 +153,8 @@
    * 深色下用更黑更散的一档，浅色下用偏灰的一档，否则浅色里会糊成一团。
    */
   --sf-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
+  /* 助手浮层层级：导航 dropdown 之上、Modal 之下 */
+  --sf-layer-assistant: 1080;
   --sf-shadow-phone: 0 28px 70px rgba(0, 0, 0, 0.5);
   /*
    * 常驻卡片的阴影：比浮层轻一个数量级。
