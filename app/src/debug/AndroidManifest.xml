@@ -4,5 +4,26 @@
   主清单已经引用 @xml/network_security_config 并 tools:replace 顶掉广告 SDK 的策略，
   而 app/src/debug/res/xml/network_security_config.xml 会覆盖同名资源，
   本地联调照样信任用户 CA。
+
+  debug 专用深链 `starveil://assistant`：只用来在没接首页 Lottie 入口前测试助手页。
+  release 变体不包含这个 intent-filter，线上没有任何新增导出面。
+  追加 filter 后 Android 12 要求显式 exported，这里在本变体改成 true；
+  release 主清单仍是 false，且没有该 filter。
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            tools:replace="android:exported">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="starveil" android:host="assistant" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
