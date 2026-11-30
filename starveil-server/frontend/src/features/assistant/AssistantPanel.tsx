@@ -97,6 +97,8 @@ export function AssistantPanel({ open, onClose }: { open: boolean; onClose: () =
       title="AI 找片"
       placement={narrow ? 'bottom-sheet' : 'bottom-right'}
       scrimOpacity={0.35}
+      panelClassName={narrow ? 'assistant-panel-sheet' : 'assistant-panel-pop'}
+      scrimClassName="assistant-panel-scrim"
       footer={
         <form onSubmit={submit} className="flex gap-2">
           <input

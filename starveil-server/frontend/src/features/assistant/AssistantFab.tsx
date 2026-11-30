@@ -74,9 +74,10 @@ export function AssistantFab() {
       onPointerEnter={prefetch}
       onFocus={prefetch}
       aria-label="AI 找片"
-      className={`assistant-fab pressable fixed right-4 z-[900] grid size-14 place-items-center rounded-full bg-accent text-on-accent shadow-[var(--sf-shadow-card)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent md:right-6 ${
-        onWatchPage ? 'assistant-fab-watch' : 'assistant-fab-default'
+      className={`assistant-fab pressable fixed grid place-items-center rounded-full bg-accent text-on-accent shadow-[var(--sf-shadow-card)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+        onWatchPage ? 'assistant-fab-watch' : ''
       }`}
+      style={{ zIndex: 'var(--sf-layer-assistant)' }}
     >
       <Sparkle className="size-6" aria-hidden />
     </button>
