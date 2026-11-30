@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { AndroidLogo, AppleLogo, DeviceMobileSpeaker, QrCode } from '@phosphor-icons/react';
 import { useSite } from '@/shared/api/config';
+import { useDismissable } from '@/shared/lib/useDismissable';
 import { resolveAppDownloadUrl } from './appDownload';
 
 const HOVER_CLOSE_DELAY_MS = 140;
@@ -62,27 +63,13 @@ export function HeaderAppDownload() {
     };
   }, [downloadUrl]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setHoverOpen(false);
-        setClickOpen(false);
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setHoverOpen(false);
-        setClickOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [open]);
+  // 关闭逻辑收敛到共享 hook：点外部 + Escape，不再各写一遍。
+  // 定位仍由现有 CSS（.header-app-panel）负责，避免视觉回归。
+  const dismiss = useCallback(() => {
+    setHoverOpen(false);
+    setClickOpen(false);
+  }, []);
+  useDismissable({ open, onDismiss: dismiss, refs: [rootRef] });
 
   const handlePointerEnter = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'mouse') return;

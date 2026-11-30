@@ -7,7 +7,7 @@ import { fetchVodPage } from '@/shared/api/vod';
 import type { PlaySource } from '@/shared/api/types';
 import { EpisodePager } from '@/shared/ui/EpisodePager';
 import { PosterCard } from '@/shared/ui/PosterCard';
-import { ErrorState } from '@/shared/ui/States';
+import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { useTwoRowGrid } from '@/shared/lib/useTwoRowGrid';
 import { DetailHero } from './DetailHero';
 
@@ -110,7 +110,7 @@ export function DetailPage() {
         ))}
         {data.vod_play_list.length === 0 ? (
           <div className="detail-section">
-            <div className="detail-count">暂无可播放线路</div>
+            <EmptyState title="暂无可播放线路" compact />
           </div>
         ) : null}
 
