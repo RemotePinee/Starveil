@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
+	assistantapp "github.com/RemotePinee/starveil-server/internal/assistant/app"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/domain/home"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
@@ -14,11 +16,15 @@ import (
 
 // AdminHome 是后台首页编排的 HTTP 处理器。
 type AdminHome struct {
-	svc *service.AdminHomeService
+	svc       *service.AdminHomeService
+	assistant *assistantapp.Service
 }
 
 // NewAdminHome 构造处理器。
 func NewAdminHome(svc *service.AdminHomeService) *AdminHome { return &AdminHome{svc: svc} }
+
+// SetAssistant 注入后台模型服务；nil 时接口回"未启用"。
+func (h *AdminHome) SetAssistant(svc *assistantapp.Service) { h.assistant = svc }
 
 // bannerIn 是后台提交的轮播载荷（字段与前端表单一一对应）。
 type bannerIn struct {
@@ -193,6 +199,39 @@ func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OKMsg(w, "已保存", map[string]int{"updated": len(in.Items)})
+}
+
+// AssistantChat 是后台模型问答：JSON 同步返回，不限次，caller=admin 计量。
+func (h *AdminHome) AssistantChat(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Message string `json:"message"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if h.assistant == nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "后台模型未启用")
+		return
+	}
+	ans, err := h.assistant.AdminAnswer(r.Context(), in.Message)
+	if errors.Is(err, assistantapp.ErrAdminDisabled) {
+		transport.FailMsg(w, apierr.ParamInvalid, "后台模型未启用")
+		return
+	}
+	if errors.Is(err, assistantapp.ErrInvalidInput) {
+		transport.FailMsg(w, apierr.ParamInvalid, "请输入 1-1000 字的问题")
+		return
+	}
+	if err != nil {
+		failInternal(w, r, "后台模型调用失败", err)
+		return
+	}
+	transport.OK(w, map[string]any{
+		"answer": ans.Text,
+		"usage": map[string]int{
+			"input_tokens": ans.InputTokens, "output_tokens": ans.OutputTokens,
+		},
+	})
 }
 
 // decodeJSON 统一解析并限制体积；失败时已经写过响应，返回 false。

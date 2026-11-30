@@ -155,6 +155,18 @@ type AccountService struct {
 	now      func() time.Time
 }
 
+// IsMember 判定账号是否有会员权益；id<=0 直接 false。
+func (s *AccountService) IsMember(ctx context.Context, id int64) (bool, error) {
+	if id <= 0 {
+		return false, nil
+	}
+	a, err := s.repo.Profile(ctx, id, s.now())
+	if err != nil {
+		return false, fmt.Errorf("service: 读取会员状态失败: %w", err)
+	}
+	return a.IsVIP, nil
+}
+
 // SetEventGuard 注入埋点限频器；nil 表示不限（开发/单测）。
 func (s *AccountService) SetEventGuard(g *quota.Guard) { s.eventGuard = g }
 
