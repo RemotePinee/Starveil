@@ -198,23 +198,37 @@ func (f *fakeEventRepo) InsertClientEvent(context.Context, string, int, string, 
 	return nil
 }
 
-func TestReportClientEventValidatesWhitelist(t *testing.T) {
+func TestReportClientEventDropsUnknownEvent(t *testing.T) {
+	repo := &fakeEventRepo{}
+	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
+	if err := svc.ReportClientEvent(context.Background(), 0, "", "page_view", "detail", "assistant:1", "web", 1); err != nil {
+		t.Fatalf("未知事件应静默丢弃，实际 %v", err)
+	}
+	if repo.calls != 0 {
+		t.Fatalf("未知事件不应写库，实际 %d", repo.calls)
+	}
+}
+
+func TestReportClientEventValidatesFields(t *testing.T) {
 	repo := &fakeEventRepo{}
 	svc := &AccountService{repo: repo, cool: NewContentGuard(nil)}
 	cases := []struct {
 		event, target, position, platform string
+		vod                               int
 	}{
-		{"page_view", "detail", "assistant:1", "web"},
-		{"vod_card_click", "other", "assistant:1", "web"},
-		{"vod_card_click", "play", "assistant:1", "ios"},
+		{"vod_card_click", "other", "assistant:1", "web", 1},
+		{"vod_card_click", "play", "assistant:1", "ios", 1},
+		{"vod_card_click", "play", "assistant:abc", "web", 1},
+		{"vod_card_click", "play", "assistant:", "web", 1},
+		{"vod_card_click", "play", "assistant:1", "web", 0},
 	}
 	for _, c := range cases {
-		if err := svc.ReportClientEvent(context.Background(), 0, "", c.event, c.target, c.position, c.platform, 1); !errors.Is(err, ErrWeakInput) {
+		if err := svc.ReportClientEvent(context.Background(), 0, "", c.event, c.target, c.position, c.platform, c.vod); !errors.Is(err, ErrWeakInput) {
 			t.Fatalf("%+v 应拒绝，实际 %v", c, err)
 		}
 	}
 	if repo.calls != 0 {
-		t.Fatalf("非法事件不应写库，实际 %d", repo.calls)
+		t.Fatalf("非法字段不应写库，实际 %d", repo.calls)
 	}
 }
 

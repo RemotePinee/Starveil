@@ -221,7 +221,9 @@ func isSecretSetting(key string) bool {
 	switch key {
 	case "cdn_sign_key", "device_recovery_salt", "session_secret", "ad_ssv_secret",
 		// 补图用的 TMDB key：面板另有 backdrop/status 回掩码，这里不该再回原值。
-		"backdrop_api_key":
+		"backdrop_api_key",
+		// 抠图服务的 access key 不以 _secret/_sign_key 结尾，必须显式列出。
+		"trailer_matting_access_key":
 		return true
 	}
 	return strings.HasSuffix(key, "_secret") || strings.HasSuffix(key, "_sign_key") || strings.HasSuffix(key, "_salt")
