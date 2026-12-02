@@ -6,9 +6,8 @@ Starveil 独立后端（Go）。**不依赖 macCMS**：内容、分类、用户�
 > 不再维护。之前 fork 过旧版的请直接按本 README 与 `docs/deploy.md` 部署独立后端；
 > 旧库数据用 `tools/import` 迁移，不要再安装旧插件。
 
-规划与规则：
+文档与规范：
 - `docs/api-endpoints.md`（仓库根）——客户端接口契约
-- `docs/server-plan.md`（仓库根）——依赖审计、采集协议、技术栈、分期计划
 - `docs/deploy.md`（本目录）——部署、CI、备份与恢复
 - `docs/go-live.md`（本目录）——上线检查单
 
@@ -48,18 +47,18 @@ go test -race ./...     # 竞态（Linux/CI，Windows 本地缺 cgo）
 `config/file-size-exemptions.json`）；函数 40 行、参数 5、圈复杂度 10、嵌套 3；
 禁片段（硬编码密钥、明文 http、`InsecureSkipVerify`、裸 `fmt.Print*`、请求路径 `panic(`）。
 
-CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflows/ci.yml`（Gitea），
-路径过滤 `starveil-server/**`，job 为 `gate` / `race` / `lint` / `web`。
+CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflows/server.yml`（Gitea），
+路径过滤 `starveil-server/**`，job 为 `gate` / `race` / `lint` / `web-gate` / `web-e2e`。
 
 ## 当前状态
 
 | 面 | 现状 |
 |---|---|
-| 客户端接口 | 91 个注册（`v1.<domain>/<action>`，前缀 `/api/`；含同路径多动词与别名），未注册 action 回 `9001` + HTTP 404 |
+| 客户端接口 | 99 个注册（`v1.<domain>/<action>`，前缀 `/api/`；含同路径多动词、别名、AI 找片与求片、评论投票、预告片流与埋点），未注册 action 回 `9001` + HTTP 404 |
 | 弹幕接口 | `v1.danmu`（列表，keyset 分页）与 `v1.danmu/add`（待审 + `client_msg_id` 幂等），统一走 `/api/` 前缀，成功码 `code==200` |
-| 后台接口 | 67 个 action（70 个方法，`/admin/api/`），覆盖概览、片库、分类、专题、直播、弹幕、评论、订单、卡密、用户、采集、定时任务、设置、两步验证 |
-| 后台前端 | `frontend/admin/`（同一 package 的第二入口）：概览、首页装修、片库、分类、专题、直播、消息推送、版本、弹幕库、评论审核、留言审核、订单、提现审核、卡密、支付渠道、用户、会员组、采集、定时任务、设置 |
-| 数据库 | MySQL，`migrations/` 里 20+ 个前向迁移（编号连续，校验和防改历史） |
+| 后台接口 | 110 个 action（141 个方法，`/admin/api/`），覆盖概览、片库、分类、横版海报、新片预告、专题、直播、弹幕、评论、留言、订单、退款、对账、卡密、用户、积分任务、采集与多源归并、定时任务、运营助手（Agent / 知识库 / 求片榜）、设置、两步验证 |
+| 后台前端 | `frontend/admin/`（同一 package 的第二入口）：概览、首页装修、新片预告、专题、片库、分类、横版海报、直播/分组、消息推送、弹幕库、评论审核、留言审核、订单、退款管理、对账差异、提现审核、卡密、支付渠道、用户、会员组/套餐、积分与任务、播放器、采集/日志/多源归并/源配置、定时任务、版本、管理员、设置（12 组 91 项）及右上角运营助手浮层（Agent / 知识库 / 求片榜） |
+| 数据库 | MySQL，`migrations/` 里 100 个前向迁移（`0001`..`0101`，校验和防改历史） |
 | 采集 | Redis 队列 + 消费 worker + 定时任务调度器（GET_LOCK 选主，多实例安全） |
 | 鉴权 | 后台会话 cookie（HttpOnly + CSRF 双提交）+ 可选 TOTP；客户端账号会话与设备登录 |
 | 支付 | 易支付：验签 → 金额比对 → 主动查单 → 幂等发权益，回调写 `payment_log` |

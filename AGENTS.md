@@ -29,8 +29,7 @@
 
 ```
 :app            应用壳：Application / MainActivity / NavHost / DI 容器 / Manifest
-:feature:home   页面级功能（每个 feature 一个模块）
-:feature:shortplay  剧场页（短剧海报墙；竖屏播放仍归 :feature:player）
+:feature:*      页面级功能（home / detail / player / rank / topic / live / pay / user / assistant，每个 feature 一个模块）
 :core:designsystem  设计令牌 + 主题 + 原子组件
 :core:data          仓库实现、本地存储、缓存
 :core:network       Retrofit 接口、DTO、拦截器、Cookie 存储

@@ -6,6 +6,8 @@
 
 令牌目录：`core/designsystem/src/main/kotlin/com/starveil/core/designsystem/token/`
 
+> 说明：本文档规范 Android 端（`:core:designsystem`）；Web 端与 Admin 后台的黑白极简设计令牌与圆角规范（`rounded-md` / `rounded-xl` / `rounded-2xl` + Google Material 3 大圆角 + 药丸 `rounded-full`）分别定义在 `starveil-server/frontend/src/index.css` 与 `starveil-server/frontend/admin/src/index.css`，见 [web-architecture.md](web-architecture.md) 第 7 节。
+
 ## 1. 两层颜色模型
 
 同类实现的问题：219 个颜色、名字与值脱钩（`wheat` 的值是青色）、4 个不同的"主色"同时存在。

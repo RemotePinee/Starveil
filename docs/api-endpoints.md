@@ -1,7 +1,7 @@
 # 客户端接口全量清单（当前契约）
 
-> 来源：`core/network/src/main/kotlin/com/starveil/core/network/` 下 12 个 Retrofit 接口，逐条对过签名。
-> 客户端共 **63 个 HTTP 方法、57 个路径常量**（`ApiPaths`）。
+> 来源：`core/network/src/main/kotlin/com/starveil/core/network/` 下 14 个 Retrofit 接口，逐条对过签名。
+> 客户端共 **66 个 HTTP 方法、61 个路径常量**（`ApiPaths`）。
 > 本文同时收录服务端已注册、客户端尚未接入的 `v1.*` 路由；客户端不改，路径与响应壳不变。
 
 ---
@@ -20,7 +20,7 @@
 
 ---
 
-## 1. 启动与首页（9）
+## 1. 启动与首页（10）
 
 | 方法 | 路径 | 参数 | 响应 | 后端来源 |
 |---|---|---|---|---|
@@ -32,9 +32,10 @@
 | GET | `v1.main/featured` | `type_id` | `HomeSpotlightDto`（单对象） | `card` + `vod` |
 | GET | `v1.main/hot` | `type_id` | `HomeSpotlightDto` | 同上 |
 | GET | `v1.main/guess` | `type_id` | `HomeSpotlightDto` | 同上 |
+| GET | `v1.main/trailer` | – | 首页预告片推荐板 | `trailer` + `vod`（Web 端用） |
 | GET | `v1.main/push` | – | `HomePushDto` | 需登录；`{count}` 未读数 |
 
-## 2. 影片 / 分类 / 搜索 / 榜单 / 进度（13）
+## 2. 影片 / 分类 / 搜索 / 榜单 / 进度（16）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
@@ -46,6 +47,9 @@
 | GET | `v1.vod/vodPhbAll` | – | `RankCatalogDto` | `{zhui, list}` 两组 |
 | POST | `v1.vod/play` | `vod_id` | `{ok:true}` | 起播上报；榜单热度唯一来源 |
 | GET | `v1.vod/playUrl` | `vod_id`,`sid`,`nid` | `PlayInfo` | 按集签名地址 + 试看窗口；`locked`/`try_see_seconds`/`points_price` |
+| GET | `v1.vod/trailerUrl` | `vod_id` | 预告片直链 | Web 预告展映 |
+| GET | `v1.vod/trailerStream` | `vod_id` | 视频流 | Web 同源预告片代理流 |
+| POST | `v1.vod/lineFeedback` | `vod_id`,`sid`,`nid` | `Unit` | 播放线路异常反馈 |
 | GET | `v1.vod/videoProgress` | `vod_id` | `VideoProgressDto` | 需登录；未看过回 0 |
 | POST | `v1.vod/videoProgress` | `vod_id`,`source_index`,`episode_index`,`progress`,`vod_name`,`vod_pic` | `String` | 落 `play_log` |
 | GET | `v1.user/checkVodTrySee` | `id`,`nid`,`mid` | `TrySeeDto` | 试看判定 |
@@ -80,7 +84,7 @@
 |---|---|---|---|
 | GET | `v1.user/sign` | – | `SignStateDto` |
 | GET | `v1.user/task` | – | `PointsTaskListDto` |
-| POST | `v1.user/task` | `key`（目前只认 `watch`） | `ScoreDto` |
+| POST | `v1.user/task` | `task_id` 或 `key`（任务 ID / `sign`/`watch`/`share` 等 action） | `ScoreDto` |
 | GET | `v1.user/shareInfo` | – | `ShareInfoDto` |
 | POST | `v1.user/shareScore` | – | `ScoreDto` |
 | POST | `v1.user/shareScore`(同) | – | 每日首次有效 |
@@ -114,7 +118,7 @@
 | POST | `v1.ad/complete` | `token` | `AdCompleteDto`（`unlocked=1` 才算解锁） | 未看完返回“广告未看完” |
 | GET/POST | `v1.ad/ssv` | 广告平台服务端回调 | 纯文本 `ok` |
 
-## 7. 运营内容（10）
+## 7. 运营内容（11）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
@@ -122,8 +126,9 @@
 | GET | `v1.topic/topicDetail` | `topic_id` | `TopicDetailDto` | |
 | GET | `v1.zhibo` | `page`,`limit`,`group` | `LivePageDto` | `limit` 上限 60 |
 | GET | `v1.zhibo/group` | – | `LiveGroupListDto` | 直播分组 |
-| GET | `v1.comment` | `vod_id`,`page`,`limit` | `CommentListDto` | `limit` 夹 1..60 |
-| POST | `v1.comment` | `vod_id`,`content` | `Unit` | 未登录 401 |
+| GET | `v1.comment` | `vod_id`,`page`,`limit` | `CommentListDto` | `limit` 夹 1..60；含 `up_count`/`down_count`/`my_vote`/回复引用 |
+| POST | `v1.comment` | `vod_id`,`content`,`reply_to?` | `Unit` | 未登录 401；支持回复评论 |
+| POST | `v1.comment/vote` | `comment_id`,`vote`（`1`/`up`、`-1`/`down`、`0`/`clear`） | `{up_count,down_count,my_vote}` | 评论点赞/点踩/取消，需登录 |
 | POST | `v1.gbook` | `content` | `String` | ≤300 字，60 秒冷却 |
 | GET | `v1.main/messages` | `limit` | `{list,total,unread}` | 公告/推送靠 `kind`；`unread` 直接给铃铛 |
 | POST | `v1.main/messageRead` | JSON `{ids}` 或表单 `ids` / `message_id` | `Unit` | 批量已读，三种输入都认 |
@@ -138,9 +143,17 @@
 
 > 翻页是 keyset（`after_time` + `after_id` 上一页末条），不是 offset：弹幕持续增长，offset 会在新弹幕插入后重复或漏条。旧的 `/api.php/danmaku/*` 兼容接口已从服务端删除。
 
+## 9. AI 助手与埋点（3）
+
+| 方法 | 路径 | 参数 | 响应 | 备注 |
+|---|---|---|---|---|
+| POST | `v1.assistant/chat` | JSON `{message,platform}` | SSE 流 `data: {type,...}` | 走 `sf_assistant` 会话 cookie；不走 `{code,msg,data}` 壳 |
+| POST | `v1.assistant/wishlist` | JSON `{vod_name,vod_year?,type_name?}` | `{hits}` | 未收录求片收录（IP 频控），沉淀到后台求片榜 |
+| POST | `v1.client/event` | `event`,`vod_id`,`target`,`position`,`platform` | HTTP `204` 空 body | 轻量事件埋点，不走统一 `{code,msg,data}` 壳 |
+
 ---
 
-## 9. 后端实现时的坑（来自客户端注释）
+## 10. 后端实现时的坑（来自客户端注释）
 
 1. `login` / `register` 的 `data` 必须是宽松类型（客户端用 `JsonElement` 接），不要改成固定对象。
 2. `v1.vod` 一个路由四种语义（列表/筛选/搜索/短剧分类），参数错一个就静默返回全量。
@@ -150,20 +163,21 @@
 6. `findpass` 用 GET 传密码 —— 新后端必须原样接受（改 POST 需要发版）。
 7. 收藏删除的 `ids` 是影片 id 串，不是 `ulog_id`。
 8. `viewSeconds` 是增量秒数；旧数据里有双倍虚增，迁移时按历史值原样保留，不做回溯修正。
-9. 弹幕接口在另一套路径、另一套成功码（`code==1`），不要合并进 `{code,msg,data}` 中间件。
+9. `v1.assistant/chat` 返回 SSE 流、`v1.client/event` 返回 HTTP `204` 空响应体，这两条接口不走 `{code,msg,data}` 统一响应壳。
 10. 所有 `type_id=0` 表示"全部/全局"，不是"未分类"。首页运营位（banner/category/links/featured/hot/guess）的 0 只取 `category_id=0` 的首页配置；分类 N 额外叠加 N 自己的配置，不会把其它分类串进来。
 
 ---
 
-## 10. 数据来源（独立后端）
+## 11. 数据来源（独立后端）
 
 | 清单分区 | 数据来源 |
 |---|---|
-| 1 启动与首页 | `home_block` / `banner` / `card` / `vod` |
+| 1 启动与首页 | `home_block` / `banner` / `card` / `vod` / `trailer` |
 | 2 影片/榜单/进度 | `category` / `vod` / `vod_episode` / `play_log` |
 | 3 鉴权与用户 | `account` |
-| 4 积分任务 | `points_ledger` |
+| 4 积分任务 | `task` / `task_log` / `points_ledger` |
 | 5 会员订单支付 | `account_group` / `order` / `card` |
 | 6 广告 | `ad_session` |
-| 7 运营内容 | `home_block` / `home_link` / `card` |
+| 7 运营内容 | `home_block` / `home_link` / `card` / `comment` / `comment_vote` |
 | 8 弹幕 | `danmaku`（`v1.danmu`，无兼容层） |
+| 9 AI 助手与求片 | `assistant_usage` / `assistant_wishlist` |
