@@ -110,9 +110,9 @@ h1{margin:14px 0 0;font-size:40px;font-weight:700;line-height:1.15;letter-spacin
 .tags .score{color:var(--accent);font-weight:600}
 .blurb{max-width:620px;margin:16px 0 0;color:var(--fg2);font-size:13px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
-.play{display:inline-flex;height:40px;align-items:center;justify-content:center;padding:0 26px;border-radius:13px;background:#fff;color:#111319;font-weight:700;font-size:14px}
-.play:hover{opacity:.9}
-.ghost{display:inline-flex;height:40px;align-items:center;justify-content:center;padding:0 22px;border-radius:13px;background:rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600}
+.play{display:inline-flex;height:40px;align-items:center;justify-content:center;padding:0 26px;border-radius:999px;background:#fff;color:#111319;font-weight:700;font-size:14px}
+.play:hover{opacity:.88}
+.ghost{display:inline-flex;height:40px;align-items:center;justify-content:center;padding:0 22px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600}
 .section{padding-top:52px}
 .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:18px}
 h2{margin:0;font-size:22px;font-weight:700;line-height:32px}

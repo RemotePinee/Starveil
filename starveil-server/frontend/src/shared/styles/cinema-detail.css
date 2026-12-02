@@ -113,7 +113,7 @@
 }
 
 .detail-tags li {
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-raised);
   padding: 3px 10px;
 }
@@ -148,7 +148,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border-radius: 13px;
+  border-radius: var(--radius-button);
   background: var(--color-primary);
   padding: 0 26px;
   color: var(--color-canvas);
@@ -161,7 +161,7 @@
   height: 40px;
   align-items: center;
   justify-content: center;
-  border-radius: 13px;
+  border-radius: var(--radius-button);
   background: var(--color-raised);
   padding: 0 22px;
   color: var(--color-primary);

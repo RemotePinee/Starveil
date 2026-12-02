@@ -206,7 +206,7 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
             <Link
               to="/login"
               search={{ redirect: location.pathname }}
-              className="rounded-sm border border-primary/50 px-1.5 py-0.5 text-body text-primary transition-colors hover:border-primary"
+              className="rounded-control border border-primary/50 px-1.5 py-0.5 text-body text-primary transition-colors hover:border-primary"
             >
               登录
             </Link>
@@ -373,7 +373,7 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
             type="button"
             disabled={page <= 1}
             onClick={() => setPage((value) => Math.max(1, value - 1))}
-            className="h-9 rounded-control bg-raised px-4 text-micro text-primary transition-colors enabled:hover:bg-overlay disabled:opacity-35"
+            className={buttonClass('secondary', 'sm')}
           >
             上一页
           </button>
@@ -384,7 +384,7 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
             type="button"
             disabled={page >= pages}
             onClick={() => setPage((value) => Math.min(pages, value + 1))}
-            className="h-9 rounded-control bg-raised px-4 text-micro text-primary transition-colors enabled:hover:bg-overlay disabled:opacity-35"
+            className={buttonClass('secondary', 'sm')}
           >
             下一页
           </button>

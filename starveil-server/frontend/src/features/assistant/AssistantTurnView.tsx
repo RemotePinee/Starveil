@@ -99,7 +99,7 @@ export function AssistantEmptyState({
               disabled={busy}
               onClick={() => onSelectPreset(item.prompt)}
               style={{ '--i': index } as React.CSSProperties}
-              className="assistant-preset group flex flex-col justify-between gap-2 rounded-panel bg-[var(--sf-assistant-card)] p-3 text-left ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--sf-assistant-card-hover)] hover:ring-[var(--sf-hairline)] disabled:opacity-40"
+              className="assistant-preset group flex flex-col justify-between gap-2 rounded-card bg-[var(--sf-assistant-card)] p-3 text-left ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[var(--sf-assistant-card-hover)] hover:ring-[var(--sf-hairline)] disabled:opacity-40"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-micro font-medium text-accent">{item.tag}</span>
@@ -133,9 +133,9 @@ function ThinkingSkeleton({ statusText }: { statusText?: string }) {
         {[0, 1, 2, 3].map((idx) => (
           <div
             key={idx}
-            className="flex items-center gap-2.5 rounded-panel bg-[var(--sf-assistant-card)] p-2 ring-1 ring-inset ring-[var(--sf-hairline-soft)]"
+            className="flex items-center gap-2.5 rounded-card bg-[var(--sf-assistant-card)] p-2 ring-1 ring-inset ring-[var(--sf-hairline-soft)]"
           >
-            <div className="assistant-shimmer assistant-grid-poster shrink-0 rounded-control" />
+            <div className="assistant-shimmer assistant-grid-poster shrink-0 rounded-card" />
             <div className="flex flex-1 flex-col gap-1.5">
               <div className="assistant-shimmer h-3.5 w-4/5 rounded-control" />
               <div className="assistant-shimmer h-3 w-3/5 rounded-control" />
@@ -174,7 +174,7 @@ export function AssistantTurnView({
     <div className="assistant-msg-in flex flex-col gap-3">
       {/* 用户气泡 */}
       <div className="flex justify-end">
-        <p className="max-w-[84%] rounded-2xl rounded-br-sm bg-[var(--sf-assistant-bubble)] px-4 py-2 text-body leading-6 text-primary ring-1 ring-inset ring-[var(--sf-hairline)] shadow-[var(--sf-card-score-shadow)]">
+        <p className="max-w-[84%] rounded-panel rounded-br-control bg-[var(--sf-assistant-bubble)] px-4 py-2 text-body leading-6 text-primary ring-1 ring-inset ring-[var(--sf-hairline)] shadow-[var(--sf-card-score-shadow)]">
           {turn.question}
         </p>
       </div>
@@ -217,14 +217,14 @@ export function AssistantTurnView({
         </div>
 
         {turn.degraded ? (
-          <div className="flex items-start gap-2 rounded-panel bg-[var(--sf-assistant-card)] px-3 py-2 text-micro leading-5 text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
+          <div className="flex items-start gap-2 rounded-card bg-[var(--sf-assistant-card)] px-3 py-2 text-micro leading-5 text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
             <MagnifyingGlass className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden />
             <span>{DEGRADED_TEXT[turn.degraded]}</span>
           </div>
         ) : null}
 
         {turn.error ? (
-          <div className="flex flex-col gap-2.5 rounded-panel bg-danger/10 p-3.5">
+          <div className="flex flex-col gap-2.5 rounded-card bg-danger/10 p-3.5">
             <div className="flex items-center gap-2 text-kicker text-danger">
               <WarningCircle className="size-4 shrink-0" aria-hidden />
               <span>{ERROR_TEXT}</span>
@@ -251,7 +251,7 @@ export function AssistantTurnView({
         {turn.cards.length > 0 ? <AssistantCardsRail cards={turn.cards} /> : null}
 
         {showEmptyNotice ? (
-          <p className="rounded-panel bg-[var(--sf-assistant-card)] px-3.5 py-3 text-kicker leading-5 text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
+          <p className="rounded-card bg-[var(--sf-assistant-card)] px-3.5 py-3 text-kicker leading-5 text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
             {EMPTY_RESULT_TEXT}
           </p>
         ) : null}

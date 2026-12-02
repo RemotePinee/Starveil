@@ -130,7 +130,7 @@ export function Dropdown({
         minAnchorWidth={fullWidth}
         role="listbox"
         ariaLabel={ariaLabel}
-        className="min-w-40 rounded-panel bg-elevated p-1 shadow-[var(--sf-shadow-soft)]"
+        className="min-w-40 rounded-card bg-elevated p-1 shadow-[var(--sf-shadow-soft)]"
       >
         <div ref={listRef} onKeyDown={onListKeyDown} tabIndex={-1}>
           {items.map((item, index) => {

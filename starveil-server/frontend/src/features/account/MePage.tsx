@@ -18,6 +18,7 @@ import { logout as requestLogout, useSession } from '@/shared/api/auth';
 import { AuthError } from '@/shared/api/client';
 import { clearQueryPersistence } from '@/shared/lib/queryPersistence';
 import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { buttonClass } from '@/shared/ui/Button';
 import { ErrorState } from '@/shared/ui/States';
 import { UserAvatar } from '@/shared/ui/UserAvatar';
 
@@ -99,7 +100,7 @@ export function MePage() {
             <Link
               to="/login"
               search={{ redirect: '/me' }}
-              className="mt-6 inline-flex h-11 items-center rounded-full bg-primary px-6 text-body font-semibold text-canvas"
+              className={buttonClass('primary', 'md', 'mt-6')}
             >
               去登录
             </Link>

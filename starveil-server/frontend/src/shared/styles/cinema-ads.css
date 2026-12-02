@@ -5,7 +5,7 @@
   left: 14px;
   z-index: 2;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   background: var(--color-scrim-soft);
   color: var(--color-onimage);
   font-size: 10px;
@@ -35,7 +35,7 @@
   gap: 4px;
   min-height: 30px;
   padding: 0 11px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   background: var(--color-accent-soft);
   color: var(--color-accent);
   font-size: 12px;
@@ -546,16 +546,16 @@ video.sf-ad-reward-media {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--color-accent);
+  background: var(--color-onimage);
   transition: width 1s linear;
 }
 
 .sf-ad-reward-finish {
   min-height: 30px;
   padding: 0 12px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  border-radius: var(--radius-button);
+  background: var(--color-onimage);
+  color: var(--color-cinema);
   font-size: 12px;
   font-weight: 600;
 }

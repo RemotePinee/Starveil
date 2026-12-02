@@ -16,7 +16,7 @@ export function Pagination({ page, totalPages, onChange, className }: Props) {
         type="button"
         disabled={page <= 1}
         onClick={() => onChange(page - 1)}
-        className="pressable inline-flex h-10 items-center gap-1.5 rounded-control bg-surface px-4 text-kicker text-primary transition-colors enabled:hover:bg-raised disabled:opacity-35"
+        className="pressable inline-flex h-10 items-center gap-1.5 rounded-button bg-surface px-4 text-kicker text-primary transition-colors enabled:hover:bg-raised disabled:opacity-35"
       >
         <CaretLeft className="size-3.5" aria-hidden />
         上一页
@@ -28,7 +28,7 @@ export function Pagination({ page, totalPages, onChange, className }: Props) {
         type="button"
         disabled={page >= totalPages}
         onClick={() => onChange(page + 1)}
-        className="pressable inline-flex h-10 items-center gap-1.5 rounded-control bg-surface px-4 text-kicker text-primary transition-colors enabled:hover:bg-raised disabled:opacity-35"
+        className="pressable inline-flex h-10 items-center gap-1.5 rounded-button bg-surface px-4 text-kicker text-primary transition-colors enabled:hover:bg-raised disabled:opacity-35"
       >
         下一页
         <CaretRight className="size-3.5" aria-hidden />

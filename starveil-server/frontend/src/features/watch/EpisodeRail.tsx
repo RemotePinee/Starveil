@@ -27,7 +27,7 @@ export function EpisodeRail({ vodId, sources, sid, nid, bare, layout = 'side' }:
             key={source.sid}
             to="/watch/$vodId/$sid/$nid"
             params={{ vodId: String(vodId), sid: String(source.sid), nid: String(nid) }}
-            className={`inline-flex h-11 min-w-56 items-center justify-center rounded-sm px-6 text-body transition-colors ${
+            className={`inline-flex h-11 min-w-56 items-center justify-center rounded-control px-6 text-body transition-colors ${
               source.sid === current.sid
                 ? 'bg-selected font-medium text-on-selected'
                 : 'bg-raised text-secondary hover:text-primary'

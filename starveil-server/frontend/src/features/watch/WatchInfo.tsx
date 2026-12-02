@@ -30,7 +30,7 @@ export function WatchInfo({ vodId, data, source, episodeName, showScore = true }
           .filter(Boolean)
           .map((item) => <span key={item}>{item}</span>)}
         {[data.type_name].filter(Boolean).map((item) => (
-          <span key={item} className="rounded-sm border border-primary/15 px-2 py-1 text-body text-secondary">
+          <span key={item} className="rounded-control border border-primary/15 px-2 py-1 text-body text-secondary">
             {item}
           </span>
         ))}

@@ -45,7 +45,7 @@ export function DanmuComposer({ controls, value, onChange, onSubmit, loggedIn, r
         {loggedIn ? (
           <button
             type="submit"
-            className="mr-1 h-6 w-16 shrink-0 rounded-sm bg-raised text-body font-medium text-primary"
+            className="mr-1 h-6 w-16 shrink-0 rounded-control bg-raised text-body font-medium text-primary"
           >
             发送
           </button>
@@ -53,7 +53,7 @@ export function DanmuComposer({ controls, value, onChange, onSubmit, loggedIn, r
           <Link
             to="/login"
             search={{ redirect }}
-            className="mr-1 flex h-6 w-16 shrink-0 items-center justify-center rounded-sm bg-raised text-body font-medium text-primary"
+            className="mr-1 flex h-6 w-16 shrink-0 items-center justify-center rounded-control bg-raised text-body font-medium text-primary"
           >
             登录
           </Link>

@@ -152,7 +152,7 @@ export function RegisterPage() {
                   setError('');
                   sms.mutate();
                 }}
-                className="h-12 shrink-0 rounded-control bg-raised px-4 text-kicker text-primary transition-colors hover:bg-overlay disabled:opacity-40"
+                className="h-12 shrink-0 rounded-button bg-raised px-4 text-kicker text-primary transition-colors hover:bg-overlay disabled:opacity-40"
               >
                 {sms.isPending ? '发送中…' : '发送验证码'}
               </button>

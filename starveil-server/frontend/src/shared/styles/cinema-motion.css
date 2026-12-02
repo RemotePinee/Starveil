@@ -11,9 +11,13 @@
   left: 0;
   height: 2px;
   border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-onimage);
   opacity: 0;
   pointer-events: none;
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .sf-nav-indicator {
+  background: var(--color-accent);
 }
 
 .sf-nav-indicator[data-ready='true'] {
@@ -36,7 +40,7 @@
   top: 0;
   left: 0;
   z-index: 0;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   background: var(--color-primary);
   opacity: 0;
   pointer-events: none;

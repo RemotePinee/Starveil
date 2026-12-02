@@ -131,7 +131,7 @@
   height: 36px;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--color-raised);
   padding: 0 14px;
   color: var(--color-secondary);
@@ -169,7 +169,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--color-surface);
   padding: 3px;
 }
@@ -177,7 +177,7 @@
 .sf-sort button {
   height: 36px;
   min-width: 126px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--color-secondary);
   font-size: 14px;
   transition:

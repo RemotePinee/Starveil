@@ -5,6 +5,7 @@ import { useSite, useStartup } from '@/shared/api/config';
 import { homeKeys } from '@/shared/api/queryKeys';
 import type { Spotlight } from '@/shared/api/types';
 import { fetchHistory, fetchTopics } from '@/shared/api/community';
+import { buttonClass } from '@/shared/ui/Button';
 import { EmptyState, ErrorState, PageLoading } from '@/shared/ui/States';
 import { Reveal } from '@/shared/ui/Reveal';
 import { Hero } from './Hero';
@@ -172,7 +173,7 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={retry}
-                className="rounded-control bg-raised px-5 py-2.5 text-kicker text-primary transition-colors hover:bg-overlay"
+                className={buttonClass('secondary', 'md')}
               >
                 重新加载
               </button>

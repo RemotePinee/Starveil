@@ -131,7 +131,7 @@ export function AssistantPanel({
               type="submit"
               className={`absolute right-1.5 grid size-9 place-items-center rounded-full transition-all ${
                 input.trim()
-                  ? 'bg-accent text-on-accent shadow-[0_6px_18px_var(--color-accent-soft)] hover:brightness-110 active:scale-95'
+                  ? 'bg-accent text-on-accent shadow-[0_6px_18px_var(--color-accent-soft)] hover:opacity-88 active:scale-95'
                   : 'bg-[var(--sf-assistant-card)] text-tertiary ring-1 ring-inset ring-[var(--sf-hairline-soft)]'
               }`}
               disabled={!input.trim()}
