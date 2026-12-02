@@ -47,7 +47,7 @@ go test -race ./...     # 竞态（Linux/CI，Windows 本地缺 cgo）
 `config/file-size-exemptions.json`）；函数 40 行、参数 5、圈复杂度 10、嵌套 3；
 禁片段（硬编码密钥、明文 http、`InsecureSkipVerify`、裸 `fmt.Print*`、请求路径 `panic(`）。
 
-CI 在仓库根：`.github/workflows/server.yml`（GitHub）与 `.gitea/workflows/server.yml`（Gitea），
+CI 在仓库根：`.github/workflows/server.yml`（唯一真源；过渡期的 `.gitea/workflows/` 已随迁移删除），
 路径过滤 `starveil-server/**`，job 为 `gate` / `race` / `lint` / `web-gate` / `web-e2e`。
 
 ## 当前状态

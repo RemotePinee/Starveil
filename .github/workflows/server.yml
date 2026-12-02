@@ -2,12 +2,8 @@ name: server
 
 # Go 后端与前端（starveil-server/）的闸门。
 #
-# 本文件是 GitHub 上的终态版本，也是唯一真源：这里不得出现任何自建 Gitea /
-# 内网地址 / 宿主环境专属的步骤。过渡期在本机 Gitea 上跑的那份
-# （.gitea/workflows/server.yml）只允许比本文件多两样东西：
-#   1. 每个 job 开头的"等 Gitea 可达"护栏（本机 runner 出网抖动）
-#   2. e2e 装浏览器时不带 --with-deps（本机 apt 不可达）
-# 其余内容必须逐字一致，改一边就必须同步另一边。
+# 本文件是 Go 后端与前端闸门的唯一真源：这里不得出现任何自建 Gitea /
+# 内网地址 / 宿主环境专属的步骤。过渡期在本机 Gitea 上跑的那份已随迁移删除。
 on:
   push:
     branches: [main]
@@ -17,13 +13,11 @@ on:
       # 只改副本不触发后端就等于漂移无人发现。
       - 'core/network/src/test/resources/contract/**'
       - '.github/workflows/server.yml'
-      - '.gitea/workflows/server.yml'
   pull_request:
     paths:
       - 'starveil-server/**'
       - 'core/network/src/test/resources/contract/**'
       - '.github/workflows/server.yml'
-      - '.gitea/workflows/server.yml'
 
 permissions:
   contents: read

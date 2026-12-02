@@ -1,12 +1,7 @@
 name: android
 
-# 本文件是 GitHub 上的终态版本，也是唯一真源：不得出现自建 Gitea / 内网地址 /
-# 手装 SDK 这类宿主专属步骤。过渡期的 .gitea/workflows/android.yml 与本文件的
-# 差异只允许是：
-#   [GITEA-ONLY 1] "等 Gitea 可达"护栏
-#   [GITEA-ONLY 2] 手装 Android SDK（替代 GitHub 自带的 SDK）
-#   [GITHUB-ONLY]  gradle/actions/setup-gradle（依赖 GitHub 托管的缓存服务）
-# 其余内容必须逐字一致。
+# 本文件是 Android 闸门的唯一真源：不得出现自建 Gitea / 内网地址 / 手装 SDK
+# 这类宿主专属步骤。过渡期在自建 Gitea 上跑的那份已随迁移删除。
 on:
   push:
     branches: [main]
@@ -23,7 +18,6 @@ on:
       - 'gradle.properties'
       - 'gradlew'
       - 'gradlew.bat'
-      - '.gitea/workflows/android.yml'
       - '.github/workflows/android.yml'
   pull_request:
     paths:
@@ -38,7 +32,6 @@ on:
       - 'gradle.properties'
       - 'gradlew'
       - 'gradlew.bat'
-      - '.gitea/workflows/android.yml'
       - '.github/workflows/android.yml'
 
 permissions:
