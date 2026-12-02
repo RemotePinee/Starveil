@@ -19,6 +19,8 @@ import (
 type AdminWishlistStore interface {
 	ListWishlist(ctx context.Context, status string, limit int) ([]mysql.AssistantWishlistRow, error)
 	SetWishlistStatus(ctx context.Context, id int64, status string) error
+	DeleteWishlist(ctx context.Context, id int64) error
+	ClearWishlist(ctx context.Context, scope string) (int64, error)
 }
 
 // SetWishlistStore 注入未收录求片存储。
@@ -153,4 +155,52 @@ func (h *AdminHome) SetWishlistStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport.OKMsg(w, "已更新", nil)
+}
+
+// DeleteWishlist 删除一条求片记录。
+func (h *AdminHome) DeleteWishlist(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID int64 `json:"id"`
+	}
+	if !decodeJSON(w, r, &in) || in.ID <= 0 {
+		transport.FailMsg(w, apierr.ParamInvalid, "请提供有效记录 ID")
+		return
+	}
+	if h.wishlist == nil {
+		transport.Fail(w, apierr.Internal)
+		return
+	}
+	if err := h.wishlist.DeleteWishlist(r.Context(), in.ID); err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "记录不存在")
+		return
+	}
+	transport.OKMsg(w, "已删除", nil)
+}
+
+// ClearWishlist 批量清理求片记录：scope=done 仅清理已处理（已收录/已忽略），scope=all 清空全部。
+func (h *AdminHome) ClearWishlist(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Scope string `json:"scope"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	scope := strings.TrimSpace(in.Scope)
+	if scope == "" {
+		scope = "all"
+	}
+	if scope != "done" && scope != "all" {
+		transport.FailMsg(w, apierr.ParamInvalid, "清理范围无效")
+		return
+	}
+	if h.wishlist == nil {
+		transport.Fail(w, apierr.Internal)
+		return
+	}
+	deleted, err := h.wishlist.ClearWishlist(r.Context(), scope)
+	if err != nil {
+		failInternal(w, r, "清理求片榜单失败", err)
+		return
+	}
+	transport.OKMsg(w, "已清理", map[string]int64{"deleted": deleted})
 }

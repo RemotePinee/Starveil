@@ -150,6 +150,38 @@ func (r *AssistantRepo) SetWishlistStatus(ctx context.Context, id int64, status 
 	return nil
 }
 
+// DeleteWishlist 删除单条求片记录。
+func (r *AssistantRepo) DeleteWishlist(ctx context.Context, id int64) error {
+	res, err := r.db.db.ExecContext(ctx, `DELETE FROM assistant_wishlist WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// ClearWishlist 批量清理求片记录：scope=done 仅清已收录/已忽略，scope=all 清空全部。
+func (r *AssistantRepo) ClearWishlist(ctx context.Context, scope string) (int64, error) {
+	var q string
+	switch scope {
+	case "done":
+		q = `DELETE FROM assistant_wishlist WHERE status IN ('fulfilled', 'ignored')`
+	case "all":
+		q = `DELETE FROM assistant_wishlist`
+	default:
+		return 0, ErrNotFound
+	}
+	res, err := r.db.db.ExecContext(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // UsageSummary 统计近 24h 助手调用量与待处理求片数。
 func (r *AssistantRepo) UsageSummary(ctx context.Context) (AssistantUsageSummary, error) {
 	var out AssistantUsageSummary

@@ -1,9 +1,11 @@
 /**
- * 后台 AI 助手 · 未收录求片热榜面板：展示 C 端「求片收录」沉淀，支持标为已收录或忽略。
+ * 后台 AI 助手 · 未收录求片热榜面板：展示 C 端「求片收录」沉淀，支持标为已收录、忽略与单条/批量清理。
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowClockwise, BookmarkSimple, Check, X } from '@phosphor-icons/react';
+import { ArrowClockwise, BookmarkSimple, Check, Trash, X } from '@phosphor-icons/react';
 import {
+  clearWishlist,
+  deleteWishlistItem,
   fetchAdminWishlist,
   updateWishlistStatus,
   type AdminWishlistItem,
@@ -19,11 +21,14 @@ export function AdminWishlistPanel() {
   const [items, setItems] = useState<AdminWishlistItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+    setConfirmClearAll(false);
     try {
       const list = await fetchAdminWishlist('all');
       setItems(list);
@@ -40,6 +45,7 @@ export function AdminWishlistPanel() {
 
   async function setStatus(id: number, status: 'fulfilled' | 'ignored') {
     setBusyId(id);
+    setConfirmClearAll(false);
     try {
       await updateWishlistStatus(id, status);
       setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status } : it)));
@@ -48,22 +54,78 @@ export function AdminWishlistPanel() {
     }
   }
 
+  async function removeOne(id: number) {
+    setBusyId(id);
+    setConfirmClearAll(false);
+    try {
+      await deleteWishlistItem(id);
+      setItems((prev) => prev.filter((it) => it.id !== id));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleClear(scope: 'done' | 'all') {
+    if (scope === 'all' && !confirmClearAll) {
+      setConfirmClearAll(true);
+      return;
+    }
+    setClearing(true);
+    setConfirmClearAll(false);
+    try {
+      await clearWishlist(scope);
+      setItems((prev) => (scope === 'all' ? [] : prev.filter((it) => it.status === 'pending')));
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  const hasDone = items.some((it) => it.status !== 'pending');
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-fg3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 text-xs text-fg3">
           C 端点击「求片收录」后实时沉淀至此，按求片次数与最近热度排序。
         </p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading}
-          aria-label="刷新求片榜"
-          className="inline-flex shrink-0 items-center gap-1 rounded-control bg-tile2 px-2 py-1 text-mini text-fg2 hover:bg-tile3 disabled:opacity-40"
-        >
-          <ArrowClockwise className="size-3.5" aria-hidden />
-          刷新
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {hasDone ? (
+            <button
+              type="button"
+              onClick={() => void handleClear('done')}
+              disabled={loading || clearing}
+              className="inline-flex shrink-0 items-center gap-1 rounded-control bg-tile2 px-2 py-1 text-mini text-fg2 hover:bg-tile3 hover:text-fg disabled:opacity-40"
+            >
+              清理已处理
+            </button>
+          ) : null}
+          {items.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => void handleClear('all')}
+              onBlur={() => setConfirmClearAll(false)}
+              disabled={loading || clearing}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-control px-2 py-1 text-mini transition-colors disabled:opacity-40 ${
+                confirmClearAll
+                  ? 'bg-tomato/20 font-medium text-tomato hover:bg-tomato/30'
+                  : 'bg-tile2 text-fg2 hover:bg-tile3 hover:text-fg'
+              }`}
+            >
+              <Trash className="size-3.5" aria-hidden />
+              {confirmClearAll ? '确认清空' : '清空'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading || clearing}
+            aria-label="刷新求片榜"
+            className="inline-flex shrink-0 items-center gap-1 rounded-control bg-tile2 px-2 py-1 text-mini text-fg2 hover:bg-tile3 disabled:opacity-40"
+          >
+            <ArrowClockwise className="size-3.5" aria-hidden />
+            刷新
+          </button>
+        </div>
       </div>
 
       {error ? (
@@ -85,6 +147,7 @@ export function AdminWishlistPanel() {
           {items.map((item) => {
             const meta = [item.vod_year, item.type_name].filter(Boolean).join(' · ');
             const isPending = item.status === 'pending';
+            const disabled = busyId === item.id || clearing;
             return (
               <div
                 key={item.id}
@@ -102,33 +165,45 @@ export function AdminWishlistPanel() {
                   </p>
                 </div>
 
-                {isPending ? (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() => void setStatus(item.id, 'fulfilled')}
-                      title="标为已收录"
-                      className="inline-flex items-center gap-0.5 rounded-control bg-lime/20 px-2 py-1 text-mini font-medium text-lime hover:bg-lime/30 disabled:opacity-40"
-                    >
-                      <Check className="size-3" aria-hidden />
-                      已收录
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === item.id}
-                      onClick={() => void setStatus(item.id, 'ignored')}
-                      title="忽略"
-                      className="rounded-control bg-tile2 p-1 text-fg3 hover:bg-tile3 hover:text-fg disabled:opacity-40"
-                    >
-                      <X className="size-3.5" aria-hidden />
-                    </button>
-                  </div>
-                ) : (
-                  <span className="shrink-0 rounded-control bg-tile2 px-2 py-0.5 text-mini text-fg3">
-                    {STATUS_LABEL[item.status]}
-                  </span>
-                )}
+                <div className="flex shrink-0 items-center gap-1">
+                  {isPending ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => void setStatus(item.id, 'fulfilled')}
+                        title="标为已收录"
+                        className="inline-flex items-center gap-0.5 rounded-control bg-lime/20 px-2 py-1 text-mini font-medium text-lime hover:bg-lime/30 disabled:opacity-40"
+                      >
+                        <Check className="size-3" aria-hidden />
+                        已收录
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => void setStatus(item.id, 'ignored')}
+                        title="忽略"
+                        className="rounded-control bg-tile2 p-1 text-fg3 hover:bg-tile3 hover:text-fg disabled:opacity-40"
+                      >
+                        <X className="size-3.5" aria-hidden />
+                      </button>
+                    </>
+                  ) : (
+                    <span className="shrink-0 rounded-control bg-tile2 px-2 py-0.5 text-mini text-fg3">
+                      {STATUS_LABEL[item.status]}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => void removeOne(item.id)}
+                    aria-label={`删除 ${item.vod_name}`}
+                    title="删除记录"
+                    className="rounded-control bg-tile2 p-1 text-fg3 hover:bg-tomato/20 hover:text-tomato disabled:opacity-40"
+                  >
+                    <Trash className="size-3.5" aria-hidden />
+                  </button>
+                </div>
               </div>
             );
           })}

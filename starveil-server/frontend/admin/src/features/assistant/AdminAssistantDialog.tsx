@@ -190,39 +190,39 @@ export function AdminAssistantDialog({ open, onClose }: { open: boolean; onClose
         style={{ zIndex: 'var(--sf-layer-assistant)' }}
       >
         <div className="flex shrink-0 items-center gap-2 bg-tile/50 px-4 py-3">
-          <h2 className="text-sm font-semibold text-fg">运营助手</h2>
-          <div className="ml-2 inline-flex rounded-control bg-tile2 p-0.5 text-mini">
+          <h2 className="shrink-0 whitespace-nowrap text-sm font-semibold text-fg">运营助手</h2>
+          <div className="ml-1 inline-flex shrink-0 items-center rounded-control bg-tile2 p-0.5 text-mini">
             <button
               type="button"
               disabled={busy}
               onClick={() => setTab('agent')}
-              className={`inline-flex items-center gap-1 rounded-control px-2 py-0.5 transition-colors ${
-                tab === 'agent' ? 'bg-lime/20 text-lime font-medium' : 'text-fg3 hover:text-fg'
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-control px-2 py-0.5 font-medium transition-colors ${
+                tab === 'agent' ? 'bg-lime/20 text-lime' : 'text-fg3 hover:text-fg'
               }`}
             >
-              <Robot className="size-3" aria-hidden />
+              <Robot className="size-3 shrink-0" aria-hidden />
               Agent
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => setTab('kb')}
-              className={`inline-flex items-center gap-1 rounded-control px-2 py-0.5 transition-colors ${
-                tab === 'kb' ? 'bg-lime/20 text-lime font-medium' : 'text-fg3 hover:text-fg'
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-control px-2 py-0.5 font-medium transition-colors ${
+                tab === 'kb' ? 'bg-lime/20 text-lime' : 'text-fg3 hover:text-fg'
               }`}
             >
-              <BookOpen className="size-3" aria-hidden />
+              <BookOpen className="size-3 shrink-0" aria-hidden />
               知识库
             </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => setTab('wishlist')}
-              className={`inline-flex items-center gap-1 rounded-control px-2 py-0.5 transition-colors ${
-                tab === 'wishlist' ? 'bg-lime/20 text-lime font-medium' : 'text-fg3 hover:text-fg'
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-control px-2 py-0.5 font-medium transition-colors ${
+                tab === 'wishlist' ? 'bg-lime/20 text-lime' : 'text-fg3 hover:text-fg'
               }`}
             >
-              <BookmarkSimple className="size-3" aria-hidden />
+              <BookmarkSimple className="size-3 shrink-0" aria-hidden />
               求片榜
             </button>
           </div>
