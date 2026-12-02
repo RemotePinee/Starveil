@@ -147,27 +147,44 @@ func (t cRecommendCardsTool) Schema() map[string]any {
 	}, nil)
 }
 
+type recommendItemArg struct {
+	VodID  int    `json:"vod_id"`
+	Reason string `json:"reason"`
+}
+
+type recommendUnlistedArg struct {
+	Title    string `json:"title"`
+	Year     string `json:"year"`
+	Area     string `json:"area"`
+	TypeName string `json:"type_name"`
+	Reason   string `json:"reason"`
+}
+
 func (t cRecommendCardsTool) Invoke(ctx context.Context, raw string) (string, error) {
 	var in struct {
-		Items []struct {
-			VodID  int    `json:"vod_id"`
-			Reason string `json:"reason"`
-		} `json:"items"`
-		Unlisted []struct {
-			Title    string `json:"title"`
-			Year     string `json:"year"`
-			Area     string `json:"area"`
-			TypeName string `json:"type_name"`
-			Reason   string `json:"reason"`
-		} `json:"unlisted"`
+		Items    []recommendItemArg     `json:"items"`
+		Unlisted []recommendUnlistedArg `json:"unlisted"`
 	}
 	_ = json.Unmarshal([]byte(raw), &in)
 
+	out, seenID := t.collectCatalogCards(ctx, in.Items)
+	if t.c.allowUnlisted {
+		out = t.appendUnlistedCards(ctx, out, in.Unlisted, seenID)
+	}
+
+	t.c.mu.Lock()
+	t.c.committed = out
+	t.c.hasCommitted = true
+	t.c.mu.Unlock()
+	return fmt.Sprintf("已确认 %d 张推荐卡片，请用简短自然语言收尾回复用户。", len(out)), nil
+}
+
+func (t cRecommendCardsTool) collectCatalogCards(ctx context.Context, items []recommendItemArg) ([]Card, map[int]bool) {
 	var out []Card
 	seenID := map[int]bool{}
 	var missingIDs []int
 	reasons := map[int]string{}
-	for _, it := range in.Items {
+	for _, it := range items {
 		if it.VodID <= 0 || seenID[it.VodID] {
 			continue
 		}
@@ -191,37 +208,35 @@ func (t cRecommendCardsTool) Invoke(ctx context.Context, raw string) (string, er
 			}
 		}
 	}
+	return out, seenID
+}
 
-	if t.c.allowUnlisted {
-		for _, u := range in.Unlisted {
-			title := strings.TrimSpace(u.Title)
-			if title == "" {
-				continue
-			}
-			// 再次按片名反查站内：只有片名精确一致且年份不冲突才升级为站内卡片（防同名不同年代作品误替换）
-			if hit, ok := t.c.searcher.LookupExact(ctx, title); ok && !seenID[hit.VodID] && sameApproxYear(u.Year, hit.VodYear) {
-				seenID[hit.VodID] = true
-				hit.Reason = truncRunes(u.Reason, 40)
-				out = append(out, hit)
-				continue
-			}
-			out = append(out, Card{
-				VodID:        0,
-				VodName:      title,
-				VodYear:      strings.TrimSpace(u.Year),
-				VodArea:      strings.TrimSpace(u.Area),
-				TypeName:     strings.TrimSpace(u.TypeName),
-				Availability: AvailabilityUnlisted,
-				Reason:       truncRunes(u.Reason, 45),
-			})
+func (t cRecommendCardsTool) appendUnlistedCards(
+	ctx context.Context, out []Card, unlisted []recommendUnlistedArg, seenID map[int]bool,
+) []Card {
+	for _, u := range unlisted {
+		title := strings.TrimSpace(u.Title)
+		if title == "" {
+			continue
 		}
+		// 再次按片名反查站内：只有片名精确一致且年份不冲突才升级为站内卡片（防同名不同年代作品误替换）
+		if hit, ok := t.c.searcher.LookupExact(ctx, title); ok && !seenID[hit.VodID] && sameApproxYear(u.Year, hit.VodYear) {
+			seenID[hit.VodID] = true
+			hit.Reason = truncRunes(u.Reason, 40)
+			out = append(out, hit)
+			continue
+		}
+		out = append(out, Card{
+			VodID:        0,
+			VodName:      title,
+			VodYear:      strings.TrimSpace(u.Year),
+			VodArea:      strings.TrimSpace(u.Area),
+			TypeName:     strings.TrimSpace(u.TypeName),
+			Availability: AvailabilityUnlisted,
+			Reason:       truncRunes(u.Reason, 45),
+		})
 	}
-
-	t.c.mu.Lock()
-	t.c.committed = out
-	t.c.hasCommitted = true
-	t.c.mu.Unlock()
-	return fmt.Sprintf("已确认 %d 张推荐卡片，请用简短自然语言收尾回复用户。", len(out)), nil
+	return out
 }
 
 func fnSchema(name, desc string, props map[string]any, required []string) map[string]any {

@@ -53,20 +53,50 @@ const assistantCookie = "sf_assistant"
 
 var sessionIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
+type chatInputBody struct {
+	Message  string `json:"message"`
+	Platform string `json:"platform"`
+}
+
 func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Message  string `json:"message"`
-		Platform string `json:"platform"`
+	in, ok := decodeChatBody(w, r)
+	if !ok {
+		return
 	}
+	accountID, sessionID, member := h.resolveChatIdentity(w, r)
+	flusher, ok := prepareChatSSE(w)
+	if !ok {
+		return
+	}
+	release, ok := h.svc.Acquire(clientIP(r))
+	if !ok {
+		writeSSE(w, flusher, app.Event{Type: "meta", Degraded: true, DegradedReason: app.DegradeTooManyFlow})
+		writeSSE(w, flusher, app.Event{Type: "done"})
+		return
+	}
+	defer release()
+
+	h.streamChat(w, r, flusher, app.ChatInput{
+		AccountID: accountID, Member: member, IP: clientIP(r), Platform: in.Platform,
+		Message: in.Message, SessionID: sessionID, RequestID: transport.RequestIDFrom(r.Context()),
+	})
+}
+
+func decodeChatBody(w http.ResponseWriter, r *http.Request) (chatInputBody, bool) {
+	var in chatInputBody
 	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		transport.FailMsg(w, apierr.ParamInvalid, "Content-Type 必须是 application/json")
-		return
+		return in, false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, "请求体不是合法 JSON")
-		return
+		return in, false
 	}
+	return in, true
+}
+
+func (h *Assistant) resolveChatIdentity(w http.ResponseWriter, r *http.Request) (int64, string, bool) {
 	accountID, _ := h.accounts.currentAccountOrZero(r)
 	sessionID, issued := h.sessionID(w, r)
 	if accountID > 0 && !issued && !h.svc.SessionValid(r.Context(), accountID, sessionID) {
@@ -80,49 +110,45 @@ func (h *Assistant) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		member = ok
 	}
+	return accountID, sessionID, member
+}
+
+func prepareChatSSE(w http.ResponseWriter) (http.Flusher, bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		transport.Fail(w, apierr.Internal)
-		return
+		return nil, false
 	}
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
+	return flusher, true
+}
 
-	release, ok := h.svc.Acquire(clientIP(r))
-	if !ok {
-		writeSSE(w, flusher, app.Event{Type: "meta", Degraded: true, DegradedReason: app.DegradeTooManyFlow})
-		writeSSE(w, flusher, app.Event{Type: "done"})
-		return
-	}
-	defer release()
-
+func (h *Assistant) streamChat(w http.ResponseWriter, r *http.Request, flusher http.Flusher, in app.ChatInput) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(55 * time.Second))
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	var writeMu sync.Mutex
 	stopPing := startSSEKeepalive(ctx, &writeMu, w, flusher, 4*time.Second)
-	err := h.svc.Chat(ctx, app.ChatInput{
-		AccountID: accountID, Member: member, IP: clientIP(r), Platform: in.Platform,
-		Message: in.Message, SessionID: sessionID, RequestID: transport.RequestIDFrom(r.Context()),
-	}, func(ev app.Event) {
+	err := h.svc.Chat(ctx, in, func(ev app.Event) {
 		writeMu.Lock()
 		writeSSE(w, flusher, ev)
 		writeMu.Unlock()
 	})
 	stopPing()
-	if err != nil {
-		code := "internal"
-		msg := "服务暂时不可用"
-		if errors.Is(err, app.ErrInvalidInput) {
-			code, msg = "invalid_request", "请输入 1-300 字的找片需求"
-		}
-		writeMu.Lock()
-		writeSSE(w, flusher, app.Event{Type: "error", Code: code, Message: msg})
-		writeMu.Unlock()
+	if err == nil {
+		return
 	}
+	code, msg := "internal", "服务暂时不可用"
+	if errors.Is(err, app.ErrInvalidInput) {
+		code, msg = "invalid_request", "请输入 1-300 字的找片需求"
+	}
+	writeMu.Lock()
+	writeSSE(w, flusher, app.Event{Type: "error", Code: code, Message: msg})
+	writeMu.Unlock()
 }
 
 func (h *Assistant) recordWishlist(w http.ResponseWriter, r *http.Request) {

@@ -274,22 +274,8 @@ func (r *Resolver) ListModels(ctx context.Context) ([]string, error) {
 //
 // 与 Effective 的区别：后者用于真正调用模型，三项必须齐全。
 func (r *Resolver) listConfig(ctx context.Context) (Config, error) {
-	if r.settings != nil {
-		pairs, serr := r.settings(ctx)
-		if serr != nil {
-			return Config{}, serr
-		}
-		base := strings.TrimSpace(pairs[KeyBaseURL])
-		enc := pairs[KeyAPIKey]
-		if base != "" && enc != "" && r.secret != nil {
-			if key, derr := r.secret.Decrypt(enc); derr == nil {
-				cfg := Config{BaseURL: strings.TrimRight(base, "/"), APIKey: key, Source: "settings"}
-				if err := r.validate(ctx, cfg); err != nil {
-					return Config{}, err
-				}
-				return cfg, nil
-			}
-		}
+	if cfg, ok, err := r.listConfigFromSettings(ctx); err != nil || ok {
+		return cfg, err
 	}
 	// 回退 env：同样允许 Model 为空（列表请求用不到它）。
 	if strings.TrimSpace(r.env.BaseURL) != "" && r.env.APIKey != "" {
@@ -300,6 +286,30 @@ func (r *Resolver) listConfig(ctx context.Context) (Config, error) {
 		return cfg, nil
 	}
 	return Config{}, ErrNotConfigured
+}
+
+func (r *Resolver) listConfigFromSettings(ctx context.Context) (Config, bool, error) {
+	if r.settings == nil || r.secret == nil {
+		return Config{}, false, nil
+	}
+	pairs, err := r.settings(ctx)
+	if err != nil {
+		return Config{}, false, err
+	}
+	base := strings.TrimSpace(pairs[KeyBaseURL])
+	enc := pairs[KeyAPIKey]
+	if base == "" || enc == "" {
+		return Config{}, false, nil
+	}
+	key, err := r.secret.Decrypt(enc)
+	if err != nil {
+		return Config{}, false, nil
+	}
+	cfg := Config{BaseURL: strings.TrimRight(base, "/"), APIKey: key, Source: "settings"}
+	if err := r.validate(ctx, cfg); err != nil {
+		return Config{}, false, err
+	}
+	return cfg, true, nil
 }
 
 // fetchModelIDs 请求一次模型列表；status 为 0 表示连接层失败（没有 HTTP 状态码）。

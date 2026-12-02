@@ -53,55 +53,19 @@ func (s MySQLSearch) SearchCatalog(ctx context.Context, in intent.Intent, conten
 		}
 		return []Card{cardOf(d.Item, d, shortSet)}, nil
 	}
-	if strings.TrimSpace(in.Keyword) == "" && in.Actor == "" && in.Director == "" && in.Category == "" && in.Area == "" && in.Year == "" && in.Language == "" {
+	if !hasCatalogCriteria(in) {
 		return nil, nil
 	}
-	fetchLimit := limit
-	if contentKind == "long" || contentKind == "shortplay" {
-		fetchLimit = limit * 2
-	}
-	filter := vod.Filter{
-		Keyword: in.Keyword, Area: in.Area, Year: in.Year, Lang: in.Language,
-		Order: orderFromIntent(in.Sort), Page: 1, Limit: fetchLimit,
-	}
-	if in.Category != "" {
-		if ids := s.matchCategoryIDs(ctx, in.Category); len(ids) > 0 {
-			filter.TypeIDs = ids
-		} else if filter.Keyword == "" && in.Actor == "" && in.Director == "" {
-			filter.Keyword = in.Category
-		}
-	}
+	filter := s.buildCatalogFilter(ctx, in, contentKind, limit)
 	if in.Actor != "" || in.Director != "" {
-		items, err := s.Vod.SearchByCredit(ctx, filter, in.Actor, in.Director)
-		if err != nil {
-			return nil, err
-		}
-		if len(items) == 0 && len(filter.TypeIDs) > 0 {
-			filter.TypeIDs = nil
-			items, _ = s.Vod.SearchByCredit(ctx, filter, in.Actor, in.Director)
-		}
-		return s.hydrateAndFilter(ctx, items, shortSet, contentKind, limit), nil
+		return s.searchCatalogByCredit(ctx, filter, in, shortSet, contentKind, limit)
 	}
 	items, _, err := s.Vod.List(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
 	out := s.hydrateAndFilter(ctx, items, shortSet, contentKind, limit)
-	if kw := strings.TrimSpace(in.Keyword); kw != "" && len(out) < limit {
-		if byCredit, cerr := s.Vod.SearchByCredit(ctx, filter, kw, kw); cerr == nil && len(byCredit) > 0 {
-			creditCards := s.hydrateAndFilter(ctx, byCredit, shortSet, contentKind, limit)
-			seen := make(map[int]bool, len(out))
-			for _, c := range out {
-				seen[c.VodID] = true
-			}
-			for _, c := range creditCards {
-				if !seen[c.VodID] && len(out) < limit {
-					out = append(out, c)
-					seen[c.VodID] = true
-				}
-			}
-		}
-	}
+	out = s.mergeKeywordCreditCards(ctx, filter, in.Keyword, shortSet, contentKind, limit, out)
 	if len(out) == 0 {
 		if term := fallbackSearchTerm(in); term != "" {
 			if fb, ferr := s.Vod.SearchByText(ctx, filter, term); ferr == nil {
@@ -110,6 +74,69 @@ func (s MySQLSearch) SearchCatalog(ctx context.Context, in intent.Intent, conten
 		}
 	}
 	return out, nil
+}
+
+func hasCatalogCriteria(in intent.Intent) bool {
+	return strings.TrimSpace(in.Keyword) != "" || in.Actor != "" || in.Director != "" ||
+		in.Category != "" || in.Area != "" || in.Year != "" || in.Language != ""
+}
+
+func (s MySQLSearch) buildCatalogFilter(ctx context.Context, in intent.Intent, contentKind string, limit int) vod.Filter {
+	fetchLimit := limit
+	if contentKind == "long" || contentKind == "shortplay" {
+		fetchLimit = limit * 2
+	}
+	filter := vod.Filter{
+		Keyword: in.Keyword, Area: in.Area, Year: in.Year, Lang: in.Language,
+		Order: orderFromIntent(in.Sort), Page: 1, Limit: fetchLimit,
+	}
+	if in.Category == "" {
+		return filter
+	}
+	if ids := s.matchCategoryIDs(ctx, in.Category); len(ids) > 0 {
+		filter.TypeIDs = ids
+	} else if filter.Keyword == "" && in.Actor == "" && in.Director == "" {
+		filter.Keyword = in.Category
+	}
+	return filter
+}
+
+func (s MySQLSearch) searchCatalogByCredit(
+	ctx context.Context, filter vod.Filter, in intent.Intent, shortSet map[int]bool, contentKind string, limit int,
+) ([]Card, error) {
+	items, err := s.Vod.SearchByCredit(ctx, filter, in.Actor, in.Director)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 && len(filter.TypeIDs) > 0 {
+		filter.TypeIDs = nil
+		items, _ = s.Vod.SearchByCredit(ctx, filter, in.Actor, in.Director)
+	}
+	return s.hydrateAndFilter(ctx, items, shortSet, contentKind, limit), nil
+}
+
+func (s MySQLSearch) mergeKeywordCreditCards(
+	ctx context.Context, filter vod.Filter, keyword string, shortSet map[int]bool, contentKind string, limit int, out []Card,
+) []Card {
+	kw := strings.TrimSpace(keyword)
+	if kw == "" || len(out) >= limit {
+		return out
+	}
+	byCredit, err := s.Vod.SearchByCredit(ctx, filter, kw, kw)
+	if err != nil || len(byCredit) == 0 {
+		return out
+	}
+	seen := make(map[int]bool, len(out))
+	for _, c := range out {
+		seen[c.VodID] = true
+	}
+	for _, c := range s.hydrateAndFilter(ctx, byCredit, shortSet, contentKind, limit) {
+		if !seen[c.VodID] && len(out) < limit {
+			out = append(out, c)
+			seen[c.VodID] = true
+		}
+	}
+	return out
 }
 
 // CategoriesSummary 返回带短剧标识的站点分类清单，供 Agent 工具精确选类。

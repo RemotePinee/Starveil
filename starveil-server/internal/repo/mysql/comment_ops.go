@@ -179,9 +179,10 @@ func computeCommentVoteDelta(oldVote int, hasVote bool, requested int) (nextVote
 			return 0, 0, 0
 		}
 	}
-	if oldVote == 1 {
+	switch oldVote {
+	case 1:
 		upDelta = -1
-	} else if oldVote == -1 {
+	case -1:
 		downDelta = -1
 	}
 	if requested == 0 || requested == oldVote {
