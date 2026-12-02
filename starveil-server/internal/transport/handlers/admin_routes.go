@@ -54,6 +54,8 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
 		"groups/defaults":  {http.MethodPost: r.catalog.SaveGroupDefaults},
 		"plans":            {http.MethodGet: r.catalog.ListPlans, http.MethodPost: r.catalog.SavePlan},
+		"tasks":            {http.MethodGet: r.tasks.List, http.MethodPost: r.tasks.Save},
+		"tasks/status":     {http.MethodPost: r.tasks.SetStatus},
 		"players":          {http.MethodGet: r.catalog.ListPlayers, http.MethodPost: r.catalog.SavePlayer},
 		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
 		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
@@ -140,7 +142,10 @@ func buildSystemTable(r *AdminRouter) map[string]map[string]AdminHandler {
 // buildAssistantTable 是助手专属路由：模型开关、问答与密钥（密钥单独端点）。
 func buildAssistantTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
-		"assistant/chat":    {http.MethodPost: r.home.AssistantChat},
-		"assistant/llm-key": {http.MethodGet: r.home.GetLLMKey, http.MethodPut: r.home.SaveLLMKey},
+		"assistant/chat":            {http.MethodPost: r.home.AssistantChat},
+		"assistant/llm-key":         {http.MethodGet: r.home.GetLLMKey, http.MethodPut: r.home.SaveLLMKey},
+		"assistant/llm-models":      {http.MethodGet: r.home.GetLLMModels},
+		"assistant/wishlist":        {http.MethodGet: r.home.ListWishlist},
+		"assistant/wishlist/status": {http.MethodPost: r.home.SetWishlistStatus},
 	}
 }

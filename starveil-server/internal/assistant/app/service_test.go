@@ -241,8 +241,16 @@ func TestInvalidMessage(t *testing.T) {
 func TestAdminAnswerDisabledAndMetered(t *testing.T) {
 	m := &fakeModel{text: "ok"}
 	off := newSvc(Model{Client: m}, nil, fakeSettings{"assistant.admin.model_enabled": 0}, nil, &fakeUsage{}, nil)
-	if _, err := off.AdminAnswer(context.Background(), AdminInput{Message: "hi"}); !errors.Is(err, ErrAdminDisabled) {
-		t.Fatalf("off err = %v", err)
+	// 关掉后台模型后不再报错：改走知识库，返回手册片段且不调用模型
+	kbAns, kbErr := off.AdminAnswer(context.Background(), AdminInput{Message: "怎么添加采集源"})
+	if kbErr != nil {
+		t.Fatalf("off err = %v", kbErr)
+	}
+	if kbAns.Text == "" || len(kbAns.Sources) == 0 {
+		t.Fatalf("关模型时应返回知识库结果: %+v", kbAns)
+	}
+	if len(m.calls) != 0 {
+		t.Fatalf("关模型时不应调用模型: %d 次", len(m.calls))
 	}
 	us := &fakeUsage{}
 	on := newSvc(Model{Client: m, Provider: "p", Model: "mm"}, nil, fakeSettings{}, nil, us, nil)
@@ -271,8 +279,8 @@ func TestAdminPromptCoversAllowlistOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	sys := m.calls[0].Messages[0].Content
-	if len(specs) != 11 {
-		t.Fatalf("allowlist = %d, want 11", len(specs))
+	if len(specs) != 14 {
+		t.Fatalf("allowlist = %d, want 14", len(specs))
 	}
 	for _, sp := range specs {
 		if !strings.Contains(sys, sp.Key) {
@@ -405,5 +413,24 @@ func TestLegacyOwnerZeroHistoryDropped(t *testing.T) {
 		if strings.Contains(msg.Content, "LEGACY-SECRET") {
 			t.Fatalf("owner=0 历史不应注入: %q", msg.Content)
 		}
+	}
+}
+
+func TestCategoryWithoutKeywordAnswersWithCount(t *testing.T) {
+	m := &fakeModel{text: `{"intent":"search","keyword":"","category":"科幻","sort":"hits","confidence":0.8}`}
+	se := &fakeSearcher{cards: []Card{{VodID: 1, VodName: "三体"}}}
+	svc := newSvc(Model{Client: m}, &fakeQuota{available: true, allow: true}, fakeSettings{}, se, &fakeUsage{}, &fakeSessions{})
+	evs, err := collect(t, svc, ChatInput{AccountID: 7, IP: "8.8.8.9", Message: "我想看科幻电影"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) < 3 || !strings.Contains(evs[1].Text, "找到 1 部相关作品") {
+		t.Fatalf("expected result count answer, got %+v", evs)
+	}
+	if got := trimCategorySuffix("喜剧片"); got != "喜剧" {
+		t.Fatalf("trimCategorySuffix(喜剧片) = %q", got)
+	}
+	if got := trimCategorySuffix("科幻电影"); got != "科幻" {
+		t.Fatalf("trimCategorySuffix(科幻电影) = %q", got)
 	}
 }

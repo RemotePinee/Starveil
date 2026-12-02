@@ -288,7 +288,7 @@ func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, a *a
 		transport.Recover(logger),
 		transport.SecurityHeaders,
 		transport.BodyLimit(cfg.MaxBodyBytes, uploadPaths()...),
-		transport.Timeout(cfg.RequestTimeout),
+		transport.Timeout(cfg.RequestTimeout, "/api/v1.assistant/chat", transport.AdminAPIPrefix(cfg.AdminBase)+"assistant/chat"),
 		// 频控门在最内层：先过限流、超时与体积，再判断能否放行到 handler
 		transport.NewAuthGate(limiter).Middleware,
 	)

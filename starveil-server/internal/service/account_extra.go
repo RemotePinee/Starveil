@@ -16,6 +16,7 @@ import (
 type TaskItem struct {
 	TaskID    int    `json:"task_id"`
 	Name      string `json:"task_name"`
+	Action    string `json:"task_action"`
 	Desc      string `json:"task_desc"`
 	Icon      string `json:"task_icon"`
 	Points    int    `json:"task_points"`
@@ -72,7 +73,10 @@ func buildTaskItems(
 ) []TaskItem {
 	out := make([]TaskItem, 0, len(defs))
 	for _, d := range defs {
-		item := TaskItem{TaskID: d.ID, Name: d.Name, Desc: d.Desc, Icon: d.Icon, Points: d.Points, Target: d.Target}
+		item := TaskItem{
+			TaskID: d.ID, Name: d.Name, Action: d.Action,
+			Desc: d.Desc, Icon: d.Icon, Points: d.Points, Target: d.Target,
+		}
 		item.Progress = taskProgress(d.Action, d.Target, signed, seconds, shared)
 		if p, ok := progress[d.ID]; ok {
 			if p.Progress > item.Progress {
@@ -145,10 +149,14 @@ func (s *AccountService) ClaimTask(ctx context.Context, id int64, taskID int) (i
 }
 
 // ShareScore 分享奖励：每天首次有效，同时记入任务进度。
+// 即使 share_points 为 0，只要开启了 share 任务，也记录一次当日分享动作以便解锁任务领取。
 func (s *AccountService) ShareScore(ctx context.Context, id int64) (float64, bool, float64, error) {
 	points := settingOr(ctx, s, "share_points")
-	if points <= 0 {
+	if points <= 0 && !s.hasEnabledTaskAction(ctx, "share") {
 		return 0, false, 0, nil
+	}
+	if points < 0 {
+		points = 0
 	}
 	day := s.now().Format("2006-01-02")
 	balance, applied, err := s.repo.AwardOnce(ctx, id, float64(points), "share", day)
@@ -211,7 +219,7 @@ func (s *AccountService) WatchClaim(ctx context.Context, id int64) (int, bool, f
 	return seconds, true, balance, nil
 }
 
-// syncTaskProgress 把动作进度同步到 task_log（找不到对应任务就静默跳过）。
+// syncTaskProgress 把动作进度同步到所有同动作的启用任务（找不到对应任务就静默跳过）。
 func (s *AccountService) syncTaskProgress(ctx context.Context, id int64, action string, progress int, day string) {
 	defs, err := s.repo.ListTasks(ctx)
 	if err != nil {
@@ -220,9 +228,21 @@ func (s *AccountService) syncTaskProgress(ctx context.Context, id int64, action 
 	for _, d := range defs {
 		if d.Action == action {
 			_ = s.repo.SetTaskProgress(ctx, id, d.ID, action, progress, day)
-			return
 		}
 	}
+}
+
+func (s *AccountService) hasEnabledTaskAction(ctx context.Context, action string) bool {
+	defs, err := s.repo.ListTasks(ctx)
+	if err != nil {
+		return false
+	}
+	for _, d := range defs {
+		if d.Action == action {
+			return true
+		}
+	}
+	return false
 }
 
 // Groups 返回可升级的会员组（只有上架的组，见仓库的 listGroupsSQL）。

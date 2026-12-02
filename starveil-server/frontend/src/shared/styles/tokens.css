@@ -90,8 +90,8 @@
   --sf-layer-assistant: 1080;
   /* 触控最小尺寸与 FAB 尺寸 */
   --sf-control-touch: 44px;
-  --sf-fab-size: 56px;
-  --sf-fab-size-mobile: 52px;
+  --sf-fab-size: 48px;
+  --sf-fab-size-mobile: 44px;
   --radius-panel: 12px;
   --radius-control: 6px;
   --radius-pill: 999px;
@@ -135,18 +135,19 @@
   --sf-text-secondary: #a9a9ac;
   --sf-text-tertiary: #727680;
   --sf-divider: #252831;
-  --sf-on-accent: #111319;
+  --sf-accent: #ffffff;
+  --sf-on-accent: #000000;
   --sf-gold: #d8b26a;
   --sf-danger: #ff6b6b;
   --sf-success: #62c9a1;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 18%, transparent);
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
   --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #111319);
   --sf-shadow-soft: 0 24px 60px rgb(0 0 0 / 42%);
   --sf-shadow-pop: 0 16px 40px rgb(0 0 0 / 38%);
   --sf-shadow-card: 0 18px 40px rgb(0 0 0 / 32%);
 }
 
-/* 浅色：干净的流媒体浅色，不再是纸张杂志 */
+/* 浅色：干净的流媒体浅色，黑白极简高对比（纯黑强调色 + 纯白字） */
 :root[data-theme='light'] {
   --sf-canvas: #f4f5f6;
   --sf-canvas-fade: rgb(244 245 246 / 0);
@@ -159,11 +160,12 @@
   --sf-text-secondary: #5f666f;
   --sf-text-tertiary: #9299a2;
   --sf-divider: #dfe3e8;
-  --sf-on-accent: #08090b;
+  --sf-accent: #000000;
+  --sf-on-accent: #ffffff;
   --sf-gold: #9a7224;
   --sf-danger: #c93f45;
   --sf-success: #2f8a6a;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 12%, transparent);
   --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 52%, #121418);
   --sf-shadow-soft: 0 24px 60px rgb(18 20 24 / 12%);
   --sf-shadow-pop: 0 16px 40px rgb(18 20 24 / 10%);
@@ -171,30 +173,20 @@
 }
 
 /*
- * 皮肤：只换强调色，中性阶梯固定。
- * 取值与 Android SkinPalettes 一一对应：
- *   默认 青 #25CEE8 / 1 石墨灰 #B4B4B4 / 2 暖金 #FFB020
- *   3 B 站粉 #FF679A / 4 霓虹紫 #7C5CFF / 5 AQC 天蓝 #03A9F4
+ * 强调色：Web 端固定使用黑白极简体系，不再跟随后台 app_theme_ui 皮肤编号。
+ *   深色模式：#FFFFFF（纯白，配 #000000 纯黑字）
+ *   浅色模式：#000000（纯黑，配 #FFFFFF 纯白字）
  */
 :root {
-  --sf-accent: #25cee8;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 18%, transparent);
+  --sf-accent: #ffffff;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
   --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #08080a);
 }
-:root[data-skin='1'] {
-  --sf-accent: #b4b4b4;
-}
-:root[data-skin='2'] {
-  --sf-accent: #ffb020;
-}
-:root[data-skin='3'] {
-  --sf-accent: #ff679a;
-}
-:root[data-skin='4'] {
-  --sf-accent: #7c5cff;
-}
-:root[data-skin='5'] {
-  --sf-accent: #03a9f4;
+
+:root[data-theme='light'] {
+  --sf-accent: #000000;
+  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 12%, transparent);
+  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 52%, #121418);
 }
 
 /* 参考站卡片的悬浮/按压阴影：参数固定，避免各组件各写一套 */
@@ -207,6 +199,17 @@
   --sf-card-image-hover-shadow: 0 30px 60px -12px rgb(0 0 0 / 65%), 0 0 0 1px rgb(255 255 255 / 10%) inset;
   --sf-card-ground: rgb(0 0 0 / 30%);
   --sf-card-ground-fade: rgb(0 0 0 / 0%);
+  /* 内描边：磨砂表面靠它立住边界，比外阴影更像玻璃 */
+  --sf-hairline: rgb(255 255 255 / 14%);
+  --sf-hairline-soft: rgb(255 255 255 / 8%);
+  /* 助手浮层专用：面板底 → 卡片层 → 用户气泡/输入框 → 悬浮球，深浅两套拉开明显明度阶梯 */
+  --sf-assistant-surface: rgb(16 19 26 / 88%);
+  --sf-assistant-card: rgb(28 32 42 / 92%);
+  --sf-assistant-card-hover: rgb(37 42 54 / 96%);
+  --sf-assistant-bubble: rgb(35 41 55 / 94%);
+  --sf-assistant-input: rgb(29 34 45 / 94%);
+  --sf-assistant-fab: rgb(22 26 35 / 90%);
+  --sf-assistant-icon: var(--sf-accent);
   --sf-card-press-shadow: 0 6px 16px rgb(0 0 0 / 36%);
   --sf-card-score-shadow: 0 4px 12px rgb(0 0 0 / 8%);
   /* 播放页剧场待播氛围（GrainGradient）：深邃暗影 + 极克制的冷暖胶片光感，不受石墨灰皮肤拖累 */
@@ -226,5 +229,14 @@
   --sf-card-image-hover-shadow: 0 20px 40px -12px rgb(18 20 24 / 14%);
   --sf-card-ground: rgb(18 20 24 / 14%);
   --sf-card-ground-fade: rgb(18 20 24 / 0%);
+  --sf-hairline: rgb(18 20 24 / 10%);
+  --sf-hairline-soft: rgb(18 20 24 / 6%);
+  --sf-assistant-surface: rgb(238 241 245 / 95%);
+  --sf-assistant-card: rgb(255 255 255 / 96%);
+  --sf-assistant-card-hover: #ffffff;
+  --sf-assistant-bubble: #ffffff;
+  --sf-assistant-input: rgb(224 229 235 / 92%);
+  --sf-assistant-fab: rgb(255 255 255 / 94%);
+  --sf-assistant-icon: rgb(18 20 24 / 86%);
   --sf-card-press-shadow: 0 6px 16px rgb(18 20 24 / 12%);
 }

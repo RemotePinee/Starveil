@@ -83,7 +83,11 @@ export const SETTING_GROUPS: SettingGroup[] = [
     title: '基础',
     note: '短剧分类与皮肤 App/Web 共用；app_*、ui_* 只作用 App。',
     fields: [
-      { key: 'shortplay_type_id', label: '短剧分类 id', hint: '多个用逗号分隔' },
+      {
+        key: 'shortplay_type_id',
+        label: '短剧分类 id',
+        hint: '多个用逗号分隔；同时供首页短剧页与 AI 助手识别短剧（AI 助手严格按此处分类及其子分类判定短剧，不填则不按短剧区分）',
+      },
       {
         key: 'filter_type_id',
         label: '过滤分类 id',
@@ -93,7 +97,12 @@ export const SETTING_GROUPS: SettingGroup[] = [
       },
       { key: 'shortplay_search_type_id', label: '短剧搜索分类 id' },
       { key: 'shortplay_tab_type_ids', label: '短剧顶部 tab 分类 id', hint: '3–6 个，逗号分隔' },
-      { key: 'app_theme_ui', label: '皮肤（1-5）', type: 'number' },
+      {
+        key: 'app_theme_ui',
+        label: '皮肤（1-5）',
+        type: 'number',
+        hint: '仅 App 端生效（1-5 切换客户端皮肤）；Web 端（含分享页）已固定黑白极简（浅色纯黑、深色纯白），不再跟随后台主题色',
+      },
       { key: 'ui_home_data', label: '首页列数（2 或 3）', type: 'number', hint: '仅 App；Web 使用响应式栅格' },
       { key: 'app_force_login', label: '强制登录', type: SWITCH, hint: '仅 App；Web 只在账户页要求登录' },
       {
@@ -152,13 +161,48 @@ export const SETTING_GROUPS: SettingGroup[] = [
         type: 'number',
         hint: '上面没配时才用这个值；只与"看多久"有关，不改变由谁来执行',
       },
-      { key: 'episode_points', label: '单集所需积分', type: 'number' },
-      { key: 'sign_points', label: '签到积分', type: 'number' },
-      { key: 'watch_points', label: '观看 30 分钟奖励', type: 'number' },
-      { key: 'view_seconds_award_step', label: '观看奖励步长（秒）', type: 'number' },
-      { key: 'share_points', label: '分享奖励', type: 'number' },
-      { key: 'gold_per_yuan', label: '每元兑换金币', type: 'number' },
-      { key: 'withdraw_min_yuan', label: '最低提现（元）', type: 'number' },
+      {
+        key: 'episode_points',
+        label: '单集所需积分',
+        type: 'number',
+        hint: '付费墙开启时，积分解锁单集默认扣除的分值（填 0 表示暂不开放单集积分解锁）',
+      },
+      {
+        key: 'sign_points',
+        label: '签到积分',
+        type: 'number',
+        hint: '用户点「每日签到」按钮时立即直领的积分（同时决定客户端「签到可得 X 积分」；填 0 则仅完成签到，改由「用户 → 积分与任务」里的签到任务发分）',
+      },
+      {
+        key: 'watch_points',
+        label: '观看步长奖励',
+        type: 'number',
+        hint: '按观看时长自动发分时，每满 1 个「观看奖励步长」立即发放的积分（需下方步长 > 0 才生效；填 0 则仅保留「用户 → 积分与任务」里的观看任务）',
+      },
+      {
+        key: 'view_seconds_award_step',
+        label: '观看奖励步长（秒）',
+        type: 'number',
+        hint: '累计观看每满多少秒自动发放一次上方「观看步长奖励」（例如 1800 秒 = 每看 30 分钟自动发一次；填 0 表示关闭自动按秒发分）',
+      },
+      {
+        key: 'share_points',
+        label: '分享奖励',
+        type: 'number',
+        hint: '每日首次触发分享时立即直领的积分（填 0 则不直领，仅标记今日已分享，供「用户 → 积分与任务」中的分享任务领取）',
+      },
+      {
+        key: 'gold_per_yuan',
+        label: '每元兑换金币',
+        type: 'number',
+        hint: '金币提现换算比例，例如填 10 表示 10 金币折算为 1 元',
+      },
+      {
+        key: 'withdraw_min_yuan',
+        label: '最低提现（元）',
+        type: 'number',
+        hint: '单笔提现申请的最低金额门槛（单位：元）',
+      },
     ],
   },
   {

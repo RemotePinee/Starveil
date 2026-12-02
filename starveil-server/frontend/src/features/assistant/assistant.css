@@ -1,15 +1,40 @@
-/** AI 助手 FAB 与面板的动效/定位；reduced-motion 由 global.css 的全局规则归零。 */
+/** AI 助手 FAB、面板、流式光标与骨架动画；全部颜色走语义令牌，不写颜色字面量。 */
 
-/* FAB：桌面 56×56 右/下 28；移动 52×52 右/下 16 + 安全区 */
+/* FAB：桌面 48×48 圆形、右 24 / 下 40；移动 44×44、右 16 / 下 28 + 安全区 */
 .assistant-fab {
   width: var(--sf-fab-size);
   height: var(--sf-fab-size);
-  right: 28px;
-  bottom: calc(28px + env(safe-area-inset-bottom));
+  right: 24px;
+  bottom: calc(40px + env(safe-area-inset-bottom));
   animation: assistant-fab-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* 播放页上移到控制条上方，避开音量/全屏/画中画 */
+.assistant-fab::after {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  width: 72%;
+  height: 14px;
+  content: "";
+  background: radial-gradient(
+    ellipse at center,
+    var(--sf-card-ground) 0%,
+    color-mix(in srgb, var(--sf-card-ground) 64%, var(--sf-card-ground-fade)) 40%,
+    var(--sf-card-ground-fade) 75%
+  );
+  border-radius: 999px;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.16s ease;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .assistant-fab:hover::after {
+    opacity: 0.85;
+  }
+}
+
 .assistant-fab-watch {
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
@@ -19,7 +44,7 @@
     width: var(--sf-fab-size-mobile);
     height: var(--sf-fab-size-mobile);
     right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom));
+    bottom: calc(28px + env(safe-area-inset-bottom));
   }
 }
 
@@ -34,14 +59,76 @@
   }
 }
 
-/* 预选 chip 逐个进入：40ms stagger */
+/* 面板顶部极克制的环境光 */
+.assistant-panel-glow {
+  background-image: radial-gradient(
+    90% 42% at 50% 0%,
+    color-mix(in srgb, var(--color-accent) 9%, transparent) 0%,
+    transparent 70%
+  );
+}
+
+/* 空态与顶栏品牌圆章：复用顶栏 .sf-logo-mark 的深色影院底，明暗主题下均清透不发灰 */
+.assistant-logo-badge {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-cinema) 88%, transparent);
+}
+
+.assistant-logo-badge img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  background: transparent;
+}
+
+.assistant-logo-hero {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--color-cinema);
+  box-shadow: 0 10px 28px -6px color-mix(in srgb, var(--color-accent) 32%, transparent);
+}
+
+.assistant-logo-hero img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  background: transparent;
+}
+
+/* 预选提示卡片错峰入场：45ms stagger */
 .assistant-preset {
-  display: inline-flex;
-  animation: assistant-preset-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  animation-delay: calc(var(--i, 0) * 40ms);
+  animation: assistant-preset-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
 }
 
 @keyframes assistant-preset-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 对话轮次 / 卡片入场 */
+.assistant-msg-in {
+  animation: assistant-msg-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes assistant-msg-in {
   from {
     opacity: 0;
     transform: translateY(6px);
@@ -52,25 +139,134 @@
   }
 }
 
-/* 桌面面板：240ms，translateX(12px) + scale(.98->1) */
+/* 流式输出光标：贴在末尾文字后温和闪烁 */
+.assistant-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 3px;
+  vertical-align: -0.18em;
+  border-radius: 999px;
+  background: var(--color-accent);
+  animation: assistant-cursor-blink 900ms steps(2, start) infinite;
+}
+
+@keyframes assistant-cursor-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.15;
+  }
+}
+
+/* 思考中三点脉冲 */
+.assistant-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  animation: assistant-dot-pulse 1.1s ease-in-out infinite;
+  animation-delay: calc(var(--d, 0) * 160ms);
+}
+
+@keyframes assistant-dot-pulse {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+/* 思考阶段骨架卡扫光 */
+.assistant-shimmer {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-raised);
+}
+
+.assistant-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-primary) 7%, transparent) 50%,
+    transparent 100%
+  );
+  animation: assistant-shimmer-sweep 1.5s ease-in-out infinite;
+}
+
+@keyframes assistant-shimmer-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* 回复卡片紧凑 2:3 海报（64×96） */
+.assistant-card-poster {
+  width: 64px;
+  aspect-ratio: 2 / 3;
+}
+
+/* 桌面双列片单卡片海报（46×69） */
+.assistant-grid-poster {
+  width: 46px;
+  aspect-ratio: 2 / 3;
+}
+
+/* 桌面面板宽度/高度 */
 .assistant-panel-pop {
+  height: min(640px, 84vh);
+  width: min(460px, calc(100vw - 3rem));
   animation: assistant-panel-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.assistant-panel-pop.is-closing {
+  pointer-events: none;
+  animation: assistant-panel-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 @keyframes assistant-panel-in {
   from {
     opacity: 0;
-    transform: translateX(12px) scale(0.98);
+    transform: translateY(10px) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes assistant-panel-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
   }
 }
 
 /* 移动端抽屉：280ms translateY(24px->0) */
 .assistant-panel-sheet {
+  height: 82dvh;
   animation: assistant-sheet-in 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.assistant-panel-sheet.is-closing {
+  pointer-events: none;
+  animation: assistant-sheet-out 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 @keyframes assistant-sheet-in {
@@ -84,7 +280,26 @@
   }
 }
 
-/* 遮罩 240ms 进 / 160ms 出（出由浏览器过渡，这里只定义进场） */
+@keyframes assistant-sheet-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+.assistant-panel-scrim {
+  transition: opacity 180ms ease;
+}
+
+.assistant-panel-scrim.is-closing {
+  opacity: 0;
+}
+
+/* 遮罩进场 */
 .assistant-panel-scrim {
   animation: assistant-scrim-in 240ms ease both;
 }

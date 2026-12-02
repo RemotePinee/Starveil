@@ -84,6 +84,7 @@ object ApiPaths {
      * 与埋点一样不走统一壳；错误极少时以 SSE `type=error` 事件下发。
      */
     const val ASSISTANT_CHAT = "v1.assistant/chat"
+    const val ASSISTANT_WISHLIST = "v1.assistant/wishlist"
 
     // ---- 客户端埋点 ---------------------------------------------------------
     /**

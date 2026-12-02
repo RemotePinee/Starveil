@@ -40,6 +40,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+    // 首页左上角品牌标志是 Lottie 矢量动画（白粉 / 黑色两版交叉淡入）
+    implementation(libs.lottie.compose)
 
     debugImplementation(libs.compose.ui.tooling)
 

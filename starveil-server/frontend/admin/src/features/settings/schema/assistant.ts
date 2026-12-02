@@ -3,7 +3,7 @@
  *
  * 额度三档（guest/user/member）全部后台可改，不写死。
  * 模型只做意图解析，回答由服务端模板拼；rerank 默认关。
- * 模型密钥不在这里：它只写不读，单独由 LlmApiKeyField 处理。
+ * 模型密钥不在这里：只写不读，走服务端 .env，设置页不提供编辑入口。
  */
 import type { SettingGroup } from '../schema';
 
@@ -89,11 +89,32 @@ export const ASSISTANT_GROUP: SettingGroup = {
       hint: '默认 8；只给片名+分类+简介前 80 字',
     },
     {
+      key: 'assistant.max_cards',
+      label: '单轮最多推荐影片数',
+      type: 'number',
+      section: '选片策略',
+      hint: '默认 6；影响 C 端单次回答返回的片卡上限',
+    },
+    {
+      key: 'assistant.allow_unlisted',
+      label: '片库未收录时允许大模型推荐',
+      type: SWITCH,
+      section: '选片策略',
+      hint: '开启后片库搜不到时会输出真实作品推荐与「求片收录」卡片，并沉淀求片榜单',
+    },
+    {
+      key: 'assistant.web_shortplay_filter',
+      label: 'Web 端默认过滤短剧结果',
+      type: SWITCH,
+      section: '选片策略',
+      hint: '严格按「设置 → 基础 → 短剧分类 id（shortplay_type_id）」判定短剧（请先确保已配好该项）；关：保留并标「仅限 App 观看」；开：Web 端直接过滤短剧',
+    },
+    {
       key: 'assistant.admin.model_enabled',
       label: '后台助手调用模型',
       type: SWITCH,
       section: '后台',
-      hint: '关掉退化为本地检索；不限次数，单独计成本',
+      hint: '关掉退化为本地知识库检索；开启后可在 Agent 诊断与知识库模式间切换',
     },
     {
       key: 'assistant.llm.base_url',

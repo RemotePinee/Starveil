@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -25,6 +24,7 @@ type AdminHome struct {
 	svc       *service.AdminHomeService
 	assistant *assistantapp.Service
 	llm       *llmconfig.Resolver
+	wishlist  AdminWishlistStore
 	audit     func(context.Context, admin.AuditEntry) error
 }
 
@@ -297,6 +297,21 @@ func (h *AdminHome) SaveLLMKey(w http.ResponseWriter, r *http.Request) {
 	transport.OKMsg(w, "已保存", map[string]int{"updated": 1})
 }
 
+// GetLLMModels 拉取 OpenAI 兼容端点的模型列表，供设置页选择模型名。
+// 失败一律给运营可读的原因（端点不可达 / 返回非 200 / 解析失败），不回显密钥。
+func (h *AdminHome) GetLLMModels(w http.ResponseWriter, r *http.Request) {
+	if h.llm == nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "未配置模型接入")
+		return
+	}
+	models, err := h.llm.ListModels(r.Context())
+	if err != nil {
+		transport.FailMsg(w, apierr.ParamInvalid, "拉取模型列表失败："+err.Error())
+		return
+	}
+	transport.OK(w, map[string]any{"models": models})
+}
+
 // llmKeyCipher 读当前 api_key 密文；键不存在返回空串。
 func (h *AdminHome) llmKeyCipher(ctx context.Context) (string, error) {
 	pairs, err := h.svc.Settings(ctx)
@@ -327,41 +342,6 @@ func (h *AdminHome) auditSettingKeys(r *http.Request, items map[string]string) {
 			Result: "ok", IP: clientIP(r), UserAgent: r.UserAgent(),
 		})
 	}
-}
-
-// AssistantChat 是后台模型问答：JSON 同步返回，不限次，caller=admin 计量。
-func (h *AdminHome) AssistantChat(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Message string `json:"message"`
-	}
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	if h.assistant == nil {
-		transport.FailMsg(w, apierr.ParamInvalid, "后台模型未启用")
-		return
-	}
-	ans, err := h.assistant.AdminAnswer(r.Context(), assistantapp.AdminInput{
-		AdminID: adminIDFrom(r), RequestID: transport.RequestIDFrom(r.Context()), Message: in.Message,
-	})
-	if errors.Is(err, assistantapp.ErrAdminDisabled) {
-		transport.FailMsg(w, apierr.ParamInvalid, "后台模型未启用")
-		return
-	}
-	if errors.Is(err, assistantapp.ErrInvalidInput) {
-		transport.FailMsg(w, apierr.ParamInvalid, "请输入 1-1000 字的问题")
-		return
-	}
-	if err != nil {
-		failInternal(w, r, "后台模型调用失败", err)
-		return
-	}
-	transport.OK(w, map[string]any{
-		"answer": ans.Text,
-		"usage": map[string]int{
-			"input_tokens": ans.InputTokens, "output_tokens": ans.OutputTokens,
-		},
-	})
 }
 
 // decodeJSON 统一解析并限制体积；失败时已经写过响应，返回 false。

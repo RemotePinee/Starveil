@@ -2,12 +2,14 @@ import { useEffect } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft } from '@phosphor-icons/react';
+import { useSiteName } from '@/shared/api/config';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { fetchTopicDetail } from './api';
 
 export function TopicDetailPage() {
+  const siteName = useSiteName();
   const { topicId } = useParams({ from: '/topic/$topicId' });
   const query = useQuery({
     queryKey: ['topic', topicId],
@@ -17,8 +19,8 @@ export function TopicDetailPage() {
   });
 
   useEffect(() => {
-    document.title = query.data?.topic_name ? `${query.data.topic_name} · Starveil` : '专题 · Starveil';
-  }, [query.data?.topic_name]);
+    document.title = query.data?.topic_name ? `${query.data.topic_name} · ${siteName}` : `专题 · ${siteName}`;
+  }, [query.data?.topic_name, siteName]);
 
   if (query.isError) {
     return (

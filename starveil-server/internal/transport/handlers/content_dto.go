@@ -110,6 +110,8 @@ func toCommentDTOs(rows []mysql.CommentItem) []dto.CommentResp {
 			CommentID: int(c.ID), Content: c.Content,
 			UserNickName: c.Username, UserPortrait: c.Avatar,
 			CreatedAt: dto.UnixSecondsOf(c.CreatedAt),
+			ReplyTo:   c.ReplyTo, ReplyToName: c.ReplyToName, ReplyToContent: c.ReplyToContent,
+			UpCount: c.UpCount, DownCount: c.DownCount, MyVote: c.MyVote,
 		})
 	}
 	return out

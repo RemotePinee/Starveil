@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { useStartup } from '@/shared/api/config';
+import { useSiteName, useStartup } from '@/shared/api/config';
 import { fetchVodDetail, watchKeys } from '@/shared/api/play';
 import { fetchVodPage } from '@/shared/api/vod';
 import type { PlaySource } from '@/shared/api/types';
@@ -75,9 +75,11 @@ export function DetailPage() {
     : [];
   const twoRow = useTwoRowGrid(relatedPool.length);
 
+  const siteName = useSiteName();
+
   useEffect(() => {
-    document.title = data?.vod_name ? `${data.vod_name} · Starveil` : '影视详情 · Starveil';
-  }, [data?.vod_name]);
+    document.title = data?.vod_name ? `${data.vod_name} · ${siteName}` : `影视详情 · ${siteName}`;
+  }, [data?.vod_name, siteName]);
 
   if (id <= 0 || query.isError) {
     return (
@@ -148,6 +150,7 @@ export function DetailPage() {
  * 数据到达后只替换字段，位置与尺寸零跳动。
  */
 function DetailSkeleton({ state }: { state?: { poster?: string; name?: string; meta?: string[]; blurb?: string } }) {
+  const siteName = useSiteName();
   return (
     <section className="detail-hero" data-hero-status={state?.poster ? 'ready' : 'loading'}>
       <div className="detail-fallback" aria-hidden />
@@ -164,7 +167,7 @@ function DetailSkeleton({ state }: { state?: { poster?: string; name?: string; m
 
       <div className="page-shell detail-hero-grid">
         <div className="detail-copy">
-          <p className="detail-kicker">影视详情 · Starveil</p>
+          <p className="detail-kicker">影视详情 · {siteName}</p>
           <h1 className="detail-title">{state?.name ?? '\u00a0'}</h1>
           <ul className="detail-tags">
             {(state?.meta ?? []).map((item) => (

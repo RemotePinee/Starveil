@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
+	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
@@ -37,6 +39,7 @@ func (h *ClientContent) RegisterOps(d *transport.Dispatcher) {
 	d.Handle(http.MethodPost, "v1.comment", "", h.addComment)
 	d.Handle(http.MethodGet, "v1.comment", "index", h.comments)
 	d.Handle(http.MethodPost, "v1.comment", "add", h.addComment)
+	d.Handle(http.MethodPost, "v1.comment", "vote", h.voteComment)
 
 	d.Handle(http.MethodGet, "v1.gbook", "", h.gbook)
 	d.Handle(http.MethodPost, "v1.gbook", "", h.addGbook)
@@ -179,6 +182,7 @@ func (h *ClientContent) comments(w http.ResponseWriter, r *http.Request) {
 }
 
 // addComment 客户端声明 data 为 Unit，发 null（只按 code 判成功）。
+// 支持 reply_to（或兼容 pid）指定被回复评论。
 //
 // 文案改成"待审"而不是"已发布"：评论现在要过审才出现在别人面前，
 // 说已发布会让用户以为审核不存在，下一刷看不到就来找客服。
@@ -188,12 +192,76 @@ func (h *ClientContent) addComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = r.ParseForm()
+	replyRaw := strings.TrimSpace(r.PostFormValue("reply_to"))
+	if replyRaw == "" {
+		replyRaw = strings.TrimSpace(r.PostFormValue("pid"))
+	}
+	var replyTo int64
+	if replyRaw != "" {
+		v, err := strconv.ParseInt(replyRaw, 10, 64)
+		if err != nil || v < 0 {
+			transport.Fail(w, apierr.ParamInvalid)
+			return
+		}
+		replyTo = v
+	}
 	if _, err := h.svc.AddComment(r.Context(), atoi(r.PostFormValue("vod_id")), id,
-		r.PostFormValue("content"), clientIP(r)); err != nil {
+		r.PostFormValue("content"), clientIP(r), replyTo); err != nil {
+		if errors.Is(err, mysql.ErrCommentReplyTarget) {
+			transport.FailMsg(w, apierr.ParamInvalid, "回复的目标评论不存在或已不可见")
+			return
+		}
 		contentErrOrFail(w, r, "发评论失败", err)
 		return
 	}
 	transport.OKMsg(w, "评论已提交，审核通过后可见", nil)
+}
+
+// voteComment 对评论点赞（1/up）、点踩（-1/down）或取消（0/clear）。
+func (h *ClientContent) voteComment(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.accounts.currentAccount(w, r)
+	if !ok {
+		return
+	}
+	_ = r.ParseForm()
+	commentID, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("comment_id")), 10, 64)
+	if err != nil || commentID <= 0 {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	vote, ok := parseCommentVote(r.PostFormValue("vote"))
+	if !ok {
+		transport.Fail(w, apierr.ParamInvalid)
+		return
+	}
+	res, err := h.svc.VoteComment(r.Context(), commentID, id, vote)
+	if err != nil {
+		if errors.Is(err, service.ErrCommentNotFound) {
+			transport.FailMsg(w, apierr.NotFound, "评论不存在或未公开")
+			return
+		}
+		accountErrOrFail(w, r, "评论投票失败", err)
+		return
+	}
+	transport.OK(w, dto.CommentVoteResp{
+		CommentID: res.CommentID,
+		UpCount:   res.UpCount,
+		DownCount: res.DownCount,
+		MyVote:    res.MyVote,
+	})
+}
+
+func parseCommentVote(raw string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "up":
+		return 1, true
+	case "-1", "down":
+		return -1, true
+	case "0", "clear":
+		return 0, true
+	default:
+		return 0, false
+	}
 }
 
 func (h *ClientContent) gbook(w http.ResponseWriter, r *http.Request) {

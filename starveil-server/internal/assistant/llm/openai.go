@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -25,7 +26,7 @@ type OpenAI struct {
 	HTTP        *http.Client
 	MaxAttempts int           // 含首次；默认 3（= 重试 2 次）
 	BaseDelay   time.Duration // 退避基准；测试注小值
-	TTFBTimeout time.Duration // 等待响应头；默认 2s
+	TTFBTimeout time.Duration // 等待响应头；默认 15s（非流式需等模型整段生成完才发头）
 }
 
 // NewOpenAI 用环境配置构造适配器。
@@ -36,12 +37,12 @@ func NewOpenAI(env Env) *OpenAI {
 		Model:   env.Model,
 		Vendor:  "openai",
 		HTTP: &http.Client{Transport: &http.Transport{
-			ResponseHeaderTimeout: 2 * time.Second,
+			ResponseHeaderTimeout: 15 * time.Second,
 			ForceAttemptHTTP2:     true,
 		}},
 		MaxAttempts: 3,
 		BaseDelay:   200 * time.Millisecond,
-		TTFBTimeout: 2 * time.Second,
+		TTFBTimeout: 15 * time.Second,
 	}
 }
 
@@ -70,12 +71,13 @@ func (c *OpenAI) Chat(ctx context.Context, req ChatRequest) (Result, error) {
 }
 
 type oaRequest struct {
-	Model          string     `json:"model"`
-	Messages       []Message  `json:"messages"`
-	Temperature    float64    `json:"temperature,omitempty"`
-	MaxTokens      int        `json:"max_tokens,omitempty"`
-	ResponseFormat *oaRespFmt `json:"response_format,omitempty"`
-	Stream         bool       `json:"stream"`
+	Model          string           `json:"model"`
+	Messages       []Message        `json:"messages"`
+	Temperature    float64          `json:"temperature,omitempty"`
+	MaxTokens      int              `json:"max_tokens,omitempty"`
+	ResponseFormat *oaRespFmt       `json:"response_format,omitempty"`
+	Tools          []map[string]any `json:"tools,omitempty"`
+	Stream         bool             `json:"stream"`
 }
 
 type oaRespFmt struct {
@@ -85,8 +87,9 @@ type oaRespFmt struct {
 type oaResponse struct {
 	Choices []struct {
 		Message struct {
-			Content          string `json:"content"`
-			ReasoningContent string `json:"reasoning_content"`
+			Content          string     `json:"content"`
+			ReasoningContent string     `json:"reasoning_content"`
+			ToolCalls        []ToolCall `json:"tool_calls"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -96,12 +99,143 @@ type oaResponse struct {
 	} `json:"usage"`
 }
 
+// Streamer 是支持增量输出的适配器；handler 用类型断言探测，不塞进 Client 接口，
+// 以免所有 fake 实现被迫补一个用不到的方法。
+type Streamer interface {
+	ChatStream(ctx context.Context, req ChatRequest, onDelta func(string)) (Result, error)
+}
+
+// ChatStream 走 SSE：边收边回调，返回拼好的完整结果。
+//
+// usage 只有部分厂商在最后一块给；没给时 token 数为 0，调用方按「未知成本」处理，
+// 不要拿 0 当免费。ctx 取消时立即返回，已经吐出的片段由调用方决定是否保留。
+func (c *OpenAI) ChatStream(ctx context.Context, req ChatRequest, onDelta func(string)) (Result, error) {
+	if req.Model == "" {
+		req.Model = c.Model
+	}
+	body := oaRequest{
+		Model: req.Model, Messages: req.Messages,
+		Temperature: req.Temperature, MaxTokens: req.MaxTokens,
+		Tools: req.Tools, Stream: true,
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return Result{}, &Error{Code: CodeInvalidResp, Vendor: c.Vendor, Message: "请求编码失败"}
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return Result{}, &Error{Code: CodeBadRequest, Vendor: c.Vendor, Message: "请求构造失败"}
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	httpReq.Header.Set("Accept", "text/event-stream")
+
+	start := time.Now()
+	resp, err := c.HTTP.Do(httpReq)
+	ttfb := int(time.Since(start).Milliseconds())
+	if err != nil {
+		if ctx.Err() != nil {
+			return Result{}, ctxErr(ctx, c.Vendor)
+		}
+		return Result{}, &Error{Code: CodeNetwork, Vendor: c.Vendor, Retriable: true, Message: trim(Redact(err.Error(), c.APIKey), 200)}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		return Result{}, httpError(c.Vendor, resp.StatusCode, raw, c.APIKey)
+	}
+
+	var full strings.Builder
+	var usage Usage
+	var finish FinishReason
+	calls := map[int]*ToolCall{}
+	var callOrder []int
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			break
+		}
+		var chunk struct {
+			Choices []struct {
+				Delta struct {
+					Content   string `json:"content"`
+					ToolCalls []struct {
+						Index    int    `json:"index"`
+						ID       string `json:"id"`
+						Function struct {
+							Name      string `json:"name"`
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
+			} `json:"choices"`
+			Usage *struct {
+				PromptTokens     int `json:"prompt_tokens"`
+				CompletionTokens int `json:"completion_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal([]byte(data), &chunk) != nil {
+			continue // 心跳/注释块，跳过
+		}
+		for _, ch := range chunk.Choices {
+			if ch.Delta.Content != "" {
+				full.WriteString(ch.Delta.Content)
+				if onDelta != nil {
+					onDelta(ch.Delta.Content)
+				}
+			}
+			// 工具调用是增量的：同一 index 的 arguments 分片拼接，id/name 一般只来一次。
+			for _, tc := range ch.Delta.ToolCalls {
+				call, ok := calls[tc.Index]
+				if !ok {
+					call = &ToolCall{}
+					calls[tc.Index] = call
+					callOrder = append(callOrder, tc.Index)
+				}
+				if tc.ID != "" {
+					call.ID = tc.ID
+				}
+				if tc.Function.Name != "" {
+					call.Name += tc.Function.Name
+				}
+				call.Arguments += tc.Function.Arguments
+			}
+			if ch.FinishReason != "" {
+				finish = FinishReason(ch.FinishReason)
+			}
+		}
+		if chunk.Usage != nil {
+			usage.InputTokens = chunk.Usage.PromptTokens
+			usage.OutputTokens = chunk.Usage.CompletionTokens
+		}
+	}
+	if err := scanner.Err(); err != nil && ctx.Err() == nil {
+		return Result{}, &Error{Code: CodeNetwork, Vendor: c.Vendor, Retriable: true, Message: "流读取中断"}
+	}
+	toolCalls := make([]ToolCall, 0, len(callOrder))
+	for _, idx := range callOrder {
+		toolCalls = append(toolCalls, *calls[idx])
+	}
+	return Result{
+		Text: full.String(), FinishReason: finish, ToolCalls: toolCalls,
+		Usage: usage, TTFB: ttfb,
+	}, nil
+}
+
 func (c *OpenAI) once(ctx context.Context, req ChatRequest) (Result, error) {
 	body := oaRequest{
 		Model:       req.Model,
 		Messages:    req.Messages,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
+		Tools:       req.Tools,
 	}
 	if req.ResponseFormat != "" {
 		body.ResponseFormat = &oaRespFmt{Type: req.ResponseFormat}
@@ -167,6 +301,7 @@ func parseResponse(vendor string, raw []byte, ttfb int) (Result, error) {
 		Text:         choice.Message.Content,
 		Reasoning:    choice.Message.ReasoningContent,
 		FinishReason: reason,
+		ToolCalls:    choice.Message.ToolCalls,
 		Usage:        Usage{InputTokens: out.Usage.PromptTokens, OutputTokens: out.Usage.CompletionTokens},
 		Raw:          json.RawMessage(trim(string(raw), 4096)),
 		TTFB:         ttfb,

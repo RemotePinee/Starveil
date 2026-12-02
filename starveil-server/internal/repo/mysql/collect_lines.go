@@ -3,8 +3,10 @@ package mysql
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/vod"
 )
@@ -177,13 +179,34 @@ func (x *lineIndex) take(ctx context.Context, tx *sql.Tx, vodID, sourceID int, f
 }
 
 // flattenLine 把一条线路的剧集摊平成待写行。
-func flattenLine(vodID, sid int, from string, episodes []vod.Episode) []episodeRow {
+func flattenLine(vodID int, srcVodID int64, sid int, from string, episodes []vod.Episode) []episodeRow {
 	out := make([]episodeRow, 0, len(episodes))
 	for _, ep := range episodes {
 		out = append(out, episodeRow{
-			vodID: vodID, sid: sid, from: from,
+			vodID: vodID, srcVodID: srcVodID, sid: sid, from: from,
 			no: ep.Number, title: ep.Title, url: ep.URL,
 		})
 	}
 	return out
+}
+
+// errLineRace 表示 sid 分配被并发写抢先（插入线路时撞主键/唯一键）。
+// 整段事务重试即可：第二次会读到对方已经落库的线路。
+var errLineRace = errors.New("mysql: 线路并发分配冲突")
+
+// retryLineRace 重试两类并发错误：sid 分配被抢先（1062）与 InnoDB 死锁/锁等待（1213/1205）。
+// 线路与剧集是一体的，任何一步失败都整段重开，不能半提交。
+func retryLineRace(ctx context.Context, op func() error) error {
+	var err error
+	for i := range 3 {
+		if err = op(); err == nil || (!errors.Is(err, errLineRace) && !isLockConflict(err)) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Duration(i+1) * 20 * time.Millisecond):
+		}
+	}
+	return err
 }

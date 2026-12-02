@@ -1,13 +1,23 @@
 package com.starveil.core.data
 
+import com.starveil.core.model.AssistantCardAvailability
 import com.starveil.core.model.AssistantEvent
 import com.starveil.core.network.AssistantApi
+import com.starveil.core.network.dto.ApiEnvelopeDto
 import com.starveil.core.network.dto.AssistantChatRequestDto
+import com.starveil.core.network.dto.AssistantWishlistRequestDto
+import com.starveil.core.network.dto.AssistantWishlistResponseDto
 import java.io.IOException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -114,6 +124,40 @@ class AssistantRepositoryTest {
         assertEquals("invalid_request", (events.single() as AssistantEvent.Error).code)
         assertEquals(0, api.calls)
     }
+
+    @Test
+    fun `stream read timeout becomes a retryable error event`() = runTest {
+        val api = FakeAssistantApi("").apply { streamFailure = SocketTimeoutException("timeout") }
+        val events = DefaultAssistantRepository(api).chat("x").toList()
+
+        val err = events.single() as AssistantEvent.Error
+        assertEquals("network", err.code)
+        assertEquals("请求超时，请稍后再试", err.message)
+    }
+
+    @Test
+    fun `parses status event and unlisted card availability`() = runTest {
+        val sse = """
+            event: status
+            data: {"type":"status","step":"search_vod","text":"正在检索片库…"}
+
+            event: cards
+            data: {"type":"cards","cards":[{"vod_id":0,"vod_name":"周处除三害","availability":"unlisted","reason":"热门电影"}]}
+
+            event: done
+            data: {"type":"done"}
+        """.trimIndent()
+        val api = FakeAssistantApi(sse)
+        val events = DefaultAssistantRepository(api).chat("周处除三害").toList()
+
+        assertTrue(events[0] is AssistantEvent.Status)
+        assertEquals("正在检索片库…", (events[0] as AssistantEvent.Status).text)
+        val cards = (events[1] as AssistantEvent.Cards).cards
+        assertEquals(1, cards.size)
+        assertEquals(AssistantCardAvailability.UNLISTED, cards[0].availability)
+        assertEquals(0, cards[0].vodId)
+        assertEquals(3, DefaultAssistantRepository(api).recordWishlist("周处除三害", "2023", "犯罪"))
+    }
 }
 
 private class FakeAssistantApi(
@@ -124,16 +168,36 @@ private class FakeAssistantApi(
     var calls = 0
     var lastRequest: AssistantChatRequestDto? = null
     var failure: IOException? = null
+    var streamFailure: IOException? = null
 
-    override suspend fun chat(body: AssistantChatRequestDto): Response<okhttp3.ResponseBody> {
+    override suspend fun chat(body: AssistantChatRequestDto): Response<ResponseBody> {
         calls += 1
         lastRequest = body
         failure?.let { throw it }
-        val payload = this.body.toResponseBody("text/event-stream".toMediaType())
+        val streamErr = streamFailure
+        val payload = if (streamErr != null) {
+            object : ResponseBody() {
+                override fun contentType() = "text/event-stream".toMediaType()
+                override fun contentLength() = -1L
+                override fun source(): BufferedSource = object : ForwardingSource(Buffer()) {
+                    override fun read(sink: Buffer, byteCount: Long): Long = throw streamErr
+                }.buffer()
+            }
+        } else {
+            this.body.toResponseBody("text/event-stream".toMediaType())
+        }
         return if (code in 200..299) {
             Response.success(payload)
         } else {
             Response.error(code, "".toResponseBody("text/plain".toMediaType()))
         }
     }
+
+    override suspend fun recordWishlist(
+        body: AssistantWishlistRequestDto,
+    ): ApiEnvelopeDto<AssistantWishlistResponseDto> = ApiEnvelopeDto(
+        code = 200,
+        msg = "ok",
+        data = AssistantWishlistResponseDto(recorded = true, hits = 3),
+    )
 }

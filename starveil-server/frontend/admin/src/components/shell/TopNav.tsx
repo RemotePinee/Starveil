@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { DownloadSimple, Robot, SignOut } from '@phosphor-icons/react';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { logout } from '@/lib/api';
 import { RunStatus } from './RunStatus';
 import { ThemeToggle } from './ThemeToggle';
 import { AdminAssistantDialog } from '@/features/assistant/AdminAssistantDialog';
-import { Sparkle } from '@phosphor-icons/react';
 
 /**
  * 顶栏：品牌字标 + 分组导航 + 右侧操作。
@@ -66,6 +66,7 @@ const GROUPS: NavGroup[] = [
       { to: '/users', label: '用户管理' },
       { to: '/groups', label: '会员组' },
       { to: '/plans', label: '会员套餐' },
+      { to: '/tasks', label: '积分与任务' },
       { to: '/players', label: '播放器' },
     ],
   },
@@ -80,7 +81,6 @@ const GROUPS: NavGroup[] = [
       { to: '/release', label: '版本' },
       { to: '/adminusers', label: '管理员' },
       { to: '/settings', label: '设置' },
-      { to: '/assistant', label: 'AI 助手' },
     ],
   },
 ];
@@ -159,23 +159,23 @@ export function TopNav() {
   }, [open]);
 
   return (
-    <header className="flex h-(--sf-topbar-height) shrink-0 items-center gap-4">
+    <header className="flex h-(--sf-topbar-height) shrink-0 items-center gap-2.5 lg:gap-4">
       {/* Logo 区：字放大一档，Starveil 上挂一层扫光（见 controls.css 的 .logo-shine） */}
       {/* header 是 items-center，而 logo 字（text-2xl）比导航（text-sm）大得多，
           中心对齐会让它的底边明显低于右侧导航。这里上提 2px，让两者的视觉底线齐平。 */}
-      <div className="flex -translate-y-1 items-center gap-2.5">
-        <b className="logo-shine text-2xl font-bold leading-none tracking-tight">Starveil</b>
-        {/* OPS 更小，再单独上提 1px，和 Starveil 的视觉中线对齐 */}
-        <span className="relative -top-px font-mono text-mini font-bold tracking-[0.24em] text-fg3">
+      <div className="flex shrink-0 -translate-y-1 items-center gap-2 whitespace-nowrap lg:gap-2.5">
+        <b className="logo-shine text-xl font-bold leading-none tracking-tight lg:text-2xl">Starveil</b>
+        {/* OPS 更小，再单独上提 1px，和 Starveil 的视觉中线对齐；<1024px 隐藏给导航让位 */}
+        <span className="relative -top-px hidden font-mono text-mini font-bold tracking-[0.24em] text-fg3 lg:inline">
           OPS
         </span>
       </div>
 
-      <nav ref={navRef} className="ml-2 flex items-center gap-4" aria-label="主导航">
+      <nav ref={navRef} className="flex shrink-0 items-center gap-2.5 md:gap-3 lg:ml-2 lg:gap-4" aria-label="主导航">
         <Link
           to="/"
           activeOptions={{ exact: true }}
-          className={`text-sm font-semibold transition-colors ${
+          className={`shrink-0 whitespace-nowrap text-sm font-semibold transition-colors ${
             pathname === '/' ? 'text-fg' : 'text-fg3 hover:text-fg2'
           }`}
         >
@@ -185,7 +185,7 @@ export function TopNav() {
         {GROUPS.map((group) => {
           const isOpen = open === group.label;
           return (
-            <div key={group.label} className="relative">
+            <div key={group.label} className="relative shrink-0">
               <button
                 type="button"
                 aria-expanded={isOpen}
@@ -195,7 +195,7 @@ export function TopNav() {
                  * 两个条件都要看：下拉展开时高亮，或者当前路由落在这一组里时也高亮
                  * —— 之前只判断 isOpen，所以在「首页装修」页时顶栏没有任何一项是选中的。
                  */
-                className={`text-sm font-semibold transition-colors ${
+                className={`whitespace-nowrap text-sm font-semibold transition-colors ${
                   isOpen || group.items.some((item) => pathname.startsWith(item.to))
                     ? 'text-fg'
                     : 'text-fg3 hover:text-fg2'
@@ -227,10 +227,8 @@ export function TopNav() {
         })}
       </nav>
 
-      <div className="flex-1" />
-
-      {/* 右侧三件收成一组：之前它们直接摊在 header 的 gap-4 里，采集与退出之间空出 16px 太散 */}
-      <div className="flex items-center gap-2">
+      {/* 右侧三件收成一组：<768px 窄屏才收成圆形图标，>=768px 保持文字胶囊 */}
+      <div className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap md:gap-2">
         {/* 长任务状态：只在补图 / 采集真的在跑时出现，切到别的页面也看得见 */}
         <RunStatus />
         <ThemeToggle />
@@ -238,21 +236,31 @@ export function TopNav() {
           type="button"
           onClick={() => setAssistantOpen(true)}
           aria-label="AI 助手"
-          className="flex h-7 items-center gap-1 rounded-pill bg-tile2 px-2.5 text-sm font-semibold text-fg2 transition-colors hover:bg-tile3 hover:text-fg"
+          title="AI 助手"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-pill bg-tile2 text-sm font-semibold text-fg2 transition-colors hover:bg-tile3 hover:text-fg md:flex md:w-auto md:items-center md:gap-1 md:px-2.5"
         >
-          <Sparkle className="size-3.5" aria-hidden />
-          助手
+          <Robot className="h-3.5 w-3.5 shrink-0 md:hidden" aria-hidden />
+          <span className="hidden md:inline">助手</span>
         </button>
-        <Link to="/collect" className="h-7 rounded-pill bg-lime px-3 text-sm font-bold leading-7 text-ink">
-          采集
+        <Link
+          to="/collect"
+          aria-label="采集"
+          title="采集"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-pill bg-lime text-sm font-bold leading-7 text-ink md:block md:w-auto md:px-3"
+        >
+          <DownloadSimple className="h-3.5 w-3.5 shrink-0 md:hidden" weight="bold" aria-hidden />
+          <span className="hidden md:inline">采集</span>
         </Link>
         <button
           type="button"
           disabled={signingOut}
           onClick={() => void signOut()}
-          className="h-7 rounded-pill bg-tile2 px-3 text-sm font-semibold text-fg2 transition-colors hover:bg-tile3 hover:text-tomato disabled:opacity-40"
+          aria-label="退出登录"
+          title="退出登录"
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-pill bg-tile2 text-sm font-semibold text-fg2 transition-colors hover:bg-tile3 hover:text-tomato disabled:opacity-40 md:block md:w-auto md:px-3"
         >
-          {signingOut ? '退出中…' : '退出'}
+          <SignOut className="h-3.5 w-3.5 shrink-0 md:hidden" aria-hidden />
+          <span className="hidden md:inline">{signingOut ? '退出中…' : '退出'}</span>
         </button>
       </div>
 

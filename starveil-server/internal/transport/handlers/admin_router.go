@@ -40,6 +40,7 @@ type AdminRouter struct {
 	cron       *AdminCron
 	backdrop   *AdminBackdrop
 	trailer    *AdminTrailer
+	tasks      *AdminTask
 	adminUsers *AdminUsers
 	refund     *AdminRefund
 	reconcile  *AdminReconcile
@@ -68,6 +69,7 @@ type AdminDeps struct {
 	Backdrop   *AdminBackdrop
 	// Trailer 是「新片预告」专属配置（模式 / 服务商 / 透明主视觉）。
 	Trailer *AdminTrailer
+	Tasks   *AdminTask
 }
 
 // NewAdminRouter 装配后台路由。
@@ -79,7 +81,7 @@ func NewAdminRouter(auth *admin.Auth, log *slog.Logger, deps AdminDeps, base str
 		manage: deps.Manage, collect: deps.Collect, catalog: deps.Catalog,
 		commerce: deps.Commerce, cron: deps.Cron, adminUsers: deps.AdminUsers,
 		refund: deps.Refund, reconcile: deps.Reconcile, backdrop: deps.Backdrop,
-		trailer: deps.Trailer}
+		trailer: deps.Trailer, tasks: deps.Tasks}
 	r.deleters = buildDeleters(r)
 	r.table = buildTable(r)
 	return r
@@ -347,6 +349,7 @@ func buildDeleters(r *AdminRouter) map[string]func(http.ResponseWriter, *http.Re
 		"messages": r.ops.DeleteMessage, "versions": r.ops.DeleteVersion,
 		"categories": r.catalog.DeleteCategory, "groups": r.catalog.DeleteGroup,
 		"plans":   r.catalog.DeletePlan,
+		"tasks":   r.tasks.Delete,
 		"danmaku": r.catalog.DeleteDanmaku, "comments": r.catalog.DeleteComment,
 		"cards": r.commerce.DeleteCard, "paychannels": r.commerce.DeletePayChannel,
 		"cron": r.cron.Delete, "gbook": r.catalog.DeleteGbook,

@@ -134,8 +134,11 @@ func (r *AdminOpsRepo) fillAdminVodEpisodes(ctx context.Context, list []AdminVod
 		args[i] = list[i].ID
 	}
 	//nolint:gosec // placeholders 仅由长度生成，id 全部走参数
-	q := "SELECT vod_id, COUNT(*) FROM vod_episode WHERE vod_id IN (" +
-		placeholders(len(list)) + ") GROUP BY vod_id"
+	// 一条片通常有多条线路，每条线路各有自己的集数；直接 COUNT(*) 会把线路数乘进集数，
+	// 3 条线路各 40 集会显示成 120。取「单条线路的最大集数」才是运营理解的「更新到第几集」。
+	q := "SELECT vod_id, MAX(cnt) FROM (SELECT vod_id, source_index, COUNT(*) AS cnt" +
+		" FROM vod_episode WHERE vod_id IN (" + placeholders(len(list)) +
+		") GROUP BY vod_id, source_index) t GROUP BY vod_id"
 	rows, err := r.db.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return fmt.Errorf("mysql: 批量统计剧集数失败: %w", err)

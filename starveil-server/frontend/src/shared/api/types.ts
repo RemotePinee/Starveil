@@ -200,6 +200,19 @@ export type CommentItem = {
   user_nick_name: string;
   user_portrait: string;
   created_at: number;
+  reply_to?: number;
+  reply_to_name?: string;
+  reply_to_content?: string;
+  up_count?: number;
+  down_count?: number;
+  my_vote?: number;
+};
+
+export type CommentVoteResult = {
+  comment_id: number;
+  up_count: number;
+  down_count: number;
+  my_vote: number;
 };
 
 export type VodType = {

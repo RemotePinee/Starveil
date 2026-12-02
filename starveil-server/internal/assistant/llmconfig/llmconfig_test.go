@@ -152,3 +152,10 @@ func TestOriginsSettingPriority(t *testing.T) {
 		t.Fatalf("env fallback = %v", got)
 	}
 }
+
+func TestSafeTransportAllowsSlowModelHeaders(t *testing.T) {
+	tr := safeTransport(nil, publicLookup)
+	if tr.ResponseHeaderTimeout < 10*time.Second {
+		t.Fatalf("ResponseHeaderTimeout = %v, 非流式模型回复常 >2s，至少应 >= 10s", tr.ResponseHeaderTimeout)
+	}
+}

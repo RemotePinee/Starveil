@@ -75,11 +75,25 @@ type CommentListResp struct {
 // 客户端读的是后端 join 用户表后的展示字段，不是嵌套的 user 对象。
 // `created_at` 是秒级时间戳，仓库里存字符串，传输层换回来。
 type CommentResp struct {
-	CommentID    int    `json:"comment_id"`
-	Content      string `json:"content"`
-	UserNickName string `json:"user_nick_name"`
-	UserPortrait string `json:"user_portrait"`
-	CreatedAt    int64  `json:"created_at"`
+	CommentID      int    `json:"comment_id"`
+	Content        string `json:"content"`
+	UserNickName   string `json:"user_nick_name"`
+	UserPortrait   string `json:"user_portrait"`
+	CreatedAt      int64  `json:"created_at"`
+	ReplyTo        int64  `json:"reply_to"`
+	ReplyToName    string `json:"reply_to_name"`
+	ReplyToContent string `json:"reply_to_content"`
+	UpCount        int    `json:"up_count"`
+	DownCount      int    `json:"down_count"`
+	MyVote         int    `json:"my_vote"`
+}
+
+// CommentVoteResp —— POST /api/v1.comment/vote
+type CommentVoteResp struct {
+	CommentID int64 `json:"comment_id"`
+	UpCount   int   `json:"up_count"`
+	DownCount int   `json:"down_count"`
+	MyVote    int   `json:"my_vote"`
 }
 
 // GbookListResp —— GET /api/v1.gbook（后台留言板，客户端只走 POST）

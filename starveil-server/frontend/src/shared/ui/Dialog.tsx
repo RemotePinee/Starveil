@@ -41,6 +41,8 @@ type DialogProps = {
   panelClassName?: string;
   /** 遮罩额外类 */
   scrimClassName?: string;
+  /** 底部区域额外类：助手浮层用来去掉分割线、换底色 */
+  footerClassName?: string;
 };
 
 const SIZE: Record<NonNullable<DialogProps['size']>, string> = {
@@ -63,6 +65,7 @@ export function Dialog({
   scrimOpacity,
   panelClassName,
   scrimClassName,
+  footerClassName,
 }: DialogProps) {
   const titleId = useId();
   const descId = useId();
@@ -170,7 +173,9 @@ export function Dialog({
           </p>
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
-        {footer ? <div className="border-t border-line px-6 py-4">{footer}</div> : null}
+        {footer ? (
+          <div className={cn('border-t border-line px-6 py-4', footerClassName)}>{footer}</div>
+        ) : null}
       </div>
     </div>,
     document.body,

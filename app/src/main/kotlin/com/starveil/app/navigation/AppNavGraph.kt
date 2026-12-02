@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.starveil.app.AppContainer
 import com.starveil.core.designsystem.token.Motion
+import com.starveil.feature.assistant.AssistantViewModel
 
 /**
  * App 的导航图：四个目的地 + 转场策略。
@@ -29,6 +31,14 @@ internal fun AppNavGraph(
     openAuthForm: (AuthForm) -> Unit,
 ) {
     val context = LocalContext.current
+    /*
+     * 助手会话挂在 Activity 作用域（NavHost 之外创建）：
+     * ViewModel 默认跟随 NavBackStackEntry，出栈即销毁，用户从详情页返回再进来问答就没了。
+     * 清空交给页面上的「新对话」，不靠导航生命周期。
+     */
+    val assistantViewModel: AssistantViewModel = viewModel(
+        factory = AssistantViewModel.factory(container.assistantRepository()),
+    )
     NavHost(
         navController = navController,
         startDestination = HOME_ROUTE,
@@ -48,7 +58,7 @@ internal fun AppNavGraph(
         },
     ) {
         homeDestination(navController, container)
-        assistantDestination(navController, container)
+        assistantDestination(navController, container, assistantViewModel)
         playerDestinations(navController, container, context)
         catalogDestinations(navController, container)
         userDestinations(navController, container, openAuthForm)

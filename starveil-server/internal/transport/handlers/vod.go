@@ -34,17 +34,9 @@ type Vod struct {
 	// playerInfo 提供 setting.player_info（解析接口 / 直链正则 / 红果解密开关）。
 	// 允许为 nil（单测）：nil 时下发默认"全关"配置，与老数据行为一致。
 	playerInfo PlayerInfoSource
-	// theme 提供 setting.app_theme_ui，让分享播放页也跟随后台皮肤；
-	// 允许为 nil（单测）：nil 时用默认青色。
-	theme ThemeSource
 	// filterType 提供 setting.filter_type_id（过滤分类 id）。
 	// 允许为 nil（单测）：nil 时不过滤任何分类。
 	filterType FilterTypeSource
-}
-
-// ThemeSource 是主题配置的读取抽象（实现见 service.HomeService）。
-type ThemeSource interface {
-	Startup(ctx context.Context) (home.Startup, error)
 }
 
 // PlayerInfoSource 是播放器全局配置的读取抽象（实现见 service.HomeService）。
@@ -89,9 +81,6 @@ func NewVod(accounts *Account, svc *service.VodService, gate PlayGate) *Vod {
 // 单独一个 setter 而不是加构造参数：现有单测与 Web 播放页都只关心付费墙，
 // 加必填参数会把所有调用点改成传 nil，反而更容易漏。
 func (h *Vod) SetPlayerInfo(source PlayerInfoSource) { h.playerInfo = source }
-
-// SetTheme 注入主题配置读取器；失败或未注入时页面用默认强调色。
-func (h *Vod) SetTheme(source ThemeSource) { h.theme = source }
 
 // SetFilterType 注入过滤分类读取器（见 cmd/api/wiring.go）。
 //
@@ -174,19 +163,6 @@ func (h *Vod) loadPlayerInfo(r *http.Request) home.PlayerInfo {
 		return defaults
 	}
 	return info
-}
-
-// loadSkin 读后台皮肤并归一成 0-5；失败时回到 0（默认青色）。
-func (h *Vod) loadSkin(r *http.Request) string {
-	if h.theme == nil {
-		return "0"
-	}
-	cfg, err := h.theme.Startup(r.Context())
-	if err != nil {
-		applog.From(r.Context()).Error("主题配置读取失败", "err", err.Error())
-		return "0"
-	}
-	return themeCode(cfg.Settings["app_theme_ui"])
 }
 
 // applyPlayGate 对详情页每一集做付费墙判定，就地改写 URL 与 locked。

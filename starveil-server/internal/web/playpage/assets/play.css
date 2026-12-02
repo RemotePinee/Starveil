@@ -1,5 +1,5 @@
 /*
- * 播放页样式：与 SPA 共用暖黑中性阶梯；强调色由服务端从 app_theme_ui 注入。
+ * 播放页样式：与 SPA 共用暖黑中性阶梯；固定极简纯白强调色，不再跟随后台 app_theme_ui。
  * 不引外部字体与框架——这个页面要能被 CDN 缓存、在弱网下首屏就出。
  */
 :root {
@@ -11,14 +11,8 @@
   --fg2: #a9a49b;
   --fg3: #77726a;
   --gold: #d8b26a;
-  --accent: #25cee8;
+  --accent: #ffffff;
 }
-
-body.skin-1 { --accent: #b4b4b4; }
-body.skin-2 { --accent: #ffb020; }
-body.skin-3 { --accent: #ff679a; }
-body.skin-4 { --accent: #7c5cff; }
-body.skin-5 { --accent: #03a9f4; }
 
 * { box-sizing: border-box; }
 

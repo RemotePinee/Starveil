@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Sparkle } from '@phosphor-icons/react';
+import { ChatCircleDots } from '@phosphor-icons/react';
 import { useRouterState } from '@tanstack/react-router';
 import { useAssistant } from './AssistantProvider';
 import './assistant.css';
@@ -74,12 +74,12 @@ export function AssistantFab() {
       onPointerEnter={prefetch}
       onFocus={prefetch}
       aria-label="AI 找片"
-      className={`assistant-fab pressable fixed grid place-items-center rounded-full bg-accent text-on-accent shadow-[var(--sf-shadow-card)] transition-transform hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+      className={`assistant-fab pressable fixed grid place-items-center rounded-full bg-[var(--sf-assistant-fab)] text-[var(--sf-assistant-icon)] shadow-[var(--sf-card-shadow)] ring-1 ring-inset ring-[var(--sf-hairline)] backdrop-blur-2xl transition-all duration-300 ease-out hover:-translate-y-0.5 hover:ring-accent/45 hover:shadow-[var(--sf-card-hover-shadow)] active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
         onWatchPage ? 'assistant-fab-watch' : ''
       }`}
       style={{ zIndex: 'var(--sf-layer-assistant)' }}
     >
-      <Sparkle className="size-6" aria-hidden />
+      <ChatCircleDots className="size-5" aria-hidden />
     </button>
   );
 }

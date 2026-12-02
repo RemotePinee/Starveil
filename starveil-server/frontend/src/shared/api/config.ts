@@ -22,6 +22,11 @@ export function useSite() {
   return useQuery({ queryKey: configKeys.site(), queryFn: fetchSite, ...shared });
 }
 
+export function useSiteName(fallback = 'Starveil'): string {
+  const site = useSite();
+  return site.data?.name?.trim() || fallback;
+}
+
 export function useStartup() {
   return useQuery({ queryKey: configKeys.startup(), queryFn: fetchStartup, ...shared });
 }

@@ -101,9 +101,10 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 	//
 	// backdrop 用 COALESCE(NULLIF(?, ''), backdrop)：源站这次没给横图时保留上一次的
 	// 好数据。空串覆盖等于每跑一轮采集就把横图擦一次，而多数源站只在详情接口给这个字段。
-	// 不在这里抬 updated_at：采集成功不等于内容变化，空响应会把 newest 列表搅乱。
-	// 真正的结构更新由 ReplaceSource 全部落库后统一 bumpVodUpdated。
-	if _, err := r.db.db.ExecContext(ctx, `UPDATE vod SET name=?, sub_name=?, category_id=?,
+	// 不无条件抬 updated_at：采集成功不等于内容变化，空响应会把 newest 列表搅乱。
+	// 但值真的变了（RowsAffected > 0）时必须抬，否则重采拿到新版简介/集数后，
+	// 后台「更新」列和 newest 排序永远停在首次入库时间。
+	res, err := r.db.db.ExecContext(ctx, `UPDATE vod SET name=?, sub_name=?, category_id=?,
  class=?, lang=?, poster=?, backdrop=COALESCE(NULLIF(?, ''), backdrop),
  remarks=?, year=?, area=?, actor=?, director=?, blurb=?,
  is_finished=?, published_at=?, source_updated_at=?, area_list=?, year_list=?, class_list=?,
@@ -112,8 +113,14 @@ func (r *CollectRepo) findBySourceID(ctx context.Context, in VodUpsert) (int, bo
 		in.Remarks, in.Year, in.Area, in.Actor, in.Director, in.Blurb, in.IsFinished,
 		nullableTime(in.PublishedAt), nullableTime(in.SourceUpdatedAt),
 		vod.ValueList(in.Area), vod.ValueList(in.Year), vod.ValueList(in.Class),
-		vod.ValueList(in.Lang), nullableInt(in.DoubanID), in.Score, in.Content, in.Hits, id); err != nil {
+		vod.ValueList(in.Lang), nullableInt(in.DoubanID), in.Score, in.Content, in.Hits, id)
+	if err != nil {
 		return 0, false, fmt.Errorf("mysql: 更新影片失败: %w", err)
+	}
+	if changed, aerr := res.RowsAffected(); aerr == nil && changed > 0 {
+		if berr := r.bumpVodUpdated(ctx, id); berr != nil {
+			return 0, false, berr
+		}
 	}
 	if err := syncVodFacetTags(ctx, r.db, id, in.Area, in.Year, in.Class, in.Lang); err != nil {
 		return 0, false, err
@@ -168,9 +175,13 @@ func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID, source
 		return r.touchSourceRow(ctx, sourceID, sourceVodID)
 	}
 	lines := mergeSourceLines(sources)
+	var changed bool
 	if len(lines) > 0 {
+		srcVodID := int64(sourceVodID)
 		if err := retryLineRace(ctx, func() error {
-			return r.replaceSourceOnce(ctx, vodID, sourceID, lines)
+			var rerr error
+			changed, rerr = r.replaceSourceOnce(ctx, vodID, sourceID, srcVodID, lines)
+			return rerr
 		}); err != nil {
 			return err
 		}
@@ -182,6 +193,12 @@ func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID, source
 		// 空响应只记「这个源刚采过」：不删线、不删集，也不抬 vod.updated_at。
 		return nil
 	}
+	// 集数真的变了就抬时间，不论主副源：
+	// 副源采集不写 vod 元数据，如果只按「主源」抬，用户看到的会是「集数更新了、时间没变」。
+	if changed {
+		return r.bumpVodUpdated(ctx, vodID)
+	}
+	// 结构没变时，主源仍要抬：元数据可能被 findBySourceID 的 UPDATE 改过，newest 排序要跟上。
 	primary, err := r.sourceIsPrimary(ctx, vodID, sourceID, sourceVodID)
 	if err != nil || !primary {
 		return err
@@ -189,60 +206,38 @@ func (r *CollectRepo) ReplaceSource(ctx context.Context, vodID, sourceID, source
 	return r.bumpVodUpdated(ctx, vodID)
 }
 
-// errLineRace 表示 sid 分配被并发写抢先（插入线路时撞主键/唯一键）。
-// 整段事务重试即可：第二次会读到对方已经落库的线路。
-var errLineRace = errors.New("mysql: 线路并发分配冲突")
-
-// retryLineRace 重试两类并发错误：sid 分配被抢先（1062）与 InnoDB 死锁/锁等待（1213/1205）。
-// 线路与剧集是一体的，任何一步失败都整段重开，不能半提交。
-func retryLineRace(ctx context.Context, op func() error) error {
-	var err error
-	for i := range 3 {
-		if err = op(); err == nil || (!errors.Is(err, errLineRace) && !isLockConflict(err)) {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(time.Duration(i+1) * 20 * time.Millisecond):
-		}
-	}
-	return err
-}
-
 // replaceSourceOnce 是一个源的完整替换：分配 sid、按 sid 写集、按 sid 删旧集，同一事务。
-func (r *CollectRepo) replaceSourceOnce(ctx context.Context, vodID, sourceID int, lines []sourceLine) error {
+//
+// 删除陈旧集限定在「本绑定写过的行」（source_vod_id = srcVodID）：
+// 同源多绑定共用 sid 时，各自只清自己的差集，不再需要 siblings>1 就整个跳过的保守分支。
+func (r *CollectRepo) replaceSourceOnce(ctx context.Context, vodID, sourceID int, srcVodID int64, lines []sourceLine) (bool, error) {
 	tx, err := r.db.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("mysql: 开启事务失败: %w", err)
+		return false, fmt.Errorf("mysql: 开启事务失败: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	mapped, err := ensureSourceLines(ctx, tx, vodID, sourceID, lines)
 	if err != nil {
-		return err
+		return false, err
 	}
-	// 同源多绑定（promote 过别名）时按并集写：只 upsert，不删差集。
-	siblings, err := r.activeBindingCount(ctx, tx, vodID, sourceID)
-	if err != nil {
-		return err
-	}
+	var changed int64
 	for _, ln := range mapped {
-		rows := flattenLine(vodID, ln.sid, ln.from, ln.episodes)
-		if err := upsertEpisodes(ctx, tx, rows); err != nil {
-			return err
+		rows := flattenLine(vodID, srcVodID, ln.sid, ln.from, ln.episodes)
+		up, uerr := upsertEpisodes(ctx, tx, rows)
+		if uerr != nil {
+			return false, uerr
 		}
-		if siblings > 1 {
-			continue
+		deleted, derr := deleteStaleEpisodes(ctx, tx, vodID, ln.sid, srcVodID, rows)
+		if derr != nil {
+			return false, derr
 		}
-		if err := deleteStaleEpisodes(ctx, tx, vodID, ln.sid, rows); err != nil {
-			return err
-		}
+		changed += up + deleted
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("mysql: 提交剧集失败: %w", err)
+		return false, fmt.Errorf("mysql: 提交剧集失败: %w", err)
 	}
-	return nil
+	return changed > 0, nil
 }
 
 // isLockConflict 判断是否为死锁或锁等待超时（MySQL 错误码 1213 / 1205）。
@@ -263,11 +258,14 @@ const episodeBatch = 500
 // episodeRow 是待写入的一行剧集。
 type episodeRow struct {
 	vodID int
-	sid   int
-	from  string
-	no    int
-	title string
-	url   string
+	// srcVodID 是写入这条集的采集绑定（源站作品 id）。删除陈旧集时按它收窄，
+	// 同源多个绑定共用 sid 时也不会互相删掉对方回填的集。
+	srcVodID int64
+	sid      int
+	from     string
+	no       int
+	title    string
+	url      string
 }
 
 // episodeKey 是剧集的业务键（不含 vod_id：一次调用只处理一部片）。
@@ -276,35 +274,44 @@ type episodeKey struct {
 	no  int
 }
 
-// upsertEpisodes 分批写入全部剧集。
-func upsertEpisodes(ctx context.Context, tx *sql.Tx, rows []episodeRow) error {
+// upsertEpisodes 分批写入全部剧集，返回受影响行数（0 表示内容完全没变）。
+func upsertEpisodes(ctx context.Context, tx *sql.Tx, rows []episodeRow) (int64, error) {
+	var total int64
 	for start := 0; start < len(rows); start += episodeBatch {
 		end := min(start+episodeBatch, len(rows))
-		if err := upsertEpisodeChunk(ctx, tx, rows[start:end]); err != nil {
-			return err
+		n, err := upsertEpisodeChunk(ctx, tx, rows[start:end])
+		if err != nil {
+			return total, err
 		}
+		total += n
 	}
-	return nil
+	return total, nil
 }
 
 // upsertEpisodeChunk 写一批剧集：命中 uk_ep 时就地更新，行 id 不变。
-func upsertEpisodeChunk(ctx context.Context, tx *sql.Tx, chunk []episodeRow) error {
+//
+// 返回 RowsAffected：插入算 1、值真的变了算 2、一摸一样算 0（驱动未开 FOUND_ROWS）。
+// 这个数字是「集数有没有变」的唯一依据——副源采集不写 vod 元数据，只能靠它判断要不要抬 updated_at。
+func upsertEpisodeChunk(ctx context.Context, tx *sql.Tx, chunk []episodeRow) (int64, error) {
 	var b strings.Builder
-	b.WriteString("INSERT INTO vod_episode (vod_id, source_index, source_name, episode_no, title, url) VALUES ")
-	args := make([]any, 0, len(chunk)*6)
+	b.WriteString("INSERT INTO vod_episode (vod_id, source_vod_id, source_index, source_name, episode_no, title, url) VALUES ")
+	args := make([]any, 0, len(chunk)*7)
 	for i, ep := range chunk {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		b.WriteString("(?,?,?,?,?,?)")
-		args = append(args, ep.vodID, ep.sid, ep.from, ep.no, ep.title, ep.url)
+		b.WriteString("(?,?,?,?,?,?,?)")
+		args = append(args, ep.vodID, ep.srcVodID, ep.sid, ep.from, ep.no, ep.title, ep.url)
 	}
-	b.WriteString(" ON DUPLICATE KEY UPDATE source_name = VALUES(source_name),")
+	b.WriteString(" ON DUPLICATE KEY UPDATE source_vod_id = VALUES(source_vod_id),")
+	b.WriteString(" source_name = VALUES(source_name),")
 	b.WriteString(" title = VALUES(title), url = VALUES(url), status = 'ready'")
-	if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {
-		return fmt.Errorf("mysql: 写剧集失败: %w", err)
+	if res, err := tx.ExecContext(ctx, b.String(), args...); err != nil {
+		return 0, fmt.Errorf("mysql: 写剧集失败: %w", err)
+	} else if n, aerr := res.RowsAffected(); aerr == nil {
+		return n, nil
 	}
-	return nil
+	return 0, nil
 }
 
 // deleteStaleEpisodes 删掉本条线新列表里已经不存在的集号。
@@ -314,28 +321,35 @@ func upsertEpisodeChunk(ctx context.Context, tx *sql.Tx, chunk []episodeRow) err
 // 差集在 Go 里算：一条 NOT IN 要拼进全部集号，几千项时语句体积和解析成本都不划算；
 // 而把 NOT IN 分块会误删——「不在这一块」不等于「整体不存在」。
 // 按精确的 (source_index, episode_no) 分批 IN 删除没有这个问题：每批只删自己确认为旧的行。
-func deleteStaleEpisodes(ctx context.Context, tx *sql.Tx, vodID, sid int, keep []episodeRow) error {
-	stale, err := staleEpisodeKeys(ctx, tx, vodID, sid, keep)
+func deleteStaleEpisodes(ctx context.Context, tx *sql.Tx, vodID, sid int, srcVodID int64, keep []episodeRow) (int64, error) {
+	stale, err := staleEpisodeKeys(ctx, tx, vodID, sid, srcVodID, keep)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	var total int64
 	for start := 0; start < len(stale); start += episodeBatch {
 		end := min(start+episodeBatch, len(stale))
-		if err := deleteEpisodeChunk(ctx, tx, vodID, stale[start:end]); err != nil {
-			return err
+		n, derr := deleteEpisodeChunk(ctx, tx, vodID, srcVodID, stale[start:end])
+		if derr != nil {
+			return total, derr
 		}
+		total += n
 	}
-	return nil
+	return total, nil
 }
 
-// staleEpisodeKeys 读出该片该条线现有集号，返回新列表里没有的那些。
-func staleEpisodeKeys(ctx context.Context, tx *sql.Tx, vodID, sid int, keep []episodeRow) ([]episodeKey, error) {
+// staleEpisodeKeys 读出该片该条线（限本采集绑定）现有集号，返回新列表里没有的那些。
+//
+// 按 source_vod_id 收窄是 0098 加的：同一站点多个绑定共用 sid 时，各自只看到自己
+// 写过的行，B 源下架某集不会把 A 源仍在提供的同集号删掉。
+func staleEpisodeKeys(ctx context.Context, tx *sql.Tx, vodID, sid int, srcVodID int64, keep []episodeRow) ([]episodeKey, error) {
 	wanted := make(map[episodeKey]struct{}, len(keep))
 	for _, ep := range keep {
 		wanted[episodeKey{sid: ep.sid, no: ep.no}] = struct{}{}
 	}
 	rows, err := tx.QueryContext(ctx,
-		"SELECT source_index, episode_no FROM vod_episode WHERE vod_id = ? AND source_index = ?", vodID, sid)
+		"SELECT source_index, episode_no FROM vod_episode WHERE vod_id = ? AND source_index = ? AND source_vod_id = ?",
+		vodID, sid, srcVodID)
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 读取现有剧集失败: %w", err)
 	}
@@ -357,12 +371,12 @@ func staleEpisodeKeys(ctx context.Context, tx *sql.Tx, vodID, sid int, keep []ep
 	return stale, nil
 }
 
-// deleteEpisodeChunk 按 (source_index, episode_no) 精确删除一批旧集。
-func deleteEpisodeChunk(ctx context.Context, tx *sql.Tx, vodID int, chunk []episodeKey) error {
+// deleteEpisodeChunk 按 (source_index, episode_no) 精确删除一批旧集，限本采集绑定写过的行。
+func deleteEpisodeChunk(ctx context.Context, tx *sql.Tx, vodID int, srcVodID int64, chunk []episodeKey) (int64, error) {
 	var b strings.Builder
-	b.WriteString("DELETE FROM vod_episode WHERE vod_id = ? AND (source_index, episode_no) IN (")
-	args := make([]any, 0, len(chunk)*2+1)
-	args = append(args, vodID)
+	b.WriteString("DELETE FROM vod_episode WHERE vod_id = ? AND source_vod_id = ? AND (source_index, episode_no) IN (")
+	args := make([]any, 0, len(chunk)*2+2)
+	args = append(args, vodID, srcVodID)
 	for i, k := range chunk {
 		if i > 0 {
 			b.WriteString(", ")
@@ -371,10 +385,12 @@ func deleteEpisodeChunk(ctx context.Context, tx *sql.Tx, vodID int, chunk []epis
 		args = append(args, k.sid, k.no)
 	}
 	b.WriteString(")")
-	if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {
-		return fmt.Errorf("mysql: 删除过期剧集失败: %w", err)
+	res, err := tx.ExecContext(ctx, b.String(), args...)
+	if err != nil {
+		return 0, fmt.Errorf("mysql: 删除过期剧集失败: %w", err)
 	}
-	return nil
+	n, _ := res.RowsAffected()
+	return int64(n), nil
 }
 
 // nullableID 把 0 写成 NULL（列是 varchar，非 0 时按字符串绑定）。

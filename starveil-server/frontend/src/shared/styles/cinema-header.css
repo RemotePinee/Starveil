@@ -128,7 +128,7 @@
   align-items: center;
   height: 100%;
   margin-right: 32px;
-  color: color-mix(in srgb, var(--color-onimage) 92%, transparent);
+  color: color-mix(in srgb, var(--color-onimage) 76%, transparent);
   font-size: 16px;
   font-weight: 600;
   transition:

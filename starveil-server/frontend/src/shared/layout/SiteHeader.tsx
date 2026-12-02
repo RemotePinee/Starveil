@@ -39,7 +39,7 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [routeChanging, setRouteChanging] = useState(false);
   const previousPath = useRef(location.pathname);
-  const name = site.data?.name || 'STARVEIL';
+  const name = site.data?.name?.trim() || 'STARVEIL';
   const configuredLogo = safeExternalHref(site.data?.logo || '');
   const logoSrc = configuredLogo || brandLogo;
   const user = session.data;
@@ -117,7 +117,7 @@ export function SiteHeader() {
                 <span className="sf-logo-mark">
                   <img src={brandLogo} alt="" aria-hidden />
                 </span>
-                <span className="sf-logo-word">STARVEIL</span>
+                <span className="sf-logo-word">{name}</span>
               </>
             )}
           </Link>
@@ -201,7 +201,7 @@ export function SiteHeader() {
                     <span className="grid size-8 place-items-center overflow-hidden rounded-pill bg-cinema">
                       <img src={brandLogo} alt="" aria-hidden className="size-6 bg-transparent object-contain" />
                     </span>
-                    <span className="font-display text-sm font-bold tracking-[0.18em] text-primary">STARVEIL</span>
+                    <span className="font-display text-sm font-bold tracking-[0.18em] text-primary">{name}</span>
                   </>
                 )}
               </span>

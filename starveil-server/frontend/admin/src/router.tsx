@@ -206,6 +206,11 @@ const plansRoute = createRoute({
   path: '/plans',
   component: lazyRouteComponent(() => import('@/features/resources/ResourceRoutes'), 'PlansRoute'),
 });
+const tasksRoute = createRoute({
+  getParentRoute: () => shellRoute,
+  path: '/tasks',
+  component: lazyRouteComponent(() => import('@/features/tasks/TasksPage'), 'TasksPage'),
+});
 const danmakuRoute = createRoute({
   getParentRoute: () => shellRoute,
   path: '/danmaku',
@@ -280,6 +285,7 @@ const routeTree = rootRoute.addChildren([
     categoriesRoute,
     groupsRoute,
     plansRoute,
+    tasksRoute,
     playersRoute,
     danmakuRoute,
     commentsRoute,

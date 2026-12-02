@@ -136,6 +136,7 @@ export function Player({
   const callbacks = useRef({ onTime, onPause, onPlay, onEnded, onLimit, onExpired, onController });
   const limitRef = useRef(limitSec);
   const autoplayRef = useRef(autoplay);
+  const mutedRef = useRef(muted);
   const appliedStart = useRef(false);
   const restoreRef = useRef(0);
   const [paused, setPaused] = useState(false);
@@ -149,6 +150,13 @@ export function Player({
   useEffect(() => {
     autoplayRef.current = autoplay;
   }, [autoplay]);
+  useEffect(() => {
+    mutedRef.current = muted;
+    const player = playerRef.current;
+    if (!player) return;
+    player.muted = muted;
+    player.volume = muted ? 0 : 0.7;
+  }, [muted]);
 
   // 弹幕查询通常比播放地址晚回来：数据变化时刷新弹幕层，不重建播放器。
   useEffect(() => {
@@ -179,10 +187,10 @@ export function Player({
       videoFillMode: 'contain',
       controls: !hideControls,
       autoplay,
-      muted,
+      muted: mutedRef.current,
       // 静音自动播靠 volume=0 兜底：xgplayer 的 muted 配置在部分版本里
       // 只设了标签属性、没进音频插件，结果仍是"有声音 → 被浏览器拦掉自动播"。
-      volume: muted ? 0 : 0.7,
+      volume: mutedRef.current ? 0 : 0.7,
       lang: 'zh-cn',
       playsinline: true,
       startTime: startAt > 0 ? startAt : 0,
@@ -265,7 +273,7 @@ export function Player({
 
     const autoStart = () => {
       if (!autoplayRef.current) return;
-      if (muted) player.volume = 0;
+      if (mutedRef.current) player.volume = 0;
       void player.play?.();
     };
     player.on('canplay', autoStart);
@@ -328,10 +336,11 @@ export function Player({
 
     return () => {
       if (player.currentTime > 0) restoreRef.current = player.currentTime;
+      appliedStart.current = false;
       playerRef.current = null;
       player.destroy();
     };
-  }, [src, poster, title, startAt, muted, minimal, hideControls, disableDanmu]);
+  }, [src, poster, title, startAt, minimal, hideControls, disableDanmu]);
 
   return (
     <div className="relative size-full">

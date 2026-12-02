@@ -142,6 +142,63 @@ async function sessionAlive(): Promise<boolean> {
   }
 }
 
+/**
+ * 流式 POST（SSE）。后端按 `event: <name>\ndata: <json>\n\n` 写，这里逐事件回调。
+ *
+ * 不走 request()：它要 `resp.json()` 整个包成信封，流式响应永远到不了那一步。
+ * CSRF / credentials / 401 探测仍与 request 保持一致，避免两套鉴权口径。
+ */
+export function stream(
+  path: string,
+  body: unknown,
+  handlers: { onEvent: (event: string, data: unknown) => void; signal?: AbortSignal; silent?: boolean },
+): Promise<void> {
+  const work = (async () => {
+    const headers = new Headers({ Accept: 'text/event-stream', 'Content-Type': 'application/json' });
+    const csrf = readCookie('sf_csrf');
+    if (csrf) headers.set('X-CSRF-Token', csrf);
+    const resp = await fetch(BASE + path, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers,
+      credentials: 'include',
+      signal: handlers.signal,
+    });
+    if (resp.status === 401) {
+      if (!(await sessionAlive())) throw new AuthError();
+      throw new ApiError(401, '登录状态刚才出现波动，请重试');
+    }
+    if (!resp.ok || !resp.body) throw new ApiError(resp.status, `流式响应失败（HTTP ${resp.status}）`);
+    const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let cut = buf.indexOf('\n\n');
+      while (cut >= 0) {
+        const chunk = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        let event = 'message';
+        const data: string[] = [];
+        for (const line of chunk.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data.push(line.slice(5).trim());
+        }
+        if (data.length > 0) {
+          try {
+            handlers.onEvent(event, JSON.parse(data.join('\n')));
+          } catch {
+            // 单帧 JSON 坏了不该中断整段回答；跳过继续读下一帧。
+          }
+        }
+        cut = buf.indexOf('\n\n');
+      }
+    }
+  })();
+  return handlers.silent ? work : tracked(work);
+}
+
 export const api = {
   /*
    * silent: 不计入在飞请求数，顶部进度条不动。

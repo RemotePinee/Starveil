@@ -43,6 +43,21 @@ func (r *AdminOpsRepo) AdminDeleteCategory(ctx context.Context, id int, force bo
 			return fmt.Errorf("mysql: 删除分类下影片失败: %w", err)
 		}
 	}
+	// 分类删掉后，所有指向它的引用都成悬空 id：MySQL 没建外键，谁也拦不住。
+	// - collect_bind：下一次采集仍按 local_type_id 取分类，影片会写进不存在的分类，
+	//   前端按分类筛永远查不到。绑定直接删，采集侧走「分类未绑定」跳过。
+	// - banner / home_block / home_link：category_id > 0 表示只在那个分类下展示，
+	//   归零回到「不限分类」，比留悬空 id 更符合「分类没了，入口回全局」。
+	for _, q := range []string{
+		"DELETE FROM collect_bind WHERE local_type_id = ?",
+		"UPDATE banner SET category_id = 0 WHERE category_id = ?",
+		"UPDATE home_block SET category_id = 0 WHERE category_id = ?",
+		"UPDATE home_link SET category_id = 0 WHERE category_id = ?",
+	} {
+		if _, err := r.db.db.ExecContext(ctx, q, id); err != nil {
+			return fmt.Errorf("mysql: 清理分类引用失败: %w", err)
+		}
+	}
 	if _, err := r.db.db.ExecContext(ctx, "DELETE FROM category WHERE id = ?", id); err != nil {
 		return fmt.Errorf("mysql: 删除分类失败: %w", err)
 	}

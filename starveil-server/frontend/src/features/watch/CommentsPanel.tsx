@@ -1,15 +1,28 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChatCircle, NotePencil, ThumbsDown, ThumbsUp } from '@phosphor-icons/react';
+import { ChatCircle, NotePencil, ThumbsDown, ThumbsUp, X } from '@phosphor-icons/react';
 import { useSession } from '@/shared/api/auth';
 import { ApiError } from '@/shared/api/client';
-import { fetchComments, postComment, socialKeys } from '@/shared/api/social';
+import { fetchComments, postComment, socialKeys, voteComment } from '@/shared/api/social';
+import type { CommentItem } from '@/shared/api/types';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 import { UserAvatar } from '@/shared/ui/UserAvatar';
+import {
+  applyOptimisticCommentVote,
+  patchCommentInPage,
+  reconcileCommentVote,
+  type CommentPageData,
+} from './commentModel';
 
 const PAGE_SIZE = 10;
+
+type ItemNotice = {
+  commentId: number;
+  text: string;
+  needLogin?: boolean;
+};
 
 function when(ts: number): string {
   if (!ts) return '';
@@ -22,8 +35,17 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
   const [page, setPage] = useState(1);
   const [content, setContent] = useState('');
   const [notice, setNotice] = useState('');
+  const [replyTarget, setReplyTarget] = useState<CommentItem | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [itemNotice, setItemNotice] = useState<ItemNotice | null>(null);
+  const [votingId, setVotingId] = useState<number | null>(null);
 
-  useEffect(() => setPage(1), [vodId]);
+  useEffect(() => {
+    setPage(1);
+    setReplyTarget(null);
+    setReplyText('');
+    setItemNotice(null);
+  }, [vodId]);
 
   const query = useQuery({
     queryKey: socialKeys.comments(vodId, page),
@@ -48,6 +70,94 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
       setNotice(error instanceof ApiError ? error.message : '评论发送失败');
     },
   });
+
+  const submitReply = useMutation({
+    mutationFn: ({ targetId, text }: { targetId: number; text: string }) =>
+      postComment(vodId, text, targetId),
+    onSuccess: (_data, vars) => {
+      setReplyText('');
+      setReplyTarget(null);
+      setItemNotice({ commentId: vars.targetId, text: '回复已提交，审核通过后可见' });
+      setNotice('回复已提交，审核通过后可见');
+      setPage(1);
+      void queryClient.invalidateQueries({ queryKey: socialKeys.comments(vodId, 1) });
+    },
+    onError: (error, vars) => {
+      if (error instanceof ApiError && error.code === 401) {
+        setItemNotice({ commentId: vars.targetId, text: '请先登录后再回复', needLogin: true });
+        return;
+      }
+      setItemNotice({
+        commentId: vars.targetId,
+        text: error instanceof ApiError ? error.message : '回复发送失败',
+      });
+    },
+  });
+
+  const voteMutation = useMutation({
+    mutationFn: ({ commentId, vote }: { commentId: number; vote: 1 | -1 }) =>
+      voteComment(commentId, vote),
+    onMutate: async ({ commentId, vote }) => {
+      const key = socialKeys.comments(vodId, page);
+      await queryClient.cancelQueries({ queryKey: key });
+      const prev = queryClient.getQueryData<CommentPageData>(key);
+      setVotingId(commentId);
+      setItemNotice(null);
+      queryClient.setQueryData<CommentPageData>(key, (old) =>
+        patchCommentInPage(old, commentId, (item) => applyOptimisticCommentVote(item, vote)),
+      );
+      return { prev, key };
+    },
+    onSuccess: (res) => {
+      const key = socialKeys.comments(vodId, page);
+      queryClient.setQueryData<CommentPageData>(key, (old) =>
+        patchCommentInPage(old, res.comment_id, (item) => reconcileCommentVote(item, res)),
+      );
+    },
+    onError: (error, vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(context.key, context.prev);
+      }
+      if (error instanceof ApiError && error.code === 401) {
+        setItemNotice({ commentId: vars.commentId, text: '请先登录后再表态', needLogin: true });
+        return;
+      }
+      setItemNotice({
+        commentId: vars.commentId,
+        text: error instanceof ApiError ? error.message : '操作失败，请稍后再试',
+      });
+    },
+    onSettled: () => {
+      setVotingId(null);
+    },
+  });
+
+  function handleVote(commentId: number, vote: 1 | -1) {
+    if (!session.data) {
+      setItemNotice({
+        commentId,
+        text: vote === 1 ? '请先登录后再点赞' : '请先登录后再点踩',
+        needLogin: true,
+      });
+      return;
+    }
+    voteMutation.mutate({ commentId, vote });
+  }
+
+  function handleReplyClick(item: CommentItem) {
+    if (!session.data) {
+      setItemNotice({ commentId: item.comment_id, text: '请先登录后再回复', needLogin: true });
+      return;
+    }
+    setItemNotice(null);
+    if (replyTarget?.comment_id === item.comment_id) {
+      setReplyTarget(null);
+      setReplyText('');
+      return;
+    }
+    setReplyTarget(item);
+    setReplyText('');
+  }
 
   const total = query.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -118,30 +228,143 @@ export function CommentsPanel({ vodId, embedded = false }: { vodId: number; embe
         {!query.isLoading && !query.isError && list.length === 0 ? (
           <EmptyState title="还没有评论" hint="审核通过的第一条可能就是你" compact />
         ) : null}
-        {list.map((item) => (
-          <article key={item.comment_id} className="border-b border-primary/10 py-5">
-            <div className="flex items-center gap-3">
-              <UserAvatar src={item.user_portrait} className="size-12" />
-              <div className="min-w-0">
-                <p className="truncate text-body text-secondary">{item.user_nick_name || '匿名用户'}</p>
-                <p className="mt-0.5 font-mono text-micro text-tertiary">{when(item.created_at)}</p>
+        {list.map((item) => {
+          const isReplying = replyTarget?.comment_id === item.comment_id;
+          const liked = item.my_vote === 1;
+          const disliked = item.my_vote === -1;
+          const noticeForItem = itemNotice?.commentId === item.comment_id ? itemNotice : null;
+
+          return (
+            <article key={item.comment_id} className="border-b border-primary/10 py-5">
+              <div className="flex items-center gap-3">
+                <UserAvatar src={item.user_portrait} className="size-12" />
+                <div className="min-w-0">
+                  <p className="truncate text-body text-secondary">{item.user_nick_name || '匿名用户'}</p>
+                  <p className="mt-0.5 font-mono text-micro text-tertiary">{when(item.created_at)}</p>
+                </div>
               </div>
-            </div>
-            <p className="comment-body mt-4 whitespace-pre-wrap break-words leading-7 text-primary">{item.content}</p>
-            <div className="mt-3 flex items-center gap-12 text-body text-secondary">
-              <span className="flex items-center gap-1.5">
-                <ThumbsUp className="size-4" aria-hidden />0
-              </span>
-              <span className="flex items-center gap-1.5">
-                <ThumbsDown className="size-4" aria-hidden />0
-              </span>
-              <span className="flex items-center gap-1.5">
-                <ChatCircle className="size-4" aria-hidden />
-                回复
-              </span>
-            </div>
-          </article>
-        ))}
+
+              {item.reply_to && item.reply_to > 0 ? (
+                <div className="mt-3 rounded-control border-l-2 border-accent/60 bg-raised/60 px-3 py-2 text-micro text-secondary">
+                  {item.reply_to_content ? (
+                    <p className="line-clamp-2">
+                      回复 <span className="font-medium text-primary">@{item.reply_to_name || '匿名用户'}</span>：
+                      {item.reply_to_content}
+                    </p>
+                  ) : (
+                    <p className="text-tertiary">回复原评论（已不可见）</p>
+                  )}
+                </div>
+              ) : null}
+
+              <p className="comment-body mt-4 whitespace-pre-wrap break-words leading-7 text-primary">{item.content}</p>
+
+              <div className="mt-3 flex items-center gap-10 text-body text-secondary">
+                <button
+                  type="button"
+                  aria-label="点赞评论"
+                  aria-pressed={liked}
+                  disabled={votingId === item.comment_id}
+                  onClick={() => handleVote(item.comment_id, 1)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control py-1 transition-colors disabled:opacity-50 ${
+                    liked ? 'text-accent' : 'text-secondary hover:text-primary'
+                  }`}
+                >
+                  <ThumbsUp className="size-4" weight={liked ? 'fill' : 'regular'} aria-hidden />
+                  <span className="tabular-nums">{item.up_count ?? 0}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="点踩评论"
+                  aria-pressed={disliked}
+                  disabled={votingId === item.comment_id}
+                  onClick={() => handleVote(item.comment_id, -1)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control py-1 transition-colors disabled:opacity-50 ${
+                    disliked ? 'text-danger' : 'text-secondary hover:text-primary'
+                  }`}
+                >
+                  <ThumbsDown className="size-4" weight={disliked ? 'fill' : 'regular'} aria-hidden />
+                  <span className="tabular-nums">{item.down_count ?? 0}</span>
+                </button>
+
+                <button
+                  type="button"
+                  aria-expanded={isReplying}
+                  onClick={() => handleReplyClick(item)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-control py-1 transition-colors ${
+                    isReplying ? 'text-accent' : 'text-secondary hover:text-primary'
+                  }`}
+                >
+                  <ChatCircle className="size-4" weight={isReplying ? 'fill' : 'regular'} aria-hidden />
+                  {isReplying ? '收起回复' : '回复'}
+                </button>
+              </div>
+
+              {noticeForItem ? (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-micro text-tertiary">
+                  <span>{noticeForItem.text}</span>
+                  {noticeForItem.needLogin ? (
+                    <Link
+                      to="/login"
+                      search={{ redirect: location.pathname }}
+                      className="text-accent underline underline-offset-2"
+                    >
+                      去登录
+                    </Link>
+                  ) : null}
+                </p>
+              ) : null}
+
+              {isReplying && session.data ? (
+                <form
+                  className="comment-compose mt-3 p-3.5"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const text = replyText.trim();
+                    if (text.length < 2) return;
+                    submitReply.mutate({ targetId: item.comment_id, text });
+                  }}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2 text-micro text-tertiary">
+                    <span className="truncate">回复 @{item.user_nick_name || '匿名用户'}</span>
+                    <button
+                      type="button"
+                      aria-label="取消回复"
+                      onClick={() => {
+                        setReplyTarget(null);
+                        setReplyText('');
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 text-tertiary transition-colors hover:text-primary"
+                    >
+                      <X className="size-3.5" aria-hidden />
+                      取消
+                    </button>
+                  </div>
+                  <textarea
+                    value={replyText}
+                    onChange={(event) => setReplyText(event.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    autoFocus
+                    placeholder={`回复 @${item.user_nick_name || '匿名用户'}…（至少 2 个字，审核通过后可见）`}
+                    aria-label="回复内容"
+                    className="w-full resize-none bg-transparent px-1 py-1 text-body text-primary outline-none placeholder:text-tertiary"
+                  />
+                  <div className="mt-2 flex items-center justify-end gap-2">
+                    <button
+                      type="submit"
+                      disabled={submitReply.isPending || replyText.trim().length < 2}
+                      className={buttonClass('primary', 'sm')}
+                    >
+                      {submitReply.isPending ? '发送中…' : '发送回复'}
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+            </article>
+          );
+        })}
       </div>
 
       {pages > 1 ? (

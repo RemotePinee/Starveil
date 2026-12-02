@@ -85,13 +85,13 @@ func (h *Account) signState(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	signed, points, err := h.svc.SignState(r.Context(), id)
+	signed, points, signPoints, err := h.svc.SignState(r.Context(), id)
 	if err != nil {
 		failInternal(w, r, "签到状态查询失败", err)
 		return
 	}
 	// signed 客户端声明为 Int：出布尔会让整个响应解析失败
-	out := dto.SignStateResp{Points: int(points)}
+	out := dto.SignStateResp{Points: int(points), SignPoints: signPoints}
 	if signed {
 		out.Signed = 1
 	}

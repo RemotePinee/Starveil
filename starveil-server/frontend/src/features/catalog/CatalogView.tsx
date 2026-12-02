@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { CaretLeft, CaretRight, ArrowCounterClockwise, X } from '@phosphor-icons/react';
+import { useSiteName } from '@/shared/api/config';
 import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
@@ -131,9 +132,11 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
     });
   }
 
+  const siteName = useSiteName();
+
   useEffect(() => {
-    document.title = `${title} · Starveil`;
-  }, [title]);
+    document.title = `${title} · ${siteName}`;
+  }, [title, siteName]);
 
   const pick = (kind: FilterKind, value: string) => {
     if (kind === 'type') {

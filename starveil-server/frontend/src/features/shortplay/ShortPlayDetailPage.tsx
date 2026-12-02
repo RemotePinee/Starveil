@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Link, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Play } from '@phosphor-icons/react';
-import { useStartup } from '@/shared/api/config';
+import { useSiteName, useStartup } from '@/shared/api/config';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
 import { shortplayTypeIds } from '@/shared/lib/shortplay';
@@ -20,9 +20,11 @@ export function ShortPlayDetailPage() {
     retry: 1,
   });
 
+  const siteName = useSiteName();
+
   useEffect(() => {
-    document.title = query.data?.vod_name ? `${query.data.vod_name} · 短剧` : '短剧 · Starveil';
-  }, [query.data?.vod_name]);
+    document.title = query.data?.vod_name ? `${query.data.vod_name} · 短剧` : `短剧 · ${siteName}`;
+  }, [query.data?.vod_name, siteName]);
 
   if (!Number.isInteger(id) || id <= 0 || query.isError) {
     return (
