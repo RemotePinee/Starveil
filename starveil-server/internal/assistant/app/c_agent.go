@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/agent"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
@@ -67,28 +68,50 @@ func (c *cAgentCollector) result() []Card {
 func (s *Service) runCAgent(
 	ctx context.Context, in ChatInput, tier string, history []Turn, streamer llm.Streamer, emit func(Event),
 ) (string, []Card, bool) {
-	cs, ok := s.Searcher.(CatalogAgentSearcher)
+	collector, ok := s.newCAgentCollector(in)
 	if !ok {
 		return "", nil, false
 	}
-	maxCards := s.settingInt("assistant.max_cards", 6, 1, 12)
-	allowUnlisted := s.settingInt("assistant.allow_unlisted", 1, 0, 1) == 1
-	webFilter := s.settingInt("assistant.web_shortplay_filter", 0, 0, 1) == 1
-	platform := normalizePlatform(in.Platform)
-
-	collector := &cAgentCollector{
-		searcher:      cs,
-		platform:      platform,
-		allowUnlisted: allowUnlisted,
-		webFilter:     webFilter,
-		maxCards:      maxCards,
-		pool:          map[int]Card{},
+	ag := agent.Agent{
+		Instructions: buildCAgentInstructions(collector.platform, collector.allowUnlisted, collector.maxCards),
+		Tools:        buildCAgentTools(collector),
 	}
-	tools := buildCAgentTools(collector)
-	instructions := buildCAgentInstructions(platform, allowUnlisted, maxCards)
-
+	runner := newCAgentRunner(streamer, emit)
 	emit(Event{Type: "status", Step: "understanding", Text: "正在理解你的观影需求…"})
-	runner := &agent.Runner{
+
+	start := s.Now()
+	mctx, cancel := context.WithTimeout(ctx, agentBudget)
+	defer cancel()
+
+	var streamed strings.Builder
+	hist := historyMessages(history)
+	out, err := runner.RunWithHistory(mctx, ag, hist, in.Message, func(delta string) {
+		streamed.WriteString(delta)
+		emit(Event{Type: "delta", Text: delta})
+	})
+	if err == nil && out.ToolCalls == 0 && len(collector.result()) == 0 {
+		out = nudgeCAgent(mctx, runner, ag, hist, in.Message, out, &streamed, emit)
+	}
+	return s.finishCAgent(ctx, in, tier, start, out, err, collector.result(), &streamed, emit)
+}
+
+func (s *Service) newCAgentCollector(in ChatInput) (*cAgentCollector, bool) {
+	cs, ok := s.Searcher.(CatalogAgentSearcher)
+	if !ok {
+		return nil, false
+	}
+	return &cAgentCollector{
+		searcher:      cs,
+		platform:      normalizePlatform(in.Platform),
+		allowUnlisted: s.settingInt("assistant.allow_unlisted", 1, 0, 1) == 1,
+		webFilter:     s.settingInt("assistant.web_shortplay_filter", 0, 0, 1) == 1,
+		maxCards:      s.settingInt("assistant.max_cards", 6, 1, 12),
+		pool:          map[int]Card{},
+	}, true
+}
+
+func newCAgentRunner(streamer llm.Streamer, emit func(Event)) *agent.Runner {
+	return &agent.Runner{
 		Model:       streamer,
 		MaxTurns:    4,
 		Temperature: 0.3,
@@ -99,39 +122,37 @@ func (s *Service) runCAgent(
 			}
 		},
 	}
+}
 
-	start := s.Now()
-	mctx, cancel := context.WithTimeout(ctx, agentBudget)
-	defer cancel()
-
-	var streamed strings.Builder
-	ag := agent.Agent{Instructions: instructions, Tools: tools}
-	hist := historyMessages(history)
-	out, err := runner.RunWithHistory(mctx, ag, hist, in.Message, func(delta string) {
+// nudgeCAgent 防止部分模型只说了一句“我来查一下”就结束而未调工具：追加一次强制执行轮。
+func nudgeCAgent(
+	ctx context.Context, runner *agent.Runner, ag agent.Agent, hist []llm.Message,
+	userMsg string, out agent.Result, streamed *strings.Builder, emit func(Event),
+) agent.Result {
+	if strings.TrimSpace(out.Text) != "" {
+		hist = append(hist,
+			llm.Message{Role: "user", Content: userMsg},
+			llm.Message{Role: "assistant", Content: out.Text},
+		)
+		emit(Event{Type: "delta", Text: "\n\n"})
+	}
+	nudge := "请立刻调用 search_vod 检索站内片库；若未收录则调用 recommend_cards 的 unlisted 推荐真实影视作品，不要仅回复过渡语句。"
+	if out2, err2 := runner.RunWithHistory(ctx, ag, hist, nudge, func(delta string) {
 		streamed.WriteString(delta)
 		emit(Event{Type: "delta", Text: delta})
-	})
-	if err == nil && out.ToolCalls == 0 && len(collector.result()) == 0 {
-		// 防止部分模型只说了一句“我来查一下”就结束而未调工具：追加一次强制执行轮。
-		if strings.TrimSpace(out.Text) != "" {
-			hist = append(hist,
-				llm.Message{Role: "user", Content: in.Message},
-				llm.Message{Role: "assistant", Content: out.Text},
-			)
-			emit(Event{Type: "delta", Text: "\n\n"})
-		}
-		nudge := "请立刻调用 search_vod 检索站内片库；若未收录则调用 recommend_cards 的 unlisted 推荐真实影视作品，不要仅回复过渡语句。"
-		if out2, err2 := runner.RunWithHistory(mctx, ag, hist, nudge, func(delta string) {
-			streamed.WriteString(delta)
-			emit(Event{Type: "delta", Text: delta})
-		}); err2 == nil {
-			out.InputTokens += out2.InputTokens
-			out.OutputTokens += out2.OutputTokens
-			out.Text = out2.Text
-			out.ToolCalls += out2.ToolCalls
-		}
+	}); err2 == nil {
+		out.InputTokens += out2.InputTokens
+		out.OutputTokens += out2.OutputTokens
+		out.Text = out2.Text
+		out.ToolCalls += out2.ToolCalls
 	}
-	cards := collector.result()
+	return out
+}
+
+func (s *Service) finishCAgent(
+	ctx context.Context, in ChatInput, tier string, start time.Time,
+	out agent.Result, err error, cards []Card, streamed *strings.Builder, emit func(Event),
+) (string, []Card, bool) {
 	if err != nil {
 		if len(cards) > 0 {
 			if streamed.Len() == 0 {

@@ -2,13 +2,13 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
-	"encoding/json"
 	assistantapp "github.com/RemotePinee/starveil-server/internal/assistant/app"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"

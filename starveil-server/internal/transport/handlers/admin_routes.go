@@ -4,12 +4,19 @@ import "net/http"
 
 // buildContentTable 首页装修 / 内容 / 交易 / 用户相关的路由。
 func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	out := buildHomeAndVodTable(r)
+	for k, v := range buildTradeAndCommunityTable(r) {
+		out[k] = v
+	}
+	return out
+}
+
+func buildHomeAndVodTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
-		"home/banners": {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
-		"home/blocks":  {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
-		"home/links":   {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
-		"settings":     {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
-		// 新片预告专属配置：模式 / 服务商 / 密钥，以及每部片的透明主视觉。
+		"home/banners":    {http.MethodGet: r.home.ListBanners, http.MethodPost: r.home.SaveBanner},
+		"home/blocks":     {http.MethodGet: r.home.ListBlocks, http.MethodPost: r.home.SaveBlock},
+		"home/links":      {http.MethodGet: r.home.ListLinks, http.MethodPost: r.home.SaveLink},
+		"settings":        {http.MethodGet: r.home.ListSettings, http.MethodPut: r.home.SaveSettings},
 		"trailer/config":  {http.MethodGet: r.trailer.Config, http.MethodPost: r.trailer.SaveConfig},
 		"trailer/assets":  {http.MethodGet: r.trailer.Assets},
 		"trailer/cutout":  {http.MethodPost: r.trailer.SaveCutout},
@@ -20,11 +27,10 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 			http.MethodGet:    r.ListUploads,
 			http.MethodDelete: r.DeleteUpload,
 		},
-		"vods":        {http.MethodGet: r.vod.Search},
-		"vods/list":   {http.MethodGet: r.manage.ListVods},
-		"vods/detail": {http.MethodGet: r.manage.VodDetail},
-		"vods/update": {http.MethodPost: r.manage.UpdateVod},
-		// 硬删除片库影片：{id} 单条 / {ids:[...]} 批量，连带清掉所有 vod_id 引用。
+		"vods":             {http.MethodGet: r.vod.Search},
+		"vods/list":        {http.MethodGet: r.manage.ListVods},
+		"vods/detail":      {http.MethodGet: r.manage.VodDetail},
+		"vods/update":      {http.MethodPost: r.manage.UpdateVod},
 		"vods/delete":      {http.MethodPost: r.manage.DeleteVods},
 		"topics":           {http.MethodGet: r.ops.ListTopics, http.MethodPost: r.ops.SaveTopic},
 		"live/groups":      {http.MethodGet: r.ops.ListLiveGroups, http.MethodPost: r.ops.SaveLiveGroup},
@@ -32,47 +38,45 @@ func buildContentTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"messages":         {http.MethodGet: r.ops.ListMessages, http.MethodPost: r.ops.SaveMessage},
 		"versions":         {http.MethodGet: r.ops.ListVersions, http.MethodPost: r.ops.SaveVersion},
 		"versions/inspect": {http.MethodGet: r.ops.InspectVersionStatus, http.MethodPost: r.ops.InspectVersion},
-		"orders":           {http.MethodGet: r.manage.ListOrders},
-		"orders/status":    {http.MethodPost: r.manage.SetOrderStatus},
-		"orders/export":    {http.MethodGet: r.manage.ExportOrders},
-		// 特批补发：关单后才到账的单（对账记成 missing_paid）人工补权益，
-		// 与回调走同一条发放路径，审计记 admin:force-settle。
+	}
+}
+
+func buildTradeAndCommunityTable(r *AdminRouter) map[string]map[string]AdminHandler {
+	return map[string]map[string]AdminHandler{
+		"orders":              {http.MethodGet: r.manage.ListOrders},
+		"orders/status":       {http.MethodPost: r.manage.SetOrderStatus},
+		"orders/export":       {http.MethodGet: r.manage.ExportOrders},
 		"orders/force-settle": {http.MethodPost: r.manage.ForceSettle},
-		// 退款：一张单只退一次；平台不支持退款 API 时落 processing，等人工在商户后台退完再确认。
-		"refunds":         {http.MethodGet: r.refund.ListRefunds},
-		"refunds/request": {http.MethodPost: r.refund.RequestRefund},
-		"refunds/confirm": {http.MethodPost: r.refund.ConfirmRefund},
-		// 日对账：差异按 (单号, 归属日, 类型) 唯一，重跑同一天不会重复记。
-		"reconcile":        {http.MethodGet: r.reconcile.ListDiffs},
-		"reconcile/run":    {http.MethodPost: r.reconcile.RunReconcile},
-		"withdraws":        {http.MethodGet: r.manage.ListWithdraws},
-		"withdraws/export": {http.MethodGet: r.manage.ExportWithdraws},
-		"withdraws/review": {http.MethodPost: r.manage.ReviewWithdraw},
-		"users":            {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
-		"users/detail":     {http.MethodGet: r.manage.UserDetail},
-		"categories":       {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
-		"groups":           {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
-		"groups/defaults":  {http.MethodPost: r.catalog.SaveGroupDefaults},
-		"plans":            {http.MethodGet: r.catalog.ListPlans, http.MethodPost: r.catalog.SavePlan},
-		"tasks":            {http.MethodGet: r.tasks.List, http.MethodPost: r.tasks.Save},
-		"tasks/status":     {http.MethodPost: r.tasks.SetStatus},
-		"players":          {http.MethodGet: r.catalog.ListPlayers, http.MethodPost: r.catalog.SavePlayer},
-		"danmaku":          {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
-		"comments":         {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
-		"gbook":            {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
-		// 批量审核入口（契约路径 /admin/api/{comments,gbook,danmaku}/status）：
-		// body 收 {id,status} 单条与 {ids:[...],status} 批量两种，回 {applied:N}。
-		"danmaku/status": {http.MethodPost: r.catalog.SetDanmakuStatus},
-		// 批量删除弹幕：body {ids:[...]}，回 {applied:N}。删除不可恢复，后台必须先确认
-		"danmaku/delete":  {http.MethodPost: r.catalog.DeleteDanmakuBatch},
-		"comments/status": {http.MethodPost: r.catalog.SetCommentStatus},
-		"gbook/status":    {http.MethodPost: r.catalog.SetGbookStatus},
-		"cards":           {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
-		"cards/status":    {http.MethodPost: r.commerce.SetCardStatus},
-		"cards/void":      {http.MethodPost: r.commerce.VoidCard},
-		"cards/export":    {http.MethodGet: r.commerce.ExportCards},
-		"paychannels":     {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
-		"paynotify":       {http.MethodGet: r.commerce.PayNotify, http.MethodPost: r.commerce.SavePayNotify},
+		"refunds":             {http.MethodGet: r.refund.ListRefunds},
+		"refunds/request":     {http.MethodPost: r.refund.RequestRefund},
+		"refunds/confirm":     {http.MethodPost: r.refund.ConfirmRefund},
+		"reconcile":           {http.MethodGet: r.reconcile.ListDiffs},
+		"reconcile/run":       {http.MethodPost: r.reconcile.RunReconcile},
+		"withdraws":           {http.MethodGet: r.manage.ListWithdraws},
+		"withdraws/export":    {http.MethodGet: r.manage.ExportWithdraws},
+		"withdraws/review":    {http.MethodPost: r.manage.ReviewWithdraw},
+		"users":               {http.MethodGet: r.manage.ListUsers, http.MethodPost: r.manage.UpdateUser},
+		"users/detail":        {http.MethodGet: r.manage.UserDetail},
+		"categories":          {http.MethodGet: r.catalog.ListCategories, http.MethodPost: r.catalog.SaveCategory},
+		"groups":              {http.MethodGet: r.catalog.ListGroups, http.MethodPost: r.catalog.SaveGroup},
+		"groups/defaults":     {http.MethodPost: r.catalog.SaveGroupDefaults},
+		"plans":               {http.MethodGet: r.catalog.ListPlans, http.MethodPost: r.catalog.SavePlan},
+		"tasks":               {http.MethodGet: r.tasks.List, http.MethodPost: r.tasks.Save},
+		"tasks/status":        {http.MethodPost: r.tasks.SetStatus},
+		"players":             {http.MethodGet: r.catalog.ListPlayers, http.MethodPost: r.catalog.SavePlayer},
+		"danmaku":             {http.MethodGet: r.catalog.ListDanmaku, http.MethodPost: r.catalog.SetDanmakuStatus},
+		"comments":            {http.MethodGet: r.catalog.ListComments, http.MethodPost: r.catalog.SetCommentStatus},
+		"gbook":               {http.MethodGet: r.catalog.ListGbook, http.MethodPost: r.catalog.SetGbookStatus},
+		"danmaku/status":      {http.MethodPost: r.catalog.SetDanmakuStatus},
+		"danmaku/delete":      {http.MethodPost: r.catalog.DeleteDanmakuBatch},
+		"comments/status":     {http.MethodPost: r.catalog.SetCommentStatus},
+		"gbook/status":        {http.MethodPost: r.catalog.SetGbookStatus},
+		"cards":               {http.MethodGet: r.commerce.ListCards, http.MethodPost: r.commerce.GenerateCards},
+		"cards/status":        {http.MethodPost: r.commerce.SetCardStatus},
+		"cards/void":          {http.MethodPost: r.commerce.VoidCard},
+		"cards/export":        {http.MethodGet: r.commerce.ExportCards},
+		"paychannels":         {http.MethodGet: r.commerce.ListPayChannels, http.MethodPost: r.commerce.SavePayChannel},
+		"paynotify":           {http.MethodGet: r.commerce.PayNotify, http.MethodPost: r.commerce.SavePayNotify},
 	}
 }
 

@@ -41,7 +41,7 @@ func TestChatStreamToolCalls(t *testing.T) {
 			`[DONE]`,
 		}
 		for _, f := range frames {
-			fmt.Fprintf(w, "data: %s\n\n", f)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", f)
 		}
 	}))
 	defer srv.Close()

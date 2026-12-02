@@ -113,23 +113,10 @@ func (c *OpenAI) ChatStream(ctx context.Context, req ChatRequest, onDelta func(s
 	if req.Model == "" {
 		req.Model = c.Model
 	}
-	body := oaRequest{
-		Model: req.Model, Messages: req.Messages,
-		Temperature: req.Temperature, MaxTokens: req.MaxTokens,
-		Tools: req.Tools, Stream: true,
-	}
-	payload, err := json.Marshal(body)
+	httpReq, err := c.newStreamRequest(ctx, req)
 	if err != nil {
-		return Result{}, &Error{Code: CodeInvalidResp, Vendor: c.Vendor, Message: "请求编码失败"}
+		return Result{}, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return Result{}, &Error{Code: CodeBadRequest, Vendor: c.Vendor, Message: "请求构造失败"}
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	httpReq.Header.Set("Accept", "text/event-stream")
-
 	start := time.Now()
 	resp, err := c.HTTP.Do(httpReq)
 	ttfb := int(time.Since(start).Milliseconds())
@@ -144,13 +131,65 @@ func (c *OpenAI) ChatStream(ctx context.Context, req ChatRequest, onDelta func(s
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 		return Result{}, httpError(c.Vendor, resp.StatusCode, raw, c.APIKey)
 	}
+	res, err := consumeSSEStream(ctx, resp.Body, c.Vendor, onDelta)
+	if err != nil {
+		return Result{}, err
+	}
+	res.TTFB = ttfb
+	return res, nil
+}
 
+func (c *OpenAI) newStreamRequest(ctx context.Context, req ChatRequest) (*http.Request, error) {
+	body := oaRequest{
+		Model: req.Model, Messages: req.Messages,
+		Temperature: req.Temperature, MaxTokens: req.MaxTokens,
+		Tools: req.Tools, Stream: true,
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, &Error{Code: CodeInvalidResp, Vendor: c.Vendor, Message: "请求编码失败"}
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return nil, &Error{Code: CodeBadRequest, Vendor: c.Vendor, Message: "请求构造失败"}
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	httpReq.Header.Set("Accept", "text/event-stream")
+	return httpReq, nil
+}
+
+type sseToolCallDelta struct {
+	Index    int    `json:"index"`
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type sseStreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content   string             `json:"content"`
+			ToolCalls []sseToolCallDelta `json:"tool_calls"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
+}
+
+func consumeSSEStream(ctx context.Context, body io.Reader, vendor string, onDelta func(string)) (Result, error) {
 	var full strings.Builder
 	var usage Usage
 	var finish FinishReason
 	calls := map[int]*ToolCall{}
 	var callOrder []int
-	scanner := bufio.NewScanner(resp.Body)
+
+	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -161,72 +200,55 @@ func (c *OpenAI) ChatStream(ctx context.Context, req ChatRequest, onDelta func(s
 		if data == "[DONE]" {
 			break
 		}
-		var chunk struct {
-			Choices []struct {
-				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
-						Index    int    `json:"index"`
-						ID       string `json:"id"`
-						Function struct {
-							Name      string `json:"name"`
-							Arguments string `json:"arguments"`
-						} `json:"function"`
-					} `json:"tool_calls"`
-				} `json:"delta"`
-				FinishReason string `json:"finish_reason"`
-			} `json:"choices"`
-			Usage *struct {
-				PromptTokens     int `json:"prompt_tokens"`
-				CompletionTokens int `json:"completion_tokens"`
-			} `json:"usage"`
-		}
+		var chunk sseStreamChunk
 		if json.Unmarshal([]byte(data), &chunk) != nil {
 			continue // 心跳/注释块，跳过
 		}
-		for _, ch := range chunk.Choices {
-			if ch.Delta.Content != "" {
-				full.WriteString(ch.Delta.Content)
-				if onDelta != nil {
-					onDelta(ch.Delta.Content)
-				}
-			}
-			// 工具调用是增量的：同一 index 的 arguments 分片拼接，id/name 一般只来一次。
-			for _, tc := range ch.Delta.ToolCalls {
-				call, ok := calls[tc.Index]
-				if !ok {
-					call = &ToolCall{}
-					calls[tc.Index] = call
-					callOrder = append(callOrder, tc.Index)
-				}
-				if tc.ID != "" {
-					call.ID = tc.ID
-				}
-				if tc.Function.Name != "" {
-					call.Name += tc.Function.Name
-				}
-				call.Arguments += tc.Function.Arguments
-			}
-			if ch.FinishReason != "" {
-				finish = FinishReason(ch.FinishReason)
-			}
-		}
+		applySSEChunk(&chunk, &full, &finish, calls, &callOrder, onDelta)
 		if chunk.Usage != nil {
 			usage.InputTokens = chunk.Usage.PromptTokens
 			usage.OutputTokens = chunk.Usage.CompletionTokens
 		}
 	}
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
-		return Result{}, &Error{Code: CodeNetwork, Vendor: c.Vendor, Retriable: true, Message: "流读取中断"}
+		return Result{}, &Error{Code: CodeNetwork, Vendor: vendor, Retriable: true, Message: "流读取中断"}
 	}
 	toolCalls := make([]ToolCall, 0, len(callOrder))
 	for _, idx := range callOrder {
 		toolCalls = append(toolCalls, *calls[idx])
 	}
-	return Result{
-		Text: full.String(), FinishReason: finish, ToolCalls: toolCalls,
-		Usage: usage, TTFB: ttfb,
-	}, nil
+	return Result{Text: full.String(), FinishReason: finish, ToolCalls: toolCalls, Usage: usage}, nil
+}
+
+func applySSEChunk(
+	chunk *sseStreamChunk, full *strings.Builder, finish *FinishReason,
+	calls map[int]*ToolCall, callOrder *[]int, onDelta func(string),
+) {
+	for _, ch := range chunk.Choices {
+		if ch.Delta.Content != "" {
+			full.WriteString(ch.Delta.Content)
+			if onDelta != nil {
+				onDelta(ch.Delta.Content)
+			}
+		}
+		// 工具调用是增量的：同一 index 的 arguments 分片拼接，id/name 一般只来一次。
+		for _, tc := range ch.Delta.ToolCalls {
+			call, ok := calls[tc.Index]
+			if !ok {
+				call = &ToolCall{}
+				calls[tc.Index] = call
+				*callOrder = append(*callOrder, tc.Index)
+			}
+			if tc.ID != "" {
+				call.ID = tc.ID
+			}
+			call.Name += tc.Function.Name
+			call.Arguments += tc.Function.Arguments
+		}
+		if ch.FinishReason != "" {
+			*finish = FinishReason(ch.FinishReason)
+		}
+	}
 }
 
 func (c *OpenAI) once(ctx context.Context, req ChatRequest) (Result, error) {

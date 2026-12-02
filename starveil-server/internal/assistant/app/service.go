@@ -125,34 +125,16 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 	platform := normalizePlatform(in.Platform)
 	window := time.Duration(s.settingInt("assistant.quota.window_hours", 24, 1, 168)) * time.Hour
 
-	degraded, reason := s.checkQuota(ctx, tier, in, window)
-	if !degraded && s.Model.Client == nil {
-		degraded, reason = true, DegradeModel
-	}
-	if tier == TierGuest {
-		if !degraded {
-			reason = DegradeGuest
-		}
-		degraded = true
-	}
+	degraded, reason := s.resolveChatDegrade(ctx, tier, in, window)
 	history := s.loadHistory(ctx, tier, in)
-
 	if !degraded {
-		if streamer, ok := s.Model.Client.(llm.Streamer); ok {
-			if _, isCatalogAgent := s.Searcher.(CatalogAgentSearcher); isCatalogAgent {
-				emit(Event{Type: "meta", Tier: tier, Degraded: false})
-				answer, cards, agentOK := s.runCAgent(ctx, in, tier, history, streamer, emit)
-				if agentOK {
-					if len(cards) > 0 {
-						emit(Event{Type: "cards", Cards: cards})
-					}
-					emit(Event{Type: "done"})
-					s.saveAgentSession(ctx, in, msg, answer, history, tier)
-					return nil
-				}
-				// Agent 执行失败时降级到关键词检索，避免用户看到空响应
-				degraded, reason = true, DegradeModel
-			}
+		attempted, handled := s.tryCAgent(ctx, in, tier, msg, history, emit)
+		if handled {
+			return nil
+		}
+		if attempted {
+			// Agent 执行失败时降级到关键词检索，避免用户看到空响应
+			degraded, reason = true, DegradeModel
 		}
 	}
 
@@ -170,14 +152,48 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 	webFilter := s.settingInt("assistant.web_shortplay_filter", 0, 0, 1) == 1
 	cards = normalizeCardsForPlatform(cards, platform, webFilter, maxCards)
 
-	answer := answerText(in2, len(cards), total, degraded, reason)
-	emit(Event{Type: "delta", Text: answer})
+	emit(Event{Type: "delta", Text: answerText(in2, len(cards), total, degraded, reason)})
 	if len(cards) > 0 {
 		emit(Event{Type: "cards", Cards: cards})
 	}
 	emit(Event{Type: "done"})
 	s.saveSession(ctx, in, msg, in2, history, tier)
 	return nil
+}
+
+func (s *Service) resolveChatDegrade(ctx context.Context, tier string, in ChatInput, window time.Duration) (bool, string) {
+	degraded, reason := s.checkQuota(ctx, tier, in, window)
+	if !degraded && s.Model.Client == nil {
+		degraded, reason = true, DegradeModel
+	}
+	if tier == TierGuest {
+		if !degraded {
+			reason = DegradeGuest
+		}
+		degraded = true
+	}
+	return degraded, reason
+}
+
+func (s *Service) tryCAgent(ctx context.Context, in ChatInput, tier, msg string, history []Turn, emit func(Event)) (bool, bool) {
+	streamer, ok := s.Model.Client.(llm.Streamer)
+	if !ok {
+		return false, false
+	}
+	if _, isCatalogAgent := s.Searcher.(CatalogAgentSearcher); !isCatalogAgent {
+		return false, false
+	}
+	emit(Event{Type: "meta", Tier: tier, Degraded: false})
+	answer, cards, agentOK := s.runCAgent(ctx, in, tier, history, streamer, emit)
+	if !agentOK {
+		return true, false
+	}
+	if len(cards) > 0 {
+		emit(Event{Type: "cards", Cards: cards})
+	}
+	emit(Event{Type: "done"})
+	s.saveAgentSession(ctx, in, msg, answer, history, tier)
+	return true, true
 }
 
 func normalizePlatform(raw string) string {
@@ -356,47 +372,53 @@ func keywordFallback(msg string) string {
 }
 
 func answerText(in intent.Intent, n, total int, degraded bool, reason string) string {
-	hasCriteria := strings.TrimSpace(in.Keyword) != "" ||
-		strings.TrimSpace(in.Actor) != "" ||
-		strings.TrimSpace(in.Director) != "" ||
-		strings.TrimSpace(in.Category) != "" ||
-		strings.TrimSpace(in.Area) != "" ||
-		strings.TrimSpace(in.Year) != "" ||
-		strings.TrimSpace(in.Language) != "" ||
-		in.VodID > 0
-	if in.Intent == "help" || !hasCriteria {
+	if in.Intent == "help" || !hasSearchCriteria(in) {
 		return "可以告诉我片名、演员、导演或年份，我来帮你找片。"
 	}
 	if n == 0 {
 		return "没找到匹配的作品，换个片名、演员或关键词试试。"
 	}
-	pluralSuffix := "先看这几部："
-	if n == 1 {
-		pluralSuffix = ""
-	}
-	text := "找到 " + itoa(int64(total)) + " 部相关作品" + func() string {
-		if pluralSuffix != "" {
-			return "，" + pluralSuffix
-		}
-		return "："
-	}()
 	if degraded {
-		unit := "几部"
-		if n == 1 {
-			unit = "这部"
-		}
-		switch reason {
-		case DegradeQuota:
-			text = "今天的智能额度用完了，先按关键词给你找了" + unit + "："
-		case DegradeRedis:
-			text = "智能服务暂时不可用，先按关键词给你找了" + unit + "："
-		case DegradeModel:
-			text = "智能解析暂时不可用，先按关键词给你找了" + unit + "："
-		case DegradeGuest:
-			text = "登录后可使用完整 AI 选片与片库外推荐，先按关键词给你看" + unit + "："
+		if lead := degradedAnswerText(n, reason); lead != "" {
+			return lead
 		}
 	}
-	return text
+	suffix := "："
+	if n > 1 {
+		suffix = "，先看这几部："
+	}
+	return "找到 " + itoa(int64(total)) + " 部相关作品" + suffix
+}
+
+func hasSearchCriteria(in intent.Intent) bool {
+	if in.VodID > 0 {
+		return true
+	}
+	for _, s := range []string{in.Keyword, in.Actor, in.Director, in.Category, in.Area, in.Year, in.Language} {
+		if strings.TrimSpace(s) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func degradedAnswerText(n int, reason string) string {
+	unit := "几部"
+	if n == 1 {
+		unit = "这部"
+	}
+	switch reason {
+	case DegradeQuota:
+		return "今天的智能额度用完了，先按关键词给你找了" + unit + "："
+	case DegradeRedis:
+		return "智能服务暂时不可用，先按关键词给你找了" + unit + "："
+	case DegradeModel:
+		return "智能解析暂时不可用，先按关键词给你找了" + unit + "："
+	case DegradeGuest:
+		return "登录后可使用完整 AI 选片与片库外推荐，先按关键词给你看" + unit + "："
+	default:
+		return ""
+	}
 }
 
 func itoa(n int64) string {

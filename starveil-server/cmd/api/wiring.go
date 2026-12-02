@@ -43,22 +43,10 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
 	paySvc *service.PaymentService, adminBase, redisAddr string) clientWiring {
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
-	var rds *redisx.Client
-	if redisAddr != "" {
-		if rc, err := redisx.DialAuth(redisAddr, 3*time.Second, os.Getenv("REDIS_PASSWORD")); err != nil {
-			logger.Warn("埋点限频 Redis 不可用，事件直接丢弃（fail-closed）", "err", err.Error())
-		} else {
-			rds = rc
-			accountSvc.SetEventGuard(quota.NewGuard(rc))
-		}
-	}
+	rds := wireEventRedis(logger, accountSvc, redisAddr)
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
-	llmResolver := newLLMResolver(db)
-	llmResolver.SetLogger(logger)
-	handlers.NewAssistant(newAssistantService(rds, db, llmResolver), accountHandler).
-		SetWishlist(mysql.NewAssistantRepo(db)).
-		Register(d)
+	llmResolver := wireAssistantHandler(logger, d, db, rds, accountHandler)
 	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
 	if paySvc != nil {
 		accountHandler.SetPayConfig(paySvc.Config())
@@ -74,29 +62,18 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	 * handlers 包有 home_test.go 覆盖路由本身，main 侧靠这条注释提醒。
 	 */
 	homeSvc := service.NewHomeService(mysql.NewHomeRepo(db))
-	// 预告板块（Web 专用）：配置 + 透明主视觉索引挂在同一个服务上，
-	// v1.main/trailer 因此能一次返回"模式 + 每部片的 cutout"。
 	trailerSvc := service.NewTrailerService(
 		mysql.NewTrailerCutoutRepo(db), mysql.NewAdminHomeRepo(db), mysql.NewVodRepo(db))
 	contentSvc := service.NewClientContentService(
 		mysql.NewAdminOpsRepo(db), service.NewContentGuard(limiter))
 	handlers.NewHome(homeSvc).WithTrailer(trailerSvc).WithVersions(contentSvc).Register(d)
-	// 详情页付费墙：accountHandler 解析登录态（未登录 = 0），accountSvc 批量判定。
-	// 先落到 gate 变量再注入：下面的断言要检查的必须就是传给 NewVod 的那一份值。
 	gate := playGate(accountSvc)
 	vodSvc := service.NewVodService(mysql.NewVodRepo(db))
 	vodHandler := handlers.NewVod(accountHandler, vodSvc, gate)
-	// 播放器全局配置（解析接口 / 直链正则 / 红果解密开关）与首页共用 setting 表。
-	// 漏挂的表现是详情页 player_info 全空，App 的红果模块永远不触发。
 	vodHandler.SetPlayerInfo(homeSvc)
-	// 新片预告分类：采集进来的预告片只在首页模块露面，片库列表/搜索/分类树都排除。
-	// 与 SetPlayerInfo 同源（都读 setting），漏注的表现是预告片重新混进片库「全部」。
 	vodHandler.SetFilterType(homeSvc)
 	vodHandler.Register(d)
-	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
 	assertPlayGate(ctx, logger, gate, accountSvc)
-	// 试看只剩客户端一层时留痕：没接 CDN 就没有"到点 403"，抓包能拿到完整地址。
-	// 不拒绝启动——无 CDN 的直链部署本来就用这条降级模式，只是运营得知道它的强度。
 	if accountSvc != nil && accountSvc.TrialIsClientOnly(ctx) {
 		logger.Warn("试看未接 CDN，只靠客户端到点停播（抓包可绕过）",
 			"hint", "要服务端兜底请配置 cdn_enabled + cdn_sign_key", "setting", "trysee_minutes")
@@ -106,8 +83,6 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	contentHandler.Register(d)
 
 	handlers.NewPayment(paySvc).Register(d)
-	// Web 播放页复用同一个 Vod handler：付费墙、线路/剧集选取与 App 完全同源，
-	// 不让 Web 端再写一套"能不能看"的判断。
 	seo := handlers.NewSEO(vodSvc, homeSvc, adminBase)
 	return clientWiring{
 		accounts: accountHandler,
@@ -116,6 +91,28 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 		vod:      vodSvc,
 		content:  contentSvc,
 	}
+}
+
+func wireEventRedis(logger *slog.Logger, accountSvc *service.AccountService, redisAddr string) *redisx.Client {
+	if redisAddr == "" {
+		return nil
+	}
+	rc, err := redisx.DialAuth(redisAddr, 3*time.Second, os.Getenv("REDIS_PASSWORD"))
+	if err != nil {
+		logger.Warn("埋点限频 Redis 不可用，事件直接丢弃（fail-closed）", "err", err.Error())
+		return nil
+	}
+	accountSvc.SetEventGuard(quota.NewGuard(rc))
+	return rc
+}
+
+func wireAssistantHandler(logger *slog.Logger, d *transport.Dispatcher, db *mysql.DB, rds *redisx.Client, accountHandler *handlers.Account) *llmconfig.Resolver {
+	llmResolver := newLLMResolver(db)
+	llmResolver.SetLogger(logger)
+	handlers.NewAssistant(newAssistantService(rds, db, llmResolver), accountHandler).
+		SetWishlist(mysql.NewAssistantRepo(db)).
+		Register(d)
+	return llmResolver
 }
 
 // startWarmup 在后台同步 vod_facet_tag 并预热分类/片库/榜单缓存，避免首个请求等待冷查询。
