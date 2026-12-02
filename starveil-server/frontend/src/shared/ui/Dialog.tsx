@@ -162,7 +162,7 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="shrink-0 rounded-control p-1 text-tertiary transition-colors hover:bg-overlay hover:text-primary"
+            className="shrink-0 rounded-full p-1 text-tertiary transition-colors hover:bg-overlay hover:text-primary"
           >
             <X className="size-5" aria-hidden />
           </button>

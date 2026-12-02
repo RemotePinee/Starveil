@@ -69,7 +69,7 @@ export function FindPassPage() {
                 setError('');
                 sms.mutate();
               }}
-              className="shrink-0 rounded-control bg-primary/10 px-3 py-2 text-micro text-primary transition-colors enabled:hover:bg-primary/15 disabled:opacity-40"
+              className="shrink-0 rounded-button bg-primary/10 px-3 py-2 text-micro text-primary transition-colors enabled:hover:bg-primary/15 disabled:opacity-40"
             >
               {sms.isPending ? '发送中…' : '发送验证码'}
             </button>

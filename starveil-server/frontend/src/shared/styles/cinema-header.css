@@ -141,7 +141,7 @@
 }
 
 .sf-nav a[data-status='active'] {
-  color: var(--color-accent);
+  color: var(--color-onimage);
   font-weight: 700;
 }
 
@@ -285,12 +285,13 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   font-size: 13px;
   font-weight: 600;
   transition:
     background-color 0.2s ease,
-    color 0.2s ease;
+    color 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .mobile-drawer-theme {
@@ -311,7 +312,7 @@
 }
 
 .mobile-drawer-login:hover {
-  filter: brightness(1.08);
+  opacity: 0.88;
 }
 
 @keyframes mobile-drawer-in {

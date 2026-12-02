@@ -166,7 +166,7 @@
   position: relative;
   flex: 1 1 0%;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background-color: var(--color-cinema);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--color-cinema) 20%, transparent);
   isolation: isolate;
@@ -179,7 +179,7 @@
   z-index: 4;
   pointer-events: none;
   border: 1px solid color-mix(in srgb, var(--color-onimage) 8%, transparent);
-  border-radius: 12px;
+  border-radius: inherit;
 }
 
 .trailer-crs__right {
@@ -207,7 +207,7 @@
 /* 缩略条：5 部及以上走居中循环滑动 + 30%–70% 两侧渐隐聚焦 */
 .trailer-crs__thumbs,
 .trailer-crs__thumbs-fix {
-  --thumb-radius: 12px;
+  --thumb-radius: var(--radius-card);
   --thumb-gap: 8px;
   position: relative;
   width: 100%;
@@ -336,24 +336,20 @@
 @media (max-width: 1480px) {
   .trailer-crs__title { font-size: 28px; }
   .trailer-crs__right { margin: 0 41px; }
-  .trailer-crs__thumbs, .trailer-crs__thumbs-fix { --thumb-radius: 9px; }
 }
 
 @media (max-width: 1320px) {
   .trailer-crs__title { font-size: 26px; }
   .trailer-crs__right { margin: 0 33px; }
-  .trailer-crs__thumbs, .trailer-crs__thumbs-fix { --thumb-radius: 8px; }
 }
 
 @media (max-width: 1160px) {
   .trailer-crs__right { margin: 0 32px; }
-  .trailer-crs__thumbs, .trailer-crs__thumbs-fix { --thumb-radius: 7px; }
 }
 
 @media (max-width: 1024px) {
   .trailer-crs__title { font-size: 28px; }
   .trailer-crs__right { margin: 0 27px; }
-  .trailer-crs__thumbs, .trailer-crs__thumbs-fix { --thumb-radius: 6px; }
 }
 
 @media (max-width: 768px) {

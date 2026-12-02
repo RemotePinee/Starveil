@@ -44,7 +44,7 @@
 
 .watch-send {
   height: 32px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-primary) 8%, transparent);
 }
 
@@ -66,7 +66,7 @@
 /* 参考站选集格子：窄屏 41px 高，宽屏右栏 43px 正方格，6px 圆角。 */
 .watch-ep-card {
   height: 41px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 .watch-ep-compact {
@@ -76,7 +76,7 @@
 /* 参考站评论区：72px 输入条；列表按页展示，不无限延伸。 */
 .comment-compose {
   min-height: 72px;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: color-mix(in srgb, var(--color-raised) 72%, transparent);
 }
 
@@ -102,7 +102,7 @@
 .danmu-panel {
   width: 340px;
   max-width: calc(100vw - 48px);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
   padding: 10px;
   background: color-mix(in srgb, var(--color-cinema-soft) 96%, transparent);
   backdrop-filter: blur(10px);

@@ -146,7 +146,7 @@
 }
 
 .trailer-opaque__title a:hover {
-  color: var(--color-accent);
+  color: var(--color-onimage-soft);
 }
 
 .trailer-opaque__blurb {

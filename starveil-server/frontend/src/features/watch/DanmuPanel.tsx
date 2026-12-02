@@ -123,7 +123,7 @@ export function DanmuPanel({ config, onChange, onReset }: Props) {
       </div>
 
       <p className="mt-2 text-body">屏蔽词（{config.blocked.length}/20）</p>
-      <div className="mt-2 flex h-8 items-center rounded-sm bg-onimage/10">
+      <div className="mt-2 flex h-8 items-center overflow-hidden rounded-control bg-onimage/10">
         <input
           value={word}
           onChange={(event) => setWord(event.target.value.slice(0, 20))}
@@ -151,13 +151,13 @@ export function DanmuPanel({ config, onChange, onReset }: Props) {
         readOnly
         rows={3}
         aria-label="已屏蔽关键词"
-        className="mt-2 w-full resize-none rounded-sm bg-onimage/10 px-4 py-3 text-body leading-6 text-onimage/70 outline-none"
+        className="mt-2 w-full resize-none rounded-control bg-onimage/10 px-4 py-3 text-body leading-6 text-onimage/70 outline-none"
       />
 
       <button
         type="button"
         onClick={onReset}
-        className="mx-auto mt-2 block h-8 rounded-sm bg-onimage/10 px-5 text-body text-onimage"
+        className="mx-auto mt-2 block h-8 rounded-button bg-onimage/10 px-5 text-body text-onimage"
       >
         恢复默认
       </button>

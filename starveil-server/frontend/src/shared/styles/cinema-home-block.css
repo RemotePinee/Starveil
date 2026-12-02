@@ -138,7 +138,7 @@
 }
 
 .sf-block-card.is-duet {
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
 }
 
 /* 横滑轨道卡片尺寸约束（首页栏目与热度榜复用，底部不再额外撑开模块间距） */
@@ -311,8 +311,8 @@
 }
 
 .sf-block-pill.is-remarks {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: var(--color-scrim-soft);
+  color: var(--color-onimage);
 }
 
 /* 居中浮动播放光标 */
@@ -409,7 +409,7 @@
   gap: 5px;
   height: 28px;
   padding: 0 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   background: var(--color-onimage);
   color: var(--color-cinema);
   font-size: var(--text-micro);

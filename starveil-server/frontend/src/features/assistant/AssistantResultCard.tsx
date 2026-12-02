@@ -64,7 +64,7 @@ export function AssistantCardsRail({ cards }: { cards: AssistantCard[] }) {
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-panel bg-[var(--sf-assistant-card)] text-micro font-medium text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-colors hover:bg-[var(--sf-assistant-card-hover)] hover:text-primary hover:ring-[var(--sf-hairline)]"
+          className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-button bg-[var(--sf-assistant-card)] text-micro font-medium text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-colors hover:bg-[var(--sf-assistant-card-hover)] hover:text-primary hover:ring-[var(--sf-hairline)]"
         >
           {expanded ? (
             <>
@@ -96,7 +96,7 @@ function CompactGridCard({ card, index }: { card: AssistantCard; index: number }
   const { imgRef, cover, showImage, onError, onLoad } = useCoverImage(card.vod_pic, card.vod_pic_slide ?? undefined);
 
   return (
-    <article className="assistant-msg-in group flex items-center gap-2.5 rounded-panel bg-[var(--sf-assistant-card)] p-2 ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-all duration-200 hover:bg-[var(--sf-assistant-card-hover)] hover:ring-[var(--sf-hairline)]">
+    <article className="assistant-msg-in group flex items-center gap-2.5 rounded-card bg-[var(--sf-assistant-card)] p-2 ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-all duration-200 hover:bg-[var(--sf-assistant-card-hover)] hover:ring-[var(--sf-hairline)]">
       <Link
         to={isAppOnly ? '/shortplay/$vodId' : '/vod/$id'}
         params={isAppOnly ? { vodId: String(card.vod_id) } : { id: String(card.vod_id) }}
@@ -106,7 +106,7 @@ function CompactGridCard({ card, index }: { card: AssistantCard; index: number }
           assistant?.closeAssistant();
         }}
       >
-        <div className="assistant-grid-poster relative shrink-0 overflow-hidden rounded-control bg-raised ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
+        <div className="assistant-grid-poster relative shrink-0 overflow-hidden rounded-card bg-raised ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
           {showImage ? (
             <img
               ref={imgRef}
@@ -189,7 +189,7 @@ function SpotlightCard({ card, index }: { card: AssistantCard; index: number }) 
   const { imgRef, cover, showImage, onError, onLoad } = useCoverImage(card.vod_pic, card.vod_pic_slide ?? undefined);
 
   return (
-    <article className="assistant-msg-in group flex items-center gap-3 rounded-panel bg-[var(--sf-assistant-card)] p-2.5 ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-all duration-200 hover:bg-[var(--sf-assistant-card-hover)] hover:ring-[var(--sf-hairline)]">
+    <article className="assistant-msg-in group flex items-center gap-3 rounded-card bg-[var(--sf-assistant-card)] p-2.5 ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-all duration-200 hover:bg-[var(--sf-assistant-card-hover)] hover:ring-[var(--sf-hairline)]">
       <Link
         to={isAppOnly ? '/shortplay/$vodId' : '/vod/$id'}
         params={isAppOnly ? { vodId: String(card.vod_id) } : { id: String(card.vod_id) }}
@@ -294,7 +294,7 @@ function UnlistedCard({ card }: { card: AssistantCard }) {
   }
 
   return (
-    <article className="assistant-msg-in col-span-full flex items-center justify-between gap-3 rounded-panel border border-dashed border-[var(--sf-hairline)] bg-[var(--sf-assistant-card)] p-3">
+    <article className="assistant-msg-in col-span-full flex items-center justify-between gap-3 rounded-card border border-dashed border-[var(--sf-hairline)] bg-[var(--sf-assistant-card)] p-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-1.5">
           <span className="inline-flex shrink-0 items-center gap-1 rounded-control bg-[var(--sf-assistant-bubble)] px-1.5 py-0.5 text-micro text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
@@ -313,7 +313,7 @@ function UnlistedCard({ card }: { card: AssistantCard }) {
         type="button"
         disabled={submitting || hits !== null}
         onClick={() => void submitWish()}
-        className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-control px-3 text-micro font-medium transition-colors ${
+        className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-button px-3 text-micro font-medium transition-colors ${
           hits !== null
             ? 'bg-accent-soft text-accent'
             : 'bg-[var(--sf-assistant-bubble)] text-primary ring-1 ring-inset ring-[var(--sf-hairline)] hover:bg-accent hover:text-on-accent hover:ring-transparent'

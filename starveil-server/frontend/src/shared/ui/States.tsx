@@ -119,7 +119,7 @@ export function WatchSkeleton() {
     <main className="bg-canvas pt-19" aria-hidden>
       <div className="watch-shell sf-skeleton-delay pb-20 pt-5">
         <div className="watch-stage">
-          <div className="min-w-0 overflow-hidden rounded-xl bg-surface/40">
+          <div className="min-w-0 overflow-hidden rounded-panel bg-surface/40">
             <div className="sf-skeleton aspect-video w-full" />
             <div className="watch-toolbar justify-between gap-4">
               <div className="flex items-center gap-3">

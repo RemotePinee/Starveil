@@ -57,7 +57,7 @@ export function DanmuColorPicker({ mode, color, onMode, onColor }: Props) {
                 key={item.value}
                 type="button"
                 onClick={() => onMode(item.value)}
-                className={`h-8 flex-1 rounded-sm text-body transition-colors ${
+                className={`h-8 flex-1 rounded-control text-body transition-colors ${
                   mode === item.value ? 'bg-onimage/15 text-onimage' : 'text-onimage/60 hover:text-onimage'
                 }`}
               >
@@ -74,7 +74,7 @@ export function DanmuColorPicker({ mode, color, onMode, onColor }: Props) {
                 aria-label={item.name}
                 aria-pressed={color === item.token}
                 onClick={() => onColor(item.token)}
-                className={`grid h-8 place-items-center rounded-sm ${
+                className={`grid h-8 place-items-center rounded-control ${
                   color === item.token ? 'ring-2 ring-onimage ring-offset-2 ring-offset-cinema' : ''
                 }`}
                 style={{ backgroundColor: `var(${item.token})` }}

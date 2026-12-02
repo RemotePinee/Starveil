@@ -83,17 +83,18 @@
   --font-display: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
-  /* 圆角：海报/卡片/控件三档，药丸只用于标签 */
-  --radius-poster: 6px;
-  --radius-card: 8px;
+  /* 圆角：Google Material 3 表达型圆角规范（卡片 16 / 面板 24 / 控件 12 / 按钮与胶囊 999） */
+  --radius-card: 16px;
+  --radius-poster: var(--radius-card);
   /* 助手浮层层级：在导航 dropdown 之上、Modal 之下 */
   --sf-layer-assistant: 1080;
   /* 触控最小尺寸与 FAB 尺寸 */
   --sf-control-touch: 44px;
   --sf-fab-size: 48px;
   --sf-fab-size-mobile: 44px;
-  --radius-panel: 12px;
-  --radius-control: 6px;
+  --radius-panel: 24px;
+  --radius-control: 12px;
+  --radius-button: 999px;
   --radius-pill: 999px;
 
   /* 间距：页面边距 / 栅格间距 / 区块间距 / 海报宽度 */
@@ -141,7 +142,7 @@
   --sf-danger: #ff6b6b;
   --sf-success: #62c9a1;
   --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
-  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #111319);
+  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #08080a);
   --sf-shadow-soft: 0 24px 60px rgb(0 0 0 / 42%);
   --sf-shadow-pop: 0 16px 40px rgb(0 0 0 / 38%);
   --sf-shadow-card: 0 18px 40px rgb(0 0 0 / 32%);
@@ -170,23 +171,6 @@
   --sf-shadow-soft: 0 24px 60px rgb(18 20 24 / 12%);
   --sf-shadow-pop: 0 16px 40px rgb(18 20 24 / 10%);
   --sf-shadow-card: 0 18px 40px rgb(18 20 24 / 8%);
-}
-
-/*
- * 强调色：Web 端固定使用黑白极简体系，不再跟随后台 app_theme_ui 皮肤编号。
- *   深色模式：#FFFFFF（纯白，配 #000000 纯黑字）
- *   浅色模式：#000000（纯黑，配 #FFFFFF 纯白字）
- */
-:root {
-  --sf-accent: #ffffff;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 14%, transparent);
-  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 62%, #08080a);
-}
-
-:root[data-theme='light'] {
-  --sf-accent: #000000;
-  --sf-accent-soft: color-mix(in srgb, var(--sf-accent) 12%, transparent);
-  --sf-accent-deep: color-mix(in srgb, var(--sf-accent) 52%, #121418);
 }
 
 /* 参考站卡片的悬浮/按压阴影：参数固定，避免各组件各写一套 */

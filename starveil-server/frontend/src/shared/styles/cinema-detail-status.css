@@ -179,7 +179,7 @@
   gap: 6px;
   height: 32px;
   margin-top: 2px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-button);
   background: var(--color-raised);
   padding: 0 14px;
   color: var(--color-primary);

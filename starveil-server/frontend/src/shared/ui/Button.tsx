@@ -6,11 +6,11 @@ type Size = 'sm' | 'md' | 'lg';
 
 const VARIANT_CLASS: Record<Variant, string> = {
   primary:
-    'bg-accent text-on-accent shadow-[0_10px_30px_var(--color-accent-soft)] hover:brightness-110',
-  secondary: 'bg-raised text-primary hover:bg-overlay',
-  ghost: 'bg-transparent text-secondary hover:bg-raised hover:text-primary',
-  quiet: 'bg-surface text-secondary hover:bg-raised hover:text-primary',
-  contrast: 'bg-onimage text-cinema hover:bg-onimage/90',
+    'bg-accent text-on-accent shadow-[0_10px_30px_var(--color-accent-soft)] hover:opacity-88 disabled:opacity-45 disabled:pointer-events-none',
+  secondary: 'bg-raised text-primary hover:bg-overlay disabled:opacity-45 disabled:pointer-events-none',
+  ghost: 'bg-transparent text-secondary hover:bg-raised hover:text-primary disabled:opacity-45 disabled:pointer-events-none',
+  quiet: 'bg-surface text-secondary hover:bg-raised hover:text-primary disabled:opacity-45 disabled:pointer-events-none',
+  contrast: 'bg-onimage text-cinema hover:bg-onimage/90 disabled:opacity-45 disabled:pointer-events-none',
 };
 
 const SIZE_CLASS: Record<Size, string> = {
@@ -25,7 +25,7 @@ const SIZE_CLASS: Record<Size, string> = {
  */
 export function buttonClass(variant: Variant = 'primary', size: Size = 'md', className?: string): string {
   return cn(
-    'pressable inline-flex shrink-0 items-center justify-center rounded-control font-medium transition-colors duration-200',
+    'pressable inline-flex shrink-0 items-center justify-center rounded-button font-medium transition-colors duration-200',
     VARIANT_CLASS[variant],
     SIZE_CLASS[size],
     className,

@@ -61,7 +61,7 @@
   justify-content: center;
   gap: 7px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   background: color-mix(in srgb, var(--color-primary) 7%, var(--color-surface));
   padding: 0 14px;
   color: var(--color-secondary);
@@ -156,7 +156,7 @@
   align-items: center;
   justify-content: center;
   margin-top: 24px;
-  border-radius: 8px;
+  border-radius: var(--radius-button);
   background: var(--color-primary);
   color: var(--color-canvas);
   font-size: 14px;

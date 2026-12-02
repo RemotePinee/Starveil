@@ -278,7 +278,7 @@ export function WatchPage() {
     <main className="bg-canvas pt-[4.75rem]">
       <div className="watch-shell pb-20 pt-5">
         <div className="watch-stage">
-          <div className="min-w-0 overflow-hidden rounded-xl bg-surface/40">
+          <div className="min-w-0 overflow-hidden rounded-panel bg-surface/40">
             <div className="relative aspect-video w-full">
               {isParseLine && parseSrc ? (
                 <iframe
