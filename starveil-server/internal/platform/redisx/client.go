@@ -83,7 +83,8 @@ func (c *Client) connectLocked(ctx context.Context) error {
 	if c.password == "" {
 		return nil
 	}
-	if _, err := c.roundTrip(ctx, "AUTH", c.password); err != nil {
+	// AUTH 也走同一条 deadline 规则：拨号刚建立，从此刻算余量即可。
+	if _, err := c.roundTrip(time.Now().Add(c.timeout), "AUTH", c.password); err != nil {
 		c.dropLocked()
 		return fmt.Errorf("redisx: AUTH 失败: %w", err)
 	}
@@ -113,17 +114,25 @@ func (c *Client) Close() error {
 	return err
 }
 
-// Do 执行一条命令并返回解析结果。
-//
-// ctx 的 deadline 同时是这次读写的 deadline；ctx 没有 deadline 时用 timeout 兜底。
-// 调用方取消要能打断阻塞中的读，所以 deadline 必须在每次 Do 前重设。
+// Do 执行一条普通（非阻塞）命令并返回解析结果。
 func (c *Client) Do(ctx context.Context, args ...string) (any, error) {
+	return c.do(ctx, 0, args...)
+}
+
+// do 是 Do 的实现。block > 0 表示阻塞命令：socket 的读写 deadline 在
+// 拿到连接（互斥锁）之后才按 block+timeout 计算，而不是按调用方建 ctx 的时刻。
+//
+// 为什么必须晚算：采集的多个 worker 共用同一条阻塞连接，一个 goroutine 占着它
+// 等 BRPOP 时，其余的在 c.mu 上排队。按 ctx 建出来的 deadline 会把排队时间算进
+// 预算——等锁几秒后留给回复的余量已经不够，队列明明空着也报
+// 「读回复失败: i/o timeout」，worker 只能空转重连。
+func (c *Client) do(ctx context.Context, block time.Duration, args ...string) (any, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.ensureLocked(ctx); err != nil {
 		return nil, err
 	}
-	out, err := c.roundTrip(ctx, args...)
+	out, err := c.roundTrip(c.deadlineFor(ctx, block), args...)
 	if err != nil {
 		/*
 		 * ErrNil 是正常回复（GET 的键不存在、BRPOP 阻塞超时），连接是好的，
@@ -149,9 +158,9 @@ func (c *Client) ensureLocked(ctx context.Context) error {
 	return c.connectLocked(ctx)
 }
 
-// roundTrip 在已建立的连接上完成一次写+读，并设置本次的 deadline。
-func (c *Client) roundTrip(ctx context.Context, args ...string) (any, error) {
-	if err := c.conn.SetDeadline(deadlineFor(ctx, c.timeout)); err != nil {
+// roundTrip 在已建立的连接上完成一次写+读；deadline 由调用方算好。
+func (c *Client) roundTrip(deadline time.Time, args ...string) (any, error) {
+	if err := c.conn.SetDeadline(deadline); err != nil {
 		return nil, fmt.Errorf("redisx: 设置读写超时失败: %w", err)
 	}
 	if err := c.writeCommand(args); err != nil {
@@ -160,12 +169,17 @@ func (c *Client) roundTrip(ctx context.Context, args ...string) (any, error) {
 	return ParseReply(c.rw.Reader)
 }
 
-// deadlineFor 取本次读写的截止时间：优先用 ctx 的 deadline，没有就用兜底值。
-func deadlineFor(ctx context.Context, fallback time.Duration) time.Time {
-	if dl, ok := ctx.Deadline(); ok {
-		return dl
+// deadlineFor 取本次读写的截止时间：block 是阻塞命令的阻塞时长（普通命令为 0），
+// timeout 是留给网络读写的余量。调用方 ctx 的 deadline 更早时以 ctx 为准，
+// 上层因此可以主动缩短等待。
+//
+// 里面的「现在」必须取拿到连接之后的时刻，否则在互斥锁上排队的时间会被算进预算。
+func (c *Client) deadlineFor(ctx context.Context, block time.Duration) time.Time {
+	dl := time.Now().Add(block + c.timeout)
+	if ctxDL, ok := ctx.Deadline(); ok && ctxDL.Before(dl) {
+		return ctxDL
 	}
-	return time.Now().Add(fallback)
+	return dl
 }
 
 // LPush 从左侧推入，返回队列长度。
@@ -179,18 +193,11 @@ func (c *Client) LPush(ctx context.Context, key, value string) (int64, error) {
 
 // BRPop 阻塞弹出（timeoutSeconds 秒）；队列空到超时返回 ErrNil。
 //
-// 阻塞命令的 deadline 必须比阻塞时长更长，否则连接会被自己的超时打断：
-// 这里取"调用方 ctx 的 deadline"与"now+阻塞时长+读写余量"中较晚的一个。
-// 调用方（采集 worker）传下来的 ctx 一旦取消，读会立刻返回，关停不必等满阻塞时长。
+// 读超时按「写出命令的时刻 + 阻塞时长 + 读写余量」计算（见 do），
+// 不按调用方建 ctx 的时刻——否则多个 worker 排队等连接的时间会被当成已阻塞时间。
 func (c *Client) BRPop(ctx context.Context, key string, timeoutSeconds int) (string, error) {
-	block := time.Duration(timeoutSeconds)*time.Second + c.timeout
-	cmdCtx := ctx
-	if dl, ok := ctx.Deadline(); !ok || dl.After(time.Now().Add(block)) {
-		var cancel context.CancelFunc
-		cmdCtx, cancel = context.WithTimeout(ctx, block)
-		defer cancel()
-	}
-	out, err := c.Do(cmdCtx, "BRPOP", key, strconv.Itoa(timeoutSeconds))
+	out, err := c.do(ctx, time.Duration(timeoutSeconds)*time.Second,
+		"BRPOP", key, strconv.Itoa(timeoutSeconds))
 	if err != nil {
 		return "", err
 	}
