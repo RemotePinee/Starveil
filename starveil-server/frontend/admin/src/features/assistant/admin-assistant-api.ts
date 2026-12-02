@@ -35,6 +35,15 @@ export async function updateWishlistStatus(
   await api.post('assistant/wishlist/status', { id, status });
 }
 
+export async function deleteWishlistItem(id: number): Promise<void> {
+  await api.post('assistant/wishlist/delete', { id });
+}
+
+export async function clearWishlist(scope: 'done' | 'all'): Promise<number> {
+  const res = await api.post<{ deleted?: number }>('assistant/wishlist/clear', { scope });
+  return res.deleted ?? 0;
+}
+
 export type AdminAssistantUsage = {
   input_tokens: number;
   output_tokens: number;

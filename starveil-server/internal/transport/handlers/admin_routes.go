@@ -147,5 +147,7 @@ func buildAssistantTable(r *AdminRouter) map[string]map[string]AdminHandler {
 		"assistant/llm-models":      {http.MethodGet: r.home.GetLLMModels},
 		"assistant/wishlist":        {http.MethodGet: r.home.ListWishlist},
 		"assistant/wishlist/status": {http.MethodPost: r.home.SetWishlistStatus},
+		"assistant/wishlist/delete": {http.MethodPost: r.home.DeleteWishlist},
+		"assistant/wishlist/clear":  {http.MethodPost: r.home.ClearWishlist},
 	}
 }
