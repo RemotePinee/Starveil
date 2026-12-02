@@ -1,0 +1,139 @@
+/**
+ * 后台 AI 助手 · 未收录求片热榜面板：展示 C 端「求片收录」沉淀，支持标为已收录或忽略。
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowClockwise, BookmarkSimple, Check, X } from '@phosphor-icons/react';
+import {
+  fetchAdminWishlist,
+  updateWishlistStatus,
+  type AdminWishlistItem,
+} from '@/features/assistant/admin-assistant-api';
+
+const STATUS_LABEL: Record<AdminWishlistItem['status'], string> = {
+  pending: '待处理',
+  fulfilled: '已收录',
+  ignored: '已忽略',
+};
+
+export function AdminWishlistPanel() {
+  const [items, setItems] = useState<AdminWishlistItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const list = await fetchAdminWishlist('all');
+      setItems(list);
+    } catch {
+      setError('求片列表加载失败，请重试。');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function setStatus(id: number, status: 'fulfilled' | 'ignored') {
+    setBusyId(id);
+    try {
+      await updateWishlistStatus(id, status);
+      setItems((prev) => prev.map((it) => (it.id === id ? { ...it, status } : it)));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-fg3">
+          C 端点击「求片收录」后实时沉淀至此，按求片次数与最近热度排序。
+        </p>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          aria-label="刷新求片榜"
+          className="inline-flex shrink-0 items-center gap-1 rounded-control bg-tile2 px-2 py-1 text-mini text-fg2 hover:bg-tile3 disabled:opacity-40"
+        >
+          <ArrowClockwise className="size-3.5" aria-hidden />
+          刷新
+        </button>
+      </div>
+
+      {error ? (
+        <p className="rounded-card bg-tile2 px-3 py-2 text-xs text-tomato">{error}</p>
+      ) : loading ? (
+        <div className="flex flex-col gap-2">
+          {[0, 1, 2].map((n) => (
+            <div key={n} className="h-14 animate-pulse rounded-card bg-tile2/70" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <div className="flex flex-col items-center gap-1.5 rounded-card bg-tile px-4 py-8 text-center">
+          <BookmarkSimple className="size-6 text-fg3" aria-hidden />
+          <p className="text-xs font-medium text-fg2">暂无未收录求片记录</p>
+          <p className="text-mini text-fg3">用户在 C 端点击「求片收录」后会自动出现在这里</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {items.map((item) => {
+            const meta = [item.vod_year, item.type_name].filter(Boolean).join(' · ');
+            const isPending = item.status === 'pending';
+            return (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2.5 rounded-card border border-soft bg-tile px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-xs font-semibold text-fg">{item.vod_name}</span>
+                    <span className="shrink-0 rounded-control bg-lime/15 px-1.5 py-0.5 font-mono text-mini font-medium text-lime">
+                      {item.hits}人求片
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-mini text-fg3">
+                    {meta || '未标注年份分类'} · {STATUS_LABEL[item.status]}
+                  </p>
+                </div>
+
+                {isPending ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => void setStatus(item.id, 'fulfilled')}
+                      title="标为已收录"
+                      className="inline-flex items-center gap-0.5 rounded-control bg-lime/20 px-2 py-1 text-mini font-medium text-lime hover:bg-lime/30 disabled:opacity-40"
+                    >
+                      <Check className="size-3" aria-hidden />
+                      已收录
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === item.id}
+                      onClick={() => void setStatus(item.id, 'ignored')}
+                      title="忽略"
+                      className="rounded-control bg-tile2 p-1 text-fg3 hover:bg-tile3 hover:text-fg disabled:opacity-40"
+                    >
+                      <X className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="shrink-0 rounded-control bg-tile2 px-2 py-0.5 text-mini text-fg3">
+                    {STATUS_LABEL[item.status]}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

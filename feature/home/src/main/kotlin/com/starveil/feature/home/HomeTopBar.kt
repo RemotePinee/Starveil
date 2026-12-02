@@ -10,8 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,22 +31,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.style.TextOverflow
 import com.adamglin.PhosphorIcons
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
+import com.airbnb.lottie.compose.rememberLottieComposition
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.starveil.core.designsystem.interaction.hapticClick
+import com.starveil.core.designsystem.interaction.rememberHapticClick
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
@@ -199,7 +207,7 @@ fun HomeTopBar(
                 .topBarBackdrop(coverProgress)
                 // 分类行到轮播的距离：只收底部，顶部那 4dp 留着，搜索行不至于贴到状态栏。
                 .padding(
-                    start = Spacing.lg,
+                    start = Spacing.xs,
                     end = Spacing.md,
                     top = Spacing.xs,
                     bottom = Spacing.xxs,
@@ -208,7 +216,7 @@ fun HomeTopBar(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BrandLogo(coverProgress, onClick = actions.onAssistant)
-                Spacer(Modifier.width(Spacing.sm))
+                Spacer(Modifier.width(Spacing.xs))
                 SearchPill(
                     hotWord = hotWord,
                     onSearch = actions.onSearch,
@@ -236,33 +244,61 @@ fun HomeTopBar(
 }
 
 /**
- * 左上角品牌图标。
+ * 左上角品牌图标（Lottie 动画）。
  *
- * 图是带透明通道的 PNG（`drawable-nodpi/feature_home_logo.png`，192×192）：
- * 放 `nodpi` 是为了不被屏幕密度再缩一次把边缘糊掉；透明区直接透出页面背景，
- * 所以这里不加底板、也不裁圆角——形状由图片自己决定。
+ * 两版素材同画布（1024×1024，60fps，6 秒一循环）：
+ * - `home_logo_ai`：白粉版，深色模式与透明顶栏（首屏剧照上）用；
+ * - `home_logo_ai_black`：黑版，浅色模式往下滚、顶栏落到页面底色后换上。
+ *
+ * 交叉淡入只换透明度、不换播放进度：共用同一个 progress，切换瞬间两版仍在同一帧，
+ * 否则会看到两个标志各自跳一下。透明区直接透出页面背景，不加底板、不裁圆角。
  */
 @Composable
 private fun BrandLogo(coverProgress: Float, onClick: (() -> Unit)?) {
-    // 浅色模式下顶栏落到页面底色上时换成黑+粉那一版；深色模式的底色本身就是深的，白粉版才对
+    // 浅色模式下顶栏落到页面底色上时换成黑版；深色模式的底色本身就是深的，白粉版才对
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < DARK_LUMINANCE
     val inkAlpha = if (darkTheme) 0f else coverProgress
+    val lightLogo = rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.home_logo_ai))
+    val inkLogo = rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.home_logo_ai_black))
+    val progress by animateLottieCompositionAsState(
+        composition = lightLogo.value,
+        iterations = LottieConstants.IterateForever,
+    )
     // 点击进 AI 助手：入口由 HomeActions.onAssistant 提供，为 null 时保持纯装饰（老版本没有助手页）。
+    //
+    // 不用 hapticClick：它走 clickable 的默认 ripple，波纹按 Box 的 48dp 方形边界画，
+    // 素材透明区外就是一块矩形底板，点 logo 时非常明显（报障的原样）。
+    // 这里保留触感、去掉 ripple——图形本身给反馈，方形水波纹是错的语义。
     val clickModifier = if (onClick == null) {
         Modifier
     } else {
-        Modifier.hapticClick(onClickLabel = "打开 AI 助手", onClick = onClick)
+        val handleClick = rememberHapticClick(onClick = onClick)
+        Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClickLabel = "打开 AI 助手",
+            onClick = handleClick,
+        )
     }
     Box(modifier = Modifier.size(LogoSize).then(clickModifier)) {
-        Image(
-            painter = painterResource(R.drawable.feature_home_logo),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize().alpha(1f - inkAlpha),
+        // 素材 1024 画布里图形偏左、四周留白，按默认 Fit 画出来右侧会空出一截，
+        // 视觉上就成了「logo 与搜索框间距很大」。放大一点并右移，让图形贴住盒子边缘。
+        val fillComposition = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = 1.25f
+                scaleY = 1.25f
+                translationX = Spacing.xxs.toPx()
+            }
+        LottieAnimation(
+            composition = lightLogo.value,
+            progress = { progress },
+            modifier = fillComposition.alpha(1f - inkAlpha),
         )
-        Image(
-            painter = painterResource(R.drawable.feature_home_logo_ink),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize().alpha(inkAlpha),
+        LottieAnimation(
+            composition = inkLogo.value,
+            progress = { progress },
+            modifier = fillComposition.alpha(inkAlpha),
         )
     }
 }
@@ -392,5 +428,5 @@ private fun pillContent(coverProgress: Float) =
 /** 搜索胶囊与筛选按钮共用行高：操作区三个元素对齐到同一条基线。 */
 internal val SearchPillHeight = Spacing.xxl + Spacing.sm
 
-/** logo 占位方块边长，与搜索胶囊同高。 */
-internal val LogoSize = SearchPillHeight
+/** logo 占位方块边长：比搜索胶囊再高一档，品牌符号才压得住这一行。 */
+internal val LogoSize = SearchPillHeight + Spacing.sm

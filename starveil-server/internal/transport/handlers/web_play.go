@@ -51,7 +51,7 @@ func (h *Vod) PlayPage(w http.ResponseWriter, r *http.Request) {
 	// 两者越界都回落到第一条线路/第一集，而不是 404：删过一集也能打开播放页。
 	source, episode := pickLineAndEpisode(detail.Sources, pathIntAllowZero(r, "sid"), pathInt(r, "nid"))
 	page := buildPlayPage(vodID, detail, source, episode)
-	page.Skin = h.loadSkin(r)
+	page.Skin = "0"
 	// 红果中转 MP4 由 App 端解密：分享页是匿名无解密器的，硬播只会黑屏。
 	// 命中后台配置就明确提示去 App，不渲染一个播不了的 <video>。
 	if source != nil && episode != nil && h.loadPlayerInfo(r).MatchesHongguo(episode.URL) {

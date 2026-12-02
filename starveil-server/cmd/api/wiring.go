@@ -56,7 +56,9 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	accountHandler := handlers.NewAccount(accountSvc)
 	llmResolver := newLLMResolver(db)
 	llmResolver.SetLogger(logger)
-	handlers.NewAssistant(newAssistantService(rds, db, llmResolver), accountHandler).Register(d)
+	handlers.NewAssistant(newAssistantService(rds, db, llmResolver), accountHandler).
+		SetWishlist(mysql.NewAssistantRepo(db)).
+		Register(d)
 	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
 	if paySvc != nil {
 		accountHandler.SetPayConfig(paySvc.Config())
@@ -90,8 +92,6 @@ func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Di
 	// 新片预告分类：采集进来的预告片只在首页模块露面，片库列表/搜索/分类树都排除。
 	// 与 SetPlayerInfo 同源（都读 setting），漏注的表现是预告片重新混进片库「全部」。
 	vodHandler.SetFilterType(homeSvc)
-	// 分享播放页的强调色也必须跟随后台皮肤；漏挂只表现为分享页固定青色。
-	vodHandler.SetTheme(homeSvc)
 	vodHandler.Register(d)
 	// 断言紧贴注入点：写的人与查的人隔开一个文件，"漏传"就没人负责。
 	assertPlayGate(ctx, logger, gate, accountSvc)
@@ -243,8 +243,16 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 	}
 	adminHome := handlers.NewAdminHome(service.NewAdminHomeService(mysql.NewAdminHomeRepo(a.db)))
 	adminLLM := newLLMResolver(a.db)
-	adminHome.SetAssistant(newAssistantService(nil, a.db, adminLLM))
+	adminAssistant := newAssistantService(nil, a.db, adminLLM)
+	adminAssistant.SetOpsData(&assistantapp.MySQLOpsData{
+		Settings: mysql.NewAdminHomeRepo(a.db),
+		Vod:      mysql.NewVodRepo(a.db),
+		Ops:      mysql.NewAdminOpsRepo(a.db),
+		Assist:   mysql.NewAssistantRepo(a.db),
+	})
+	adminHome.SetAssistant(adminAssistant)
 	adminHome.SetAssistantLLM(adminLLM)
+	adminHome.SetWishlistStore(mysql.NewAssistantRepo(a.db))
 	adminHome.SetAudit(auth.Audit)
 	return handlers.AdminDeps{
 		Home:   adminHome,
@@ -263,6 +271,7 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 		Backdrop:   handlers.NewAdminBackdrop(backdrop),
 		Trailer: handlers.NewAdminTrailer(service.NewTrailerService(
 			mysql.NewTrailerCutoutRepo(a.db), mysql.NewAdminHomeRepo(a.db), mysql.NewVodRepo(a.db))),
+		Tasks: handlers.NewAdminTask(service.NewAdminTaskService(opsRepo)),
 	}, warm
 }
 
@@ -301,9 +310,10 @@ func newAssistantService(rds *redisx.Client, db *mysql.DB, resolver *llmconfig.R
 		model.Client = llm.NewOpenAI(env)
 		model.Model = env.Model
 	}
+	settingsRepo := mysql.NewAdminHomeRepo(db)
 	return assistantapp.New(model, q,
-		assistantapp.MySQLSettings{Repo: mysql.NewAdminHomeRepo(db)},
-		assistantapp.MySQLSearch{Vod: mysql.NewVodRepo(db)},
+		assistantapp.MySQLSettings{Repo: settingsRepo},
+		assistantapp.MySQLSearch{Vod: mysql.NewVodRepo(db), Settings: settingsRepo},
 		assistantapp.MySQLUsage{Repo: mysql.NewAssistantRepo(db)},
 		sessions)
 }
@@ -317,6 +327,26 @@ func (d dynamicLLM) Chat(ctx context.Context, req llm.ChatRequest) (llm.Result, 
 		return llm.Result{}, err
 	}
 	return client.Chat(ctx, req)
+}
+
+// ChatStream 让后台助手走真正的流式。
+//
+// 没有这一步时 dynamicLLM 只满足 Client 接口，handler 的类型断言拿不到 Streamer，
+// 后台助手会静默退回一次性调用——看起来"能用"，但永远没有逐字输出。
+// 解析器给回来的客户端本身不支持流式时，退回一次完整调用并把整段当一帧吐出去。
+func (d dynamicLLM) ChatStream(ctx context.Context, req llm.ChatRequest, onDelta func(string)) (llm.Result, error) {
+	client, _, err := d.resolver.Client(ctx)
+	if err != nil {
+		return llm.Result{}, err
+	}
+	if streamer, ok := client.(llm.Streamer); ok {
+		return streamer.ChatStream(ctx, req, onDelta)
+	}
+	res, err := client.Chat(ctx, req)
+	if err == nil && onDelta != nil && res.Text != "" {
+		onDelta(res.Text)
+	}
+	return res, err
 }
 
 // newLLMResolver 读 setting 表 + env 回退；主密钥缺失时设置组不可用（只走 env）。

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowClockwise, FilmSlate, ImageBroken, Play } from '@phosphor-icons/react';
+import { useSiteName } from '@/shared/api/config';
 import type { VodDetail } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { buildDetailHeroCandidates, resolveDetailHeroMedia } from './detailHeroModel';
@@ -38,6 +39,7 @@ function DetailHeroStage({
   playTarget,
   candidates,
 }: Props & { candidates: ReturnType<typeof buildDetailHeroCandidates> }) {
+  const siteName = useSiteName();
   const [failedCount, setFailedCount] = useState(0);
   const [loadedUrl, setLoadedUrl] = useState('');
   const [retryNonce, setRetryNonce] = useState(0);
@@ -101,7 +103,7 @@ function DetailHeroStage({
 
       <div className="page-shell detail-hero-grid">
         <div className="detail-copy">
-          <p className="detail-kicker">影视详情 · Starveil</p>
+          <p className="detail-kicker">影视详情 · {siteName}</p>
           <h1 className="detail-title">{vod.vod_name}</h1>
           <ul className="detail-tags">
             {meta.map((item) => (

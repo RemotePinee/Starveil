@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useSession, sessionKeys } from '@/shared/api/auth';
-import { useStartup } from '@/shared/api/config';
+import { useSiteName, useStartup } from '@/shared/api/config';
 import { ApiError } from '@/shared/api/client';
 import { unlockEpisode, watchKeys } from '@/shared/api/play';
 import { fetchDanmu, sendDanmu, socialKeys } from '@/shared/api/social';
@@ -102,10 +102,12 @@ export function WatchPage() {
   // 锁着且没有地址（或试看到点）：面板常驻；要去 App 的两种情形不弹付费墙。
   const paywallOpen = (paywall || (Boolean(info?.locked) && !mediaURL)) && !isParseLine && !needsApp;
 
+  const siteName = useSiteName();
+
   useEffect(() => {
     const name = detail.data?.vod_name;
-    document.title = name ? `${name} · 播放` : '播放 · Starveil';
-  }, [detail.data?.vod_name]);
+    document.title = name ? `${name} · 播放` : `播放 · ${siteName}`;
+  }, [detail.data?.vod_name, siteName]);
 
   useEffect(() => {
     expiredTries.current = 0;

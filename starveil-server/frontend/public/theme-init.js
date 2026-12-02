@@ -7,7 +7,7 @@
   try {
     var mode = localStorage.getItem('starveil.web.theme');
     document.documentElement.dataset.theme = mode === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.skin = localStorage.getItem('starveil.web.skin') || '0';
+    delete document.documentElement.dataset.skin;
   } catch (e) {
     document.documentElement.dataset.theme = 'dark';
   }

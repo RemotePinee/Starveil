@@ -19,7 +19,7 @@ const AssistantPanel = lazy(() =>
 );
 
 export function AssistantHost() {
-  const { open, openAssistant, closeAssistant } = useAssistant();
+  const { open, closing, openAssistant, closeAssistant } = useAssistant();
   const navigate = useNavigate();
   const wantAssistant = useRouterState({
     select: (s) => (s.location.search as { assistant?: number } | undefined)?.assistant,
@@ -37,7 +37,7 @@ export function AssistantHost() {
       <AssistantFab />
       {open ? (
         <Suspense fallback={null}>
-          <AssistantPanel open={open} onClose={closeAssistant} />
+          <AssistantPanel open={open} closing={closing} onClose={closeAssistant} />
         </Suspense>
       ) : null}
     </>

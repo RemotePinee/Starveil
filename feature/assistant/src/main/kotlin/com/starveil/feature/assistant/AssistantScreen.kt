@@ -6,19 +6,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -28,14 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowLeft
-import com.adamglin.phosphoricons.regular.PaperPlaneTilt
+import com.adamglin.phosphoricons.regular.Plus
 import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
@@ -44,12 +40,9 @@ import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.AssistantCard
 
 /**
- * AI 找片页。
+ * AI 找片页（Android 端）。
  *
- * 入口等 owner 的 Lottie 调 `HomeActions.onAssistant`；本轮页面已完成：
- * - 一句输入 → SSE 流式回答 + 结果卡；
- * - 降级（额度/Redis/模型不可用）只提示"关键词搜索"，不把页面变成错误页；
- * - 卡片整卡点击，跳转与埋点由 `:app` 负责，feature 不认识导航也不发埋点请求。
+ * 顶栏纯文字品牌标题（无左上角图标）、实时 Agent 步骤提示、横向海报滑轨与未收录求片卡片。
  */
 @Composable
 fun AssistantRoute(
@@ -65,20 +58,28 @@ fun AssistantRoute(
             onBack = onBack,
             onInputChange = viewModel::onInputChange,
             onSend = viewModel::send,
+            onAsk = viewModel::ask,
             onRetry = viewModel::retry,
+            onStop = viewModel::stop,
+            onNewChat = viewModel::reset,
             onCardClick = onCardClick,
+            onWishlistClick = viewModel::requestWishlist,
         ),
         modifier = modifier,
     )
 }
 
-/** 页面回调集合，避免 Composable 参数越堆越多（detekt 上限 5 个）。 */
+/** 页面回调集合，避免 Composable 参数越堆越多。 */
 data class AssistantActions(
     val onBack: () -> Unit,
     val onInputChange: (String) -> Unit,
     val onSend: () -> Unit,
+    val onAsk: (String) -> Unit,
     val onRetry: () -> Unit,
+    val onStop: () -> Unit,
+    val onNewChat: () -> Unit,
     val onCardClick: (AssistantCard, Int) -> Unit,
+    val onWishlistClick: (AssistantCard) -> Unit,
 )
 
 @Composable
@@ -92,9 +93,10 @@ private fun AssistantScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding(),
     ) {
-        Header(onBack = actions.onBack)
+        Header(state = state, onBack = actions.onBack, onNewChat = actions.onNewChat)
         Conversation(
             state = state,
             actions = actions,
@@ -105,11 +107,11 @@ private fun AssistantScreen(
 }
 
 @Composable
-private fun Header(onBack: () -> Unit) {
+private fun Header(state: AssistantUiState, onBack: () -> Unit, onNewChat: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
@@ -117,7 +119,7 @@ private fun Header(onBack: () -> Unit) {
             onClick = onBack,
             shape = AppShape.full,
             color = starveilExtraColors.chipBackground,
-            modifier = Modifier.size(Spacing.xxl + Spacing.sm),
+            modifier = Modifier.size(Spacing.controlTight),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -128,12 +130,73 @@ private fun Header(onBack: () -> Unit) {
                 )
             }
         }
+        HeaderTitle(isLoading = state.isLoading, statusText = state.statusText)
+        Spacer(Modifier.weight(1f))
+        if (!isEmptyState(state)) {
+            Surface(
+                onClick = onNewChat,
+                shape = AppShape.full,
+                color = starveilExtraColors.chipBackground,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    Icon(
+                        imageVector = PhosphorIcons.Regular.Plus,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(IconSize.sm),
+                    )
+                    Text(
+                        text = "新对话",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 顶栏纯文字标题（不放左上角图标）。 */
+@Composable
+private fun HeaderTitle(isLoading: Boolean, statusText: String?) {
+    Column {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        ) {
+            Text(
+                text = "Starveil",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Surface(
+                shape = AppShape.extraSmall,
+                color = starveilExtraColors.chipBackground,
+            ) {
+                Text(
+                    text = "AI",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xxs),
+                )
+            }
+        }
         Text(
-            text = "AI 找片",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            text = if (isLoading) (statusText ?: "正在检索片库…") else "片库智能选片",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isLoading) MaterialTheme.colorScheme.primary else starveilExtraColors.textFaint,
         )
     }
+}
+
+private fun isEmptyState(state: AssistantUiState): Boolean {
+    val noCurrent = state.question.isBlank() && state.answer.isBlank() && state.cards.isEmpty()
+    val noStatus = !state.isLoading && state.error == null && state.degradedReason == null
+    return state.history.isEmpty() && noCurrent && noStatus
 }
 
 @Composable
@@ -142,10 +205,27 @@ private fun Conversation(
     actions: AssistantActions,
     modifier: Modifier = Modifier,
 ) {
+    if (isEmptyState(state)) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Hint(actions.onAsk)
+        }
+        return
+    }
     val listState = rememberLazyListState()
-    val itemCount = (if (state.answer.isBlank()) 0 else 1) + state.cards.size
-    LaunchedEffect(itemCount, state.isLoading) {
-        if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
+    LaunchedEffect(
+        state.history.size,
+        state.question,
+        state.answer.length,
+        state.cards.size,
+        state.isLoading,
+    ) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
+        }
     }
     LazyColumn(
         state = listState,
@@ -158,158 +238,79 @@ private fun Conversation(
         ),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        if (state.degradedReason != null) {
-            item(key = "degraded") { DegradedHint(state.degradedReason) }
+        state.history.forEach { turn ->
+            historyTurnItems(turn, state.wishlistHits, actions)
         }
-        if (state.answer.isNotBlank()) {
-            item(key = "answer") {
-                Text(
-                    text = state.answer,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
-        itemsIndexed(state.cards, key = { _, card -> card.vodId }) { index, card ->
-            AssistantVodCard(
-                card = card,
-                reason = card.reason,
-                onClick = { actions.onCardClick(card, index + 1) },
-            )
-        }
-        if (state.isLoading) {
-            item(key = "loading") { LoadingRow() }
-        } else if (state.error != null) {
-            item(key = "error") { ErrorRow(state.error, actions.onRetry) }
-        } else if (itemCount == 0 && state.answer.isBlank()) {
-            item(key = "hint") { Hint() }
-        }
+        activeTurnItems(state, actions)
     }
 }
 
-@Composable
-private fun DegradedHint(reason: String?) {
-    Text(
-        text = degradedText(reason),
-        style = MaterialTheme.typography.bodySmall,
-        color = starveilExtraColors.textMuted,
-    )
-}
-
-private fun degradedText(reason: String?): String = when (reason) {
-    "quota_exceeded" -> "今日对话次数已用完，已改为关键词搜索"
-    "redis_unavailable" -> "助手暂时降级为关键词搜索"
-    "model_unavailable" -> "AI 暂时不可用，已改为关键词搜索"
-    "guest_keyword" -> "登录后可以连续追问；当前用关键词搜索"
-    "too_many_streams" -> "当前同时对话的人太多，请稍后再试"
-    else -> "已改为关键词搜索"
-}
-
-@Composable
-private fun LoadingRow() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(IconSize.sm))
-        Text(
-            text = "正在找片…",
-            style = MaterialTheme.typography.bodySmall,
-            color = starveilExtraColors.textMuted,
-        )
+private fun LazyListScope.historyTurnItems(
+    turn: AssistantTurn,
+    wishlistHits: Map<String, Int>,
+    actions: AssistantActions,
+) {
+    item(key = "h-${turn.id}-q") { UserQuestion(turn.question) }
+    if (turn.degradedReason != null) {
+        item(key = "h-${turn.id}-deg") { DegradedHint(turn.degradedReason) }
     }
-}
-
-@Composable
-private fun ErrorRow(message: String, onRetry: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = starveilExtraColors.textMuted,
-        )
-        Surface(onClick = onRetry, shape = AppShape.full, color = starveilExtraColors.chipBackground) {
-            Text(
-                text = "重试",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+    if (turn.answer.isNotBlank()) {
+        item(key = "h-${turn.id}-a") {
+            AssistantAnswerCard(
+                text = turn.answer,
+                isStreaming = false,
+                resultCount = turn.cards.size,
             )
         }
     }
+    if (turn.cards.isNotEmpty()) {
+        item(key = "h-${turn.id}-cards") {
+            AssistantCardsRail(
+                cards = turn.cards,
+                wishlistHits = wishlistHits,
+                onCardClick = actions.onCardClick,
+                onWishlistClick = actions.onWishlistClick,
+            )
+        }
+    }
+    if (turn.error != null) {
+        item(key = "h-${turn.id}-err") { ErrorRow(turn.error, actions.onRetry) }
+    }
 }
 
-@Composable
-private fun Hint() {
-    Text(
-        text = "告诉我你想看什么，比如「2024 年的悬疑剧」或「有粤语版的电影」",
-        style = MaterialTheme.typography.bodyMedium,
-        color = starveilExtraColors.textMuted,
-    )
-}
-
-@Composable
-private fun InputBar(state: AssistantUiState, actions: AssistantActions) {
-    val canSend = state.input.isNotBlank() && !state.isLoading
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.pageHorizontal, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Surface(
-            modifier = Modifier.weight(1f),
-            shape = AppShape.full,
-            color = starveilExtraColors.chipBackground,
-        ) {
-            Box(modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md)) {
-                if (state.input.isEmpty()) {
-                    Text(
-                        text = "想看什么？",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = starveilExtraColors.textFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = state.input,
-                    onValueChange = actions.onInputChange,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { actions.onSend() }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+private fun LazyListScope.activeTurnItems(
+    state: AssistantUiState,
+    actions: AssistantActions,
+) {
+    if (state.question.isNotBlank()) {
+        item(key = "question") { UserQuestion(state.question) }
+    }
+    if (state.degradedReason != null) {
+        item(key = "degraded") { DegradedHint(state.degradedReason) }
+    }
+    if (state.isLoading && state.answer.isBlank()) {
+        item(key = "thinking") { AssistantThinkingBlock(state.statusText) }
+    }
+    if (state.answer.isNotBlank()) {
+        item(key = "answer") {
+            AssistantAnswerCard(
+                text = state.answer,
+                isStreaming = state.isLoading,
+                resultCount = state.cards.size,
+            )
         }
-        Surface(
-            onClick = { if (canSend) actions.onSend() },
-            enabled = canSend,
-            shape = AppShape.full,
-            color = if (canSend) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                starveilExtraColors.chipBackground
-            },
-            modifier = Modifier.size(Spacing.controlTight),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = PhosphorIcons.Regular.PaperPlaneTilt,
-                    contentDescription = "发送",
-                    tint = if (canSend) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        starveilExtraColors.textFaint
-                    },
-                    modifier = Modifier.size(IconSize.item).mirrorIconInRtl(),
-                )
-            }
+    }
+    if (state.cards.isNotEmpty()) {
+        item(key = "active-cards") {
+            AssistantCardsRail(
+                cards = state.cards,
+                wishlistHits = state.wishlistHits,
+                onCardClick = actions.onCardClick,
+                onWishlistClick = actions.onWishlistClick,
+            )
         }
+    }
+    if (!state.isLoading && state.error != null) {
+        item(key = "error") { ErrorRow(state.error, actions.onRetry) }
     }
 }

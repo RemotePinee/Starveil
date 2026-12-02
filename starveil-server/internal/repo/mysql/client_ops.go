@@ -116,15 +116,6 @@ func (r *AdminOpsRepo) CompleteAdSession(ctx context.Context, token string, acco
 	return nil
 }
 
-// CommentItem 是评论。
-type CommentItem struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username"`
-	Avatar    string `json:"avatar"`
-	Content   string `json:"content"`
-	CreatedAt string `json:"created_at"`
-}
-
 // 列表可见性：过审的（published / 1）所有人可见，自己的待审内容只有本人看得到。
 //
 // 评论与弹幕改成"先审后发"之后必须放宽这一条：列表原先只查已发布，用户发完
@@ -135,55 +126,6 @@ const (
 	commentVisibleSQL = "(c.status = 'published' OR (c.account_id = ? AND c.account_id > 0 AND c.status = 'pending'))"
 	danmakuVisibleSQL = "(danmaku_status = 1 OR (user_id = ? AND user_id > 0 AND danmaku_status = 0))"
 )
-
-// ListComments 按影片取评论（新在前）。
-//
-// accountID 是当前登录账号，未登录传 0：此时只剩已发布分支，
-// 与"游客只看得到过审内容"的预期一致。
-func (r *AdminOpsRepo) ListComments(
-	ctx context.Context, vodID, page, limit int, accountID int64,
-) ([]CommentItem, int, error) {
-	var total int
-	if err := r.db.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM comment c WHERE c.vod_id = ? AND "+commentVisibleSQL,
-		vodID, accountID).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("mysql: 统计评论失败: %w", err)
-	}
-	rows, err := r.db.db.QueryContext(ctx, `SELECT c.id, COALESCE(a.username,''), COALESCE(a.avatar,''),
- c.content, c.created_at FROM comment c LEFT JOIN account a ON a.id = c.account_id
-WHERE c.vod_id = ? AND `+commentVisibleSQL+` ORDER BY c.id DESC LIMIT ? OFFSET ?`,
-		vodID, accountID, limit, (page-1)*limit)
-	if err != nil {
-		return nil, 0, fmt.Errorf("mysql: 查询评论失败: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	out := make([]CommentItem, 0, limit)
-	for rows.Next() {
-		var c CommentItem
-		var created interface{ Format(string) string }
-		if err := rows.Scan(&c.ID, &c.Username, &c.Avatar, &c.Content, &created); err != nil {
-			return nil, 0, fmt.Errorf("mysql: 扫描评论失败: %w", err)
-		}
-		c.CreatedAt = created.Format("2006-01-02 15:04")
-		out = append(out, c)
-	}
-	return out, total, rows.Err()
-}
-
-// AddComment 写评论（待审）；返回 id。
-//
-// status 显式写成 pending：表默认值只是给历史行兜底，靠它决定新评论上不上线，
-// 等于让一次迁移（0036 把默认值改回 published）就能解除审核。写入路径说了算。
-func (r *AdminOpsRepo) AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error) {
-	res, err := r.db.db.ExecContext(ctx,
-		`INSERT INTO comment (vod_id, account_id, content, ip, status)
- VALUES (?,?,?,?, 'pending')`, vodID, accountID, content, ip)
-	if err != nil {
-		return 0, fmt.Errorf("mysql: 写评论失败: %w", err)
-	}
-	return res.LastInsertId()
-}
 
 // ListGbook 取留言（只显示已发布）。
 func (r *AdminOpsRepo) ListGbook(ctx context.Context, limit int) ([]CommentItem, error) {

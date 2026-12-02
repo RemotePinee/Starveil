@@ -17,6 +17,8 @@ import (
 type Intent struct {
 	Intent     string   `json:"intent"` // search | detail | play | similar | help
 	Keyword    string   `json:"keyword"`
+	Actor      string   `json:"actor"`
+	Director   string   `json:"director"`
 	Category   string   `json:"category"`
 	Area       string   `json:"area"`
 	Year       string   `json:"year"`
@@ -48,7 +50,8 @@ func allowedIntent(s string) bool {
 const Prompt = `你是影视站的意图解析器。只输出一个 JSON 对象，不要解释、不要 Markdown。
 字段：
 intent: search|detail|play|similar|help
-keyword: 片名/演员等搜索词（不含修饰词，最长40字）
+keyword: 片名/题材等搜索词（不含修饰词，最长40字；若只是查某演员/导演作品则留空）
+actor/director: 用户点名找某演员或导演时填人名（如 成龙/张艺谋），没有就空串
 category/area/year/language: 用户明确给出的筛选值，没有就空串
 quality: hd|4k|空串
 sort: latest|hits|score|空串
@@ -88,14 +91,27 @@ func ExtractResultWithHistory(ctx context.Context, client llm.Client, message st
 		return Intent{}, llm.Result{}, llmCodeErr(llm.CodeNotConfigured)
 	}
 	var last llm.Result
-	for attempt := 0; attempt < 2; attempt++ {
-		res, err := client.Chat(ctx, llm.ChatRequest{
-			Messages:       BuildMessagesWithHistory(message, history),
-			Temperature:    0,
-			MaxTokens:      400,
-			ResponseFormat: "json_object",
-		})
+	req := llm.ChatRequest{
+		Messages:       BuildMessagesWithHistory(message, history),
+		Temperature:    0,
+		MaxTokens:      400,
+		ResponseFormat: "json_object",
+	}
+	// 两个独立预算：一次格式回退（网关不认 response_format）+ 两次解析尝试。
+	// 混成一个计数器会让"解析失败"多打一次模型，测试与真实成本都会翻倍。
+	parseFails, formatRetried := 0, false
+	for {
+		res, err := client.Chat(ctx, req)
 		if err != nil {
+			// 不少 OpenAI 兼容网关不认 response_format，直接回 400。
+			// 去掉它重试一次：意图 JSON 靠 prompt 约束同样能拿到，
+			// 不值得为一个可选参数让整个 C 端助手降级成关键词搜索。
+			var le *llm.Error
+			if !formatRetried && req.ResponseFormat != "" && errors.As(err, &le) && le.Code == llm.CodeBadRequest {
+				req.ResponseFormat = ""
+				formatRetried = true
+				continue
+			}
 			return Intent{}, llm.Result{}, err
 		}
 		last = res
@@ -103,11 +119,11 @@ func ExtractResultWithHistory(ctx context.Context, client llm.Client, message st
 		if perr == nil {
 			return in, res, nil
 		}
-		if attempt == 1 {
+		parseFails++
+		if parseFails >= 2 {
 			return Intent{}, last, ErrInvalid
 		}
 	}
-	return Intent{}, last, ErrInvalid
 }
 
 func llmCodeErr(code string) error {
@@ -154,6 +170,8 @@ func stripFence(s string) string {
 func normalize(in *Intent) {
 	in.Intent = strings.ToLower(strings.TrimSpace(in.Intent))
 	in.Keyword = clip(in.Keyword, 40)
+	in.Actor = clip(in.Actor, 30)
+	in.Director = clip(in.Director, 30)
 	in.Category = clip(in.Category, 20)
 	in.Area = clip(in.Area, 20)
 	in.Year = clip(in.Year, 10)

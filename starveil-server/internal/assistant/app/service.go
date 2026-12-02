@@ -2,16 +2,18 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"log/slog"
+
 	"github.com/RemotePinee/starveil-server/internal/assistant/intent"
+	"github.com/RemotePinee/starveil-server/internal/assistant/kb"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
+	"github.com/RemotePinee/starveil-server/internal/assistant/skill"
 )
 
 // ErrInvalidInput 是用户输入本身不合法；handler 回 error 事件。
@@ -23,7 +25,7 @@ type Quota interface {
 	Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error)
 }
 
-// Service 编排一次 C 端问答。
+// Service 编排一次 C 端或后台问答。
 type Service struct {
 	Model    Model
 	Quota    Quota
@@ -31,7 +33,11 @@ type Service struct {
 	Searcher Searcher
 	Usage    UsageStore
 	Sessions SessionStore
-	Now      func() time.Time
+	// KB 是后台助手的知识库（内嵌 docs/data/*.md）；加载失败为 nil。
+	KB *kb.KB
+	// Skills 是后台助手可调用的运维技能注册表；wiring 层注入只读 OpsData 后激活全部技能。
+	Skills *skill.Registry
+	Now    func() time.Time
 
 	streamMu sync.Mutex
 	streams  map[string]int // ip -> 当前并发流
@@ -39,23 +45,47 @@ type Service struct {
 }
 
 const (
-	// maxStreamsPerIP / maxStreamsGlobal 防并发流耗尽 goroutine 与上游配额。
 	maxStreamsPerIP  = 2
 	maxStreamsGlobal = 64
-	// modelBudget 是模型调用预算；总请求 15s，留检索与降级时间。
-	modelBudget = 10 * time.Second
-	// maxMessageRunes 单条用户消息上限。
-	maxMessageRunes = 300
-	// maxHistoryRunes 是注入模型的历史摘要预算（约 4000 token），超出丢最旧轮次。
-	maxHistoryRunes = 4000
+	modelBudget      = 13 * time.Second
+	agentBudget      = 38 * time.Second
+	maxMessageRunes  = 300
+	maxHistoryRunes  = 4000
 )
 
 // New 构造服务；Now 为空时用 time.Now。
 func New(m Model, q Quota, st Settings, se Searcher, us UsageStore, sess SessionStore) *Service {
+	handbook := loadKB()
 	return &Service{
 		Model: m, Quota: q, Settings: st, Searcher: se, Usage: us, Sessions: sess,
+		KB: handbook, Skills: skill.Default(handbook),
 		Now: time.Now, streams: make(map[string]int),
 	}
+}
+
+// SetOpsData 挂载后台只读运维技能数据源。
+func (s *Service) SetOpsData(ops skill.OpsData) {
+	s.Skills = skill.WithOps(s.KB, ops)
+}
+
+// AllowWishlist 对求片接口做单 IP 每日频控（默认 30 次/24h），防刷库污染榜单。
+func (s *Service) AllowWishlist(ctx context.Context, ip string) bool {
+	if s.Quota == nil || !s.Quota.Available() || ip == "" {
+		return true
+	}
+	ok, _, err := s.Quota.Allow(ctx, "assistant:wishlist:ip:"+ip, 30, 24*time.Hour)
+	if err != nil {
+		return true
+	}
+	return ok
+}
+
+func loadKB() *kb.KB {
+	k, err := kb.Load()
+	if err != nil {
+		return nil
+	}
+	return k
 }
 
 // Acquire 为一次请求占用一个流名额；返回的 release 必须 defer 调用。
@@ -84,13 +114,15 @@ func (s *Service) Acquire(ip string) (func(), bool) {
 	}, true
 }
 
-// Chat 执行一次问答并通过 emit 发事件；返回错误只表示请求不可处理。
+// Chat 执行一次 C 端问答：未降级且支持 Streamer + CatalogAgentSearcher 时走真 Agent Loop，
+// 否则走语义/关键词兜底路径，并按平台（web/android）规范化卡片可用性与短剧提示。
 func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) error {
 	msg := strings.TrimSpace(in.Message)
 	if msg == "" || len([]rune(msg)) > maxMessageRunes {
 		return ErrInvalidInput
 	}
 	tier := s.tierOf(in)
+	platform := normalizePlatform(in.Platform)
 	window := time.Duration(s.settingInt("assistant.quota.window_hours", 24, 1, 168)) * time.Hour
 
 	degraded, reason := s.checkQuota(ctx, tier, in, window)
@@ -98,13 +130,32 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 		degraded, reason = true, DegradeModel
 	}
 	if tier == TierGuest {
-		// 游客按口径始终只做单轮关键词搜索。
 		if !degraded {
 			reason = DegradeGuest
 		}
 		degraded = true
 	}
 	history := s.loadHistory(ctx, tier, in)
+
+	if !degraded {
+		if streamer, ok := s.Model.Client.(llm.Streamer); ok {
+			if _, isCatalogAgent := s.Searcher.(CatalogAgentSearcher); isCatalogAgent {
+				emit(Event{Type: "meta", Tier: tier, Degraded: false})
+				answer, cards, agentOK := s.runCAgent(ctx, in, tier, history, streamer, emit)
+				if agentOK {
+					if len(cards) > 0 {
+						emit(Event{Type: "cards", Cards: cards})
+					}
+					emit(Event{Type: "done"})
+					s.saveAgentSession(ctx, in, msg, answer, history, tier)
+					return nil
+				}
+				// Agent 执行失败时降级到关键词检索，避免用户看到空响应
+				degraded, reason = true, DegradeModel
+			}
+		}
+	}
+
 	in2, modelFailed := s.understand(ctx, in, tier, degraded, history)
 	if modelFailed && !degraded {
 		degraded, reason = true, DegradeModel
@@ -115,6 +166,10 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 	if len(cards) > 0 {
 		s.maybeRerank(ctx, in2, in, tier, cards)
 	}
+	maxCards := s.settingInt("assistant.max_cards", 6, 1, 12)
+	webFilter := s.settingInt("assistant.web_shortplay_filter", 0, 0, 1) == 1
+	cards = normalizeCardsForPlatform(cards, platform, webFilter, maxCards)
+
 	answer := answerText(in2, len(cards), total, degraded, reason)
 	emit(Event{Type: "delta", Text: answer})
 	if len(cards) > 0 {
@@ -123,6 +178,45 @@ func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) erro
 	emit(Event{Type: "done"})
 	s.saveSession(ctx, in, msg, in2, history, tier)
 	return nil
+}
+
+func normalizePlatform(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "android", "app":
+		return "android"
+	default:
+		return "web"
+	}
+}
+
+func normalizeCardsForPlatform(cards []Card, platform string, webFilter bool, maxCards int) []Card {
+	if len(cards) == 0 {
+		return nil
+	}
+	out := make([]Card, 0, len(cards))
+	for _, c := range cards {
+		if c.Availability == AvailabilityUnlisted || c.VodID <= 0 {
+			c.Availability = AvailabilityUnlisted
+			c.HasPlay = false
+			out = append(out, c)
+		} else if platform == "web" && c.IsShortPlay {
+			if webFilter {
+				continue
+			}
+			c.Availability = AvailabilityAppOnly
+			c.HasPlay = false
+			out = append(out, c)
+		} else {
+			if c.Availability == "" {
+				c.Availability = AvailabilityPlayable
+			}
+			out = append(out, c)
+		}
+		if maxCards > 0 && len(out) >= maxCards {
+			break
+		}
+	}
+	return out
 }
 
 func (s *Service) tierOf(in ChatInput) string {
@@ -135,7 +229,6 @@ func (s *Service) tierOf(in ChatInput) string {
 	return TierUser
 }
 
-// checkQuota 返回是否降级与原因；Redis 不可用一律 fail-closed。
 func (s *Service) checkQuota(ctx context.Context, tier string, in ChatInput, window time.Duration) (bool, string) {
 	if s.Quota == nil || !s.Quota.Available() {
 		return true, DegradeRedis
@@ -169,10 +262,9 @@ func (s *Service) checkQuota(ctx context.Context, tier string, in ChatInput, win
 	return false, ""
 }
 
-// understand 在未降级时调模型解析意图；失败只降级不报错。
 func (s *Service) understand(ctx context.Context, in ChatInput, tier string, degraded bool, history []Turn) (intent.Intent, bool) {
 	if degraded || s.Model.Client == nil {
-		return intent.Intent{Intent: "search", Keyword: keywordFallback(in.Message), Confidence: 1}, false
+		return fallbackIntent(in.Message), false
 	}
 	timeout := time.Duration(s.settingInt("assistant.response_timeout_ms", 15000, 1000, 15000)) * time.Millisecond
 	if timeout > modelBudget {
@@ -185,7 +277,9 @@ func (s *Service) understand(ctx context.Context, in ChatInput, tier string, deg
 	in2, res, err := intent.ExtractResultWithHistory(mctx, s.Model.Client, in.Message, historyMessages(history))
 	latency := int(s.Now().Sub(start).Milliseconds())
 	if err != nil {
-		return intent.Intent{Intent: "search", Keyword: keywordFallback(in.Message), Confidence: 1}, true
+		slog.Warn("助手意图解析失败，降级为关键词搜索",
+			"tier", tier, "latency_ms", latency, "err", err.Error())
+		return fallbackIntent(in.Message), true
 	}
 	s.recordUsage(ctx, UsageRecord{
 		Caller: "c_end", CallType: "intent", Tier: tier,
@@ -210,101 +304,9 @@ func (s *Service) search(ctx context.Context, in intent.Intent) ([]Card, int) {
 }
 
 func (s *Service) maybeRerank(ctx context.Context, in intent.Intent, chat ChatInput, tier string, cards []Card) {
-	// rerank 默认关闭；只有开启且候选 ≤ 上限才调模型，失败保持原序。
 	if s.settingEnabled("assistant.rerank.enabled") {
 		s.rerank(ctx, in, chat, tier, cards)
 	}
-}
-
-// loadHistory 读最近会话并裁剪；Redis 异常按空历史处理（配额已单独 fail-closed）。
-func (s *Service) loadHistory(ctx context.Context, tier string, in ChatInput) []Turn {
-	if tier == TierGuest || s.Sessions == nil || in.SessionID == "" {
-		return nil
-	}
-	owner, turns, err := s.Sessions.Load(ctx, in.SessionID)
-	if err != nil {
-		return nil
-	}
-	if owner != in.AccountID {
-		// 换号/登出后复用同一 cookie，或旧格式 owner=0：一律丢弃历史。
-		return nil
-	}
-	return trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
-}
-
-// SessionValid 报告当前 cookie 能否继续用于该账号；换号时由 handler 重发 cookie。
-func (s *Service) SessionValid(ctx context.Context, accountID int64, sessionID string) bool {
-	if accountID <= 0 || s.Sessions == nil || sessionID == "" {
-		return true
-	}
-	owner, _, err := s.Sessions.Load(ctx, sessionID)
-	if err != nil {
-		return true
-	}
-	return owner == accountID
-}
-
-func (s *Service) saveSession(ctx context.Context, in ChatInput, msg string, out intent.Intent, history []Turn, tier string) {
-	if tier == TierGuest || s.Sessions == nil {
-		return
-	}
-	turns := append(history,
-		Turn{Role: "user", Content: msg},
-		Turn{Role: "assistant", Content: intentSummary(out)},
-	)
-	turns = trimHistory(turns, s.settingInt("assistant.session.turns", 20, 1, 100), maxHistoryRunes)
-	_ = s.Sessions.Save(ctx, in.SessionID, in.AccountID, turns)
-}
-
-// trimHistory 只留最近 maxTurns 轮，且总字符不超过 maxRunes；开头必须是 user。
-func trimHistory(turns []Turn, maxTurns, maxRunes int) []Turn {
-	if len(turns) > maxTurns {
-		turns = turns[len(turns)-maxTurns:]
-	}
-	total := 0
-	for _, t := range turns {
-		total += len([]rune(t.Content))
-	}
-	for len(turns) > 0 && total > maxRunes {
-		total -= len([]rune(turns[0].Content))
-		turns = turns[1:]
-	}
-	for len(turns) > 0 && turns[0].Role != "user" {
-		turns = turns[1:]
-	}
-	return turns
-}
-
-// historyMessages 把历史转成模型消息；单轮太长时截断，避免一轮挤掉其余轮次。
-func historyMessages(turns []Turn) []llm.Message {
-	out := make([]llm.Message, 0, len(turns))
-	for _, t := range turns {
-		if t.Role != "user" && t.Role != "assistant" {
-			continue
-		}
-		c := t.Content
-		if r := []rune(c); len(r) > 400 {
-			c = string(r[:400])
-		}
-		out = append(out, llm.Message{Role: t.Role, Content: c})
-	}
-	return out
-}
-
-// intentSummary 存进会话的是意图摘要而不是完整回答，控制 token 且不含卡片。
-func intentSummary(in intent.Intent) string {
-	return "intent=" + in.Intent + "; keyword=" + in.Keyword +
-		"; category=" + in.Category + "; area=" + in.Area + "; year=" + in.Year +
-		"; language=" + in.Language + "; quality=" + in.Quality
-}
-
-// sessionDigest 是成本表里的会话指纹：sha256 前 32 hex，不落原始 cookie。
-func sessionDigest(id string) string {
-	if id == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])[:32]
 }
 
 func (s *Service) recordUsage(ctx context.Context, u UsageRecord) {
@@ -332,32 +334,66 @@ func (s *Service) settingInt(key string, def, min, max int) int {
 	return v
 }
 
+func fallbackIntent(msg string) intent.Intent {
+	kw := keywordFallback(msg)
+	return intent.Intent{Intent: "search", Keyword: kw, Confidence: 1}
+}
+
 func keywordFallback(msg string) string {
-	msg = strings.TrimSpace(msg)
-	if r := []rune(msg); len(r) > 20 {
-		return string(r[:20])
+	clean := strings.TrimSpace(msg)
+	for _, noise := range []string{
+		"帮我找", "给我找", "找一下", "找一部", "找点", "想看", "推荐",
+		"高分", "好看的", "有没有", "类似", "主演", "导演", "演的", "拍的",
+		"的剧", "的电影", "电影", "电视剧",
+	} {
+		clean = strings.ReplaceAll(clean, noise, " ")
 	}
-	return msg
+	clean = strings.Join(strings.Fields(clean), " ")
+	if clean == "" {
+		clean = strings.TrimSpace(msg)
+	}
+	return truncRunes(clean, 20)
 }
 
 func answerText(in intent.Intent, n, total int, degraded bool, reason string) string {
-	if in.Intent == "help" || strings.TrimSpace(in.Keyword) == "" {
-		return "可以告诉我片名、年份或地区，我来帮你找片。"
+	hasCriteria := strings.TrimSpace(in.Keyword) != "" ||
+		strings.TrimSpace(in.Actor) != "" ||
+		strings.TrimSpace(in.Director) != "" ||
+		strings.TrimSpace(in.Category) != "" ||
+		strings.TrimSpace(in.Area) != "" ||
+		strings.TrimSpace(in.Year) != "" ||
+		strings.TrimSpace(in.Language) != "" ||
+		in.VodID > 0
+	if in.Intent == "help" || !hasCriteria {
+		return "可以告诉我片名、演员、导演或年份，我来帮你找片。"
 	}
 	if n == 0 {
-		return "没找到匹配的作品，换个片名或关键词试试。"
+		return "没找到匹配的作品，换个片名、演员或关键词试试。"
 	}
-	text := "找到 " + itoa(int64(total)) + " 部相关作品，先看这几部："
+	pluralSuffix := "先看这几部："
+	if n == 1 {
+		pluralSuffix = ""
+	}
+	text := "找到 " + itoa(int64(total)) + " 部相关作品" + func() string {
+		if pluralSuffix != "" {
+			return "，" + pluralSuffix
+		}
+		return "："
+	}()
 	if degraded {
+		unit := "几部"
+		if n == 1 {
+			unit = "这部"
+		}
 		switch reason {
 		case DegradeQuota:
-			text = "今天的智能额度用完了，先按关键词给你找了几部："
+			text = "今天的智能额度用完了，先按关键词给你找了" + unit + "："
 		case DegradeRedis:
-			text = "智能服务暂时不可用，先按关键词给你找了几部："
+			text = "智能服务暂时不可用，先按关键词给你找了" + unit + "："
 		case DegradeModel:
-			text = "智能解析暂时不可用，先按关键词给你找了几部："
+			text = "智能解析暂时不可用，先按关键词给你找了" + unit + "："
 		case DegradeGuest:
-			text = "登录后可以使用更聪明的找片，先按关键词给你看几部："
+			text = "登录后可使用完整 AI 选片与片库外推荐，先按关键词给你看" + unit + "："
 		}
 	}
 	return text

@@ -75,17 +75,18 @@ func (s *AccountService) Sign(ctx context.Context, id int64) (mysql.SignInResult
 	return s.repo.SignIn(ctx, id, s.now(), float64(points))
 }
 
-// SignState 返回今天是否已签到与当前积分。
-func (s *AccountService) SignState(ctx context.Context, id int64) (bool, float64, error) {
+// SignState 返回今天是否已签到、当前积分以及后台配置的签到可得积分。
+func (s *AccountService) SignState(ctx context.Context, id int64) (bool, float64, int, error) {
 	signed, err := s.repo.SignedToday(ctx, id, s.now())
 	if err != nil {
-		return false, 0, fmt.Errorf("service: 查询签到状态失败: %w", err)
+		return false, 0, 0, fmt.Errorf("service: 查询签到状态失败: %w", err)
 	}
 	profile, err := s.repo.Profile(ctx, id, s.now())
 	if err != nil {
-		return false, 0, fmt.Errorf("service: 读取积分失败: %w", err)
+		return false, 0, 0, fmt.Errorf("service: 读取积分失败: %w", err)
 	}
-	return signed, profile.Points, nil
+	signPoints := settingOr(ctx, s, "sign_points")
+	return signed, profile.Points, signPoints, nil
 }
 
 // ViewSeconds 累加观看时长并按步长发积分。

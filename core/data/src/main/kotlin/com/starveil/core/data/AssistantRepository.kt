@@ -1,12 +1,14 @@
 package com.starveil.core.data
 
 import com.starveil.core.model.AssistantCard
+import com.starveil.core.model.AssistantCardAvailability
 import com.starveil.core.model.AssistantEvent
 import com.starveil.core.model.AssistantPlayTarget
 import com.starveil.core.network.AssistantApi
 import com.starveil.core.network.dto.AssistantCardDto
 import com.starveil.core.network.dto.AssistantChatRequestDto
 import com.starveil.core.network.dto.AssistantEventDto
+import com.starveil.core.network.dto.AssistantWishlistRequestDto
 import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,9 @@ interface AssistantRepository {
 
     /** 发一句用户消息，按服务端 SSE 事件顺序吐出。空白消息不应调用。 */
     fun chat(message: String): Flow<AssistantEvent> = emptyFlow()
+
+    /** 登记未收录影片的求片需求，返回累计求片次数。 */
+    suspend fun recordWishlist(vodName: String, year: String?, typeName: String?): Int = 1
 }
 
 /**
@@ -69,7 +74,11 @@ class DefaultAssistantRepository(
             emit(AssistantEvent.Error("http_${response.code()}", "助手暂时不可用，请稍后再试"))
             return@flow
         }
-        body.use { payload -> readPayload(payload.source()) { emit(it) } }
+        try {
+            body.use { payload -> readPayload(payload.source()) { emit(it) } }
+        } catch (io: IOException) {
+            emit(AssistantEvent.Error(CODE_NETWORK, networkMessage(io)))
+        }
     }
 
     /** 按 SSE 空行分帧；末尾没有空行时补发最后一条。 */
@@ -123,6 +132,7 @@ class DefaultAssistantRepository(
             degraded = degraded,
             degradedReason = degradedReason,
         )
+        "status" -> AssistantEvent.Status(step = step, text = text.orEmpty())
         "delta" -> AssistantEvent.Delta(text.orEmpty())
         "cards" -> AssistantEvent.Cards(cards.mapNotNull { it.toDomain() })
         "done" -> AssistantEvent.Done
@@ -133,8 +143,28 @@ class DefaultAssistantRepository(
         else -> null
     }
 
+    override suspend fun recordWishlist(vodName: String, year: String?, typeName: String?): Int {
+        val clean = vodName.trim()
+        if (clean.isEmpty()) return 1
+        return runCatching {
+            api.recordWishlist(
+                AssistantWishlistRequestDto(
+                    vodName = clean,
+                    vodYear = year.orEmpty(),
+                    typeName = typeName.orEmpty(),
+                ),
+            ).data?.hits ?: 1
+        }.getOrDefault(1)
+    }
+
     private fun AssistantCardDto.toDomain(): AssistantCard? {
-        if (vodId <= 0 || name.isBlank()) return null
+        val cardAvailability = when (availability) {
+            "unlisted" -> AssistantCardAvailability.UNLISTED
+            "app_only" -> AssistantCardAvailability.APP_ONLY
+            else -> AssistantCardAvailability.PLAYABLE
+        }
+        val missingVodId = cardAvailability != AssistantCardAvailability.UNLISTED && vodId <= 0
+        if (name.isBlank() || missingVodId) return null
         return AssistantCard(
             vodId = vodId,
             name = name,
@@ -149,6 +179,9 @@ class DefaultAssistantRepository(
             playTarget = playTarget?.takeIf { it.sid >= 0 && it.episode > 0 }
                 ?.let { AssistantPlayTarget(sid = it.sid, episode = it.episode) },
             reason = reason?.takeIf { it.isNotBlank() },
+            remarks = remarks?.takeIf { it.isNotBlank() },
+            isShortPlay = isShortPlay,
+            availability = cardAvailability,
         )
     }
 

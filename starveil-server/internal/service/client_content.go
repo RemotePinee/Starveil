@@ -27,7 +27,8 @@ type ClientContentRepo interface {
 	RecordAdProgress(ctx context.Context, token string, accountID int64, positionSec int) error
 	CompleteAdSession(ctx context.Context, token string, accountID int64) error
 	ListComments(ctx context.Context, vodID, page, limit int, accountID int64) ([]mysql.CommentItem, int, error)
-	AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error)
+	AddComment(ctx context.Context, vodID int, accountID int64, content, ip string, replyTo int64) (int64, error)
+	VoteComment(ctx context.Context, commentID, accountID int64, vote int) (mysql.CommentVoteResult, error)
 	ListGbook(ctx context.Context, limit int) ([]mysql.CommentItem, error)
 	AddGbook(ctx context.Context, accountID int64, content string) (int64, error)
 	ListDanmaku(ctx context.Context, in mysql.DanmakuSend) ([]mysql.DanmakuItem, int, error)
@@ -297,39 +298,7 @@ func (s *ClientContentService) AdComplete(ctx context.Context, token string, acc
 	return nil
 }
 
-// Comments 评论列表。
-//
-// accountID 传当前账号（未登录 0）：待审评论只有作者自己看得见，
-// 否则用户发完刷新列表找不到自己那条，只会再发一遍。
-func (s *ClientContentService) Comments(
-	ctx context.Context, vodID, page, limit int, accountID int64,
-) ([]mysql.CommentItem, int, error) {
-	if vodID <= 0 {
-		return nil, 0, ErrWeakInput
-	}
-	if page <= 0 {
-		page = 1
-	}
-	if limit <= 0 || limit > 50 {
-		limit = 20
-	}
-	return s.repo.ListComments(ctx, vodID, page, limit, accountID)
-}
-
-// AddComment 发评论（待审）。
-//
-// 顺序是校验 → 冷却 → 落库：被拒的那次不该占掉用户的 30 秒额度，
-// 但落库失败时额度已经用掉——文案重复提交就会撞冷却，比直接发出两条更可接受。
-func (s *ClientContentService) AddComment(ctx context.Context, vodID int, accountID int64, content, ip string) (int64, error) {
-	text := trimLen(content, 500)
-	if vodID <= 0 || len([]rune(text)) < 2 {
-		return 0, ErrWeakInput
-	}
-	if err := s.guard.Cool(ctx, scopeCooldownComment, accountID, ip); err != nil {
-		return 0, err
-	}
-	return s.repo.AddComment(ctx, vodID, accountID, text, ip)
-}
+// 评论列表 / 发表 / 赞踩见 client_comment.go。
 
 // Gbook 留言列表。
 func (s *ClientContentService) Gbook(ctx context.Context, limit int) ([]mysql.CommentItem, error) {

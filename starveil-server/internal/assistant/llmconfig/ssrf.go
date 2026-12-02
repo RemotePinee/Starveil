@@ -39,6 +39,11 @@ func ValidateBaseURL(ctx context.Context, raw string, allowHosts []string, looku
 	if len(allowHosts) > 0 && !hostAllowed(host, allowHosts) {
 		return ErrSSRF
 	}
+	// 显式白名单 = 运营声明「这个主机是我自己的服务」，允许解析到内网。
+	// 不配白名单时仍要求公网 IP，防运营误填内网地址把服务端当跳板。
+	if isTrustedHost(host, allowHosts) {
+		return nil
+	}
 	if lookup == nil {
 		lookup = defaultLookup
 	}
@@ -58,6 +63,11 @@ func ValidateBaseURL(ctx context.Context, raw string, allowHosts []string, looku
 		}
 	}
 	return nil
+}
+
+// isTrustedHost 表示该主机在显式白名单里：允许解析到内网地址。
+func isTrustedHost(host string, allow []string) bool {
+	return len(allow) > 0 && hostAllowed(host, allow)
 }
 
 func hostAllowed(host string, allow []string) bool {
@@ -86,9 +96,11 @@ func safeTransport(allowHosts []string, lookup lookupIPs) *http.Transport {
 	}
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	return &http.Transport{
-		Proxy:                 nil,
-		ForceAttemptHTTP2:     true,
-		ResponseHeaderTimeout: 2 * time.Second,
+		Proxy:             nil,
+		ForceAttemptHTTP2: true,
+		// 非流式 /chat/completions 要等模型生成完整段才回响应头（实测 2.5~6s），
+		// 2s 会稳定触发超时重试；放宽到 15s，由每次请求的 ctx 预算控制真实上限。
+		ResponseHeaderTimeout: 15 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -97,6 +109,7 @@ func safeTransport(allowHosts []string, lookup lookupIPs) *http.Transport {
 			if len(allowHosts) > 0 && !hostAllowed(host, allowHosts) {
 				return nil, ErrSSRF
 			}
+			trusted := isTrustedHost(host, allowHosts)
 			var ips []net.IP
 			if lit := net.ParseIP(host); lit != nil {
 				ips = []net.IP{lit}
@@ -107,9 +120,11 @@ func safeTransport(allowHosts []string, lookup lookupIPs) *http.Transport {
 					return nil, ErrSSRF
 				}
 			}
-			for _, ip := range ips {
-				if !publicIP(ip) {
-					return nil, ErrSSRF
+			if !trusted {
+				for _, ip := range ips {
+					if !publicIP(ip) {
+						return nil, ErrSSRF
+					}
 				}
 			}
 			// 用解析出的 IP 建连，TLS SNI 仍是原 host。

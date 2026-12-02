@@ -9,18 +9,21 @@ type AssistantPlayTarget struct {
 	Episode int `json:"episode"`
 }
 
-// AssistantCard 是聊天结果卡片；字段沿用 VOD 命名。
+// AssistantCard 是聊天结果卡片；字段沿用 VOD 命名，新增短剧标识与未收录状态。
 type AssistantCard struct {
-	VodID       int                  `json:"vod_id"`
-	VodName     string               `json:"vod_name"`
-	VodPic      string               `json:"vod_pic"`
-	VodPicSlide string               `json:"vod_pic_slide"`
-	VodYear     string               `json:"vod_year"`
-	VodArea     string               `json:"vod_area"`
-	TypeName    string               `json:"type_name"`
-	VodBlurb    string               `json:"vod_blurb"`
-	VodScore    string               `json:"vod_score"`
-	URLCount    int                  `json:"url_count"`
-	PlayTarget  *AssistantPlayTarget `json:"play_target"`
-	Reason      string               `json:"reason"`
+	VodID        int                  `json:"vod_id"`
+	VodName      string               `json:"vod_name"`
+	VodPic       string               `json:"vod_pic"`
+	VodPicSlide  string               `json:"vod_pic_slide"`
+	VodYear      string               `json:"vod_year"`
+	VodArea      string               `json:"vod_area"`
+	TypeName     string               `json:"type_name"`
+	VodBlurb     string               `json:"vod_blurb"`
+	VodScore     string               `json:"vod_score"`
+	VodRemarks   string               `json:"vod_remarks,omitempty"`
+	URLCount     int                  `json:"url_count"`
+	IsShortPlay  bool                 `json:"is_shortplay,omitempty"`
+	Availability string               `json:"availability,omitempty"`
+	PlayTarget   *AssistantPlayTarget `json:"play_target"`
+	Reason       string               `json:"reason"`
 }

@@ -1,35 +1,20 @@
 /**
  * AI 找片面板：桌面右下浮层 / 移动端底部抽屉。
  *
- * 用全局 `Dialog` 的 `placement` 扩展（不新建第二套弹层），
- * 因此 Esc / 焦点捕获 / 滚动锁定 / 关闭还原焦点都由 Dialog 负责。
- *
- * 内容复用现有 SSE 逻辑（`askAssistant`）与卡片 variant（`AssistantResultCard`），
- * 不重写数据层。
+ * 会话状态托管在 `assistantSession` 内存存储，关闭面板或点击播放跳转页面时保留上下文并优雅退场，
+ * 仅点击「新对话」或手动刷新浏览器才重置。
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { PaperPlaneRight } from '@phosphor-icons/react';
+import { PaperPlaneRight, Plus, Stop } from '@phosphor-icons/react';
+import brandLogo from '@/assets/starveil-mark-transparent.png';
 import { Dialog } from '@/shared/ui/Dialog';
-import { Chip } from '@/shared/ui/Chip';
-import { askAssistant, type AssistantCard, type AssistantDegradedReason } from '@/shared/api/assistant';
-import { buttonClass } from '@/shared/ui/Button';
-import { AssistantResultCard } from './AssistantResultCard';
-
-/** 预选提示词：一键发送，不额外确认。 */
-const PRESETS = ['恐怖片', '2024 高分悬疑', '类似《繁花》的剧', '下饭喜剧'];
-
-/** 降级/加载/空态文案：逐字取自 Ui设计 稿，不要改写。 */
-const DEGRADED_TEXT: Record<AssistantDegradedReason, string> = {
-  quota_exceeded: '今日 AI 找片次数已用完，已改为关键词搜索。',
-  redis_unavailable: '智能会话暂时不可用，本次按关键词查找。',
-  model_unavailable: '智能解析暂时不可用，已按关键词为你查找。',
-  guest_keyword: '游客可使用关键词找片；登录后可按剧情、演员和相似作品描述。',
-  too_many_streams: '当前同时使用的人较多，已改为关键词搜索。',
-};
-
-const LOADING_TEXT = '正在理解你的描述，并从片库查找…';
-const EMPTY_TEXT = '没有找到完全匹配的影片。可以减少年份或地区限制，再试一次。';
-const ERROR_TEXT = '这次查找没有完成。';
+import {
+  resetAssistantSession,
+  sendAssistantMessage,
+  stopAssistantStream,
+  useAssistantSession,
+} from './assistantSession';
+import { AssistantEmptyState, AssistantTurnView } from './AssistantTurnView';
 
 /** 窄屏判定：<640px 用底部抽屉。 */
 function useIsNarrow(): boolean {
@@ -45,135 +30,131 @@ function useIsNarrow(): boolean {
   return narrow;
 }
 
-export function AssistantPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AssistantPanel({
+  open,
+  closing = false,
+  onClose,
+}: {
+  open: boolean;
+  closing?: boolean;
+  onClose: () => void;
+}) {
   const narrow = useIsNarrow();
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [text, setText] = useState('');
-  const [cards, setCards] = useState<AssistantCard[]>([]);
-  const [degraded, setDegraded] = useState<AssistantDegradedReason | ''>('');
-  const [error, setError] = useState('');
-  const [asked, setAsked] = useState(false);
-  // 上次提问：错误态「重试」按钮要重发同一条
-  const [lastQuery, setLastQuery] = useState('');
-  const abortRef = useRef<AbortController | null>(null);
+  const { turns, busy } = useAssistantSession();
+  const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  async function send(message: string) {
-    if (!message.trim() || busy) return;
-    setLastQuery(message);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    setBusy(true);
-    setError('');
-    setText('');
-    setCards([]);
-    setDegraded('');
-    setAsked(true);
-
-    try {
-      await askAssistant(message.trim(), {
-        signal: controller.signal,
-        onEvent: (event) => {
-          if (event.type === 'meta' && event.degraded) setDegraded(event.degraded_reason);
-          if (event.type === 'delta') setText((prev) => prev + event.text);
-          if (event.type === 'cards') setCards(event.cards);
-        },
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError('failed');
-    } finally {
-      setBusy(false);
-    }
-  }
+  // 流式输出与卡片到达时平滑跟随到底部
+  const latestTurn = turns[turns.length - 1];
+  const latestLen = latestTurn?.answer.length ?? 0;
+  const latestCards = latestTurn?.cards.length ?? 0;
+  useEffect(() => {
+    if (turns.length === 0) return;
+    bottomRef.current?.scrollIntoView({ behavior: busy ? 'auto' : 'smooth', block: 'end' });
+  }, [turns.length, latestLen, latestCards, busy]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) {
+      stopAssistantStream();
+      return;
+    }
     const message = input;
     setInput('');
-    void send(message);
+    void sendAssistantMessage(message);
   }
+
+  const hasConversation = turns.length > 0;
+  const anchorClass = narrow ? 'assistant-panel-sheet' : 'assistant-panel-pop';
+  const closingClass = closing ? 'is-closing' : '';
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="AI 找片"
+      title={
+        <div className="flex items-center gap-2.5">
+          <span className="assistant-logo-badge ring-1 ring-inset ring-[var(--sf-hairline)]">
+            <img src={brandLogo} alt="" aria-hidden />
+          </span>
+          <div className="flex min-w-0 flex-col">
+            <div className="flex items-center gap-1.5">
+              <span className="text-body font-semibold leading-5 text-primary">Starveil</span>
+              <span className="rounded-control bg-[var(--sf-assistant-card)] px-1.5 py-0.5 font-mono text-micro font-semibold leading-none text-accent ring-1 ring-inset ring-[var(--sf-hairline-soft)]">
+                AI
+              </span>
+            </div>
+            <span className="text-micro font-normal leading-4 text-tertiary">
+              {busy ? '正在检索片库…' : '片库智能选片'}
+            </span>
+          </div>
+          {hasConversation ? (
+            <button
+              type="button"
+              onClick={resetAssistantSession}
+              aria-label="新对话"
+              className="ml-auto mr-1 inline-flex items-center gap-1 rounded-pill bg-[var(--sf-assistant-card)] px-2.5 py-1 text-micro font-medium text-secondary ring-1 ring-inset ring-[var(--sf-hairline-soft)] transition-colors hover:bg-[var(--sf-assistant-card-hover)] hover:text-primary hover:ring-[var(--sf-hairline)]"
+            >
+              <Plus className="size-3.5" aria-hidden />
+              <span>新对话</span>
+            </button>
+          ) : null}
+        </div>
+      }
       placement={narrow ? 'bottom-sheet' : 'bottom-right'}
       scrimOpacity={0.35}
-      panelClassName={narrow ? 'assistant-panel-sheet' : 'assistant-panel-pop'}
-      scrimClassName="assistant-panel-scrim"
+      panelClassName={`${anchorClass} ${closingClass} assistant-panel-glow bg-[var(--sf-assistant-surface)] ring-1 ring-inset ring-[var(--sf-hairline)] backdrop-blur-2xl shadow-[var(--sf-shadow-soft)]`}
+      scrimClassName={`assistant-panel-scrim ${closingClass}`}
+      footerClassName="border-t border-[var(--sf-hairline-soft)] bg-transparent pt-3"
       footer={
-        <form onSubmit={submit} className="flex gap-2">
+        <form onSubmit={submit} className="relative flex items-center">
           <input
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="描述你想看的内容…"
+            placeholder={busy ? 'AI 正在回答中，可点击右侧停止…' : '描述剧情、演员、心情或想找的剧…'}
             aria-label="助手输入"
-            className="min-w-0 flex-1 rounded-pill bg-raised px-4 py-2.5 text-body text-primary placeholder:text-tertiary"
+            className="w-full rounded-pill bg-[var(--sf-assistant-input)] py-3 pl-4 pr-13 text-body text-primary placeholder:text-tertiary ring-1 ring-inset ring-[var(--sf-hairline)] transition-all focus:outline-none focus:ring-accent/55"
             disabled={busy}
           />
-          <button
-            type="submit"
-            className={buttonClass('primary', 'md', 'shrink-0')}
-            disabled={busy || !input.trim()}
-            aria-label="发送"
-          >
-            <PaperPlaneRight className="size-5" aria-hidden />
-          </button>
+          {busy ? (
+            <button
+              type="button"
+              onClick={stopAssistantStream}
+              aria-label="停止生成"
+              title="停止生成"
+              className="absolute right-1.5 grid size-9 place-items-center rounded-full bg-danger/15 text-danger ring-1 ring-inset ring-danger/30 transition-transform hover:scale-105 active:scale-95"
+            >
+              <Stop className="size-4" weight="fill" aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className={`absolute right-1.5 grid size-9 place-items-center rounded-full transition-all ${
+                input.trim()
+                  ? 'bg-accent text-on-accent shadow-[0_6px_18px_var(--color-accent-soft)] hover:brightness-110 active:scale-95'
+                  : 'bg-[var(--sf-assistant-card)] text-tertiary ring-1 ring-inset ring-[var(--sf-hairline-soft)]'
+              }`}
+              disabled={!input.trim()}
+              aria-label="发送"
+            >
+              <PaperPlaneRight className="size-4" weight="fill" aria-hidden />
+            </button>
+          )}
         </form>
       }
     >
-      {!asked ? (
-        <div className="flex flex-col gap-3">
-          <p className="text-micro text-tertiary">试试这些：</p>
-          <div className="flex flex-wrap gap-2">
-            {PRESETS.map((preset, index) => (
-              <span key={preset} style={{ '--i': index } as React.CSSProperties} className="assistant-preset">
-                <Chip onClick={() => void send(preset)} disabled={busy}>
-                  {preset}
-                </Chip>
-              </span>
-            ))}
-          </div>
-        </div>
+      {!hasConversation ? (
+        <AssistantEmptyState busy={busy} onSelectPreset={(prompt) => void sendAssistantMessage(prompt)} />
       ) : (
-        <div className="flex flex-col gap-3">
-          {degraded ? (
-            <p className="rounded-lg bg-raised px-3 py-2 text-micro text-tertiary">
-              {DEGRADED_TEXT[degraded]}
-            </p>
-          ) : null}
-          {error ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-micro text-danger">{ERROR_TEXT}</p>
-              <button
-                type="button"
-                className={buttonClass('secondary', 'sm', 'self-start')}
-                onClick={() => void send(lastQuery)}
-              >
-                重试
-              </button>
-            </div>
-          ) : null}
-          {text ? (
-            <p className="whitespace-pre-wrap text-body leading-6 text-primary">{text}</p>
-          ) : null}
-          {busy && !text ? <p className="text-micro text-tertiary">{LOADING_TEXT}</p> : null}
-          {cards.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              {cards.map((card, index) => (
-                <AssistantResultCard key={card.vod_id} card={card} index={index + 1} />
-              ))}
-            </div>
-          ) : null}
-          {!busy && !text && cards.length === 0 && !degraded && !error ? (
-            <p className="text-micro text-tertiary">{EMPTY_TEXT}</p>
-          ) : null}
+        <div className="flex flex-col gap-6 pb-2">
+          {turns.map((turn) => (
+            <AssistantTurnView
+              key={turn.id}
+              turn={turn}
+              onRetry={(q) => void sendAssistantMessage(q, turn.id)}
+            />
+          ))}
+          <div ref={bottomRef} className="h-px" aria-hidden />
         </div>
       )}
     </Dialog>

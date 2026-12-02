@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useSiteName } from '@/shared/api/config';
 import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState, RankSkeleton } from '@/shared/ui/States';
@@ -15,6 +16,7 @@ const TABS = [
 ];
 
 export function RankPage() {
+  const siteName = useSiteName();
   const { tab = 'list' } = useSearch({ from: '/rank' });
   const navigate = useNavigate();
   const rank = useQuery({
@@ -27,8 +29,8 @@ export function RankPage() {
   });
 
   useEffect(() => {
-    document.title = '榜单 · Starveil';
-  }, []);
+    document.title = `榜单 · ${siteName}`;
+  }, [siteName]);
 
   const groups = rank.data?.list ?? [];
   const { containerRef: tabsRef, indicatorRef: tabIndicatorRef } = useSlidingIndicator<HTMLDivElement>(tab);

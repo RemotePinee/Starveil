@@ -9,16 +9,34 @@
         "content": "第 3 集反转太狠了。",
         "user_nick_name": "追剧的猫",
         "user_portrait": "https://cdn.example.com/avatar/1001.jpg",
-        "created_at": 1763318400
+        "created_at": 1763318400,
+        "reply_to": 0,
+        "reply_to_name": "",
+        "reply_to_content": "",
+        "up_count": 12,
+        "down_count": 1,
+        "my_vote": 1
       },
       {
         "comment_id": 9002,
         "content": "配乐加分。",
         "user_nick_name": "游客",
         "user_portrait": "",
-        "created_at": 1763232000
+        "created_at": 1763232000,
+        "reply_to": 9001,
+        "reply_to_name": "追剧的猫",
+        "reply_to_content": "第 3 集反转太狠了。",
+        "up_count": 3,
+        "down_count": 0,
+        "my_vote": 0
       }
     ]
   },
-  "post": null
+  "post": null,
+  "vote": {
+    "comment_id": 9001,
+    "up_count": 13,
+    "down_count": 1,
+    "my_vote": 1
+  }
 }

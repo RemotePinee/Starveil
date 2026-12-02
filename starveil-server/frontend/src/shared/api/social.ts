@@ -1,5 +1,5 @@
 import { api } from './client';
-import type { CommentItem, Danmu } from './types';
+import type { CommentItem, CommentVoteResult, Danmu } from './types';
 
 /** 弹幕与评论：只做接口封装，文案与频控提示留在页面。 */
 
@@ -46,5 +46,12 @@ export const fetchComments = (vodId: number, page: number, limit = 20) =>
     limit,
   });
 
-export const postComment = (vodId: number, content: string) =>
-  api.post<null>('v1.comment', { vod_id: vodId, content });
+export const postComment = (vodId: number, content: string, replyTo = 0) =>
+  api.post<null>('v1.comment', {
+    vod_id: vodId,
+    content,
+    ...(replyTo > 0 ? { reply_to: replyTo } : {}),
+  });
+
+export const voteComment = (commentId: number, vote: 1 | -1) =>
+  api.post<CommentVoteResult>('v1.comment/vote', { comment_id: commentId, vote });

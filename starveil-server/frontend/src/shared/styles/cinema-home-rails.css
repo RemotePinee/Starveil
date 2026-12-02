@@ -195,9 +195,12 @@
 }
 
 :root[data-theme='light'] .sf-head.is-scrolled .sf-logo,
-:root[data-theme='light'] .sf-head.is-scrolled .sf-nav a,
 :root[data-theme='light'] .sf-head.is-scrolled .sf-head-actions {
   color: var(--color-primary);
+}
+
+:root[data-theme='light'] .sf-head.is-scrolled .sf-nav a {
+  color: var(--color-secondary);
 }
 
 :root[data-theme='light'] .sf-head.is-scrolled .sf-nav a:hover,

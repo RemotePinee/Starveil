@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Link, useSearch } from '@tanstack/react-router';
 import { ArrowLeft } from '@phosphor-icons/react';
-import { useStartup } from '@/shared/api/config';
+import { useSiteName, useStartup } from '@/shared/api/config';
 import { safeExternalHref } from '@/shared/lib/format';
 import { PageHeader } from '@/shared/ui/PageHeader';
 
@@ -22,6 +22,7 @@ const PRIVACY_SECTIONS = [
 ] as const;
 
 export function TermsPage() {
+  const siteName = useSiteName();
   const search = useSearch({ from: '/terms' });
   const startup = useStartup();
   const privacy = search.doc === 'privacy';
@@ -31,8 +32,8 @@ export function TermsPage() {
   const sections = privacy ? PRIVACY_SECTIONS : TERMS_SECTIONS;
 
   useEffect(() => {
-    document.title = `${title} · Starveil`;
-  }, [title]);
+    document.title = `${title} · ${siteName}`;
+  }, [title, siteName]);
 
   return (
     <main className="screen-pad">

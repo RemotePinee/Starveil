@@ -88,16 +88,20 @@ func (h *Account) taskIDFromRequest(r *http.Request, accountID int64) int {
 
 // taskIDByAction 按 task_action 串找任务 id，找不到回 0。
 //
-// 口径来自 migrations/0011_schema_parity.sql 里 task 表的种子数据。三个任务的名称是
-// 固定的中文名，这里是它们唯一的落点——改了那里的 task_name 必须同步改
-// taskNameOfAction，否则按 action 领取会落到"任务不存在"。
+// 优先匹配任务的 task_action（后台改了任务名称也不会失效）；
+// 没有 action 字段时再退回默认种子名映射。
 func (h *Account) taskIDByAction(ctx context.Context, accountID int64, action string) int {
-	name := taskNameOfAction(action)
-	if name == "" {
-		return 0
-	}
 	items, _, err := h.svc.Tasks(ctx, accountID)
 	if err != nil {
+		return 0
+	}
+	for _, item := range items {
+		if item.Action == action {
+			return item.TaskID
+		}
+	}
+	name := taskNameOfAction(action)
+	if name == "" {
 		return 0
 	}
 	for _, item := range items {

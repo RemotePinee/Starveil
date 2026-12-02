@@ -110,11 +110,11 @@ func hasAnyPrefix(path string, prefixes []string) bool {
 	return false
 }
 
-// Timeout 给每个请求挂 context 截止时间，避免慢查询无限占用。
-func Timeout(d time.Duration) func(http.Handler) http.Handler {
+// Timeout 给每个请求挂 context 截止时间，避免慢查询无限占用（流式 SSE 入口通过 bypass 放行）。
+func Timeout(d time.Duration, bypass ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if d <= 0 {
+			if d <= 0 || hasAnyPrefix(r.URL.Path, bypass) {
 				next.ServeHTTP(w, r)
 				return
 			}

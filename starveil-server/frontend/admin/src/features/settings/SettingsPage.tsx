@@ -12,13 +12,10 @@ import { PlansEditor } from './PlansEditor';
 import { ImageField } from './ImageField';
 import { JsonArrayEditor, MultiPicker, PlayerInfoEditor } from './JsonEditors';
 import { SETTING_GROUPS, type SettingField } from './schema';
+import { ModelCombobox } from './ModelCombobox';
 import { LlmApiKeyField } from './LlmApiKeyField';
 import { useLlmApiKey } from './useLlmApiKey';
 
-/**
- * 会员体系关闭时要灰掉的键：套餐、会员组、付费墙、短剧自签、单集积分、签到/观看奖励。
- * 开关本身（member_enabled）不在集合里，否则关掉之后再也点不开。
- */
 /**
  * 会员体系关闭时要灰掉的键：只有"会员本身"那三项。
  *
@@ -130,17 +127,27 @@ export function SettingsPage() {
   /** depVal 取当前生效值（含未保存的改动），给依赖判断用。 */
   const depVal = (key: string) => dirty[key] ?? values[key] ?? '';
 
-  // 分组左导航的选中态：跟随右侧滚动位置，不只是点击那一下
+  // 分组左导航的选中态：支持 #g-<组名> 锚点跳转并随右侧滚动视口实时高亮。
   const [active, setActive] = useState(SETTING_GROUPS[0]?.title ?? '');
   useEffect(() => {
+    const rawHash = decodeURIComponent(window.location.hash.replace(/^#/, ''));
+    if (rawHash.startsWith('g-')) {
+      const targetTitle = rawHash.slice(2);
+      if (SETTING_GROUPS.some((g) => g.title === targetTitle)) {
+        setActive(targetTitle);
+        requestAnimationFrame(() =>
+          document.getElementById(rawHash)?.scrollIntoView({ block: 'start' }),
+        );
+      }
+    }
     const scroller = document.getElementById('settings-scroll');
     if (!scroller) return;
     const onScroll = () => {
-      const top = scroller.scrollTop + 16;
+      const top = scroller.getBoundingClientRect().top + 16;
       let current = SETTING_GROUPS[0]?.title ?? '';
       for (const g of SETTING_GROUPS) {
         const el = document.getElementById(`g-${g.title}`);
-        if (el && el.offsetTop <= top) current = g.title;
+        if (el && el.getBoundingClientRect().top <= top) current = g.title;
       }
       setActive(current);
     };
@@ -240,20 +247,12 @@ export function SettingsPage() {
                             onChange={(v) => setValue(field, v)}
                           />
                         ))}
-                        {/*
-                          API Key 只写不读，不能走 schema 的通用 Field：
-                          需要掩码展示 + 清除二次确认 + 保存后立即清空输入框。
-                        */}
-                        {group.title === 'AI 助手' ? (
-                          <div className="xl:col-span-2">
-                            <LlmApiKeyField
-                              state={apiKey}
-                              onSave={saveApiKey}
-                              onClear={clearApiKey}
-                            />
-                          </div>
-                        ) : null}
                       </div>
+                      {group.title === 'AI 助手' && section === '模型接入' ? (
+                        <div className="mt-2">
+                          <LlmApiKeyField state={apiKey} onSave={saveApiKey} onClear={clearApiKey} />
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -317,8 +316,8 @@ function Field({
       }`}
     >
       {/* 标题只留文字，说明统一挂在标题后的信息图标上；Tooltip 用全局组件。 */}
-      <div className="flex w-40 shrink-0 items-center gap-1.5">
-        <span className="min-w-0 truncate text-xs text-fg3">{field.label}</span>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <span className="whitespace-nowrap text-xs text-fg3">{field.label}</span>
         {tooltipOf(field) ? (
           <Tooltip text={tooltipOf(field)}>
             <button
@@ -340,6 +339,8 @@ function Field({
         />
       ) : field.key === 'vip_plans' ? (
         <PlansEditor value={value} onChange={onChange} />
+      ) : field.key === 'assistant.llm.model' ? (
+        <ModelCombobox value={value} onChange={onChange} ariaLabel={field.label} />
       ) : type === 'select' ? (
         <Select
           className="flex-1"

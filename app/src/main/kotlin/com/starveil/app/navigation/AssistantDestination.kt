@@ -1,6 +1,5 @@
 package com.starveil.app.navigation
 
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -10,6 +9,8 @@ import com.starveil.feature.assistant.ASSISTANT_ROUTE
 import com.starveil.feature.assistant.AssistantRoute
 import com.starveil.feature.assistant.AssistantViewModel
 import com.starveil.feature.detail.detailRoute
+import com.starveil.feature.player.FIRST_EPISODE_NUMBER
+import com.starveil.feature.player.verticalPlayRoute
 
 /**
  * AI 找片目的地。
@@ -19,7 +20,11 @@ import com.starveil.feature.detail.detailRoute
  *
  * 入口等 owner 的 Lottie 通过 `HomeActions.onAssistant` 触发；本轮没有可见按钮。
  */
-internal fun NavGraphBuilder.assistantDestination(nav: NavHostController, container: AppContainer) {
+internal fun NavGraphBuilder.assistantDestination(
+    nav: NavHostController,
+    container: AppContainer,
+    assistantViewModel: AssistantViewModel,
+) {
     composable(
         route = ASSISTANT_ROUTE,
         // 与详情/筛选同一套 push 转场：从首页推进来，返回时向右退出
@@ -28,9 +33,6 @@ internal fun NavGraphBuilder.assistantDestination(nav: NavHostController, contai
         popEnterTransition = { pushPopEnter() },
         popExitTransition = { pushPopExit() },
     ) {
-        val assistantViewModel: AssistantViewModel = viewModel(
-            factory = AssistantViewModel.factory(container.assistantRepository()),
-        )
         AssistantRoute(
             viewModel = assistantViewModel,
             onBack = { nav.popBackStack() },
@@ -42,12 +44,15 @@ internal fun NavGraphBuilder.assistantDestination(nav: NavHostController, contai
                     positionIndex = positionIndex,
                 )
                 val target = card.playTarget
-                if (target == null) {
-                    nav.navigate(detailRoute(card.vodId))
-                } else {
-                    // 服务端 play_target.episode 是 1 起集号；详情路由用 0 起下标。
-                    // 过渡期 sid 与 sourceIndex 稠密同值，直接透传；切稀疏后需要按 sid 反查下标。
-                    nav.navigate(
+                when {
+                    card.isShortPlay -> nav.navigate(
+                        verticalPlayRoute(
+                            vodId = card.vodId,
+                            episode = target?.episode ?: FIRST_EPISODE_NUMBER,
+                        ),
+                    )
+                    target == null -> nav.navigate(detailRoute(card.vodId))
+                    else -> nav.navigate(
                         detailRoute(
                             vodId = card.vodId,
                             sourceIndex = target.sid,

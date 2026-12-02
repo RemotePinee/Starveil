@@ -16,7 +16,7 @@ type Page struct {
 	OgImage     string
 	Title       string
 	Description string
-	// Accent 是后台 app_theme_ui 对应的强调色，页面只把它写进 CSS 变量。
+	// Accent 默认固定为极简纯白 #ffffff，不再跟随后台 app_theme_ui。
 	Accent   string
 	Vod      Vod
 	Lines    []Line
@@ -53,7 +53,7 @@ type Episode struct {
 // Render 输出完整 HTML。
 func Render(w io.Writer, page Page) error {
 	if page.Accent == "" {
-		page.Accent = "#25cee8"
+		page.Accent = "#ffffff"
 	}
 	return detailTemplate.Execute(w, page)
 }

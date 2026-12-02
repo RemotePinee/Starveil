@@ -23,10 +23,24 @@ const (
 	FinishContentFilter FinishReason = "content_filter"
 )
 
+// ToolCall 是模型请求调用的一次工具调用。
+//
+// Arguments 保留厂商给的原始 JSON 字符串：不同厂商对空参数、类型不匹配的容忍度不同，
+// 统一在这里解析反而会丢掉模型原本的意图，调用方按需解。
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
 // Message 是一条对话消息。
+//
+// role=tool 时用 ToolCallID 指回触发它的调用；assistant 请求工具时 ToolCalls 非空。
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 }
 
 // ChatRequest 是调用参数；不包含任何用户敏感数据以外的字段。
@@ -36,6 +50,8 @@ type ChatRequest struct {
 	Temperature    float64
 	MaxTokens      int
 	ResponseFormat string // "json_object" 时要求厂商按 JSON 输出
+	// Tools 是 OpenAI function calling 的 tools 数组，直接透传；nil 表示不让模型调工具。
+	Tools []map[string]any
 }
 
 // Usage 是 token 计量。
@@ -49,9 +65,40 @@ type Result struct {
 	Text         string
 	Reasoning    string
 	FinishReason FinishReason
+	ToolCalls    []ToolCall
 	Usage        Usage
 	Raw          json.RawMessage
 	TTFB         int // 首字节耗时（毫秒），仅成本记录
+}
+
+// MarshalJSON 按 OpenAI 的线上格式输出工具调用（id + type=function + function 对象）。
+func (t ToolCall) MarshalJSON() ([]byte, error) {
+	var fn struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	}
+	fn.Name, fn.Arguments = t.Name, t.Arguments
+	return json.Marshal(struct {
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Function any    `json:"function"`
+	}{ID: t.ID, Type: "function", Function: fn})
+}
+
+// UnmarshalJSON 读回同一格式；厂商偶尔省略 Arguments，按空串处理而不是报错。
+func (t *ToolCall) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		ID       string `json:"id"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	t.ID, t.Name, t.Arguments = raw.ID, raw.Function.Name, raw.Function.Arguments
+	return nil
 }
 
 // Client 是 L2 接口。

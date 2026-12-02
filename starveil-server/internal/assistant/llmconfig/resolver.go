@@ -2,9 +2,13 @@ package llmconfig
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -234,4 +238,102 @@ func splitOrigins(raw string) []string {
 		}
 	}
 	return out
+}
+
+// ListModels 用当前生效配置拉取端点模型列表。
+//
+// 运营有两种常见填法：填服务根（模型列表在 /v1/models）与直接填到 /v1。
+// 先按填法请求，只有 404 才补 /v1 重试——401/403 是密钥问题，换路径没有意义。
+// 走 safeTransport：base_url 是运营输入，不能让它打到内网。只返回 id 列表，密钥不落日志。
+func (r *Resolver) ListModels(ctx context.Context) ([]string, error) {
+	cfg, err := r.listConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimRight(cfg.BaseURL, "/")
+	paths := []string{base + "/models"}
+	if !strings.HasSuffix(base, "/v1") {
+		paths = append(paths, base+"/v1/models")
+	}
+	var lastErr error
+	for _, path := range paths {
+		ids, status, ferr := r.fetchModelIDs(ctx, path, cfg.APIKey)
+		if ferr == nil {
+			return ids, nil
+		}
+		lastErr = ferr
+		if status != http.StatusNotFound {
+			break
+		}
+	}
+	return nil, lastErr
+}
+
+// listConfig 只要求「地址 + 密钥」：模型名正是这次要拉的东西，
+// 拿它当前置条件会变成死循环——不填模型名就拉不到列表，拉不到就不知道该填什么。
+//
+// 与 Effective 的区别：后者用于真正调用模型，三项必须齐全。
+func (r *Resolver) listConfig(ctx context.Context) (Config, error) {
+	if r.settings != nil {
+		pairs, serr := r.settings(ctx)
+		if serr != nil {
+			return Config{}, serr
+		}
+		base := strings.TrimSpace(pairs[KeyBaseURL])
+		enc := pairs[KeyAPIKey]
+		if base != "" && enc != "" && r.secret != nil {
+			if key, derr := r.secret.Decrypt(enc); derr == nil {
+				cfg := Config{BaseURL: strings.TrimRight(base, "/"), APIKey: key, Source: "settings"}
+				if err := r.validate(ctx, cfg); err != nil {
+					return Config{}, err
+				}
+				return cfg, nil
+			}
+		}
+	}
+	// 回退 env：同样允许 Model 为空（列表请求用不到它）。
+	if strings.TrimSpace(r.env.BaseURL) != "" && r.env.APIKey != "" {
+		cfg := Config{BaseURL: strings.TrimRight(r.env.BaseURL, "/"), APIKey: r.env.APIKey, Source: "env"}
+		if err := r.validate(ctx, cfg); err != nil {
+			return Config{}, err
+		}
+		return cfg, nil
+	}
+	return Config{}, ErrNotConfigured
+}
+
+// fetchModelIDs 请求一次模型列表；status 为 0 表示连接层失败（没有 HTTP 状态码）。
+func (r *Resolver) fetchModelIDs(ctx context.Context, endpoint, apiKey string) ([]string, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	client := &http.Client{Transport: safeTransport(r.allowHosts, r.lookup), Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("连接模型端点失败: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // 只读响应，关闭错误无处理价值
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode, fmt.Errorf("模型端点返回 HTTP %d", resp.StatusCode)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("解析模型列表失败: %w", err)
+	}
+	ids := make([]string, 0, len(out.Data))
+	for _, m := range out.Data {
+		if m.ID != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	sort.Strings(ids)
+	return ids, resp.StatusCode, nil
 }

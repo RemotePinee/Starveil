@@ -160,6 +160,8 @@ function api(path, query, body) {
         return ok(null);
       }
       return ok({ total: 0, page: 1, limit: 20, list: [] });
+    case 'v1.comment/vote':
+      return ok({ comment_id: Number(body?.get('comment_id') ?? 1), up_count: 1, down_count: 0, my_vote: 1 });
     default:
       return ok(null);
   }

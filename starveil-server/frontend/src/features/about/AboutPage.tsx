@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { FilmSlate, Lightning, ShieldCheck } from '@phosphor-icons/react';
+import { useSiteName } from '@/shared/api/config';
 
 const CARDS = [
   {
@@ -20,9 +21,11 @@ const CARDS = [
 ] as const;
 
 export function AboutPage() {
+  const siteName = useSiteName();
+
   useEffect(() => {
-    document.title = '关于 · Starveil';
-  }, []);
+    document.title = `关于 · ${siteName}`;
+  }, [siteName]);
 
   return (
     <main className="screen-pad">
@@ -42,7 +45,7 @@ export function AboutPage() {
             一个把片单、剧集和播放放在同一张桌面上的影视站。
           </h1>
           <p className="mt-7 max-w-2xl text-body leading-7 text-secondary">
-            Starveil 的 Web 端与 Android 共用接口契约：首页编排、分类筛选、榜单与详情页由同一套后端提供。
+            {siteName} 的 Web 端与 Android 共用接口契约：首页编排、分类筛选、榜单与详情页由同一套后端提供。
             公开详情页由服务端渲染，站内导航保持 SPA 的响应速度。
           </p>
         </section>

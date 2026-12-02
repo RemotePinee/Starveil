@@ -18,7 +18,7 @@ type Props = {
  */
 export function AuthShell({ title, lead, footer, children }: Props) {
   const site = useSite();
-  const name = site.data?.name || 'STARVEIL';
+  const name = site.data?.name?.trim() || 'STARVEIL';
   const configuredLogo = safeExternalHref(site.data?.logo || '');
   const logoSrc = configuredLogo || brandLogo;
 
@@ -34,7 +34,7 @@ export function AuthShell({ title, lead, footer, children }: Props) {
               <span className="sf-logo-mark">
                 <img src={brandLogo} alt="" aria-hidden />
               </span>
-              <span className="sf-logo-word">STARVEIL</span>
+              <span className="sf-logo-word">{name}</span>
             </>
           )}
         </Link>
@@ -54,7 +54,7 @@ export function AuthShell({ title, lead, footer, children }: Props) {
       </div>
 
       <footer className="auth-foot">
-        <span>© {new Date().getFullYear()} {site.data?.name || 'Starveil'}</span>
+        <span>© {new Date().getFullYear()} {site.data?.name?.trim() || 'Starveil'}</span>
       </footer>
     </main>
   );
