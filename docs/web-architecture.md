@@ -1,7 +1,6 @@
 # Starveil Web / 后台前端架构
 
 > 状态：已落地。范围：`starveil-server/frontend`，一个 package 承载 C 端与运营后台两个 Vite 入口。
-> 配套实施记录见 [web-plan.md](./web-plan.md)。
 
 ---
 
@@ -27,7 +26,7 @@ frontend/
     main.tsx
     app/                  # App.tsx、router.tsx、queryClient.ts
     routes/web/           # C 端路由声明（薄）
-    features/             # about account auth catalog home legal live
+    features/             # about account auth assistant catalog home legal live
                           # membership messages orders points rank search
                           # shortplay topic watch withdraw
     shared/
@@ -35,7 +34,7 @@ frontend/
       api/                # fetch 封装、auth、ads、queryKeys、telemetry
       ui/                 # 无业务原子组件
       layout/             # SiteHeader / SiteFooter / WebLayout
-      lib/                # 纯函数
+      lib/                # 纯函数与 cn()（extendTailwindMerge 注册自定义令牌）
       styles/             # tokens.css、global.css、Tailwind 入口
       theme/              # ThemeProvider
   admin/
@@ -45,13 +44,14 @@ frontend/
       main.tsx
       router.tsx          # 路由表 + lazy 页面
       components/         # shell / ui / charts
-      features/           # 概览、首页装修、内容、交易、用户、系统、采集
+      features/           # 概览、首页装修、内容、交易、用户、系统、采集、运营助手
       lib/                # api、错误、主题、hooks
       styles/             # 后台自己的 tokens/theme/components
   scripts/
     check-file-length.mjs
     check-tokens.mjs
     check-boundaries.mjs
+    gen-kb-settings.mjs
   e2e/                    # Playwright（跑构建产物）
 ```
 
@@ -80,7 +80,7 @@ app → routes → features → shared
   页面全部 `lazyRouteComponent`，首包只含外壳与路由表，根路由有 `AdminError` 错误边界。
 - C 端布局：`src/shared/layout/WebLayout.tsx`（页头/页脚/主题）。
 - 后台布局：`admin/src/components/shell/Shell.tsx`。
-- `/vod/{id}`、`/play/*`、`/sitemap.xml`、`/robots.txt` 由 Go 渲染，SPA 不注册。
+- `/vod/{id}`、`/play/{vod}/{sid}/{nid}`、`/sitemap.xml`、`/robots.txt` 由 Go 提供 SEO / 匿名分享直出；SPA 同时注册了 `/vod/$id`、`/play/$id` 短链别名路由（供 AI 推荐卡与站内跳转）及 `/assistant` 独立页。
 - C 端搜索参数由 `features/*/searchParams.ts` 解析；不引 zod。
 
 ## 5. 数据层
@@ -112,7 +112,7 @@ shared/api/telemetry.ts# 错误与 Web Vitals，未配置 VITE_TELEMETRY_URL 时
 
 ## 7. 视觉
 
-- C 端令牌：`src/shared/styles/tokens.css` + Tailwind 映射；页面禁止十六进制与裸 px。
+- C 端令牌：`src/shared/styles/tokens.css` + Tailwind 映射；页面禁止十六进制与裸 px。C 端强调色固定黑白极简（不跟随后台 `app_theme_ui` 皮肤），全局圆角遵循 Material 3 阶梯（卡片/海报 `16px`、面板 `24px`、控件 `12px`、按钮与胶囊 `999px`），`cn()` 通过 `extendTailwindMerge` 注册自定义字号与圆角组避免 `text-on-accent` 被字号类误覆盖。
 - 后台令牌：`admin/src/styles/tokens.css`，独立于 C 端，避免两套设计互相覆盖。
 - `shared/ui` 只放无业务原子组件；Hero/Rail/Card/Player 属于 feature。
 - 没有 `/__ui` 视觉验收路由；组件验收走页面与 Playwright 截图。

@@ -25,9 +25,9 @@ Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS*
 
 | 部分 | 技术栈 | 位置 | 规模 |
 |---|---|---|---|
-| Android 客户端 | Kotlin / Compose / Media3 / Retrofit | `app/` `core/` `feature/` | 约 13,400 行主源码（含测试约 32,000 行），17 个 Gradle 模块 |
-| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 91 个 action 注册、后台 67 个 action（70 个方法）、前向迁移 |
-| Web 与后台 | React / Vite / Tailwind | `starveil-server/frontend/` | C 端页面 + `/admin/` 运营后台，一次构建两个入口 |
+| Android 客户端 | Kotlin / Compose / Media3 / Retrofit | `app/` `core/` `feature/` | 18 个 Gradle 模块（10 个业务 feature + 6 个 core + `:app` + `:tools:detekt-rules`），含 AI 找片助手与求片、评论互动 |
+| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 99 个 action 注册、后台 110 个 action（141 个方法）、100 个前向迁移 |
+| Web 与后台 | React / Vite / Tailwind | `starveil-server/frontend/` | C 端页面（黑白极简 + Material 3 圆角 + AI 找片/求片/评论互动/今日任务）+ `/admin/` 运营后台（含运营助手），一次构建两个入口 |
 
 客户端按 `{code,msg,data}` 响应壳调用 `/api/v1.*`，后台走 `/admin/api/`；两条链路都在同一个 Go 进程里。
 
@@ -120,7 +120,7 @@ npm ci
 npm run dev        # C 端 http://localhost:5173
 npm run dev:admin  # 后台 http://localhost:5174/admin/
 npm run build      # dist/ + dist/admin/
-npm run gate       # typecheck + lint + 令牌/行数/边界 + 单测
+npm run gate       # typecheck + lint + 令牌/行数/边界/语料 + 单测
 ```
 
 开发态的 `/api`、`/admin/api` 由 Vite 代理到 `127.0.0.1:8080`。

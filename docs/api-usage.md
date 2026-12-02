@@ -13,7 +13,7 @@
 
 ## 1. 服务端接口（客户端实际调用）
 
-路径写法由 `core/network/.../ApiPaths.kt` 集中定义，共 63 个 HTTP 方法分布在 12 个接口类。
+路径写法由 `core/network/.../ApiPaths.kt` 集中定义，共 66 个 HTTP 方法分布在 14 个接口类（61 个 `ApiPaths` 常量）。
 
 ### 1.1 启动、首页内容
 
@@ -27,6 +27,7 @@
 | `v1.main/featured` | GET | `HomeContentApi` | 编辑精选 |
 | `v1.main/hot` | GET | `HomeContentApi` | 热度榜 |
 | `v1.main/guess` | GET | `HomeContentApi` | 猜你喜欢 |
+| `v1.main/trailer` | GET | — | 新片预告列表（含关联影片 / 海报 / 预告片地址）；Web 调用 |
 | `v1.main/push` | GET | `HomeContentApi` | 未读条数（按用户），只回 `{count}`，用于红点 |
 | `v1.main/messages` | GET | `MessageApi` | 消息中心 `{list,total,unread}` |
 | `v1.main/messageRead` | POST | `MessageApi` | 批量标记已读 `{"ids":[...]}`，需登录 |
@@ -43,6 +44,8 @@
 | `v1.vod/vodPhbAll` | GET | `StarveilApi` | 分类聚合榜 |
 | `v1.vod/videoProgress` | GET/POST | `ProgressListApi` | 播放进度读 / 写 |
 | `v1.vod/play` | POST | `StarveilApi` | 起播上报；榜单热度的唯一来源，只累计不阻塞播放 |
+| `v1.vod/trailerUrl` / `trailerStream` | GET | — | 预告片源解析与流代理；Web 调用 |
+| `v1.vod/lineFeedback` | POST | — | 播放线路异常反馈（同影片防刷）；Web 调用 |
 | `v1.user/videoProgressList` | GET | `ProgressListApi` | 首页「继续观看」最近 10 条 |
 
 `v1.vod` 是最危险的一个：参数写错不会报错，会**静默返回全量列表**。改动必须两端同步。
@@ -97,7 +100,8 @@
 | `v1.topic/topicList` | GET | `StarveilApi` | |
 | `v1.topic/topicDetail` | GET | `StarveilApi` | 影片内嵌成数组，不分页 |
 | `v1.zhibo` | GET | `StarveilApi` | 直播列表 |
-| `v1.comment` | GET/POST | `CommentApi` | 自有库 `comment` 表（`vod_id` + `account_id`） |
+| `v1.comment` | GET/POST | `CommentApi` | 自有库 `comment` 表（`vod_id` + `account_id`，支持 `reply_to` 回复与楼中楼） |
+| `v1.comment/vote` | POST | — | 评论点赞 / 点踩 / 取消赞（`action=up/down/none`）；Web 调用 |
 | `v1.gbook` | POST | `GbookApi` | 留言 / 反馈 |
 | `v1.danmu` | GET/POST | `StarveilApi` | 弹幕列表 / 发送：`vod_id`+`sid`+`nid` 定位一集，keyset 翻页，详见 §2 |
 
@@ -106,9 +110,17 @@
 | 路径 | 方法 | 接口类 | 说明 |
 |---|---|---|---|
 | `v1.user/sign` | GET/POST | `PointsApi` | 查状态 / 签到 |
-| `v1.user/task` | GET/POST | `PointsApi` | 任务列表 / 领奖 |
+| `v1.user/task` | GET/POST | `PointsApi` | 可配置任务列表与进度 / 领奖（支持 `sign` / `watch` / `share` 等任务 key） |
 | `v1.user/shareInfo` | GET | `PointsApi` | 分享信息 |
 | `v1.user/shareScore` | POST | `PointsApi` | 每日分享奖励 |
+
+### 1.8 AI 助手与埋点
+
+| 路径 | 方法 | 接口类 | 说明 |
+|---|---|---|---|
+| `v1.assistant/chat` | POST | `AssistantApi` | AI 找片对话（JSON 请求、SSE 流式返回，不走统一 `{code,msg,data}` 壳） |
+| `v1.assistant/wishlist` | POST | `AssistantApi` | 未收录影片「求片收录」（沉淀到后台求片榜） |
+| `v1.client/event` | POST | `ClientEventApi` | 轻量行为埋点（成功 HTTP 204 无 body） |
 
 ## 2. 弹幕：v1.danmu（无兼容层）
 
