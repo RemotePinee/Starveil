@@ -31,6 +31,20 @@ Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS*
 
 客户端按 `{code,msg,data}` 响应壳调用 `/api/v1.*`，后台走 `/admin/api/`；两条链路都在同一个 Go 进程里。
 
+## 界面
+
+桌面端：C 端 Web 首页，以及运营后台的首页装修、概览与登录页。
+
+<p align="center">
+  <img src="docs/images/screens-desktop.webp" alt="C 端 Web 与运营后台" width="100%">
+</p>
+
+移动端（Android）：首页、AI 找片、播放、我的。
+
+<p align="center">
+  <img src="docs/images/screens-android.webp" alt="Android 客户端" width="100%">
+</p>
+
 ## 它不包含什么
 
 这一点比功能列表重要，因为它决定你拿过去能做什么、不能做什么：
