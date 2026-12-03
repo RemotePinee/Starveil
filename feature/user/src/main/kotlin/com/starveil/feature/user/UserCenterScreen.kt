@@ -315,19 +315,15 @@ private fun UserCenterPanel(
         val seeAll: () -> Unit = { actions.onEntryClick(ENTRY_HISTORY) }
         UserCenterWatchHistory(
             input = WatchHistoryInput(
-                items = state.history,
-                emptyHint = state.historyEmptyHint,
-                onItemClick = actions.onHistoryClick,
-                onSeeAll = seeAll,
+                items = state.history, emptyHint = state.historyEmptyHint,
+                onItemClick = actions.onHistoryClick, onSeeAll = seeAll,
                 onEmptyClick = if (state.isLoggedIn) seeAll else actions.onLoginClick,
+                isLoading = state.isHistoryLoading,
             ),
         )
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
             SectionTitle(text = SECTION_TOOLS)
-            UserCenterTools(
-                onEntryClick = actions.onEntryClick,
-                goldLabel = state.metrics.goldShown,
-            )
+            UserCenterTools(onEntryClick = actions.onEntryClick)
         }
         if (state.isLoggedIn) {
             SignOutRow(onLogoutClick = actions.onLogoutClick)

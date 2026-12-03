@@ -37,6 +37,8 @@ data class UserCenterUiState(
      * 未登录或没看过时为空，页面渲染引导卡而不是空白区。
      */
     val history: List<ContinueWatching> = emptyList(),
+    /** 登录切换后正在首次拉取观看记录：用于展示等高占位，避免先闪"暂无记录"再撑高页面。 */
+    val isHistoryLoading: Boolean = false,
     /**
      * 会员体系是否开放。
      *

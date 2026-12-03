@@ -93,9 +93,9 @@ private fun UserCenterRoute(nav: NavHostController, container: AppContainer) {
             apiHost = context.getString(R.string.starveil_api_host),
         ),
     )
-    // 登录层不跳路由，页面不会 resume：会话一变就主动同步，否则登录完还显示"登录 / 注册"
+    // 登录层不跳路由，页面不会 resume：会话一变就主动同步，并传入当前会话跳过 restore 异步等待
     val session by container.session.collectAsStateWithLifecycle()
-    LaunchedEffect(session?.userId) { userCenterViewModel.syncSession() }
+    LaunchedEffect(session?.userId) { userCenterViewModel.syncSession(session) }
     UserCenterScreen(
         viewModel = userCenterViewModel,
         actions = UserCenterActions(

@@ -3,8 +3,13 @@ package com.starveil.feature.user
 import app.cash.turbine.test
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
+import com.starveil.core.data.ContinueWatchingRepository
+import com.starveil.core.data.UserRepository
+import com.starveil.core.model.ContinueWatching
 import com.starveil.core.model.Session
 import com.starveil.core.model.UserCenterVariant
+import com.starveil.core.model.UserProfile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -174,5 +179,84 @@ class UserCenterViewModelTest {
 
         assertEquals(2, users.loadCalls)
         assertEquals("示例昵称", viewModel.state.value.displayName)
+    }
+
+    @Test
+    fun `re-login sets history loading then applies profile and history together`() = runTest {
+        val auth = FakeAuthRepository(restored = null)
+        val gate = CompletableDeferred<AppResult<List<ContinueWatching>>>()
+        val historyRepo = object : ContinueWatchingRepository {
+            override suspend fun recent(): AppResult<List<ContinueWatching>> = gate.await()
+        }
+        val viewModel = UserCenterViewModel(
+            authRepository = auth,
+            userRepository = FakeUserRepository(result = AppResult.Success(demoProfile())),
+            historyRepository = historyRepo,
+        )
+        assertFalse(viewModel.state.value.isLoggedIn)
+        assertFalse(viewModel.state.value.isHistoryLoading)
+
+        auth.restored = demoSession()
+        viewModel.syncSession()
+        // 请求未返回期间保持 isHistoryLoading=true（展示等高骨架），不先闪"暂无观看记录"
+        assertTrue(viewModel.state.value.isLoggedIn)
+        assertTrue(viewModel.state.value.isHistoryLoading)
+        assertTrue(viewModel.state.value.history.isEmpty())
+
+        val item = ContinueWatching(
+            vodId = 99,
+            vodName = "测试短剧",
+            vodPic = null,
+            sourceIndex = 0,
+            episodeIndex = 1,
+            progressSec = 120,
+            updatedAt = 1_763_000_000L,
+        )
+        gate.complete(AppResult.Success(listOf(item)))
+
+        val settled = viewModel.state.value
+        assertFalse(settled.isHistoryLoading)
+        assertEquals("示例昵称", settled.displayName)
+        assertEquals(listOf(item), settled.history)
+    }
+
+    @Test
+    fun `prewarmed observed session settles synchronously without loading skeleton`() = runTest {
+        val item = ContinueWatching(
+            vodId = 77,
+            vodName = "预热短剧",
+            vodPic = null,
+            sourceIndex = 0,
+            episodeIndex = 2,
+            progressSec = 90,
+            updatedAt = 1_763_000_000L,
+        )
+        var profileLoads = 0
+        val userRepo = object : UserRepository {
+            override suspend fun loadProfile(): AppResult<UserProfile> {
+                profileLoads++
+                return AppResult.Success(demoProfile())
+            }
+
+            override fun cachedProfile(): UserProfile = demoProfile()
+        }
+        val historyRepo = object : ContinueWatchingRepository {
+            override fun cachedHistory(): List<ContinueWatching> = listOf(item)
+        }
+        val viewModel = UserCenterViewModel(
+            authRepository = FakeAuthRepository(restored = null),
+            userRepository = userRepo,
+            historyRepository = historyRepo,
+        )
+        assertFalse(viewModel.state.value.isLoggedIn)
+
+        viewModel.syncSession(observedSession = demoSession())
+
+        val settled = viewModel.state.value
+        assertTrue(settled.isLoggedIn)
+        assertFalse(settled.isHistoryLoading)
+        assertEquals("示例昵称", settled.displayName)
+        assertEquals(listOf(item), settled.history)
+        assertEquals(0, profileLoads)
     }
 }

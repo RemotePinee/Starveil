@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,31 +59,84 @@ internal fun UserCenterWatchHistory(input: WatchHistoryInput, modifier: Modifier
         HistoryHeader(onSeeAll = input.onSeeAll)
         // 与下方"常用工具"一致：标题到卡片留 Spacing.md
         Spacer(Modifier.height(Spacing.md))
-        if (input.items.isEmpty()) {
-            EmptyHistoryCard(hint = input.emptyHint, onClick = input.onEmptyClick)
-            return@Column
-        }
-        val listState = rememberLazyListState()
-        // 数据整批换掉时回到第一张。
-        // LazyRow 会保留上一次的 index，从短剧切回来时观看记录已经换成另一批片，
-        // 位置还停在旧的中段——看起来就是「自己滚到中间去了」。
-        LaunchedEffect(input.items.firstOrNull()?.vodId) {
-            listState.scrollToItem(0)
-        }
-        // 哪一端还有内容才擦哪一端：滚到最左时左端完整，滚到最右时右端完整。
-        // 无条件擦两端会让「只有三张卡、根本不需要滚」的时候左边也灰掉一条。
-        val fade = rememberEdgeFade(listState)
-        Box(
-            modifier = Modifier.horizontalEdgeFade(fade, Spacing.lg, starveilExtraColors.fadeMask),
-        ) {
-            LazyRow(
-                state = listState,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                contentPadding = PaddingValues(vertical = Spacing.xxs),
+        when {
+            // 未登录 / 真无记录：保持原本紧凑引导卡高度，不硬拉高
+            input.items.isEmpty() && !input.isLoading ->
+                EmptyHistoryCard(hint = input.emptyHint, onClick = input.onEmptyClick)
+            // 已登录拉取中 / 已有数据：骨架与海报行共用 104dp 等高槽位，数据到位零跳动
+            else -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = HISTORY_CONTENT_MIN_HEIGHT),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                items(items = input.items, key = { it.vodId }) { item ->
-                    HistoryCard(item = item, onClick = { input.onItemClick(item) })
-                }
+                if (input.items.isEmpty()) HistorySkeletonRow() else HistoryCardRow(input = input)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryCardRow(input: WatchHistoryInput) {
+    val listState = rememberLazyListState()
+    // 数据整批换掉时回到第一张。
+    // LazyRow 会保留上一次的 index，从短剧切回来时观看记录已经换成另一批片，
+    // 位置还停在旧的中段——看起来就是「自己滚到中间去了」。
+    LaunchedEffect(input.items.firstOrNull()?.vodId) {
+        listState.scrollToItem(0)
+    }
+    // 哪一端还有内容才擦哪一端：滚到最左时左端完整，滚到最右时右端完整。
+    // 无条件擦两端会让「只有三张卡、根本不需要滚」的时候左边也灰掉一条。
+    val fade = rememberEdgeFade(listState)
+    Box(
+        modifier = Modifier.horizontalEdgeFade(fade, Spacing.lg, starveilExtraColors.fadeMask),
+    ) {
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            contentPadding = PaddingValues(vertical = Spacing.xxs),
+        ) {
+            items(items = input.items, key = { it.vodId }) { item ->
+                HistoryCard(item = item, onClick = { input.onItemClick(item) })
+            }
+        }
+    }
+}
+
+/** 首次登录拉取观看记录期间的等高骨架，避免先闪"暂无记录"再突然撑开成海报行。 */
+@Composable
+private fun HistorySkeletonRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Spacing.xxs),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        repeat(SKELETON_COUNT) {
+            Column(modifier = Modifier.width(CARD_WIDTH)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(CARD_RATIO)
+                        .clip(AppShape.small)
+                        .background(starveilExtraColors.chipBackground),
+                )
+                Spacer(Modifier.height(Spacing.xs))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(SKELETON_TITLE_FRACTION)
+                        .height(Spacing.md)
+                        .clip(AppShape.small)
+                        .background(starveilExtraColors.chipBackground),
+                )
+                Spacer(Modifier.height(Spacing.xs))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(SKELETON_SUBTITLE_FRACTION)
+                        .height(Spacing.sm)
+                        .clip(AppShape.small)
+                        .background(starveilExtraColors.chipBackground),
+                )
             }
         }
     }
@@ -208,8 +262,15 @@ private fun EmptyHistoryCard(hint: String, onClick: () -> Unit) {
 /** 卡片宽度：360dp 屏（扣掉页面左右各 16dp）一行露 3 张多一点。 */
 private val CARD_WIDTH = Spacing.xxl * 3
 
+/** 与 [HistoryCard]（海报 60dp + 两行文字 + 上下留白）对齐的最小内容高，消除空态/数据态切高抖动。 */
+private val HISTORY_CONTENT_MIN_HEIGHT = Spacing.xxl * 3 + Spacing.sm
+
 /** 海报比例沿用首页「继续观看」的 1.6，横滑卡片的宽高在同一屏里对齐。 */
 private const val CARD_RATIO = 1.6f
+
+private const val SKELETON_COUNT = 3
+private const val SKELETON_TITLE_FRACTION = 0.85f
+private const val SKELETON_SUBTITLE_FRACTION = 0.6f
 
 private val PROGRESS_TRACK = Spacing.xxs
 private const val PERCENT_FULL = 100f

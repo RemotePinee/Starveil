@@ -11,7 +11,7 @@ import com.starveil.core.model.Session
  * "校验失败时根本没发请求"。两个验证码接口共用一个结果：调用方不会同时用两次。
  */
 internal class FakeAuthRepository(
-    private val restored: Session? = null,
+    var restored: Session? = null,
     private val loginResult: AppResult<Session> = AppResult.Success(demoSession()),
     private val registerResult: AppResult<Unit> = AppResult.Success(Unit),
     private val sendCodeResult: AppResult<Unit> = AppResult.Success(Unit),

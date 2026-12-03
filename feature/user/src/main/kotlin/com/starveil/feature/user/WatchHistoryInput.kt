@@ -17,4 +17,5 @@ internal data class WatchHistoryInput(
     val onItemClick: (ContinueWatching) -> Unit,
     val onSeeAll: () -> Unit,
     val onEmptyClick: () -> Unit,
+    val isLoading: Boolean = false,
 )
