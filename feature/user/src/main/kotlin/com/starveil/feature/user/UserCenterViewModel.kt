@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.data.AuthRepository
 import com.starveil.core.data.ContinueWatchingRepository
@@ -17,7 +16,10 @@ import com.starveil.core.model.Session
 import com.starveil.core.model.ShareLink
 import com.starveil.core.model.UserCenterVariant
 import com.starveil.core.model.UserProfile
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -85,6 +87,8 @@ class UserCenterViewModel(
 
     /** 分享面板是否已经拉起：只在 `startActivity` 成功后置位，拉起失败不发奖。 */
     private var shareLaunched = false
+    /** 正在进行的会话/资料同步句柄，用于去重同帧触发的 syncSession（如 LaunchedEffect + onResumed）。 */
+    private var syncJob: Job? = null
 
     private val _shareConfirm = MutableStateFlow(false)
 
@@ -102,11 +106,10 @@ class UserCenterViewModel(
 
     /** 退出登录。只清本地 SP，不请求 `/v1.auth/logout`（见 DefaultAuthRepository）。 */
     fun logout() {
+        syncJob?.cancel()
         viewModelScope.launch {
             authRepository.logout()
-            _state.update {
-                it.copy(session = null, profile = null, history = emptyList(), errorMessage = null)
-            }
+            _state.update { it.withSignedOut() }
         }
     }
 
@@ -114,38 +117,61 @@ class UserCenterViewModel(
     fun refresh() = load()
 
     /**
-     * 回到前台时同步会话。
+     * 回到前台或会话变更时同步状态。
      *
-     * 登录页与用户中心在同一个 NavHost 里，登录成功后只是 `popBackStack()`：
-     * 用户中心的 ViewModel 没有被重建，`init { load() }` 不会再跑一遍，
-     * 于是页面停在"未登录"——这正是"重登了还是这样"的原因。
-     * 只在会话真的变了（登录/退出）时才重拉资料，避免每次切页都打一次接口。
+     * @param observedSession 宿主已观测到的最新会话；登录弹层已预热资料/记录时直接同步落地，
+     *   避免再等 `authRepository.restore()` 挂起或重发一轮请求造成画面二次跳变。
      */
-    fun syncSession() {
-        viewModelScope.launch {
+    fun syncSession(observedSession: Session? = null) {
+        val currentUserId = _state.value.session?.userId
+        val activeJob = syncJob
+        val switched = observedSession?.takeIf { it.isLoggedIn && it.userId != currentUserId }
+        if (switched != null) {
+            activeJob?.cancel()
+            val prewarmed = applyLoggedInSession(switched)
+            if (!prewarmed) {
+                syncJob = viewModelScope.launch { fetchAccountData(quietProfile = false) }
+            }
+            return
+        }
+        syncJob = viewModelScope.launch {
             val session = authRepository.restore()
-            if (session?.userId != _state.value.session?.userId) {
-                if (session == null) {
-                    _state.update {
-                        it.copy(session = null, profile = null, history = emptyList(), errorMessage = null)
-                    }
-                } else {
-                    _state.update { it.copy(session = session) }
-                    fetchProfile()
-                    refreshHistory()
-                }
+            if (session?.userId != currentUserId) {
+                activeJob?.cancel()
+                applySessionChanged(session)
                 return@launch
             }
-            // 会话没变：先把仓库缓存同步过来（设置页改了昵称/头像立刻生效），
-            // 再静默向服务端拉一次——签到、领任务、买断单集都会改积分，
-            // 只信缓存的话"我的"页会一直停在旧数字。
+            if (activeJob?.isActive == true || session == null) return@launch
             val cached = userRepository?.cachedProfile()
             if (cached != null && cached != _state.value.profile) {
                 _state.update { it.copy(profile = cached) }
             }
-            fetchProfileQuietly()
-            refreshHistory()
+            fetchAccountData(quietProfile = true)
         }
+    }
+
+    private suspend fun applySessionChanged(session: Session?) {
+        if (session == null) {
+            _state.update { it.withSignedOut() }
+            return
+        }
+        if (!applyLoggedInSession(session)) {
+            fetchAccountData(quietProfile = false)
+        }
+    }
+
+    private fun applyLoggedInSession(session: Session): Boolean {
+        val cachedProfile = userRepository?.cachedProfile()
+        val cachedHistory = historyRepository?.cachedHistory().orEmpty()
+        _state.update {
+            it.withLoggedInSession(
+                session = session,
+                cachedProfile = cachedProfile,
+                cachedHistory = cachedHistory,
+                hasHistoryRepo = historyRepository != null,
+            )
+        }
+        return cachedProfile != null
     }
 
     /**
@@ -162,19 +188,31 @@ class UserCenterViewModel(
     }
 
     private fun load() {
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             // 未读数与登录态无关：游客也要能看到公告，所以先拉再判会话。
             refreshUnread()
             val session = authRepository.restore()
             if (session == null) {
                 _state.update {
-                    it.copy(session = null, profile = null, history = emptyList(), isLoading = false)
+                    it.copy(
+                        session = null,
+                        profile = null,
+                        history = emptyList(),
+                        isHistoryLoading = false,
+                        isLoading = false,
+                    )
                 }
                 return@launch
             }
-            _state.update { it.copy(session = session, isLoading = false) }
-            fetchProfile()
-            refreshHistory()
+            _state.update {
+                it.copy(
+                    session = session,
+                    isLoading = false,
+                    isHistoryLoading = historyRepository != null && it.history.isEmpty(),
+                )
+            }
+            fetchAccountData(quietProfile = false)
         }
     }
 
@@ -191,44 +229,23 @@ class UserCenterViewModel(
         }
     }
 
-    /**
-     * 观看记录：失败就保留已有内容（含首帧快照），不弹错误也不清空。
-     *
-     * 观看记录只是页面里的一区，接口挂了不该把整页打成错误态；
-     * 空列表是"确实没看过"，与失败分开——只有成功返回才覆盖。
-     */
-    private suspend fun refreshHistory() {
-        val repository = historyRepository ?: return
-        val result = repository.recent()
-        if (result is AppResult.Success<List<ContinueWatching>>) {
-            _state.update { it.copy(history = result.value) }
-        }
-    }
+    /** 并发拉取资料与观看记录，结果在单次 state.update 里合并提交，减少页面重排次数。 */
+    private suspend fun fetchAccountData(quietProfile: Boolean) = coroutineScope {
+        val profileDeferred = async { userRepository?.loadProfile() }
+        val historyDeferred = async { historyRepository?.recent() }
+        val profileResult = profileDeferred.await()
+        val historyResult = historyDeferred.await()
+        val failureMessage = (profileResult as? AppResult.Failure)
+            ?.takeIf { !quietProfile }
+            ?.error
+            ?.toPageMessage()
 
-    private suspend fun fetchProfile() {
-        val repository = userRepository ?: return
-        when (val result = repository.loadProfile()) {
-            is AppResult.Success -> _state.update { it.copy(profile = result.value, errorMessage = null) }
-            is AppResult.Failure -> applyFailure(result.error)
+        _state.update { current ->
+            current.withAccountData(profileResult, historyResult, quietProfile, failureMessage)
         }
-    }
-
-    /** 静默刷新：失败就保留上一次的数值，不弹错误、不清空资料。 */
-    private suspend fun fetchProfileQuietly() {
-        val repository = userRepository ?: return
-        val result = repository.loadProfile()
-        if (result is AppResult.Success) {
-            _state.update { it.copy(profile = result.value, errorMessage = null) }
+        if (failureMessage != null) {
+            _events.send(UserCenterEvent(text = failureMessage))
         }
-    }
-
-    /**
-     * 失败后 [UserCenterUiState.profile] 置空，数值自动变占位符；同时把文案写进
-     */
-    private suspend fun applyFailure(error: AppError) {
-        val message = error.toPageMessage()
-        _state.update { it.copy(profile = null, errorMessage = message) }
-        _events.send(UserCenterEvent(text = message))
     }
 
     /** 分享：先拿后台配的标题 / 描述 / 链接，海报由页面画。 */
@@ -312,5 +329,59 @@ class UserCenterViewModel(
                 )
             }
         }
+    }
+}
+
+private fun UserCenterUiState.withSignedOut(): UserCenterUiState = copy(
+    session = null,
+    profile = null,
+    history = emptyList(),
+    isHistoryLoading = false,
+    errorMessage = null,
+)
+
+private fun UserCenterUiState.withLoggedInSession(
+    session: Session,
+    cachedProfile: UserProfile?,
+    cachedHistory: List<ContinueWatching>,
+    hasHistoryRepo: Boolean,
+): UserCenterUiState {
+    val prewarmed = cachedProfile != null
+    val nextHistory = cachedHistory.ifEmpty { history }
+    val needHistoryLoading = !prewarmed && hasHistoryRepo
+    return copy(
+        session = session,
+        profile = cachedProfile ?: profile,
+        history = nextHistory,
+        isHistoryLoading = needHistoryLoading && nextHistory.isEmpty(),
+        errorMessage = null,
+    )
+}
+
+private fun UserCenterUiState.withAccountData(
+    profileResult: AppResult<UserProfile>?,
+    historyResult: AppResult<List<ContinueWatching>>?,
+    quietProfile: Boolean,
+    failureMessage: String?,
+): UserCenterUiState {
+    val nextHistory = (historyResult as? AppResult.Success<List<ContinueWatching>>)?.value ?: history
+    return when (profileResult) {
+        is AppResult.Success -> copy(
+            profile = profileResult.value,
+            history = nextHistory,
+            isHistoryLoading = false,
+            errorMessage = null,
+        )
+        is AppResult.Failure -> if (quietProfile) {
+            copy(history = nextHistory, isHistoryLoading = false)
+        } else {
+            copy(
+                profile = null,
+                history = nextHistory,
+                isHistoryLoading = false,
+                errorMessage = failureMessage,
+            )
+        }
+        null -> copy(history = nextHistory, isHistoryLoading = false)
     }
 }

@@ -222,6 +222,7 @@ internal fun bringMainActivityToFront(context: Context, route: String) {
         putExtra(EXTRA_NAVIGATE_ROUTE, route)
     }
     val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        // API 34+ 必须显式放行 PendingIntent 后台拉起；API 36 标弃用但 minSdk/低版本仍需此常量
         @Suppress("DEPRECATION")
         ActivityOptions.makeBasic().apply {
             setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)

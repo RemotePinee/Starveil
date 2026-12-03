@@ -19,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
@@ -34,13 +33,11 @@ import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 
-/** 常用工具的一行：图标 + 文案 + 可选行尾数值 + 右箭头。 */
+/** 常用工具的一行：图标 + 文案 + 右箭头。 */
 private class ToolEntry(
     val icon: ImageVector,
     val label: String,
     val entry: String,
-    /** 行尾数值（目前只有金币余额）；null 表示纯入口。 */
-    val value: String? = null,
 )
 
 /**
@@ -48,13 +45,11 @@ private class ToolEntry(
  *
  * 收藏与金币从原来的四个圆形快捷入口并进这一组：它们和设置、反馈一样是"一次性动作"，
  * 单独占一排图标反而把页面切成三段。观看记录另有独立区块（带进度卡片），不在这里。
- *
- * @param goldLabel 金币余额（`cuican_user_ext.gold` 原样字符串）；接口没给时为 null，行尾不显示数值
+ * 顶部资料数值行已展示金币余额，这里保持纯入口，行尾不再重复显示数值。
  */
 @Composable
 internal fun UserCenterTools(
     onEntryClick: (String) -> Unit,
-    goldLabel: String?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -63,7 +58,7 @@ internal fun UserCenterTools(
         modifier = modifier.fillMaxWidth(),
     ) {
         Column {
-            toolEntries(goldLabel).forEach { tool ->
+            TOOL_ENTRIES.forEach { tool ->
                 ToolRow(tool = tool, onClick = { onEntryClick(tool.entry) })
             }
         }
@@ -71,12 +66,12 @@ internal fun UserCenterTools(
 }
 
 /** 顺序即页面顺序：收藏 → 金币 → 设置 → 反馈。 */
-private fun toolEntries(goldLabel: String?): List<ToolEntry> = buildList {
-    add(ToolEntry(PhosphorIcons.Fill.Heart, ENTRY_FAVORITE, ENTRY_FAVORITE))
-    add(ToolEntry(PhosphorIcons.Regular.Coin, LABEL_GOLD, ENTRY_GOLD, value = goldLabel))
-    add(ToolEntry(PhosphorIcons.Regular.Gear, ENTRY_SETTINGS, ENTRY_SETTINGS))
-    add(ToolEntry(PhosphorIcons.Regular.ChatText, ENTRY_FEEDBACK, ENTRY_FEEDBACK))
-}
+private val TOOL_ENTRIES = listOf(
+    ToolEntry(PhosphorIcons.Fill.Heart, ENTRY_FAVORITE, ENTRY_FAVORITE),
+    ToolEntry(PhosphorIcons.Regular.Coin, LABEL_GOLD, ENTRY_GOLD),
+    ToolEntry(PhosphorIcons.Regular.Gear, ENTRY_SETTINGS, ENTRY_SETTINGS),
+    ToolEntry(PhosphorIcons.Regular.ChatText, ENTRY_FEEDBACK, ENTRY_FEEDBACK),
+)
 
 @Composable
 private fun ToolRow(tool: ToolEntry, onClick: () -> Unit) {
@@ -109,16 +104,6 @@ private fun ToolRow(tool: ToolEntry, onClick: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(WEIGHT_FULL),
         )
-        val value = tool.value
-        if (!value.isNullOrBlank()) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = starveilExtraColors.brandGold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
         Icon(
             imageVector = PhosphorIcons.Regular.CaretRight,
             contentDescription = null,

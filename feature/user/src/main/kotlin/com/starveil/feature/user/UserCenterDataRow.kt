@@ -11,6 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,16 +65,24 @@ private fun MetricCell(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
     ) {
+        val pending = value.isEmpty()
         Text(
-            text = value,
+            // 空串配合 minLines = 1 在部分系统字体下会走空文本默认度量，比实际数值行更高，
+            // 导致资料返回前 Hero 临时增高、顶部背景图被放大且会员卡下跳；改用透明占位字符保持等高。
+            text = if (pending) EMPTY_VALUE_MEASURE else value,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
-            // minLines 保证空串时也占一行，数值到位不会把下面顶下去
-            minLines = 1,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+            modifier = if (pending) {
+                Modifier
+                    .alpha(ALPHA_INVISIBLE)
+                    .clearAndSetSemantics {}
+            } else {
+                Modifier
+            },
         )
         Text(
             text = label,
@@ -85,6 +95,8 @@ private fun MetricCell(
 
 private const val WEIGHT_FULL = 1f
 private const val LABEL_ALPHA = 0.82f
+private const val ALPHA_INVISIBLE = 0f
+private const val EMPTY_VALUE_MEASURE = "——"
 
 private const val LABEL_WATCH = "观看时长"
 private const val LABEL_POINTS = "积分"

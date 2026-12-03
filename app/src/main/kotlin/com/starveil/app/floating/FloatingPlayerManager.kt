@@ -218,6 +218,7 @@ object FloatingPlayerManager {
         val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
+            // Android 8.0 以下没有 TYPE_APPLICATION_OVERLAY，回退到 TYPE_PHONE
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
         }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.app.AppContainer
@@ -48,10 +49,13 @@ internal fun LoginPromptHost(
                 choices = config.choices,
                 deviceBusy = deviceBusy,
                 actions = LoginHostActions(
-                    // 会话流推一次，锁屏与各页面的已登录分支才会跟着变
+                    // 先预热资料与记录、推会话并等下层页完成绘制后再撤弹层，避免露出未登录或半成品帧
                     onSignedIn = {
-                        container.onSignedIn()
-                        reason = null
+                        scope.launch {
+                            container.finishSignIn()
+                            awaitUnderlyingFrame()
+                            reason = null
+                        }
                     },
                     // 不清 reason：弹层留在原处，注册 / 找回密码是盖在它上面的整页表单。
                     // 清掉的话表单关掉后就回不到弹层，用户会以为"登录框被弄没了"。
@@ -63,8 +67,8 @@ internal fun LoginPromptHost(
                         scope.launch {
                             deviceBusy = true
                             val ok = container.deviceSignInNow()
-                            deviceBusy = false
                             if (ok) {
+                                awaitUnderlyingFrame()
                                 reason = null
                             } else {
                                 // 设备登录失败必须出声：否则界面只是"点了没反应"
@@ -74,6 +78,7 @@ internal fun LoginPromptHost(
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
+                            deviceBusy = false
                         }
                     },
                 ),
@@ -104,7 +109,6 @@ internal fun rememberLoginGate(
             val resume = pending ?: return@LaunchedEffect
             pending = null
             resume()
-            resume()
         }
     }
     return { action ->
@@ -116,6 +120,12 @@ internal fun rememberLoginGate(
         }
     }
 }
+/** 等两帧（约 16–32ms）：第 1 帧让下层页面收到会话并同步状态，第 2 帧完成绘制后再撤弹层。 */
+private suspend fun awaitUnderlyingFrame() {
+    withFrameNanos { }
+    withFrameNanos { }
+}
+
 /** 登录原因对应的一句副标题。文案比"请先登录"更具体，用户知道登录能换来什么。 */
 private val LoginReason.subtitle: String
     get() = when (this) {

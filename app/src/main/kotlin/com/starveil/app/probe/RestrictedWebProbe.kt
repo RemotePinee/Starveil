@@ -103,6 +103,7 @@ class RestrictedWebProbe(
             }
         }
 
+    // 受限解析 WebView 必须开 JS 才能触发目标页发起真实流地址请求（无 JS 桥、无文件访问、超时即销毁）
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun sniffWithRestrictedWebView(requestUrl: String): String? =
         withContext(Dispatchers.Main.immediate) {

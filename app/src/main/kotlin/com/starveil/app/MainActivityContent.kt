@@ -1,3 +1,4 @@
+// 文件按主界面内容职责命名，内含顶层 Composable 与配套状态类，不强制与单一类同名
 @file:Suppress("MatchingDeclarationName")
 
 package com.starveil.app
