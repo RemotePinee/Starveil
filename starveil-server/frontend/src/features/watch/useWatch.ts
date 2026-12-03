@@ -60,7 +60,7 @@ export function useTrySee(vodId: number, nid: number) {
  *
  * sid 不进 queryKey：同一集换线路不该丢断点（后端按集存，sid 只是"最近用哪条线路播"）。
  */
-export function useResumePoint(vodId: number, sid: number, nid: number): number {
+export function useResumePoint(vodId: number, _sid: number, nid: number): number {
   const session = useSession();
   const query = useQuery({
     queryKey: watchKeys.progress(vodId, nid),

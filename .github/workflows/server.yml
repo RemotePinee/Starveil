@@ -42,8 +42,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           # 版本只写在 go.mod，避免 CI 与本地各写一个、悄悄漂移。
           go-version-file: starveil-server/go.mod
@@ -58,8 +58,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: starveil-server/go.mod
           cache-dependency-path: starveil-server/go.sum
@@ -70,8 +70,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: starveil-server/go.mod
           cache-dependency-path: starveil-server/go.sum
@@ -99,8 +99,8 @@ jobs:
       run:
         working-directory: starveil-server/frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -128,6 +128,8 @@ jobs:
         run: npm run gate
       - name: build
         run: npm run build
+      - name: bundle budget
+        run: npm run gate:bundle
 
   # E2E 跑在构建产物上：浏览器交互（付费墙、弹幕、评论）不是单测能覆盖的。
   # 独立 job，失败时 web-gate 的结论仍然清晰可读。
@@ -138,8 +140,8 @@ jobs:
       run:
         working-directory: starveil-server/frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -149,7 +151,7 @@ jobs:
       - name: build（e2e 跑在构建产物上）
         run: npm run build
       # 浏览器缓存：每个 PR 重下 ~150MB 既慢又会被 cdn 抖动打红。
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('starveil-server/frontend/package-lock.json') }}

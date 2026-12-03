@@ -296,7 +296,7 @@ export type MemberGroup = {
   group_points_week: number;
   group_points_month: number;
   group_points_year: number;
-  plans: MemberPlan[];
+  plans: MemberPlan[] | null;
 };
 
 export type MemberGroupCatalog = {

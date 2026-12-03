@@ -36,6 +36,6 @@ export const redeemCard = (raw: string) => {
 export function vipPlans(catalog: MemberGroupCatalog | undefined): MemberPlan[] {
   if (!catalog) return [];
   const groups: MemberGroup[] = Object.values(catalog.list);
-  const vip = catalog.list['3'] ?? groups.find((group) => group.plans.length > 0);
+  const vip = catalog.list['3'] ?? groups.find((group) => (group.plans?.length ?? 0) > 0);
   return vip?.plans ?? [];
 }

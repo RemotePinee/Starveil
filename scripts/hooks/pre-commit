@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# 可选轻量提交前检查：只扫本次暂存文件，不跑耗时的全量 Gradle 构建。
+# 启用方式：git config core.hooksPath scripts/hooks
+set -euo pipefail
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+# 1. Go 格式检查（仅暂存的 .go 文件）
+go_files="$(printf '%s\n' "$staged_files" | grep -E '^starveil-server/.*\.go$' || true)"
+if [ -n "$go_files" ] && command -v gofmt >/dev/null 2>&1; then
+  unformatted="$(printf '%s\n' "$go_files" | xargs gofmt -l)"
+  if [ -n "$unformatted" ]; then
+    echo "✗ 以下 Go 文件未格式化，请先运行 gofmt -w：" >&2
+    printf '  - %s\n' $unformatted >&2
+    exit 1
+  fi
+fi
+
+# 2. 前端快检（仅改动了 starveil-server/frontend/ 下的源码时触发）
+fe_changed="$(printf '%s\n' "$staged_files" | grep -E '^starveil-server/frontend/(src|admin/src)/.*\.(ts|tsx|css)$' || true)"
+if [ -n "$fe_changed" ] && [ -d "starveil-server/frontend/node_modules" ]; then
+  echo "→ 检测到前端改动，执行轻量 lint 与令牌/边界校验..."
+  (
+    cd starveil-server/frontend
+    npm run lint
+    npm run gate:tokens
+    npm run gate:boundaries
+  )
+fi

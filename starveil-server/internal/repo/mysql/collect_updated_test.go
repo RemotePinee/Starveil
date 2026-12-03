@@ -72,27 +72,36 @@ func TestReplaceSourceBumpsUpdatedAtOnEpisodeChange(t *testing.T) {
 		return ts
 	}
 
+	rewindUpdatedAt := func() time.Time {
+		t.Helper()
+		if _, err := db.db.ExecContext(ctx,
+			"UPDATE vod SET updated_at = DATE_SUB(updated_at, INTERVAL 10 SECOND) WHERE id = ?",
+			vodID); err != nil {
+			t.Fatalf("回拨 updated_at 失败: %v", err)
+		}
+		return updatedAt()
+	}
+
 	push(1, 2)
-	first := updatedAt()
-	time.Sleep(1100 * time.Millisecond)
+	first := rewindUpdatedAt()
 
 	push(1, 2, 3) // 新增一集
 	second := updatedAt()
 	if !second.After(first) {
 		t.Fatalf("集数增加后 updated_at 未抬：%v -> %v", first, second)
 	}
-	time.Sleep(1100 * time.Millisecond)
+	secondRewound := rewindUpdatedAt()
 
 	push(1) // 下架两集
 	third := updatedAt()
-	if !third.After(second) {
-		t.Fatalf("集数减少后 updated_at 未抬：%v -> %v", second, third)
+	if !third.After(secondRewound) {
+		t.Fatalf("集数减少后 updated_at 未抬：%v -> %v", secondRewound, third)
 	}
-	time.Sleep(1100 * time.Millisecond)
+	thirdRewound := rewindUpdatedAt()
 
 	push(1) // 内容完全一致
 	fourth := updatedAt()
-	if fourth.After(third) {
-		t.Fatalf("内容没变时不该抬 updated_at（会刷乱 newest）：%v -> %v", third, fourth)
+	if fourth.After(thirdRewound) {
+		t.Fatalf("内容没变时不该抬 updated_at（会刷乱 newest）：%v -> %v", thirdRewound, fourth)
 	}
 }

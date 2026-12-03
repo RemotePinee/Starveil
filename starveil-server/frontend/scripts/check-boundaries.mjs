@@ -1,21 +1,37 @@
 #!/usr/bin/env node
 /*
- * 依赖方向闸门。
+ * 依赖方向与端间隔离闸门（覆盖 C 端 src/ 与后台 admin/src/）。
  *
- *   app → routes → features/admin → shared
- *
- * shared 不依赖任何上层；feature 之间只允许通过各自的 index.ts 公开；
- * routes 只做装配；admin 与 C 端互不 import。
+ * C 端：app → routes → features → shared（feature 间禁止互引；不得引入后台重依赖）
+ * 后台：features → components → lib（lib/components 不得反向依赖上层；不得引入 C 端代码或播放器库）
  */
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
+const WEB_SRC = fileURLToPath(new URL('../src/', import.meta.url));
+const ADMIN_SRC = fileURLToPath(new URL('../admin/src/', import.meta.url));
 const EXTS = ['.ts', '.tsx'];
+
+const ADMIN_ONLY_PKGS = new Set(['cobe', 'recharts']);
+const WEB_ONLY_PKGS = new Set(['xgplayer', 'xgplayer-hls', 'hls.js']);
+/** 后台存量 3 处 components → features 反向依赖基线：只许减不许增，禁止新增同类依赖。 */
+const ADMIN_COMPONENT_LEGACY_ALLOW = new Set([
+  'components/shell/TopNav.tsx -> features/assistant/AdminAssistantDialog',
+  'components/ui/FieldControl.tsx -> features/resources/schema',
+  'components/ui/FieldControl.tsx -> features/settings/ImageField',
+]);
 
 function layerOf(rel) {
   return rel.split('/')[0] ?? '';
+}
+
+function packageRoot(spec) {
+  if (spec.startsWith('@')) {
+    const [scope, name] = spec.split('/');
+    return name ? `${scope}/${name}` : spec;
+  }
+  return spec.split('/')[0] ?? spec;
 }
 
 async function walk(dir, out = []) {
@@ -43,7 +59,16 @@ function resolveTarget(fromRel, spec) {
   return null;
 }
 
-function violation(fromRel, targetRel) {
+function webViolation(fromRel, spec) {
+  if (ADMIN_ONLY_PKGS.has(packageRoot(spec))) {
+    return `C 端禁止引入后台专属依赖 ${spec}`;
+  }
+  const targetRel = resolveTarget(fromRel, spec);
+  if (!targetRel) return null;
+  if (targetRel.startsWith('../admin/') || targetRel === '../admin') {
+    return 'C 端不能依赖 admin';
+  }
+
   const fromLayer = layerOf(fromRel);
   const targetLayer = layerOf(targetRel);
   const fromFeature = fromRel.match(/^features\/([^/]+)\//)?.[1];
@@ -66,16 +91,48 @@ function violation(fromRel, targetRel) {
   return null;
 }
 
-const files = await walk(SRC);
+function adminViolation(fromRel, spec) {
+  if (WEB_ONLY_PKGS.has(packageRoot(spec))) {
+    return `后台禁止引入 C 端播放依赖 ${spec}`;
+  }
+  const targetRel = resolveTarget(fromRel, spec);
+  if (!targetRel) return null;
+  if (targetRel.startsWith('../') || targetRel.startsWith('../../src/')) {
+    return '后台不能跨出 admin/src 引用 C 端源码';
+  }
+
+  const fromLayer = layerOf(fromRel);
+  const targetLayer = layerOf(targetRel);
+  if (fromLayer === 'lib' && ['components', 'features'].includes(targetLayer)) {
+    return `admin/lib 不能依赖 ${targetLayer}`;
+  }
+  if (fromLayer === 'components' && targetLayer === 'features') {
+    const key = `${fromRel} -> ${targetRel}`;
+    if (!ADMIN_COMPONENT_LEGACY_ALLOW.has(key)) {
+      return 'admin/components 不能依赖 features';
+    }
+  }
+  return null;
+}
+
 const errors = [];
-for (const file of files) {
-  const rel = relative(SRC, file).replace(/\\/g, '/');
+const webFiles = await walk(WEB_SRC);
+for (const file of webFiles) {
+  const rel = relative(WEB_SRC, file).replace(/\\/g, '/');
   const text = await readFile(file, 'utf8');
   for (const spec of importsOf(text)) {
-    const targetRel = resolveTarget(rel, spec);
-    if (!targetRel) continue;
-    const message = violation(rel, targetRel);
-    if (message) errors.push(`${rel} → ${spec}：${message}`);
+    const message = webViolation(rel, spec);
+    if (message) errors.push(`src/${rel} → ${spec}：${message}`);
+  }
+}
+
+const adminFiles = await walk(ADMIN_SRC);
+for (const file of adminFiles) {
+  const rel = relative(ADMIN_SRC, file).replace(/\\/g, '/');
+  const text = await readFile(file, 'utf8');
+  for (const spec of importsOf(text)) {
+    const message = adminViolation(rel, spec);
+    if (message) errors.push(`admin/src/${rel} → ${spec}：${message}`);
   }
 }
 
@@ -84,4 +141,4 @@ if (errors.length > 0) {
   for (const line of errors) console.error(`  - ${line}`);
   process.exit(1);
 }
-console.log(`✓ 依赖方向闸门通过（${files.length} 个文件）`);
+console.log(`✓ 依赖方向闸门通过（C 端 ${webFiles.length} + 后台 ${adminFiles.length} 个文件）`);

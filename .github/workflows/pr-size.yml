@@ -14,7 +14,7 @@ jobs:
     # 先观察一周再改成阻断
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: 检查 diff 规模
