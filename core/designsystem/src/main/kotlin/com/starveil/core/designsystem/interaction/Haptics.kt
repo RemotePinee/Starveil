@@ -33,6 +33,7 @@ private fun Context.vibrator(): Vibrator? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         getSystemService(VibratorManager::class.java)?.defaultVibrator
     } else {
+        // Android 12 以下没有 VibratorManager，只能通过已弃用的 VIBRATOR_SERVICE 获取
         @Suppress("DEPRECATION")
         getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }

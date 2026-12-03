@@ -184,6 +184,7 @@ class SearchViewModel(
             rankRepository: RankRepository = EmptyRankRepository,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
+                // ViewModelProvider.Factory.create 泛型被擦除，只在此工厂内构造 SearchViewModel
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
                     SearchViewModel(repository, historyStore, rankRepository) as T

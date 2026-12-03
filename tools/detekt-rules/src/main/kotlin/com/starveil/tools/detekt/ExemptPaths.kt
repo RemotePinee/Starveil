@@ -16,9 +16,16 @@ private const val TOKEN_PACKAGE = "core/designsystem/src/main/kotlin/com/starvei
  * 与 `verifyFileLength` 同一个理由：断言里的 `116.dp`、`0.dp` 是被测数值的字面写法，
  * 不是页面上的设计常量；逼测试去引令牌，只会逼设计系统为测试专用值加一堆无人使用的令牌。
  */
-private val EXEMPT_MARKERS = listOf(TOKEN_PACKAGE, "/src/test/", "/src/androidTest/")
+private val TEST_MARKERS = listOf("/src/test/", "/src/androidTest/")
+private val EXEMPT_MARKERS = listOf(TOKEN_PACKAGE) + TEST_MARKERS
 
-/** 当前元素所在文件是否属于本次检查范围。 */
+/** 当前元素所在文件是否属于主源码（仅排除测试目录）。 */
+internal fun KtElement.isMainSource(): Boolean {
+    val path = containingFile?.virtualFile?.path?.replace('\\', '/') ?: return true
+    return TEST_MARKERS.none(path::contains)
+}
+
+/** 当前元素所在文件是否属于本次检查范围（排除设计令牌包与测试目录）。 */
 internal fun KtElement.isCheckedSource(): Boolean {
     val path = containingFile?.virtualFile?.path?.replace('\\', '/') ?: return true
     return EXEMPT_MARKERS.none(path::contains)

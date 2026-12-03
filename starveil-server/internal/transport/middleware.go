@@ -28,7 +28,7 @@ func RequestID(next http.Handler) http.Handler {
 		}
 		w.Header().Set(RequestIDHeader, rid)
 		ctx := context.WithValue(r.Context(), ridKey{}, rid)
-		ctx = applog.Into(ctx, applog.From(ctx))
+		ctx = applog.Into(ctx, applog.From(ctx).With(slog.String("request_id", rid)))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

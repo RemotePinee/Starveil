@@ -1,3 +1,4 @@
+// 文件按顶栏 Composable 命名，含配套的 TopActions 参数载体，不强制与单一类同名
 @file:Suppress("MatchingDeclarationName")
 
 package com.starveil.feature.player

@@ -17,11 +17,18 @@ type fakeOverviewRepo struct {
 	trendCalls    atomic.Int32
 	overviewErr   error
 	trendErr      error
+	entered       chan struct{}
 	gate          chan struct{}
 }
 
 func (f *fakeOverviewRepo) AdminOverview(_ context.Context) (mysql.AdminOverviewRow, error) {
 	n := f.overviewCalls.Add(1)
+	if f.entered != nil {
+		select {
+		case f.entered <- struct{}{}:
+		default:
+		}
+	}
 	if f.gate != nil {
 		<-f.gate
 	}
@@ -39,7 +46,7 @@ func (f *fakeOverviewRepo) AdminTrend(_ context.Context, days int) ([]mysql.Tren
 func TestOverviewAndTrendTTLCacheAndCoalescing(t *testing.T) {
 	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
-	repo := &fakeOverviewRepo{gate: make(chan struct{})}
+	repo := &fakeOverviewRepo{entered: make(chan struct{}, 1), gate: make(chan struct{})}
 	svc := NewAdminManageService(repo)
 	svc.now = func() time.Time {
 		mu.Lock()
@@ -62,11 +69,12 @@ func TestOverviewAndTrendTTLCacheAndCoalescing(t *testing.T) {
 			results[idx] = row.VodTotal
 		}(i)
 	}
-	// 等 leader 进入 gate
-	for repo.overviewCalls.Load() == 0 {
-		time.Sleep(time.Millisecond)
+	// 等 leader 进入 gate（用信号而非轮询 sleep）
+	select {
+	case <-repo.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("等待 Overview leader 进入查库超时")
 	}
-	time.Sleep(5 * time.Millisecond)
 	close(repo.gate)
 	wg.Wait()
 	repo.gate = nil

@@ -36,4 +36,13 @@ describe('vipPlans', () => {
   it('returns an empty list for missing data', () => {
     expect(vipPlans(undefined)).toEqual([]);
   });
+
+  it('handles null plans from Go nil slice without throwing', () => {
+    const nullPlans: MemberGroupCatalog = {
+      list: {
+        '4': { ...catalog.list['1']!, group_id: 4, plans: null },
+      },
+    };
+    expect(vipPlans(nullPlans)).toEqual([]);
+  });
 });

@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	applog "github.com/RemotePinee/starveil-server/internal/platform/log"
 )
 
 func TestSecurityHeaders(t *testing.T) {
@@ -86,5 +89,28 @@ func TestStatusRecorderFlushes(t *testing.T) {
 	f.Flush()
 	if !rec.Flushed {
 		t.Fatal("Flush 未委托到底层 writer")
+	}
+}
+
+func TestRequestIDAttachesToContextLogger(t *testing.T) {
+	var buf bytes.Buffer
+	baseLogger := slog.New(slog.NewJSONHandler(&buf, nil))
+
+	h := RequestID(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		applog.From(r.Context()).Info("probe")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1.main/startup", nil)
+	req.Header.Set(RequestIDHeader, "req-trace-42")
+	req = req.WithContext(applog.Into(req.Context(), baseLogger))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get(RequestIDHeader); got != "req-trace-42" {
+		t.Fatalf("响应头 %s = %q，期望 req-trace-42", RequestIDHeader, got)
+	}
+	if !strings.Contains(buf.String(), `"request_id":"req-trace-42"`) {
+		t.Fatalf("下游 context logger 未携带 request_id：%s", buf.String())
 	}
 }

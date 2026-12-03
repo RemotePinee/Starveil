@@ -161,6 +161,9 @@ class DetailCommentViewModelTest {
             favoriteRepository = EmptyFavoriteRepository(),
             authRepository = FakeCommentAuthRepository(session),
             commentRepository = comments,
+            // 与 MainDispatcherRule 共用测试调度器：避免 seedFromSnapshot 走真实 Dispatchers.IO
+            // 在 resetMain() 后回主线程触发后续用例 UncaughtExceptionsBeforeTest。
+            ioDispatcher = mainDispatcherRule.dispatcher,
         ),
         vodId = VOD_ID,
     )

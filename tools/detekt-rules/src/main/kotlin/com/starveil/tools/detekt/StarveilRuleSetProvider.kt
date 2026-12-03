@@ -19,6 +19,7 @@ class StarveilRuleSetProvider : RuleSetProvider {
         listOf(
             NoHardcodedColor(config),
             NoBareDp(config),
+            RequireSuppressReason(config),
         ),
     )
 

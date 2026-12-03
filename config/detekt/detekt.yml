@@ -125,3 +125,8 @@ starveil:
   NoBareDp:
     active: true
     severity: error
+
+  # 抑制注解必须写明理由，且不得绕过复杂度与 starveil 令牌规则
+  RequireSuppressReason:
+    active: true
+    severity: error
