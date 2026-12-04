@@ -1,8 +1,12 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
+	"html"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
@@ -28,12 +32,25 @@ func (h *Payment) Register(d *transport.Dispatcher) {
 }
 
 func (h *Payment) paymentReturn(w http.ResponseWriter, r *http.Request) {
+	orderCode := strings.TrimSpace(r.URL.Query().Get("out_trade_no"))
+	if orderCode == "" {
+		orderCode = strings.TrimSpace(r.URL.Query().Get("order_code"))
+	}
+	deepLink := "starveil://pay/return"
+	if orderCode != "" {
+		deepLink += "?order_code=" + url.QueryEscape(orderCode)
+	}
+	jsTarget, _ := json.Marshal(deepLink)
+	escapedHref := html.EscapeString(deepLink)
+
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8">
+	_, _ = w.Write([]byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>支付完成</title>
 <body style="font-family:system-ui;background:#101015;color:#eceaf0;display:grid;place-items:center;height:100vh;margin:0">
-<div style="text-align:center"><h1 style="font-size:20px">支付已完成</h1>
-<p style="color:#9d9aa8">请返回 App 查看会员状态</p></div>`))
+<div style="text-align:center;padding:24px"><h1 style="font-size:20px;margin:0 0 8px">支付已完成</h1>
+<p style="color:#9d9aa8;margin:0 0 20px">正在返回 Starveil App，若未自动跳转请点击下方按钮</p>
+<a href="` + escapedHref + `" style="display:inline-block;padding:10px 20px;border-radius:8px;background:#25cee8;color:#111216;text-decoration:none;font-weight:600">返回 Starveil App</a></div>
+<script>setTimeout(function(){window.location.href=` + string(jsTarget) + `;},120);</script>`))
 }
 
 func (h *Payment) notify(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,246 @@
+import CoreCommon
+import CoreDesignSystem
+import CoreModel
+import StarveilData
+import SwiftUI
+
+/// 详情页全屏影院播放入参。
+public struct DetailHeroContext: Sendable {
+    public let detail: VodDetail
+    public let source: PlaySource
+    public let episode: EpisodeItem
+    public let sourceIndex: Int
+    public let episodeIndex: Int
+    public let resumeSeconds: Int
+    public let onClose: @MainActor @Sendable () -> Void
+
+    public init(
+        detail: VodDetail,
+        source: PlaySource,
+        episode: EpisodeItem,
+        sourceIndex: Int,
+        episodeIndex: Int,
+        resumeSeconds: Int,
+        onClose: @escaping @MainActor @Sendable () -> Void = {}
+    ) {
+        self.detail = detail
+        self.source = source
+        self.episode = episode
+        self.sourceIndex = sourceIndex
+        self.episodeIndex = episodeIndex
+        self.resumeSeconds = resumeSeconds
+        self.onClose = onClose
+    }
+}
+
+/// JellyGo `ItemDetailView` 1:1 复刻：80% 镜像延展海报 Hero + 氛围 MeshGradient + 进度内嵌白胶囊 + 简介弹层。
+public struct DetailScreen: View {
+    @Environment(\.starveilTheme) private var theme
+    @StateObject private var viewModel: DetailViewModel
+    @State private var showPlayer = false
+    @State private var selectedSection = 0
+    @State private var showOverviewPopup = false
+    @State private var viewportHeight: CGFloat = 852
+    @State private var ambientOwner = UUID()
+    @State private var zoomSourceId: String?
+
+    private let vodId: Int
+    private let onSelectRecommend: (Int) -> Void
+    private let heroBuilder: ((DetailHeroContext) -> AnyView)?
+
+    public init(
+        vodId: Int,
+        repos: DetailRepositories? = nil,
+        onSelectRecommend: @escaping (Int) -> Void = { _ in },
+        heroBuilder: ((DetailHeroContext) -> AnyView)? = nil
+    ) {
+        self.vodId = vodId
+        let resolved = repos ?? DetailRepositories(vod: EmptyDetailRepository())
+        _viewModel = StateObject(wrappedValue: DetailViewModel(vodId: vodId, repos: resolved))
+        _zoomSourceId = State(initialValue: StarveilZoomContext.consumeSourceId(for: vodId))
+        self.onSelectRecommend = onSelectRecommend
+        self.heroBuilder = heroBuilder
+    }
+
+    public var body: some View {
+        ZStack {
+            detailBody
+            if showOverviewPopup, let detail = viewModel.detail {
+                DetailOverviewPopup(detail: detail) {
+                    withAnimation(.easeOut(duration: 0.2)) { showOverviewPopup = false }
+                }
+                .transition(.opacity)
+                .zIndex(20)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ambientPage()
+        .starveilZoomDestination(zoomSourceId)
+        #if os(iOS)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { detailToolbar }
+        .fullScreenCover(isPresented: $showPlayer) { playerSheet }
+        #else
+        .sheet(isPresented: $showPlayer) { playerSheet }
+        #endif
+        .onAppear { AmbientStore.shared.detailDidAppear() }
+        .onDisappear {
+            AmbientStore.shared.pop(owner: ambientOwner)
+            AmbientStore.shared.detailDidDisappear()
+        }
+        .task { await viewModel.load() }
+        .task(id: viewModel.detail?.coverURL) { await syncAmbientPalette() }
+    }
+
+    #if os(iOS)
+    @ToolbarContentBuilder
+    private var detailToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if viewModel.detail != nil {
+                Button {
+                    Task { await viewModel.toggleFavorite() }
+                } label: {
+                    Image(systemName: viewModel.isFavorited ? "heart.fill" : "heart")
+                        .foregroundStyle(viewModel.isFavorited ? theme.primary : theme.onImage)
+                }
+
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        selectedSection = selectedSection == 0 ? 1 : 0
+                    }
+                } label: {
+                    let icon = selectedSection == 1
+                        ? "bubble.left.and.bubble.right.fill"
+                        : "bubble.left.and.bubble.right"
+                    Image(systemName: icon)
+                        .foregroundStyle(selectedSection == 1 ? theme.primary : theme.onImage)
+                }
+            }
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private var detailBody: some View {
+        if let detail = viewModel.detail {
+            GeometryReader { geo in
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: DesignSpacingToken.xl) {
+                        DetailHeroBackdrop(
+                            detail: detail,
+                            viewportHeight: max(geo.size.height, viewportHeight),
+                            resumeSeconds: viewModel.resumeSeconds,
+                            episodeName: viewModel.activeEpisode?.name ?? "",
+                            isFavorited: viewModel.isFavorited,
+                            onPlay: { showPlayer = true },
+                            onToggleFavorite: { Task { await viewModel.toggleFavorite() } },
+                            onOpenOverview: {
+                                withAnimation(.easeOut(duration: 0.2)) { showOverviewPopup = true }
+                            }
+                        )
+                        sectionSwitcher
+                        if selectedSection == 0 {
+                            DetailVideoTabView(
+                                viewModel: viewModel,
+                                detail: detail,
+                                onPlayEpisode: { showPlayer = true },
+                                onSelectRecommend: onSelectRecommend
+                            )
+                        } else {
+                            DetailCommentsView(viewModel: viewModel)
+                        }
+                    }
+                    .padding(.bottom, DesignSpacingToken.xxl * 2)
+                }
+                .ignoresSafeArea(edges: .top)
+                .starveilHideTopScrollEdgeEffect()
+                .onAppear { viewportHeight = geo.size.height }
+                .onChange(of: geo.size.height) { newHeight in viewportHeight = newHeight }
+            }
+        } else if viewModel.isLoading {
+            ProgressView().tint(theme.onImage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let error = viewModel.errorMessage {
+            StarveilStatusView(title: "详情加载失败", message: error, retryTitle: "重试") {
+                Task { await viewModel.load() }
+            }
+        } else {
+            StarveilStatusView(title: "暂无播放资源", message: "请稍后再试")
+        }
+    }
+
+    private var sectionSwitcher: some View {
+        HStack(spacing: DesignSpacingToken.xs) {
+            sectionPill(title: "剧集与推荐", index: 0)
+            let suffix = viewModel.commentTotal > 0 ? " \(viewModel.commentTotal)" : ""
+            sectionPill(title: "讨论\(suffix)", index: 1)
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func sectionPill(title: String, index: Int) -> some View {
+        let active = selectedSection == index
+        return Button(title) {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+                selectedSection = index
+            }
+        }
+        .font(.subheadline.weight(active ? .semibold : .medium))
+        .foregroundStyle(active ? theme.ctaForeground : theme.onImageSubtle)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background {
+            if active {
+                Capsule().fill(theme.ctaBackground)
+            } else {
+                Capsule().fill(.ultraThinMaterial)
+                    .overlay(Capsule().strokeBorder(theme.glassBorder, lineWidth: 0.5))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func syncAmbientPalette() async {
+        guard let url = viewModel.detail?.coverURL, !url.isEmpty else { return }
+        if let palette = await StarveilArtworkAmbient.palette(for: url) {
+            AmbientStore.shared.push(palette, owner: ambientOwner)
+        }
+    }
+
+    @ViewBuilder
+    private var playerSheet: some View {
+        if let detail = viewModel.detail,
+           let source = viewModel.activeSource,
+           let episode = viewModel.activeEpisode,
+           let heroBuilder {
+            heroBuilder(
+                DetailHeroContext(
+                    detail: detail,
+                    source: source,
+                    episode: episode,
+                    sourceIndex: viewModel.selectedSourceIndex,
+                    episodeIndex: viewModel.selectedEpisodeIndex,
+                    resumeSeconds: viewModel.resumeSeconds,
+                    onClose: { showPlayer = false }
+                )
+            )
+        } else {
+            StarveilStatusView(title: "暂无可播源", message: "请切换线路重试", retryTitle: "关闭") {
+                showPlayer = false
+            }
+        }
+    }
+}
+
+private final class EmptyDetailRepository: VodFeedRepository, Sendable {
+    func cachedHomeFeed() async -> HomeFeedPayload { HomeFeedPayload() }
+    func fetchHomeFeed(modules: [String], typeId: Int) async -> AppResult<HomeFeedPayload> {
+        .success(HomeFeedPayload())
+    }
+    func fetchDetail(vodId: Int) async -> AppResult<VodDetail> {
+        .failure(.unknown(message: "未配置仓储"))
+    }
+}

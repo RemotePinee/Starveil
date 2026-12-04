@@ -15,17 +15,19 @@ server_dir=$(CDPATH= cd -- "$script_dir/.." && pwd)
 repo_root=$(CDPATH= cd -- "$server_dir/.." && pwd)
 
 src="$server_dir/internal/transport/dto/testdata/contract"
-dst="$repo_root/core/network/src/test/resources/contract"
+android_dst="$repo_root/core/network/src/test/resources/contract"
+ios_dst="$repo_root/starveil-ios/Tests/ContractFixtures"
 
 if [ ! -d "$src" ]; then
 	echo "找不到 Go 侧快照目录：$src" >&2
 	exit 1
 fi
 
-mkdir -p "$dst"
-# 先清掉旧副本：Go 侧删掉的快照不能在客户端变成"没人管的孤儿文件"。
-rm -f "$dst"/*.json
-cp "$src"/*.json "$dst"/
-
-count=$(ls "$dst"/*.json | wc -l | tr -d ' ')
-echo "已同步 $count 份契约快照 -> $dst"
+for dst in "$android_dst" "$ios_dst"; do
+	mkdir -p "$dst"
+	# 先清掉旧副本：Go 侧删掉的快照不能在客户端变成"没人管的孤儿文件"。
+	rm -f "$dst"/*.json
+	cp "$src"/*.json "$dst"/
+	count=$(ls "$dst"/*.json | wc -l | tr -d ' ')
+	echo "已同步 $count 份契约快照 -> $dst"
+done

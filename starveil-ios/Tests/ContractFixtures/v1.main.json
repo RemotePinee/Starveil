@@ -1,0 +1,471 @@
+{
+  "banner": {
+    "list": [
+      {
+        "id": 3,
+        "title": "会员限时 5 折",
+        "subtitle": "开通即看全集",
+        "pic": "https://cdn.example.com/banner/3.jpg",
+        "vod_id": 0,
+        "url": "https://example.com/vip",
+        "style": "1"
+      },
+      {
+        "id": 4,
+        "title": "先婚后爱 独家上线",
+        "subtitle": "",
+        "pic": "https://cdn.example.com/banner/4.jpg",
+        "vod_id": 101,
+        "url": "",
+        "style": "2"
+      }
+    ]
+  },
+  "category": {
+    "list": [
+      {
+        "id": 1,
+        "title": "热播短剧",
+        "subtitle": "大家都在看",
+        "layout": "row",
+        "vods": [
+          {
+            "vod_id": 101,
+            "vod_name": "星幕短剧：先婚后爱",
+            "vod_pic": "https://cdn.example.com/vod/101.jpg",
+            "vod_remarks": "全24集",
+            "vod_year": "2026",
+            "vod_area": "内地",
+            "vod_score": "8.6",
+            "vod_hits": 0,
+            "vod_blurb": "一纸婚约，两颗心的博弈。",
+            "type_id": 25,
+            "type_name": "先婚后爱",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          },
+          {
+            "vod_id": 102,
+            "vod_name": "星幕短剧：重生之商海",
+            "vod_pic": "https://cdn.example.com/vod/102.jpg",
+            "vod_remarks": "更新至12集",
+            "vod_year": "2025",
+            "vod_area": "内地",
+            "vod_score": "9.1",
+            "vod_hits": 0,
+            "vod_blurb": "重来一次，他要把失去的拿回来。",
+            "type_id": 26,
+            "type_name": "逆袭",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          }
+        ]
+      },
+      {
+        "id": 2,
+        "title": "竖屏精选",
+        "subtitle": "",
+        "layout": "grid",
+        "vods": [
+          {
+            "vod_id": 101,
+            "vod_name": "星幕短剧：先婚后爱",
+            "vod_pic": "https://cdn.example.com/vod/101.jpg",
+            "vod_remarks": "全24集",
+            "vod_year": "2026",
+            "vod_area": "内地",
+            "vod_score": "8.6",
+            "vod_hits": 0,
+            "vod_blurb": "一纸婚约，两颗心的博弈。",
+            "type_id": 25,
+            "type_name": "先婚后爱",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          },
+          {
+            "vod_id": 102,
+            "vod_name": "星幕短剧：重生之商海",
+            "vod_pic": "https://cdn.example.com/vod/102.jpg",
+            "vod_remarks": "更新至12集",
+            "vod_year": "2025",
+            "vod_area": "内地",
+            "vod_score": "9.1",
+            "vod_hits": 0,
+            "vod_blurb": "重来一次，他要把失去的拿回来。",
+            "type_id": 26,
+            "type_name": "逆袭",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          }
+        ]
+      }
+    ]
+  },
+  "featured": {
+    "title": "编辑精选",
+    "subtitle": "想看的都在这里",
+    "vods": [
+      {
+        "vod_id": 101,
+        "vod_name": "星幕短剧：先婚后爱",
+        "vod_pic": "https://cdn.example.com/vod/101.jpg",
+        "vod_remarks": "全24集",
+        "vod_year": "2026",
+        "vod_area": "内地",
+        "vod_score": "8.6",
+        "vod_hits": 0,
+        "vod_blurb": "一纸婚约，两颗心的博弈。",
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      },
+      {
+        "vod_id": 102,
+        "vod_name": "星幕短剧：重生之商海",
+        "vod_pic": "https://cdn.example.com/vod/102.jpg",
+        "vod_remarks": "更新至12集",
+        "vod_year": "2025",
+        "vod_area": "内地",
+        "vod_score": "9.1",
+        "vod_hits": 0,
+        "vod_blurb": "重来一次，他要把失去的拿回来。",
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      }
+    ]
+  },
+  "guess": {
+    "title": "",
+    "subtitle": "",
+    "vods": [
+      {
+        "vod_id": 101,
+        "vod_name": "星幕短剧：先婚后爱",
+        "vod_pic": "https://cdn.example.com/vod/101.jpg",
+        "vod_remarks": "全24集",
+        "vod_year": "2026",
+        "vod_area": "内地",
+        "vod_score": "8.6",
+        "vod_hits": 0,
+        "vod_blurb": "一纸婚约，两颗心的博弈。",
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      },
+      {
+        "vod_id": 102,
+        "vod_name": "星幕短剧：重生之商海",
+        "vod_pic": "https://cdn.example.com/vod/102.jpg",
+        "vod_remarks": "更新至12集",
+        "vod_year": "2025",
+        "vod_area": "内地",
+        "vod_score": "9.1",
+        "vod_hits": 0,
+        "vod_blurb": "重来一次，他要把失去的拿回来。",
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      }
+    ]
+  },
+  "hot": {
+    "title": "热度榜",
+    "subtitle": "",
+    "vods": [
+      {
+        "vod_id": 101,
+        "vod_name": "星幕短剧：先婚后爱",
+        "vod_pic": "https://cdn.example.com/vod/101.jpg",
+        "vod_remarks": "全24集",
+        "vod_year": "2026",
+        "vod_area": "内地",
+        "vod_score": "8.6",
+        "vod_hits": 0,
+        "vod_blurb": "一纸婚约，两颗心的博弈。",
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      },
+      {
+        "vod_id": 102,
+        "vod_name": "星幕短剧：重生之商海",
+        "vod_pic": "https://cdn.example.com/vod/102.jpg",
+        "vod_remarks": "更新至12集",
+        "vod_year": "2025",
+        "vod_area": "内地",
+        "vod_score": "9.1",
+        "vod_hits": 0,
+        "vod_blurb": "重来一次，他要把失去的拿回来。",
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      }
+    ]
+  },
+  "links": {
+    "list": [
+      {
+        "title": "每日签到",
+        "subtitle": "领积分",
+        "bg": "https://cdn.example.com/link/sign.png",
+        "target_type": "url",
+        "target_id": 0,
+        "url": "https://example.com/sign"
+      },
+      {
+        "title": "会员中心",
+        "subtitle": "开通会员",
+        "bg": "https://cdn.example.com/link/vip.png",
+        "target_type": "vod",
+        "target_id": 101,
+        "url": ""
+      }
+    ]
+  },
+  "messageRead": null,
+  "messages": {
+    "list": [
+      {
+        "id": 12,
+        "kind": "announce",
+        "template": "card",
+        "title": "1.2.8 版本更新公告",
+        "content": "修复播放器在弱网下的卡顿，建议尽快更新。",
+        "cover": "https://cdn.example.com/msg/12.jpg",
+        "icon": "公告",
+        "badge": "置顶",
+        "cta": "知道了",
+        "action_type": "none",
+        "action_value": "",
+        "created_at": 1763318400,
+        "read": false,
+        "force": true
+      },
+      {
+        "id": 11,
+        "kind": "push",
+        "template": "text",
+        "title": "本周新剧上线",
+        "content": "《重生之商海》全集上线。",
+        "cover": "",
+        "icon": "",
+        "badge": "",
+        "cta": "",
+        "action_type": "vod",
+        "action_value": "102",
+        "created_at": 1763232000,
+        "read": true,
+        "force": false
+      }
+    ],
+    "total": 2,
+    "unread": 1
+  },
+  "push": {
+    "count": 3
+  },
+  "startup": {
+    "name": "",
+    "app_theme_ui": "night",
+    "app_banner_style": "3",
+    "app_ui_tab_fun": "1",
+    "ui_home_data": "2",
+    "ui_home_topbg": "1",
+    "app_ui_home_small_icons": "1",
+    "app_play_recommend": "1",
+    "app_detail_autoplay": "0",
+    "member_enabled": "1",
+    "push_enabled": "1",
+    "force_login": "0",
+    "login_modes": [
+      "device",
+      "password"
+    ],
+    "register_modes": [
+      "phone"
+    ],
+    "login_default": "device",
+    "device_recovery": "1",
+    "agreement_url": "https://example.com/agreement",
+    "privacy_url": "https://example.com/privacy",
+    "agreement_content": "用户协议正文",
+    "privacy_content": "隐私政策正文",
+    "search_hot": [
+      "先婚后爱",
+      "重生",
+      "逆袭"
+    ],
+    "home_modules": [
+      "banner",
+      "featured",
+      "hot",
+      "guess"
+    ],
+    "shortplay_type_id": 25,
+    "shortplay_search_type_id": 20,
+    "shortplay_types": [
+      {
+        "type_id": 21,
+        "type_name": "甜宠"
+      },
+      {
+        "type_id": 22,
+        "type_name": "逆袭"
+      }
+    ],
+    "shortplay_tabs": [
+      {
+        "type_id": 21,
+        "type_name": "甜宠"
+      }
+    ],
+    "shortplay_categories": [
+      {
+        "id": 20,
+        "name": "短剧",
+        "children": [
+          {
+            "id": 21,
+            "name": "甜宠",
+            "children": []
+          },
+          {
+            "id": 22,
+            "name": "逆袭",
+            "children": []
+          }
+        ]
+      }
+    ],
+    "bottom_tabs": [
+      {
+        "id": "home",
+        "label": "首页",
+        "icon": "ic_home",
+        "visible": true,
+        "order": 1,
+        "mode": "home"
+      },
+      {
+        "id": "shortplay",
+        "label": "剧场",
+        "icon": "ic_play",
+        "visible": true,
+        "order": 2,
+        "mode": "shortplay"
+      }
+    ],
+    "bottom_tab_icons": "1",
+    "payments": [
+      {
+        "payment": "alipay",
+        "name": "支付宝",
+        "icon": "",
+        "status": 1
+      },
+      {
+        "payment": "wxpay",
+        "name": "微信支付",
+        "icon": "",
+        "status": 1
+      }
+    ],
+    "ads": {
+      "application_id": {
+        "id": 1,
+        "typename": "应用 ID",
+        "status": 1,
+        "sort": 1,
+        "tag": "",
+        "description": "app_9f3c",
+        "image": "",
+        "url": "",
+        "title": "",
+        "subtitle": "",
+        "interval": 0,
+        "seconds": 0
+      },
+      "sdk_startup": {
+        "id": 2,
+        "typename": "开屏",
+        "status": 1,
+        "sort": 2,
+        "tag": "",
+        "description": "ca-app-pub-0000/1111",
+        "image": "",
+        "url": "",
+        "title": "",
+        "subtitle": "",
+        "interval": 0,
+        "seconds": 5
+      },
+      "startup_adv": null,
+      "sdk_banner": {
+        "id": 3,
+        "typename": "横幅",
+        "status": 1,
+        "sort": 3,
+        "tag": "",
+        "description": "ca-app-pub-0000/2222",
+        "image": "",
+        "url": "",
+        "title": "",
+        "subtitle": "",
+        "interval": 0,
+        "seconds": 0
+      },
+      "sdk_informationflow": {
+        "id": 4,
+        "typename": "信息流",
+        "status": 1,
+        "sort": 4,
+        "tag": "",
+        "description": "ca-app-pub-0000/3333",
+        "image": "",
+        "url": "",
+        "title": "",
+        "subtitle": "",
+        "interval": 6,
+        "seconds": 0
+      },
+      "sdk_excitation": null,
+      "sdk_nreward": null,
+      "player_pause": null,
+      "define_account": null,
+      "xunfei_appid": null,
+      "home_logo": null,
+      "home_backg": null,
+      "ad_platform": "tradplus",
+      "tradplus": {
+        "app_id": "tp-9f3c",
+        "splash": "slot_splash_01",
+        "reward": "slot_reward_01",
+        "feed": "",
+        "pause": "",
+        "banner": ""
+      },
+      "ad_consent_text": "为了给你推荐更合适的内容，我们需要读取设备标识。",
+      "ad_reward_video": "https://cdn.example.com/ad/reward.mp4"
+    },
+    "detail_sections": {
+      "recommend": 1,
+      "score": 1,
+      "comment": 0
+    }
+  },
+  "version": {
+    "code": 128,
+    "name": "1.2.8",
+    "url": "https://dl.example.com/starveil-1.2.8.apk",
+    "sha256": "9f2c1b7d4e6a8543c0b9d1e2f3a4b5c6d7e8f90123456789abcdef0123456789",
+    "force": true,
+    "changelog": "修复弱网下播放器卡顿。"
+  }
+}

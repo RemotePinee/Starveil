@@ -1,0 +1,28 @@
+{
+  "add": null,
+  "list": {
+    "total": 1234,
+    "list": [
+      {
+        "danmaku_id": 7001,
+        "danmaku_time": 12.5,
+        "danmaku_type": 0,
+        "danmaku_color": "#FFFFFF",
+        "danmaku_text": "名场面",
+        "user_name": "追剧的猫",
+        "danmaku_send_time": 1763318400,
+        "pending": false
+      },
+      {
+        "danmaku_id": 7002,
+        "danmaku_time": 88.25,
+        "danmaku_type": 1,
+        "danmaku_color": "#FF6600",
+        "danmaku_text": "前方高能",
+        "user_name": "游客",
+        "danmaku_send_time": 1763232000,
+        "pending": true
+      }
+    ]
+  }
+}

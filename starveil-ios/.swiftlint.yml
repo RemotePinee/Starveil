@@ -1,0 +1,83 @@
+strict: true
+
+disabled_rules:
+  - file_length
+  - trailing_comma
+  - identifier_name
+
+opt_in_rules:
+  - empty_count
+  - explicit_init
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - sorted_imports
+
+excluded:
+  - .build
+  - Tools/StarveilGate/.build
+  - Tests/ContractFixtures
+
+line_length:
+  warning: 120
+  error: 120
+  ignores_urls: true
+  ignores_comments: true
+
+function_body_length:
+  warning: 40
+  error: 40
+
+type_body_length:
+  warning: 200
+  error: 200
+
+function_parameter_count:
+  warning: 5
+  error: 5
+
+nesting:
+  type_level:
+    warning: 3
+    error: 3
+  function_level:
+    warning: 3
+    error: 3
+
+cyclomatic_complexity:
+  warning: 10
+  error: 10
+
+custom_rules:
+  forbidden_comment:
+    name: "Forbidden Comment"
+    regex: "(TODO:|FIXME:|STOPSHIP)"
+    message: "禁止 TODO:/FIXME:/STOPSHIP 进主分支"
+    severity: error
+
+  no_hardcoded_color:
+    name: "No Hardcoded Color"
+    regex: "(Color\\((red:|hex:|hue:|white:|\\.|#)|UIColor\\(|Color\\.(black|white|red|blue|green|gray|yellow|orange|purple|pink)\\b)"
+    excluded: "(CoreDesignSystem/Token/|Tests/|Tools/)"
+    message: "禁止硬编码颜色，必须使用 CoreDesignSystem 语义令牌"
+    severity: error
+
+  no_bare_size:
+    name: "No Bare Size"
+    regex: "\\.(padding|cornerRadius|frame)\\(\\s*[0-9]+(\\.[0-9]+)?\\s*\\)"
+    excluded: "(CoreDesignSystem/Token/|Tests/|Tools/)"
+    message: "禁止裸数字尺寸，必须使用 DesignSpacingToken / AppShape / IconSize"
+    severity: error
+
+  forbidden_type_suffix:
+    name: "Forbidden Type Suffix"
+    regex: "\\b(class|struct|enum|protocol|actor)\\s+[A-Za-z0-9_]+(Manager|Helper|Utils?|Data|Info|Bean|Common)\\b"
+    excluded: "(Tests/|Tools/)"
+    message: "禁止使用模糊后缀 Manager/Helper/Util/Data/Info/Bean/Common"
+    severity: error
+
+  no_fatal_or_exit:
+    name: "No Fatal Or Exit"
+    regex: "\\b(fatalError|preconditionFailure|exit)\\s*\\("
+    excluded: "(Tests/|Tools/)"
+    message: "禁止在生产代码使用 fatalError/preconditionFailure/exit"
+    severity: error
