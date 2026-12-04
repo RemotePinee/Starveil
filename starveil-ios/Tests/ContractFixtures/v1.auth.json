@@ -1,0 +1,58 @@
+{
+  "deviceLogin": {
+    "token": "8f14e45fceea167a5a36dedd4bea2543b1c2d3e4f5061728394a5b6c7d8e9f01"
+  },
+  "findpass": "",
+  "findpasssms": null,
+  "login": {
+    "user_id": 10086,
+    "user_name": "starveil_10086",
+    "user_nick_name": "星幕用户",
+    "user_portrait": "https://cdn.example.com/avatar/10086.jpg",
+    "user_portrait_thumb": "https://cdn.example.com/avatar/10086_thumb.jpg",
+    "group_id": 3,
+    "user_level": "VIP3",
+    "points": 1200,
+    "user_points": 1200,
+    "user_points_froze": 50,
+    "user_gold": "880",
+    "view_seconds": 45210,
+    "is_vip": true,
+    "user_status": 1,
+    "user_end_time": 1763318400,
+    "user_view_count": "128",
+    "is_agents": "0",
+    "group": {
+      "group_id": 3,
+      "group_name": "年度会员",
+      "group_status": 1,
+      "group_type": ",1,3,7,",
+      "group_points_day": 30,
+      "group_points_week": 150,
+      "group_points_month": 500,
+      "group_points_year": 1800,
+      "group_points_free": 0
+    }
+  },
+  "register": {
+    "user_id": 10087,
+    "user_name": "starveil_10087",
+    "user_nick_name": "新用户10087",
+    "user_portrait": "",
+    "user_portrait_thumb": "",
+    "group_id": 0,
+    "user_level": "",
+    "points": 0,
+    "user_points": 0,
+    "user_points_froze": 0,
+    "user_gold": "0",
+    "view_seconds": 0,
+    "is_vip": false,
+    "user_status": 1,
+    "user_end_time": 0,
+    "user_view_count": "0",
+    "is_agents": "0",
+    "group": null
+  },
+  "registerSms": null
+}

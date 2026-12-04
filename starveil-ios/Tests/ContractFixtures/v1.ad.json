@@ -1,0 +1,13 @@
+{
+  "complete": {
+    "unlocked": 1
+  },
+  "progress": {
+    "ok": 1
+  },
+  "session": {
+    "token": "ad_7c9e2f5a1b3d4e6f80912a3b4c5d6e7f",
+    "seconds": 15,
+    "video_url": "https://cdn.example.com/ad/reward-15s.mp4"
+  }
+}

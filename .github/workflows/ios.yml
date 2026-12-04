@@ -1,0 +1,41 @@
+name: ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'starveil-ios/**'
+      - 'config/file-size-exemptions.json'
+      - 'starveil-server/internal/transport/dto/testdata/contract/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'starveil-ios/**'
+      - 'config/file-size-exemptions.json'
+      - 'starveil-server/internal/transport/dto/testdata/contract/**'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Ensure SwiftLint
+        run: |
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            brew install swiftlint
+          fi
+
+      - name: gate
+        run: ./starveil-ios/scripts/gate.sh
+        env:
+          STARVEIL_API_HOST: ${{ secrets.STARVEIL_API_HOST }}

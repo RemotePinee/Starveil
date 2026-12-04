@@ -4,6 +4,7 @@ build/
 **/build/
 .kotlin/
 local.properties
+starveil-ios/App/Config/Local.xcconfig
 captures/
 *.apk
 *.aab
@@ -11,6 +12,13 @@ captures/
 *.dex
 *.jks
 *.keystore
+
+# ---- Swift / iOS ----
+**/.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.ipa
 
 # ---- IDE ----
 .idea/
@@ -54,6 +62,7 @@ starveil-server/frontend/test-results/
 
 # 架构决策记录只留本地，不随仓库发布
 docs/architecture.md
+docs/ios-architecture-plan.md
 
 # 本机联调用的 TLS 证书与 Caddyfile（scripts/dev-tls.sh 生成，绝不入库）
 starveil-server/.dev-tls/

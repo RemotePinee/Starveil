@@ -1,0 +1,62 @@
+{
+  "topicDetail": {
+    "topic_name": "甜宠专题",
+    "topic_pic": "https://cdn.example.com/topic/11.jpg",
+    "topic_blurb": "糖分超标",
+    "topic_content": "糖分超标的十部短剧。",
+    "topic_tag": "甜宠",
+    "vod_list": [
+      {
+        "vod_id": 101,
+        "vod_name": "星幕短剧：先婚后爱",
+        "vod_pic": "https://cdn.example.com/vod/101.jpg",
+        "vod_remarks": "全24集",
+        "vod_year": "2026",
+        "vod_area": "内地",
+        "vod_score": "8.6",
+        "vod_hits": 0,
+        "vod_blurb": "一纸婚约，两颗心的博弈。",
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      },
+      {
+        "vod_id": 102,
+        "vod_name": "星幕短剧：重生之商海",
+        "vod_pic": "https://cdn.example.com/vod/102.jpg",
+        "vod_remarks": "更新至12集",
+        "vod_year": "2025",
+        "vod_area": "内地",
+        "vod_score": "9.1",
+        "vod_hits": 0,
+        "vod_blurb": "重来一次，他要把失去的拿回来。",
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      }
+    ]
+  },
+  "topicList": {
+    "total": 6,
+    "page": 1,
+    "limit": 20,
+    "list": [
+      {
+        "topic_id": "11",
+        "topic_name": "甜宠专题",
+        "topic_pic": "https://cdn.example.com/topic/11.jpg",
+        "topic_blurb": "糖分超标",
+        "topic_content": "糖分超标的十部短剧。"
+      },
+      {
+        "topic_id": "12",
+        "topic_name": "逆袭专题",
+        "topic_pic": "",
+        "topic_blurb": "",
+        "topic_content": "从底层到巅峰。"
+      }
+    ]
+  }
+}

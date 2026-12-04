@@ -1,0 +1,335 @@
+{
+  "detail": {
+    "vod_id": 101,
+    "vod_name": "星幕短剧：先婚后爱",
+    "vod_pic": "https://cdn.example.com/vod/101.jpg",
+    "vod_remarks": "全24集",
+    "vod_year": "2026",
+    "vod_area": "内地",
+    "vod_score": "8.6",
+    "vod_hits": 0,
+    "vod_blurb": "一纸婚约，两颗心的博弈。",
+    "type_id": 25,
+    "type_name": "先婚后爱",
+    "type_parent_name": "短剧",
+    "vod_play_list": [
+      {
+        "sid": 0,
+        "from": "ffm3u8",
+        "show": "",
+        "need_parse": 0,
+        "has_player": false,
+        "parse_url": "",
+        "tip": "",
+        "url_count": 2,
+        "episode_count": 2,
+        "broken_count": 0,
+        "urls": [
+          {
+            "nid": 1001,
+            "name": "第1集",
+            "url": "https://play.example.com/101/1.m3u8"
+          },
+          {
+            "nid": 1002,
+            "name": "第2集",
+            "url": "https://play.example.com/101/2.m3u8"
+          }
+        ],
+        "player_info": {
+          "parse2": "https://jiexi.example.com/?url=",
+          "features": "",
+          "issethead": "1",
+          "headers": "",
+          "hongguo": "0",
+          "hongguo_match": ""
+        }
+      },
+      {
+        "sid": 1,
+        "from": "hk",
+        "show": "",
+        "need_parse": 0,
+        "has_player": false,
+        "parse_url": "",
+        "tip": "",
+        "url_count": 2,
+        "episode_count": 3,
+        "broken_count": 1,
+        "urls": [
+          {
+            "nid": 2001,
+            "name": "第1集",
+            "url": "https://play.example.com/101/hk1.m3u8"
+          },
+          {
+            "nid": 2002,
+            "name": "第2集",
+            "url": "https://play.example.com/101/hk2.m3u8"
+          }
+        ],
+        "player_info": {
+          "parse2": "",
+          "features": "",
+          "issethead": "1",
+          "headers": "",
+          "hongguo": "0",
+          "hongguo_match": ""
+        }
+      },
+      {
+        "sid": 2,
+        "from": "legacy",
+        "show": "",
+        "need_parse": 0,
+        "has_player": false,
+        "parse_url": "",
+        "tip": "",
+        "url_count": 0,
+        "episode_count": 0,
+        "broken_count": 0,
+        "urls": [],
+        "player_info": {
+          "parse2": "",
+          "features": "",
+          "issethead": "",
+          "headers": "",
+          "hongguo": "",
+          "hongguo_match": ""
+        }
+      }
+    ]
+  },
+  "types": {
+    "list": [
+      {
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_pid": 20,
+        "extend": {
+          "area": [
+            "内地",
+            "韩国"
+          ],
+          "year": [
+            "2025",
+            "2026"
+          ],
+          "class": [
+            "甜宠",
+            "虐恋"
+          ],
+          "lang": [
+            "国语"
+          ]
+        }
+      },
+      {
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_pid": 20,
+        "extend": null
+      }
+    ]
+  },
+  "videoProgress.get": {
+    "vod_id": 101,
+    "vod_name": "星幕短剧：先婚后爱",
+    "vod_pic": "https://cdn.example.com/vod/101.jpg",
+    "type_name": "先婚后爱",
+    "vod_class": "甜宠,虐恋",
+    "source_index": 0,
+    "episode_index": 2,
+    "progress_sec": 734,
+    "updated_at": 1763318400
+  },
+  "videoProgress.post": null,
+  "vod": {
+    "total": 128,
+    "page": 1,
+    "limit": 20,
+    "list": [
+      {
+        "vod_id": 101,
+        "vod_name": "星幕短剧：先婚后爱",
+        "vod_pic": "https://cdn.example.com/vod/101.jpg",
+        "vod_remarks": "全24集",
+        "vod_year": "2026",
+        "vod_area": "内地",
+        "vod_score": "8.6",
+        "vod_hits": 0,
+        "vod_blurb": "一纸婚约，两颗心的博弈。",
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      },
+      {
+        "vod_id": 102,
+        "vod_name": "星幕短剧：重生之商海",
+        "vod_pic": "https://cdn.example.com/vod/102.jpg",
+        "vod_remarks": "更新至12集",
+        "vod_year": "2025",
+        "vod_area": "内地",
+        "vod_score": "9.1",
+        "vod_hits": 0,
+        "vod_blurb": "重来一次，他要把失去的拿回来。",
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      }
+    ]
+  },
+  "vodPhbAll": {
+    "zhui": [
+      {
+        "vod_type_id": 20,
+        "vod_type_name": "短剧",
+        "vod_type_img": "https://cdn.example.com/type/20.png",
+        "vod_list": [
+          {
+            "vod_id": 101,
+            "vod_name": "星幕短剧：先婚后爱",
+            "vod_pic": "https://cdn.example.com/vod/101.jpg",
+            "vod_remarks": "全24集",
+            "vod_year": "2026",
+            "vod_area": "内地",
+            "vod_score": "8.6",
+            "vod_hits": 0,
+            "vod_blurb": "一纸婚约，两颗心的博弈。",
+            "type_id": 25,
+            "type_name": "先婚后爱",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          },
+          {
+            "vod_id": 102,
+            "vod_name": "星幕短剧：重生之商海",
+            "vod_pic": "https://cdn.example.com/vod/102.jpg",
+            "vod_remarks": "更新至12集",
+            "vod_year": "2025",
+            "vod_area": "内地",
+            "vod_score": "9.1",
+            "vod_hits": 0,
+            "vod_blurb": "重来一次，他要把失去的拿回来。",
+            "type_id": 26,
+            "type_name": "逆袭",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          }
+        ]
+      }
+    ],
+    "list": [
+      {
+        "vod_type_id": 25,
+        "vod_type_name": "先婚后爱",
+        "vod_type_img": "https://cdn.example.com/type/25.png",
+        "vod_list": [
+          {
+            "vod_id": 101,
+            "vod_name": "星幕短剧：先婚后爱",
+            "vod_pic": "https://cdn.example.com/vod/101.jpg",
+            "vod_remarks": "全24集",
+            "vod_year": "2026",
+            "vod_area": "内地",
+            "vod_score": "8.6",
+            "vod_hits": 0,
+            "vod_blurb": "一纸婚约，两颗心的博弈。",
+            "type_id": 25,
+            "type_name": "先婚后爱",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          },
+          {
+            "vod_id": 102,
+            "vod_name": "星幕短剧：重生之商海",
+            "vod_pic": "https://cdn.example.com/vod/102.jpg",
+            "vod_remarks": "更新至12集",
+            "vod_year": "2025",
+            "vod_area": "内地",
+            "vod_score": "9.1",
+            "vod_hits": 0,
+            "vod_blurb": "重来一次，他要把失去的拿回来。",
+            "type_id": 26,
+            "type_name": "逆袭",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          }
+        ]
+      },
+      {
+        "vod_type_id": 26,
+        "vod_type_name": "逆袭",
+        "vod_type_img": "https://cdn.example.com/type/26.png",
+        "vod_list": [
+          {
+            "vod_id": 101,
+            "vod_name": "星幕短剧：先婚后爱",
+            "vod_pic": "https://cdn.example.com/vod/101.jpg",
+            "vod_remarks": "全24集",
+            "vod_year": "2026",
+            "vod_area": "内地",
+            "vod_score": "8.6",
+            "vod_hits": 0,
+            "vod_blurb": "一纸婚约，两颗心的博弈。",
+            "type_id": 25,
+            "type_name": "先婚后爱",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          },
+          {
+            "vod_id": 102,
+            "vod_name": "星幕短剧：重生之商海",
+            "vod_pic": "https://cdn.example.com/vod/102.jpg",
+            "vod_remarks": "更新至12集",
+            "vod_year": "2025",
+            "vod_area": "内地",
+            "vod_score": "9.1",
+            "vod_hits": 0,
+            "vod_blurb": "重来一次，他要把失去的拿回来。",
+            "type_id": 26,
+            "type_name": "逆袭",
+            "type_parent_name": "短剧",
+            "vod_play_list": []
+          }
+        ]
+      }
+    ]
+  },
+  "vodphb": {
+    "list": [
+      {
+        "vod_id": 101,
+        "vod_name": "星幕短剧：先婚后爱",
+        "vod_pic": "https://cdn.example.com/vod/101.jpg",
+        "vod_remarks": "全24集",
+        "vod_year": "2026",
+        "vod_area": "内地",
+        "vod_score": "8.6",
+        "vod_hits": 0,
+        "vod_blurb": "一纸婚约，两颗心的博弈。",
+        "type_id": 25,
+        "type_name": "先婚后爱",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      },
+      {
+        "vod_id": 102,
+        "vod_name": "星幕短剧：重生之商海",
+        "vod_pic": "https://cdn.example.com/vod/102.jpg",
+        "vod_remarks": "更新至12集",
+        "vod_year": "2025",
+        "vod_area": "内地",
+        "vod_score": "9.1",
+        "vod_hits": 0,
+        "vod_blurb": "重来一次，他要把失去的拿回来。",
+        "type_id": 26,
+        "type_name": "逆袭",
+        "type_parent_name": "短剧",
+        "vod_play_list": []
+      }
+    ]
+  }
+}

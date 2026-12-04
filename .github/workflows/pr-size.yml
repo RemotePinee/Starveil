@@ -25,7 +25,7 @@ jobs:
           BASE=$(git merge-base "origin/${{ github.base_ref }}" HEAD \
             || echo "${{ github.event.pull_request.base.sha }}")
           # 只排除锁文件：不要用 \.json$ 一刀切，否则 i18n/契约 JSON 的几千行可以被绕过
-          EXCL='(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum)$'
+          EXCL='(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum|Package\.resolved)$'
           FILES=$(git diff --name-only "$BASE...HEAD" | wc -l)
           EFFECTIVE=$(git diff --numstat "$BASE...HEAD" | grep -vE "$EXCL" || true)  # || true: 全是锁文件时 grep 返回 1，pipefail 会误红
           ADD=$(printf '%s\n' "$EFFECTIVE" | awk '{a+=$1} END {print a+0}')
