@@ -11,13 +11,15 @@ import kotlinx.coroutines.flow.asStateFlow
  * - [Consent] 不同意就不该放行个性化广告，必须最先处理
  * - [ForceUpdate] 旧版本接口可能已经不通，比运营消息更硬
  * - [Message] 运营内容，晚一条不影响使用
- * - [Update] 可选更新，最软
+ * - [Update] 可选更新
+ * - [NotificationPermission] 通知权限引导，排在所有业务弹窗之后
  */
 internal enum class AppDialogKind(val priority: Int) {
     Consent(0),
     ForceUpdate(1),
     Message(2),
     Update(3),
+    NotificationPermission(4),
 }
 
 /**
@@ -142,10 +144,15 @@ internal class DialogScheduler(
         AppDialogKind.Message -> Long.MAX_VALUE
         // 可选更新：同一个版本一天最多提醒一次
         AppDialogKind.Update -> UPDATE_COOLDOWN_MS
+        // 通知权限引导：用户拒绝或暂不开启后 7 天内不反复打扰
+        AppDialogKind.NotificationPermission -> NOTIFICATION_COOLDOWN_MS
     }
 
     private companion object {
         /** 同一个版本的更新提示，24 小时内不重复。 */
         const val UPDATE_COOLDOWN_MS = 24L * 60 * 60 * 1000
+
+        /** 通知权限引导冷却期：7 天内最多提醒一次。 */
+        const val NOTIFICATION_COOLDOWN_MS = 7L * 24 * 60 * 60 * 1000
     }
 }
