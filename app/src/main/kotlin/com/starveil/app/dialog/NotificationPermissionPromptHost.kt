@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.starveil.app.update.PostUpdateNotifier
 
 /**
  * 打开应用进入首页后检测通知权限（Android 13+）。
@@ -36,8 +37,9 @@ internal fun NotificationPermissionPromptHost(
     var launched by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-        onResult = {
+        onResult = { granted ->
             launched = false
+            if (granted) PostUpdateNotifier.ensureChannel(context)
             scheduler.complete(request)
         },
     )
@@ -46,6 +48,7 @@ internal fun NotificationPermissionPromptHost(
         if (visibleHome && !hasNotificationPermission(context)) {
             scheduler.offer(request)
         } else {
+            if (hasNotificationPermission(context)) PostUpdateNotifier.ensureChannel(context)
             scheduler.withdraw(NOTIFICATION_PERMISSION_KEY)
         }
     }
