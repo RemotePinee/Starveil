@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +45,9 @@ import com.starveil.core.model.Vod
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun VerticalRecommendationSheet(stage: VerticalPlayStage) {
+    LaunchedEffect(stage.state.vodId, stage.state.typeId) {
+        if (stage.state.typeId > 0) stage.options.onRecommendationsOpen()
+    }
     ModalBottomSheet(
         onDismissRequest = stage.actions.onToggleRecommendations,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -55,7 +59,14 @@ internal fun VerticalRecommendationSheet(stage: VerticalPlayStage) {
     ) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
             RecommendationHeader(stage.actions.onToggleRecommendations)
-            RecommendationGrid(stage.options, Modifier.weight(1f))
+            RecommendationGrid(
+                options = stage.options,
+                onSelect = { id ->
+                    stage.actions.onToggleRecommendations()
+                    stage.options.onRecommendationClick(id)
+                },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -91,30 +102,37 @@ private fun RecommendationHeader(onDismiss: () -> Unit) {
 
 /** 更新或重试失败时仍保留已有推荐，不用整页错误态覆盖真实内容。 */
 @Composable
-private fun RecommendationGrid(options: VerticalPlayOptions, modifier: Modifier) {
+private fun RecommendationGrid(
+    options: VerticalPlayOptions,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier,
+) {
+    val aligned = fullRecommendationRows(options.recommendations, RECOMMENDATION_COLUMNS)
     LazyVerticalGrid(
-        columns = GridCells.Fixed(3),
+        columns = GridCells.Fixed(RECOMMENDATION_COLUMNS),
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
     ) {
-        when {
-            options.recommendationsLoading -> item(span = { GridItemSpan(maxLineSpan) }) {
-                StarveilLoading(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
-                    message = "正在加载相关推荐",
-                )
-            }
-            options.recommendationsError != null -> item(span = { GridItemSpan(maxLineSpan) }) {
-                RecommendationStatus(options.recommendationsError, options.onRecommendationsRetry)
-            }
-            options.recommendations.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
-                RecommendationStatus("暂无相关推荐", options.onRecommendationsRetry)
+        if (aligned.isEmpty()) {
+            when {
+                options.recommendationsLoading -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    StarveilLoading(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
+                        message = "正在加载相关推荐",
+                    )
+                }
+                options.recommendationsError != null -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    RecommendationStatus(options.recommendationsError, options.onRecommendationsRetry)
+                }
+                else -> item(span = { GridItemSpan(maxLineSpan) }) {
+                    RecommendationStatus("暂无相关推荐", options.onRecommendationsRetry)
+                }
             }
         }
-        items(options.recommendations, key = { it.id }) { vod ->
-            RecommendationPoster(vod, options.onRecommendationClick)
+        items(aligned, key = { it.id }) { vod ->
+            RecommendationPoster(vod, onSelect)
         }
     }
 }
@@ -134,11 +152,11 @@ private fun RecommendationStatus(message: String, onRetry: () -> Unit) {
 @Composable
 private fun RecommendationPoster(vod: Vod, onClick: (Int) -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth().clip(AppShape.medium).verticalPress(onClick = { onClick(vod.id) }),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        modifier = Modifier.fillMaxWidth().clip(AppShape.small).verticalPress(onClick = { onClick(vod.id) }),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(AppShape.medium)
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(AppShape.small)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {

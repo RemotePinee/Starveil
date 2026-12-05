@@ -128,7 +128,7 @@ private fun ShortPlayCategoryGridSkeleton() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(top = Spacing.xs, start = Spacing.lg, end = Spacing.lg),
+            .padding(top = Spacing.none, start = Spacing.lg, end = Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         repeat(SKELETON_ROWS) {
@@ -163,13 +163,13 @@ private const val SKELETON_POSTER_RATIO = 2f / 3f
 private const val SKELETON_TITLE_WIDTH = 0.72f
 private const val SKELETON_ALPHA = 0.35f
 
-/** 顶栏：返回 + 标题。分类页不挂搜索入口——导航全靠分类条本身。 */
+/** 顶栏：返回 + 标题。高度收紧到 48dp，避免标题与下方筛选行之间空出过大断层。 */
 @Composable
 private fun ShortPlayCategoryTopBar(onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(Spacing.rowHeight)
+            .height(Spacing.controlCompact)
             .padding(horizontal = Spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -194,16 +194,14 @@ private fun ShortPlayCategoryTopBar(onBack: () -> Unit) {
 /**
  * 两级分类条。
  *
- * - 一级只有 ≥2 个父分类时才出现：只有一个时直接展示它的二级，不留一条单选项 tab；
+ * - 一级只有 ≥2 个父分类时才出现：只有一个时直接展示它的二级，不留一条单选项；
  * - 两行首项都是客户端虚拟的「全部」（id 0）：二级的「全部」按父分类查，一级的「全部」
  *   把每个父分类的 id 一起下发（`ShortPlayCategoryUiState.queryTypeIds` → 后端 `type_ids`
- *   取并集，每个父分类仍各带自己的子分类）；只有分类树为空时才落回仓库默认短剧分类；
+ *   取并集）；只有分类树为空时才落回仓库默认短剧分类；
  * - 一级选「全部」时二级行不收起：改为平铺所有父分类的子分类（见
- *   `ShortPlayCategoryUiState.visibleChildren`），用户仍能按子分类筛选；两个父分类下都挂了
- *   子分类时这一行会变得很长，它本来就是横滑的；
- * - 父分类都没有子分类时二级行整行不出现（老配置只填了叶子分类）；
- * - 两行都不画下划线（下划线只属于剧场页），层级靠字号差：一级 17sp、二级 15sp；
- *   行高同时各降一档，两行之间只留约 8dp，读作同一组的两层（见 [ShortPlayCategoryRowLayout]）。
+ *   `ShortPlayCategoryUiState.visibleChildren`），用户仍能按子分类筛选；
+ * - 样式改走独立筛选胶囊行（[ShortPlayFilterRow]）：一级主色实心胶囊、二级柔底主色字胶囊，
+ *   行间留出清晰呼吸间距，底部以细线收口再接海报墙，不再复用剧场页的大字顶栏。
  */
 @Composable
 private fun ShortPlayCategoryTree(
@@ -220,34 +218,26 @@ private fun ShortPlayCategoryTree(
         )
         return
     }
-    if (state.showParents) {
-        ShortPlayCategoryRow(
-            categories = withAllOption(state.parents),
-            selectedTypeId = state.selectedParentId,
-            enabled = true,
-            onSelect = onSelectParent,
-            // 分类项自己带 Spacing.xs 内边距，行留白要减掉它：第一项的文字左缘才压在海报左边缘那条竖线上
-            horizontalPadding = Spacing.lg - Spacing.xs,
-            tone = ShortPlayCategoryTone.OnSurface,
-            showIndicator = false,
-            layout = ShortPlayCategoryRowLayout.Primary,
-            // 左对齐：分类从左边读起，不居中；文字左缘与下面的海报网格落在同一条竖线上
-            centered = false,
-        )
-    }
-    if (state.showChildren) {
-        ShortPlayCategoryRow(
-            categories = withAllOption(state.visibleChildren),
-            selectedTypeId = state.selectedChildId,
-            enabled = true,
-            onSelect = onSelectChild,
-            // 同上：两行分类条的第一项文字都与海报网格左对齐
-            horizontalPadding = Spacing.lg - Spacing.xs,
-            tone = ShortPlayCategoryTone.OnSurface,
-            showIndicator = false,
-            layout = ShortPlayCategoryRowLayout.Secondary,
-            centered = false,
-        )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = Spacing.sm + Spacing.xxs),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+    ) {
+        if (state.showParents) {
+            ShortPlayFilterRow(
+                categories = withAllOption(state.parents),
+                selectedTypeId = state.selectedParentId,
+                onSelect = onSelectParent,
+            )
+        }
+        if (state.showChildren) {
+            ShortPlayFilterRow(
+                categories = withAllOption(state.visibleChildren),
+                selectedTypeId = state.selectedChildId,
+                onSelect = onSelectChild,
+            )
+        }
     }
 }
 
@@ -264,9 +254,8 @@ private fun ShortPlayCategoryGrid(state: ShortPlayCategoryUiState, actions: Shor
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        // 二级行本身只余约 4dp 留白，这里再垫 4dp：分类条到首排海报落回 8dp 这一档
-        // 底部多留一份 dock 占位：分类页这一族是"dock 常驻在上层"，不留就会被挡住最后一行
-        contentPadding = PaddingValues(top = Spacing.xs, bottom = Spacing.lg + LocalDockInset.current),
+        // 顶部间距已由筛选区底部 12dp 承载，这里不再叠加；底部保留 dock 占位。
+        contentPadding = PaddingValues(top = Spacing.none, bottom = Spacing.lg + LocalDockInset.current),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         items(items = state.items.chunked(COLUMNS), key = { row -> row.first().id }) { row ->

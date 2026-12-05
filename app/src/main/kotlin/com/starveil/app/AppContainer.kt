@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import com.starveil.app.dialog.DialogHistoryStore
 import com.starveil.app.dialog.DialogScheduler
+import com.starveil.app.navigation.ShortPlayRecommendationCache
 import com.starveil.app.probe.RestrictedWebProbe
 import com.starveil.app.update.UpdateCheckSignal
 import com.starveil.core.common.ad.AdGateway
@@ -245,6 +246,8 @@ class AppContainer(
         snapshot = pageSnapshot,
         configuredTypeId = { startupRepository.cached()?.shortplayTypeId ?: 0 },
     )
+    /** 短剧相关推荐的按分类内存缓存：播剧时后台静默预载，点选集/相关推荐零转圈秒开。 */
+    internal val shortPlayRecommendationCache: ShortPlayRecommendationCache = ShortPlayRecommendationCache()
     val userRepository: UserRepository = DefaultUserRepository(
         api = apiClient.api,
         profileApi = apiClient.profileApi,

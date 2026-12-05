@@ -114,6 +114,8 @@ internal fun ShortPlayCategoryRow(
         modifier = modifier
             .height(layout.height)
             .horizontalEdgeFade(fade, EDGE_FADE, fadeMask),
+        // 即使外层额外给了更高的最小高度，文字行也要在容器内垂直居中，不贴顶偏移。
+        contentAlignment = Alignment.CenterStart,
     ) {
         // 内容不足一屏时由 `minWidth` 把 Row 撑到整行宽度，Arrangement.Center 才有空隙可分；
         // 超出一屏时它就是一整条可滚内容，居中的效果落在初始滚动位置上（见 ShortPlayCategoryRowScroll）。

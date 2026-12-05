@@ -18,8 +18,9 @@ const val SHORT_PLAY_CATEGORY_ARG_TYPE_ID = "typeId"
 const val SHORT_PLAY_CATEGORY_ROUTE_PATTERN =
     "$SHORT_PLAY_CATEGORY_ROUTE?$SHORT_PLAY_CATEGORY_ARG_TYPE_ID={$SHORT_PLAY_CATEGORY_ARG_TYPE_ID}"
 
-/** 分类页带参路由：进页落在剧场页当前分类上。 */
-fun shortPlayCategoryRoute(typeId: Int): String = "$SHORT_PLAY_CATEGORY_ROUTE?$SHORT_PLAY_CATEGORY_ARG_TYPE_ID=$typeId"
+/** 分类页带参路由：默认传 [ALL_CATEGORY_ID] 落在「全部」，首页区块直达时可传具体分类 id。 */
+fun shortPlayCategoryRoute(typeId: Int = ALL_CATEGORY_ID): String =
+    "$SHORT_PLAY_CATEGORY_ROUTE?$SHORT_PLAY_CATEGORY_ARG_TYPE_ID=$typeId"
 
 data class ShortPlayNavigation(
     val onSearch: () -> Unit = {},

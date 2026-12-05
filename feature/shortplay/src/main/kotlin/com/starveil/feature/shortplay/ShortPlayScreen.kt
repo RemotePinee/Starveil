@@ -1,48 +1,42 @@
 package com.starveil.feature.shortplay
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.starveil.core.designsystem.LocalDockInset
 import com.starveil.core.designsystem.component.StarveilLoading
-import com.starveil.core.designsystem.interaction.HapticKind
-import com.starveil.core.designsystem.interaction.rememberHaptics
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.Motion
-import com.starveil.core.designsystem.token.AppShape
-import com.starveil.core.designsystem.token.IconSize
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.ShortPlay
 import com.starveil.core.model.ShortPlayType
@@ -111,16 +105,34 @@ fun ShortPlayScreen(
     onCoveredChange: (Boolean) -> Unit = {},
 ) {
     var adVisible by remember { mutableStateOf(false) }
-    var searchOverlayVisible by rememberSaveable { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     // 全集面板展开 / 开合动画期间：菜单与分类条不可点，避免叠出第二套导航。
     val menuLocked = presentation.seriesExpanded || presentation.interactionLocked
+    val closeSearch = {
+        searchQuery = ""
+        actions.onSearchClear()
+        searchExpanded = false
+    }
+    val searchState = rememberShortPlaySearchState(
+        input = SearchSessionInput(
+            expanded = searchExpanded,
+            query = searchQuery,
+            unavailable = adVisible || menuLocked,
+        ),
+        onExpandedChange = { open ->
+            if (open) searchExpanded = true else closeSearch()
+        },
+        onQueryChange = { next ->
+            searchQuery = next
+            actions.onSearch(next)
+        },
+    )
     // 顶部横条与左右翻页共用同一份分类列表：页数 = 分类数，点第几个 chip 就滚到第几页。
     // tabs 来自启动配置，每次重组都会重新读一次 cached()。为 null 的那一刻列表会退回
     // state.types（另一组分类），项数与文案都变了——看起来就是「一级分类消失又出现」。
     // 留一份最近的非空值，避免中间这几帧换数据源。
-    val rememberedTabs = remember { mutableStateOf(emptyList<ShortPlayType>()) }
-    if (tabs.isNotEmpty()) rememberedTabs.value = tabs
-    val categories = tabs.ifEmpty { rememberedTabs.value.ifEmpty { state.types } }
+    val categories = rememberStableCategories(tabs, state.types)
     // 挂 feed 的那一页：滑动全程锁在旧页，松手落页才换——滑过半就换会让左右两页的角色瞬间对调。
     // 顶部分类条的页数与左右翻页共用同一份列表：点第几个 chip 就滚到第几页
     val pager = rememberPagerState(pageCount = { categories.size.coerceAtLeast(1) })
@@ -141,58 +153,142 @@ fun ShortPlayScreen(
         state = state,
         actions = actions,
         playerContent = playerContent,
-        presentation = presentation,
+        presentation = presentation.copy(interactionLocked = presentation.interactionLocked || searchExpanded),
         onAdVisible = { adVisible = it },
         onCoveredChange = onCoveredChange,
     )
+    val pagerBlocked = adVisible || searchExpanded
     Box(modifier.fillMaxSize().background(starveilExtraColors.scrimStrong)) {
         ShortPlayCategoryPager(
             pager = pager,
             ownerPage = ownerPage,
-            // 里层是竖屏 feed：横滑只在没有手势锁、且当前屏不是广告整屏时开放
-            //——强制停留的广告不能靠横滑绕开。
-            enabled = !presentation.interactionLocked && !adVisible,
+            // 里层是竖屏 feed：横滑只在没有手势锁、非广告整屏且未展开搜索时开放。
+            enabled = !presentation.interactionLocked && !pagerBlocked,
             pages = buildPagerPages(pageUi, categories),
         )
-        // 广告屏是全屏素材：顶部整块收掉，而不是留一条半透明菜单在素材上。
-        AnimatedVisibility(visible = !adVisible) {
-            ShortPlayHeader(
-                ui = ShortPlayHeaderUi(
-                    // 顶部只用后台单独配的那一小组成；没配才退回全量分类。
-                    categories = categories,
-                    // 选中态由 pager 位置派生：正在滑到的那一页就是高亮项。
-                    selectedTypeId = categories.getOrNull(pager.currentPage)?.id
-                        ?: state.selectedTypeId,
-                    // 下划线跟手指：连续页位置（当前页 + 页间偏移），不是松手才跳。
-                    progress = { pager.currentPage + pager.currentPageOffsetFraction },
-                    // 菜单不再是"打开抽屉"，而是进入独立的短剧分类页。
-                    onMenu = navigation.onCategories,
-                    onTypeSelect = selectType,
-                    locked = menuLocked,
-                    expansion = presentation.expansion,
-                    // 顶部只留图标；点开的是独立窗口里的搜索浮层。
-                    search = ShortPlaySearchState(
-                        expanded = false,
-                        onExpandedChange = { open -> searchOverlayVisible = open },
-                        onSubmit = {},
-                    ),
-                ),
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-        }
-        ShortPlaySearchOverlay(
-            visible = searchOverlayVisible,
-            candidates = suggestions,
-            onQueryChange = actions.onSearch,
+        SearchDismissScrim(visible = searchExpanded, onDismiss = closeSearch)
+        ShortPlayTopChrome(
+            visible = !adVisible,
+            headerUi = ShortPlayHeaderUi(
+                // 顶部只用后台单独配的那一小组成；没配才退回全量分类。
+                categories = categories,
+                // 选中态由 pager 位置派生：正在滑到的那一页就是高亮项。
+                selectedTypeId = categories.getOrNull(pager.currentPage)?.id ?: state.selectedTypeId,
+                // 下划线跟手指：连续页位置（当前页 + 页间偏移），不是松手才跳。
+                progress = { pager.currentPage + pager.currentPageOffsetFraction },
+                // 菜单不再是"打开抽屉"，而是进入独立的短剧分类页。
+                onMenu = navigation.onCategories,
+                onTypeSelect = selectType,
+                locked = menuLocked,
+                expansion = presentation.expansion,
+                // 搜索由顶部图标原地形变为药丸，不再另起独立窗口覆盖。
+                search = searchState,
+            ),
+            suggestions = suggestions,
             onPick = { play ->
                 actions.onPickResult(play)
-                searchOverlayVisible = false
+                searchQuery = ""
+                searchExpanded = false
             },
-            onDismiss = {
-                actions.onSearchClear()
-                searchOverlayVisible = false
-            },
+            modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
+}
+
+/** 搜索展开时的柔和暗幕透明度：把底下的视频与右侧白心退后压暗，聚焦前景玻璃搜索区。 */
+private const val SEARCH_SCRIM_ALPHA = 0.56f
+
+/** 搜索状态组装输入：打包状态位避免 helper 函数触发 detekt 参数上限。 */
+private data class SearchSessionInput(
+    val expanded: Boolean,
+    val query: String,
+    val unavailable: Boolean,
+)
+
+/** 收敛顶部搜索的返回键、不可用态自动收起与状态组装，避免主屏函数分支过深。 */
+@Composable
+private fun rememberShortPlaySearchState(
+    input: SearchSessionInput,
+    onExpandedChange: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
+): ShortPlaySearchState {
+    BackHandler(enabled = input.expanded) { onExpandedChange(false) }
+    LaunchedEffect(input.unavailable) {
+        if (input.unavailable && input.expanded) onExpandedChange(false)
+    }
+    return ShortPlaySearchState(
+        expanded = input.expanded,
+        query = input.query,
+        enabled = !input.unavailable,
+        onExpandedChange = onExpandedChange,
+        onQueryChange = onQueryChange,
+        onDismiss = { onExpandedChange(false) },
+    )
+}
+
+@Composable
+private fun rememberStableCategories(
+    tabs: List<ShortPlayType>,
+    fallback: List<ShortPlayType>,
+): List<ShortPlayType> {
+    val remembered = remember { mutableStateOf(emptyList<ShortPlayType>()) }
+    if (tabs.isNotEmpty()) remembered.value = tabs
+    return tabs.ifEmpty { remembered.value.ifEmpty { fallback } }
+}
+
+/** 搜索展开时的柔和压暗遮罩：阻隔误触视频并压低背景亮度，点空白处平滑收起搜索。 */
+@Composable
+private fun SearchDismissScrim(visible: Boolean, onDismiss: () -> Unit) {
+    val scrimColor = starveilExtraColors.scrimStrong.copy(alpha = SEARCH_SCRIM_ALPHA)
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(Motion.MediumMs)),
+        exit = fadeOut(tween(Motion.ShortMs)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scrimColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+    }
+}
+
+/** 广告屏是全屏素材：顶部整块（顶栏 + 搜索候选）随广告显隐收放，并避让软键盘与底部 dock。 */
+@Composable
+private fun ShortPlayTopChrome(
+    visible: Boolean,
+    headerUi: ShortPlayHeaderUi,
+    suggestions: List<ShortPlay>,
+    onPick: (ShortPlay) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 键盘抬起时避让键盘，键盘落下时仍保留底部 dock 高度，避免玻璃卡向下溢进底栏里。
+    val bottomInset = WindowInsets.ime.union(WindowInsets(bottom = LocalDockInset.current))
+    AnimatedVisibility(visible = visible, modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(bottomInset),
+        ) {
+            ShortPlayHeader(ui = headerUi)
+            ShortPlaySearchCandidates(
+                visible = headerUi.search.expanded,
+                query = headerUi.search.query,
+                candidates = suggestions,
+                onPick = onPick,
+                modifier = Modifier.padding(
+                    start = Spacing.sm,
+                    end = Spacing.sm,
+                    top = Spacing.xs,
+                    bottom = Spacing.md,
+                ),
+            )
+        }
     }
 }
 
@@ -241,104 +337,6 @@ internal data class ShortPlayPagerPages(
      */
     val onScreen: (Int) -> Boolean,
 )
-
-/** 顶部条的全部输入：分类条 + 菜单/搜索状态；打包传入是为了压住参数个数。 */
-internal data class ShortPlayHeaderUi(
-    val categories: List<ShortPlayType>,
-    val selectedTypeId: Int,
-    val onMenu: () -> Unit,
-    val onTypeSelect: (Int) -> Unit,
-    val locked: Boolean,
-    val expansion: Float,
-    /** 连续页位置（`pager.currentPage + currentPageOffsetFraction`）：下划线跟手指走。 */
-    val progress: (() -> Float)? = null,
-    val search: ShortPlaySearchState = ShortPlaySearchState(),
-)
-
-/**
- * 顶部：菜单图标 + 横滑分类条 + 搜索图标。
- *
- * 分类条取代了原来的「短剧 / 当前分类」两行标题：横滑条本身已经把当前分类写在屏幕上，
- * 再叠两行标题只会在小屏上把首帧挤掉半屏。展开态整条淡出上移的行为保持不变。
- */
-@Composable
-private fun ShortPlayHeader(ui: ShortPlayHeaderUi, modifier: Modifier = Modifier) {
-    // 复用 design system 的触感封装（与后台、其它页同一套降级规则），不再另写 View 调用
-    val haptics = rememberHaptics()
-    Row(
-        modifier = modifier.fillMaxWidth()
-            .graphicsLayer {
-                val progress = ui.expansion.coerceIn(0f, 1f)
-                translationY = -Spacing.rowHeight.toPx() * progress
-                alpha = 1f - progress
-            }
-            .statusBarsPadding()
-            .heightIn(min = Spacing.rowHeight)
-            // 整体下移一档：贴住状态栏会让图标和分类条显得被切掉一截。
-            .padding(start = Spacing.sm, top = Spacing.sm, end = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 整页唯一进分类页的入口：36dp 触控区包 24dp 图标，压在视频上也看得清。
-        Box(
-            modifier = Modifier
-                .size(IconSize.xl)
-                .clip(AppShape.small)
-                .clickable(enabled = !ui.locked, onClickLabel = "打开短剧分类") {
-                    haptics(HapticKind.Tick)
-                    ui.onMenu()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            // 红果那种「上长、中短、下长」的三条圆头横线：图标库里的 List/Rows 都是
-            // 等长三条，形状对不上，直接画。
-            val lineColor = starveilExtraColors.onImage
-            Canvas(Modifier.size(IconSize.md + Spacing.xxs)) {
-                // 线宽 3dp、线长只占 72%，端点圆头：太宽会读成"横条"，不像菜单。
-                val stroke = (Spacing.xxs + Spacing.hairline).toPx()
-                val long = size.width * 0.72f
-                val short = size.width * 0.44f
-                val ys = listOf(size.height * 0.22f, size.height * 0.5f, size.height * 0.78f)
-                val widths = listOf(long, short, long)
-                ys.forEachIndexed { index, y ->
-                    drawLine(
-                        color = lineColor,
-                        start = Offset(0f, y),
-                        end = Offset(widths[index], y),
-                        strokeWidth = stroke,
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-        }
-        // 固定最小高度：切剧时 ui.categories 会有一帧是空列表（分类来自启动配置，
-        // 那一帧还没就绪），行高塌到 0、下面的内容整体上移，等它回来又被挤下去——
-        // 用户看到的就是「一级分类消失又出现、把下面挤过去」。留住高度就不动了。
-        ShortPlayCategoryRow(
-            categories = ui.categories,
-            selectedTypeId = ui.selectedTypeId,
-            enabled = !ui.locked,
-            onSelect = ui.onTypeSelect,
-            progress = ui.progress,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = Spacing.control)
-                .padding(horizontal = Spacing.sm),
-        )
-        // 展开走弹簧：胶囊宽度连续变化，中间任何一帧都是药丸。
-        val barWidth by animateDpAsState(
-            targetValue = if (ui.search.expanded) SearchBarExpandedWidth else SearchBarHeight,
-            animationSpec = spring(dampingRatio = Motion.SpringDampingRatio, stiffness = Motion.SpringStiffness),
-            label = "shortplay-search-width",
-        )
-        ShortPlaySearchBar(
-            expanded = ui.search.expanded,
-            onExpandedChange = ui.search.onExpandedChange,
-            onSubmit = ui.search.onSubmit,
-            modifier = Modifier.width(barWidth),
-            onPressed = { haptics(HapticKind.Tick) },
-        )
-    }
-}
 
 /**
  * 整屏文案态的公共排版：一列居中，标题与补充之间留一档行距。

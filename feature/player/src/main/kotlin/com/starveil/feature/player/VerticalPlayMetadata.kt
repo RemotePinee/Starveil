@@ -166,8 +166,9 @@ private fun SeriesSummary(stage: VerticalPlayStage, modifier: Modifier = Modifie
 /**
  * 分类标签：父分类与子分类是两个药丸，不拼成「父·子」一个字符串。
  *
- * 两者形状、底色、内边距与文字完全一致（[AppShape.full] + `chipBackground`、
- * `labelMedium` + `colorScheme.onSurfaceVariant`），不按父 / 子再分档：
+ * 两者形状、底色、内边距与文字完全一致（[AppShape.full] + `imageGlass`、
+ * `labelMedium` + `onImage`），不按父 / 子再分档，也不随明暗主题切换底色：
+ * 药丸直接压在视频画面上，固定用半透明玻璃底与白字，深浅模式下观感一致。
  * 字号与字色一有差异，真机上就读成两个层级，看不出它们是一对分类。
  * 不靠"一个有底一个没底"——父分类掉了底色就只剩一行说明文字，不再读作分类。
  * 没有父分类（后端 `type_parent_name` 为空）时只剩子分类一个药丸。
@@ -206,18 +207,18 @@ private fun CategoryTags(vodId: Int, category: String, parent: String) {
     }
 }
 
-/** 分类药丸：父 / 子两个药丸完全一致——同字号、同字色、同形状与内边距。 */
+/** 分类药丸：父 / 子两个药丸完全一致——压在视频画面上，深浅模式共用半透明玻璃底与白字。 */
 @Composable
 private fun CategoryPill(label: String, modifier: Modifier = Modifier) {
     Text(
         text = label,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = starveilExtraColors.onImage,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(AppShape.full)
-            .background(starveilExtraColors.chipBackground)
+            .background(starveilExtraColors.imageGlass)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xxs),
     )
 }

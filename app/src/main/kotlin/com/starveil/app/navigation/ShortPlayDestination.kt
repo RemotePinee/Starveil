@@ -159,8 +159,8 @@ private fun ShortPlayEntry(container: AppContainer, nav: NavHostController, orig
                 onHistory = { nav.navigate(UserNavigation.HISTORY_ROUTE) },
                 onFavorites = { nav.navigate(UserNavigation.FAVORITE_ROUTE) },
                 onFeedback = { nav.navigate(UserNavigation.FEEDBACK_ROUTE) },
-                // 顶部菜单：进入独立分类页，落点就是当前分类
-                onCategories = { nav.navigate(shortPlayCategoryRoute(feed.state.value.selectedTypeId)) },
+                // 顶部菜单：进入独立短剧分类页，默认落在「全部」
+                onCategories = { nav.navigate(shortPlayCategoryRoute()) },
             ),
             // 不按 play.id 包 key：这一屏的组合身份已由 VerticalPager 的 page key 决定，
             // 再套一层 key 只会让换剧时整屏（背景 / 入口条 / 选集 pager）一起重建；
