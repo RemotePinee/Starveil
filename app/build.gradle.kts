@@ -24,8 +24,8 @@ android {
         applicationId = "com.starveil.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
         // resValue 而不是 strings.xml：源码里不出现真实域名，见 docs/security.md 第 2 节
         resValue("string", "starveil_api_host", apiHost ?: "https://api.example.com")
     }
