@@ -210,8 +210,10 @@ export const api = {
     opts?.silent
       ? request<T>(path, init ?? {})
       : tracked(request<T>(path, init ?? {})),
-  post: <T>(path: string, body: unknown) =>
-    tracked(request<T>(path, { method: 'POST', body: JSON.stringify(body) })),
+  post: <T>(path: string, body: unknown, opts?: { silent?: boolean }) =>
+    opts?.silent
+      ? request<T>(path, { method: 'POST', body: JSON.stringify(body) })
+      : tracked(request<T>(path, { method: 'POST', body: JSON.stringify(body) })),
   put: <T>(path: string, body: unknown) =>
     tracked(request<T>(path, { method: 'PUT', body: JSON.stringify(body) })),
   del: <T>(path: string, body?: unknown) =>

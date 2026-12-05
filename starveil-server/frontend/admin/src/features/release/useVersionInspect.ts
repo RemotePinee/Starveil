@@ -85,6 +85,8 @@ export function useVersionInspect({
         try {
           const snap = await api.get<VersionInspectResult>(
             `versions/inspect?id=${encodeURIComponent(taskId)}`,
+            undefined,
+            { silent: true },
           );
           if (latestUrlRef.current !== targetUrl) return;
           setStatus(snap);
@@ -127,7 +129,11 @@ export function useVersionInspect({
       setStatus(null);
 
       try {
-        const snap = await api.post<VersionInspectResult>('versions/inspect', { url: targetUrl });
+        const snap = await api.post<VersionInspectResult>(
+          'versions/inspect',
+          { url: targetUrl },
+          { silent: true },
+        );
         if (latestUrlRef.current !== targetUrl) return;
         setStatus(snap);
         if (snap.status === 'done') {
