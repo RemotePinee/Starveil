@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,7 +27,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -120,14 +122,7 @@ private fun UpdateCard(
                 )
                 if (version.changelog.isNotBlank()) {
                     Spacer(Modifier.height(Spacing.md))
-                    Text(
-                        text = version.changelog,
-                        style = MaterialTheme.typography.bodyMedium
-                            .copy(lineHeight = CHANGELOG_LINE_HEIGHT),
-                        color = starveilExtraColors.textMuted,
-                        maxLines = CHANGELOG_MAX_LINES,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    ChangelogBlock(raw = version.changelog)
                 }
                 if (downloading) {
                     Spacer(Modifier.height(Spacing.lg))
@@ -163,6 +158,28 @@ private fun ctaTextOf(stage: UpdateStage): String = when (stage) {
     UpdateStage.Failed -> "重试下载"
     is UpdateStage.Downloading -> "正在下载…"
     UpdateStage.Installing -> "正在安装…"
+}
+
+/** 更新说明区：按行完整展示，不做 maxLines 省略截断；内容很长时在限高容器内纵向滚动。 */
+@Composable
+private fun ChangelogBlock(raw: String) {
+    val entries = raw.lines().map(String::trim).filter(String::isNotEmpty)
+    if (entries.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = Spacing.dialogChangelogMaxHeight)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        entries.forEach { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = CHANGELOG_LINE_HEIGHT),
+                color = starveilExtraColors.textMuted,
+            )
+        }
+    }
 }
 
 /** 下载中的状态：进度条 + 百分比。 */
@@ -273,4 +290,3 @@ private val BADGE_BLEED_X = Spacing.xxl
 private val BADGE_BLEED_Y = Spacing.xxl * 2
 
 private val CHANGELOG_LINE_HEIGHT = 22.sp
-private const val CHANGELOG_MAX_LINES = 6

@@ -69,6 +69,17 @@ internal class UpdatePromptState(private val repository: UpdateRepository) {
         stage = UpdateStage.Installing
     }
 
+    fun markFailed() {
+        stage = UpdateStage.Failed
+    }
+
+    /** 用户在系统安装确认框点取消：回到初始态，可重新点「立即更新」或（非强更时）「稍后再说」。 */
+    fun resetAfterCancel() {
+        if (stage is UpdateStage.Installing) {
+            stage = UpdateStage.Idle
+        }
+    }
+
     /** 用户选「稍后再说」：关弹窗并复位。 */
     fun dismissOffer() {
         stage = UpdateStage.Idle

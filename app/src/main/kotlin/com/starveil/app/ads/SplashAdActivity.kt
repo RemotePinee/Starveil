@@ -18,6 +18,7 @@ import com.starveil.app.MainActivity
 import com.starveil.app.R
 import com.starveil.app.StarveilApplication
 import com.starveil.app.SplashSkinStore
+import com.starveil.app.update.PostUpdateNotifier
 import com.starveil.core.designsystem.starveilBackgroundArgb
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.ad.AdSlot
@@ -59,6 +60,8 @@ class SplashAdActivity : ComponentActivity() {
         // 这样窗口底色一铺开就是皮肤色，不会先闪一下系统白/黑底。
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        // 新版本已进入前台：立刻撤回“已更新，点击打开”横幅通知
+        PostUpdateNotifier.cancel(this)
         // 状态栏图标跟随明暗：浅色开屏上白图标压白底等于没有，深色开屏反过来
         applySystemBarIcons()
         // 窗口背景是 splash_window（layer-list：底色 + 底部 lockup），必须在任何内容
