@@ -145,17 +145,7 @@ data class UserCenterMetrics(
     val gold: String = PROFILE_PLACEHOLDER,
     /** 累计观看时长：插件表 `cuican_user_ext.view_seconds`，格式化成"x.x 小时"。 */
     val watch: String = PROFILE_PLACEHOLDER,
-) {
-
-    /**
-     * 金币余额的可展示值。
-     *
-     * 占位符（"——"）或空串说明接口没给数：常用工具那一行就不显示行尾数值，
-     * 而不是在行尾挂两道横线。
-     */
-    val goldShown: String?
-        get() = gold.takeIf { it.isNotBlank() && it != PROFILE_PLACEHOLDER }
-}
+)
 
 /** 秒 → "x.x 小时" / "x 分钟"；0 或负值给占位符，不硬凑"0 分钟"。 */
 private fun Long.toWatchLabel(): String {

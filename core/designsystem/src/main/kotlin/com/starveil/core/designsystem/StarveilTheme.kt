@@ -27,7 +27,7 @@ import com.starveil.core.designsystem.token.StarveilShapes
  * 用户在设置里强制浅/深时由调用方传进来（见 `AppearanceMode`）。
  *
  * **皮肤只改令牌，不改布局**：颜色差异全部收在 [SkinPalettes] 里，
- * 而"首页/用户中心用哪套布局"由 feature 层用 `Skins.home` / `Skins.userCenter` 表达。
+ * 首页用哪套布局由 feature 层用 `Skins.home` 表达；用户中心固定一套结构。
  * 页面禁止直接构造颜色或形状，一律通过 MaterialTheme 与 [starveilExtraColors] 访问。
  */
 @Composable
