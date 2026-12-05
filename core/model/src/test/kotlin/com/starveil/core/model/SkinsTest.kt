@@ -74,14 +74,4 @@ class SkinsTest {
         assertEquals(RankVariant.DEFAULT, Skins.rank(SkinId.BILIBILI2))
         assertEquals(RankVariant.CARD_C, Skins.rank(SkinId.DEFAULT))
     }
-
-    @Test
-    fun `user center keeps one variant per skin`() {
-        assertEquals(UserCenterVariant.A, Skins.userCenter(SkinId.DEFAULT))
-        assertEquals(UserCenterVariant.B, Skins.userCenter(SkinId.YOUKU))
-        assertEquals(UserCenterVariant.C, Skins.userCenter(SkinId.KATONG))
-        assertEquals(UserCenterVariant.D, Skins.userCenter(SkinId.BILIBILI))
-        assertEquals(UserCenterVariant.E, Skins.userCenter(SkinId.BILIBILI2))
-        assertEquals(UserCenterVariant.F, Skins.userCenter(SkinId.AQC))
-    }
 }

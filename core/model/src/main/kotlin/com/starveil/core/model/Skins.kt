@@ -4,7 +4,7 @@ package com.starveil.core.model
  * 多皮肤。
  *
  * 皮肤标识用 `app_theme_ui`（字符串 "1".."5"）。早期实现为每套皮肤复制一份
- * Fragment + 布局（4 套首页 / 3 套排行榜 / 6 套用户中心）。这里把"选哪套"收敛成数据，
+ * Fragment + 布局（4 套首页 / 3 套排行榜）。这里把"选哪套"收敛成数据，
  * 页面只保留一套实现 + 变体配置。
  *
  * 两条旧行为必须原样保留：
@@ -57,16 +57,6 @@ object Skins {
         SkinId.BILIBILI, SkinId.BILIBILI2 -> RankVariant.DEFAULT
         SkinId.DEFAULT -> RankVariant.CARD_C
     }
-
-    /** 用户中心变体：只有这一段是一套皮肤一个实现。 */
-    fun userCenter(skin: SkinId): UserCenterVariant = when (skin) {
-        SkinId.YOUKU -> UserCenterVariant.B
-        SkinId.KATONG -> UserCenterVariant.C
-        SkinId.BILIBILI -> UserCenterVariant.D
-        SkinId.BILIBILI2 -> UserCenterVariant.E
-        SkinId.AQC -> UserCenterVariant.F
-        SkinId.DEFAULT -> UserCenterVariant.A
-    }
 }
 
 /** 皮肤标识。命名按旧皮肤的调试页顺序。 */
@@ -93,8 +83,6 @@ enum class SkinId {
 enum class HomeVariant { CARD_GRID_C, CARD_GRID_B, CARD_GRID_D }
 
 enum class RankVariant { DEFAULT, CARD_B, CARD_C }
-
-enum class UserCenterVariant { A, B, C, D, E, F }
 
 /**
  * 解析结果。`contractBroken` 对应历史版本判盗版的条件，
