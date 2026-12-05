@@ -7,7 +7,6 @@ import com.starveil.core.data.ContinueWatchingRepository
 import com.starveil.core.data.UserRepository
 import com.starveil.core.model.ContinueWatching
 import com.starveil.core.model.Session
-import com.starveil.core.model.UserCenterVariant
 import com.starveil.core.model.UserProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
@@ -20,8 +19,6 @@ import org.junit.Test
 
 /**
  * 用户中心状态持有者。主线：未登录不请求、已登录填值、资料失败降级、退出清空、刷新重拉。
- *
- * 皮肤只影响 [UserCenterLayouts]，所以这里顺带断言"变体 → 区块列表"没有掉线。
  */
 class UserCenterViewModelTest {
 
@@ -32,7 +29,6 @@ class UserCenterViewModelTest {
     fun `restoring without a session reports signed out`() = runTest {
         val viewModel = UserCenterViewModel(
             authRepository = FakeAuthRepository(restored = null),
-            variant = UserCenterVariant.A,
         )
 
         viewModel.state.test {
@@ -40,8 +36,6 @@ class UserCenterViewModelTest {
             assertNull(state.session)
             assertFalse(state.isLoggedIn)
             assertFalse(state.isLoading)
-            assertEquals(UserCenterVariant.A, state.variant)
-            assertTrue(state.sections.isNotEmpty())
             cancelAndIgnoreRemainingEvents()
         }
     }
@@ -53,22 +47,20 @@ class UserCenterViewModelTest {
         val viewModel = UserCenterViewModel(
             authRepository = FakeAuthRepository(restored = null),
             userRepository = users,
-            variant = UserCenterVariant.C,
         )
 
         val state = viewModel.state.value
         assertNull(state.profile)
         assertEquals(0, users.loadCalls)
-        assertEquals("——", state.values.stat("影豆"))
+        assertEquals("——", state.metrics.points)
         assertFalse(state.isLoading)
     }
 
     @Test
-    fun `restored session is exposed together with the skin variant`() = runTest {
+    fun `restored session is exposed`() = runTest {
         val session: Session = demoSession()
         val viewModel = UserCenterViewModel(
             authRepository = FakeAuthRepository(restored = session),
-            variant = UserCenterVariant.F,
         )
 
         viewModel.state.test {
@@ -77,7 +69,6 @@ class UserCenterViewModelTest {
             assertEquals("42", state.session?.userId)
             assertEquals("演示用户", state.displayName)
             assertEquals("黄金会员", state.rankLabel)
-            assertEquals(UserCenterVariant.F, state.variant)
             assertFalse(state.isLoading)
             cancelAndIgnoreRemainingEvents()
         }
@@ -88,7 +79,6 @@ class UserCenterViewModelTest {
         val viewModel = UserCenterViewModel(
             authRepository = FakeAuthRepository(restored = demoSession()),
             userRepository = FakeUserRepository(result = AppResult.Success(demoProfile())),
-            variant = UserCenterVariant.A,
         )
 
         val state = viewModel.state.value
@@ -97,22 +87,19 @@ class UserCenterViewModelTest {
         assertEquals("默认会员", state.rankLabel)
         assertEquals("3", state.levelLabel)
         assertEquals("默认会员 · Lv.3 · 电影是每秒二十四格的真理", state.subtitle)
-        // 影豆 = points、积分 = userPoints、金币 = gold（字符串原样）
-        assertEquals("0", state.values.stat("影豆"))
-        assertEquals("10", state.values.stat("积分"))
-        assertEquals("29.00", state.values.stat("金币"))
+        // 积分 = points、金币 = gold（字符串原样）
+        assertEquals("0", state.metrics.points)
+        assertEquals("29.00", state.metrics.gold)
         // demoProfile 的 portrait 是空串，头像降级成首字母
         assertNull(state.avatarUrl)
-        assertEquals(listOf("观看记录 128"), state.values.noticeLines)
         assertTrue(state.isLoggedIn)
     }
 
     @Test
-    fun `profile failure keeps the layout and shows placeholder values`() = runTest {
+    fun `profile failure leaves metrics blank while pending`() = runTest {
         val viewModel = UserCenterViewModel(
             authRepository = FakeAuthRepository(restored = demoSession()),
             userRepository = FakeUserRepository(result = AppResult.Failure(AppError.Network(null))),
-            variant = UserCenterVariant.B,
         )
 
         viewModel.events.test {
@@ -123,17 +110,14 @@ class UserCenterViewModelTest {
         val state = viewModel.state.value
         assertTrue(state.isLoggedIn)
         assertNull(state.profile)
-        assertEquals(UserCenterVariant.B, state.variant)
-        assertTrue(state.sections.isNotEmpty())
-        assertEquals("——", state.values.stat("影豆"))
-        assertEquals("——", state.values.stat("金币"))
-        assertTrue(state.values.noticeLines.isEmpty())
+        assertTrue(state.metrics.points.isEmpty())
+        assertTrue(state.metrics.gold.isEmpty())
     }
 
     @Test
     fun `logout clears the session and asks the repository`() = runTest {
         val repository = FakeAuthRepository(restored = demoSession())
-        val viewModel = UserCenterViewModel(authRepository = repository, variant = UserCenterVariant.B)
+        val viewModel = UserCenterViewModel(authRepository = repository)
 
         viewModel.state.test {
             assertTrue(awaitItem().isLoggedIn)
@@ -163,7 +147,7 @@ class UserCenterViewModelTest {
         assertNull(state.profile)
         assertNull(state.session)
         assertEquals("未登录", state.displayName)
-        assertEquals("——", state.values.stat("积分"))
+        assertEquals("——", state.metrics.points)
     }
 
     @Test

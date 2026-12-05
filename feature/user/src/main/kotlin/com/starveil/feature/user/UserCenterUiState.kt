@@ -3,29 +3,24 @@ package com.starveil.feature.user
 import com.starveil.core.model.ContinueWatching
 import com.starveil.core.model.MembershipStatus
 import com.starveil.core.model.Session
-import com.starveil.core.model.UserCenterVariant
 import com.starveil.core.model.UserProfile
 import com.starveil.core.model.toMembershipStatus
 
 /**
  * 用户中心状态。不可变，通过 StateFlow 暴露（AGENTS.md 第 5 节）。
  *
- * 区块列表不单独存字段：它由 [variant] 决定，从 [UserCenterLayouts] 派生，避免两份数据各自漂移。
- * 需要注意：`UserCenterScreen` 现在是固定的业务卡组（用户卡 / 会员卡 / 数据行 / 功能列表），
- * 不再按 [sections] 渲染；区块配置保留为皮肤契约（也是 `UserCenterViewModelTest` 的断言对象）。
+ * 页面结构固定（用户卡 / 会员卡 / 数据行 / 功能列表），六套皮肤共用同一套布局。
  *
  * 资料值来自 `UserRepository.loadProfile()`，取法与 [ProfileUiState] 保持一致：
- * 影豆 = `points`、积分 = `userPoints`、金币 = `gold`（字符串，**不要 toDouble**，
- * 旧 ）。拉取失败时 [profile] 置 null，数值降级为占位符。
+ * 积分 = `points`、金币 = `gold`（字符串，**不要 toDouble**）。
+ * 拉取失败时 [profile] 置 null，数值降级为占位符。
  *
- * @param variant 当前皮肤变体，来自 `Skins.userCenter(skin)`
  * @param session 会话；null 表示未登录（旧 只认 `user_id` 非空）
  * @param profile `v1.user/detail` 的结果；null 表示未登录、尚未返回或拉取失败
  * @param isLoading 首次 restore() 尚未返回
  * @param errorMessage 资料同步失败的文案，页面挂一条可重试提示；成功刷新后清空
  */
 data class UserCenterUiState(
-    val variant: UserCenterVariant = UserCenterVariant.A,
     val session: Session? = null,
     val profile: UserProfile? = null,
     val isLoading: Boolean = true,
@@ -56,14 +51,6 @@ data class UserCenterUiState(
     /** 接口域名：头像存的是站内相对路径，拼上它才能请求。 */
     val apiHost: String = "",
 ) {
-
-    /** 当前变体的结构配置。 */
-    val layout: UserCenterLayout
-        get() = UserCenterLayouts.of(variant)
-
-    /** 当前变体要渲染的区块，按旧布局的上下顺序排列。 */
-    val sections: List<UserCenterSection>
-        get() = layout.sections
 
     val isLoggedIn: Boolean
         get() = session?.isLoggedIn == true
@@ -103,23 +90,6 @@ data class UserCenterUiState(
         get() = listOfNotNull(rankLabel, levelLabel?.let { "Lv.$it" }, MOTTO)
             .joinToString(separator = " · ")
             .ifEmpty { if (isLoggedIn) DEFAULT_RANK else GUEST_HINT }
-
-    /**
-     * 公告文案。
-     *
-     * 后端 `v1.user/detail` 没有公告字段（`core/model/UserProfile.kt:15-30` 只有 15 个字段），
-     * 旧布局 `noticeList` 的公告行也是写死的，所以这里恒为 null、UI 不渲染公告行；
-     * 契约补齐后把这里换成 `profile?.notice` 即可，渲染端已经支持非空文案。
-     */
-    val noticeText: String?
-        get() = null
-
-    /** 区块渲染需要的数据值，与结构配置（[sections]）分开，配置里不再放数值。 */
-    val values: UserCenterValues
-        get() = UserCenterValues(
-            stats = profile?.statValues().orEmpty(),
-            noticeLines = listOfNotNull(noticeText, profile?.watchRecordLine()),
-        )
 
     /**
      * 会员状态。判定与文案都来自 [MembershipStatus]（`core/model/MembershipStatus.kt`），
@@ -162,32 +132,14 @@ data class UserCenterUiState(
 }
 
 /**
- * 区块渲染用的资料值。
- *
- * @param stats 标签 → 数值；键与 `UserCenterLayoutVariants.kt` 里的统计标签一致
- * @param noticeLines 历史/推荐区的行文案（公告 + 观看记录），空表示接口没给数据
- */
-data class UserCenterValues(
-    val stats: Map<String, String> = emptyMap(),
-    val noticeLines: List<String> = emptyList(),
-) {
-
-    /** 取某个统计项的值；接口没覆盖到的标签（如 F 的"推广"）给占位符。 */
-    fun stat(label: String): String = stats[label] ?: PROFILE_PLACEHOLDER
-}
-
-/**
  * 数据行的展示值。默认全是占位符：未登录、资料未到、或后端没有该字段时都会落到默认值，
  * 页面因此不需要再判空。
  *
- * @param favoriteCount 收藏总数；`FavoriteRepository` 只有分页列表，没有计数接口
- * @param historyCount 观看记录条数，来自 `UserProfile.viewCount`
- * @param points 积分，来自 `UserProfile.userPoints`
+ * @param points 积分，来自 `UserProfile.points`
  * @param gold 金币，`UserProfile.gold` 是字符串，原样展示（**不要 toDouble**）
- * @param cardKey 卡密余额；后端没有该字段
  */
 data class UserCenterMetrics(
-    /** 积分：后端 `points`（= `mac_user.user_points`，苹果CMS 原生积分列）。 */
+    /** 积分：后端 `points`（苹果CMS 原生积分列）。 */
     val points: String = PROFILE_PLACEHOLDER,
     /** 金币：插件表 `cuican_user_ext.gold`，字符串形态（如 `29.00`）。 */
     val gold: String = PROFILE_PLACEHOLDER,
@@ -213,17 +165,6 @@ private fun Long.toWatchLabel(): String {
     else "$minutes 分钟"
 }
 
-/** 三栏数值，不要合并：`points` 与 `userPoints` 是后端两个独立余额。 */
-private fun UserProfile.statValues(): Map<String, String> = buildMap {
-    put(LABEL_BEAN, points.toString())
-    put(LABEL_POINTS, userPoints.toString())
-    if (gold.isNotBlank()) put(LABEL_GOLD, gold)
-}
-
-/** 旧布局历史记录区是 RecyclerView，新工程只显示条数（`UserProfile.viewCount`）。 */
-private fun UserProfile.watchRecordLine(): String? =
-    viewCount?.takeIf { it.isNotBlank() }?.let { "$WATCH_RECORD $it" }
-
 /** 绝对地址直接用；站内相对路径拼接口域名；其它（半截路径、空串）一律 null。 */
 private fun String?.toRemoteUrl(host: String): String? {
     val raw = this?.takeIf { it.isNotBlank() } ?: return null
@@ -236,10 +177,6 @@ private fun String?.toRemoteUrl(host: String): String? {
 
 private const val PROFILE_PLACEHOLDER = "——"
 private const val ABSOLUTE_URL_PREFIX = "https://"
-private const val LABEL_BEAN = "影豆"
-private const val LABEL_POINTS = "积分"
-private const val LABEL_GOLD = "金币"
-private const val WATCH_RECORD = "观看记录"
 private const val MOTTO = "电影是每秒二十四格的真理"
 private const val DEFAULT_RANK = "普通用户"
 private const val GUEST_HINT = "登录后可同步收藏与观看记录"

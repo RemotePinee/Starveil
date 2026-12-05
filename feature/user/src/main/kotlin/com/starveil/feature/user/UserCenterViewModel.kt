@@ -14,7 +14,6 @@ import com.starveil.core.data.UserRepository
 import com.starveil.core.model.ContinueWatching
 import com.starveil.core.model.Session
 import com.starveil.core.model.ShareLink
-import com.starveil.core.model.UserCenterVariant
 import com.starveil.core.model.UserProfile
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -40,13 +39,12 @@ data class UserCenterEvent(val text: String, val asToast: Boolean = false)
 /**
  * 用户中心状态持有者。会话读 [AuthRepository]，资料读 [UserRepository]。
  *
- * 与的差别：旧 6 个 Fragment 各自在 `onResume` 里读一遍 SP 再手改控件可见性，
+ * 旧工程 6 个 Fragment 各自在 `onResume` 里读一遍 SP 再手改控件可见性，
  * 数值还散落在各处手动 setText；这里只把会话和一份资料读进 [UserCenterUiState]，
- * 可见性差异由 [UserCenterLayouts] 的配置表达，数值由 [UserCenterUiState.values] 提供。
+ * 页面结构固定，数值由 [UserCenterUiState.metrics] 提供。
  *
- * @param variant 皮肤变体，由 `:app` 用 `Skins.userCenter(skin)` 算好后注入
  * @param userRepository 资料仓库；为 null 表示调用方还没接线，此时不发资料请求，
- *   三栏数值停在占位符（页面结构与皮肤不受影响）
+ *   数据行数值停在占位符
  */
 class UserCenterViewModel(
     private val authRepository: AuthRepository,
@@ -56,7 +54,6 @@ class UserCenterViewModel(
     private val historyRepository: ContinueWatchingRepository? = null,
     /** 消息中心：这里只用来取未读数，消息页自己持有仓库。 */
     private val messageRepository: MessageRepository? = null,
-    private val variant: UserCenterVariant = UserCenterVariant.A,
     private val memberEnabled: Boolean = true,
     /** 冷启动进页时 cookie 里已有的会话：首帧就按登录态渲染，不会先闪一下"未登录"。 */
     initialSession: Session? = null,
@@ -66,7 +63,6 @@ class UserCenterViewModel(
 
     private val _state = MutableStateFlow(
         UserCenterUiState(
-            variant = variant,
             session = initialSession,
             profile = initialProfile,
             isLoading = initialSession == null,
@@ -303,7 +299,6 @@ class UserCenterViewModel(
 
         fun factory(
             authRepository: AuthRepository,
-            variant: UserCenterVariant,
             userRepository: UserRepository? = null,
             pointsRepository: PointsRepository? = null,
             historyRepository: ContinueWatchingRepository? = null,
@@ -321,7 +316,6 @@ class UserCenterViewModel(
                     pointsRepository = pointsRepository,
                     historyRepository = historyRepository,
                     messageRepository = messageRepository,
-                    variant = variant,
                     memberEnabled = memberEnabled,
                     initialSession = initialSession,
                     initialProfile = initialProfile,
