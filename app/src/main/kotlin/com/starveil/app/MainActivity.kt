@@ -27,6 +27,7 @@ import coil3.size.Size
 import com.starveil.app.ads.AdSplashGate
 import com.starveil.app.floating.FloatingPlayerManager
 import com.starveil.app.floating.FloatingSessionTracker
+import com.starveil.app.update.PostUpdateNotifier
 import com.starveil.feature.assistant.ASSISTANT_ROUTE
 import com.starveil.feature.detail.detailRoute
 import com.starveil.feature.player.PlayerEngineWarmUp
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        PostUpdateNotifier.cancel(this)
         container.attachActivity(this)
         if (wasBackgrounded) {
             wasBackgrounded = false

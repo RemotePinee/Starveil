@@ -122,6 +122,9 @@ object Spacing {
     /** 关闭按钮圆直径；外层触控区仍是 [control]（56dp），视觉小而点得到。 */
     val dialogCloseBadge: Dp = 32.dp
 
+    /** 更新弹窗说明区高度上限：约 10 行以内直接铺全，超出后区内纵向滚动而不截断。 */
+    val dialogChangelogMaxHeight: Dp = 220.dp
+
     /** 扫码登录确认弹窗的二维码底座直径：与主按钮同档，不额外造尺寸。 */
     val qrIconBox: Dp = control
     /** 扫码登录确认弹窗的最大宽度：窄屏按 88% 铺，宽屏封顶这一档。 */

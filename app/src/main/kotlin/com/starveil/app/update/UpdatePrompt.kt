@@ -12,7 +12,9 @@ import com.starveil.app.dialog.DialogRequest
 import com.starveil.app.dialog.DialogScheduler
 import com.starveil.core.data.UpdateRepository
 import com.starveil.core.model.AppVersion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * 在线更新的宿主：启动时问一次后端的最新版本，`我的 → 检查更新`再按需问一次。
@@ -60,11 +62,19 @@ private fun UpdateDownloadEffects(context: Context, state: UpdatePromptState) {
         val version = state.offering ?: return@LaunchedEffect
         pollDownload(context = context, state = state, downloadId = downloadId, version = version)
     }
+    LaunchedEffect(state) {
+        UpdateInstallOutcomeBus.events.collect { outcome ->
+            when (outcome) {
+                InstallOutcome.Aborted -> state.resetAfterCancel()
+                InstallOutcome.Failed -> state.markFailed()
+            }
+        }
+    }
 }
 
 /**
- * 轮询到下载结束。查到任务消失（被系统清掉）或失败就停，不再继续打查询。
- * 成功后立刻拉起安装器——这是"下载完成自动装"的唯一落点。
+ * 轮询到下载结束。查到任务消失（被系统清掉）或失败就切回可重试态，不再继续打查询。
+ * 成功后在 IO 线程完成 SHA-256 校验与 PackageInstaller 提交。
  */
 private suspend fun pollDownload(
     context: Context,
@@ -82,7 +92,12 @@ private suspend fun pollDownload(
     if (snapshot?.isDone == true) {
         state.reportProgress(1f)
         state.markInstalling()
-        ApkInstaller.install(context, downloadId, version.sha256)
+        val launched = withContext(Dispatchers.IO) {
+            ApkInstaller.install(context, downloadId, version)
+        }
+        if (!launched) state.markFailed()
+    } else {
+        state.markFailed()
     }
 }
 
