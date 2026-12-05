@@ -6,6 +6,7 @@ import { DataTable } from '@/components/ui/DataTable';
 import { Select } from '@/components/ui/Select';
 import { ImageField } from '@/features/settings/ImageField';
 import { SplitHandle } from '@/components/ui/SplitHandle';
+import { FieldLabel } from '@/components/ui/Tooltip';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -188,7 +189,7 @@ export function PushPage() {
               />
             </Field>
 
-            <Field label="标题（列表里显示这一条）">
+            <Field label="标题" hint="列表里显示这一条">
               <input
                 className="ctl"
                 value={form.title}
@@ -236,14 +237,14 @@ export function PushPage() {
             ) : null}
 
             <div className="col-span-2">
-              <Field label="正文 content">
+              <Field label="正文 content" hint="text 模板必须填写正文，否则客户端弹出的是一张空卡">
                 <textarea
                   className="ctl"
                   rows={5}
                   value={form.content}
                   onChange={(e) => setForm({ ...form, content: e.target.value })}
                 />
-                {contentMissing ? (
+                {form.title.trim() !== '' && contentMissing ? (
                   <span className="text-micro text-tomato">text 模板必须填写正文，否则客户端弹出的是一张空卡</span>
                 ) : null}
               </Field>
@@ -271,7 +272,8 @@ export function PushPage() {
             </Field>
 
             <Toggle
-              label="强制弹出（关不掉）"
+              label="强制弹出"
+              hint="开启后客户端弹窗无法关闭"
               on={form.forced}
               onChange={(v) => setForm({ ...form, forced: v })}
             />
@@ -322,26 +324,27 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-mini text-fg3">{label}</span>
+    <div className="flex flex-col gap-1.5">
+      <FieldLabel label={label} hint={hint} />
       {children}
-      {hint ? <span className="text-micro text-fg3">{hint}</span> : null}
-    </label>
+    </div>
   );
 }
 
 function Toggle({
   label,
+  hint,
   on,
   onChange,
 }: {
   label: string;
+  hint?: string;
   on: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
     <div className="flex items-center justify-between">
-      <span className="text-mini text-fg3">{label}</span>
+      <FieldLabel label={label} hint={hint} />
       <button
         type="button"
         role="switch"

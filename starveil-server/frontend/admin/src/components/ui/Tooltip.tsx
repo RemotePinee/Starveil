@@ -11,6 +11,7 @@
  */
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Info } from '@phosphor-icons/react';
 
 /** 气泡最大宽度。提示框不参与版式，所以不走间距令牌。 */
 const MAX_W = 288;
@@ -65,6 +66,31 @@ export function Tooltip({ text, children }: { text: string; children: ReactNode 
             document.body,
           )
         : null}
+    </span>
+  );
+}
+
+/** 表单标题 + 悬浮说明图标：复用全局 Tooltip，避免说明文案散落在输入框下面把表单撑长。 */
+export function FieldLabel({
+  label,
+  hint,
+  className = 'text-mini text-fg3',
+}: {
+  label: string;
+  hint?: string;
+  className?: string;
+}) {
+  return (
+    <span className={`inline-flex items-center gap-1 ${className}`}>
+      <span>{label}</span>
+      {hint ? (
+        <Tooltip text={hint}>
+          <Info
+            aria-label={`${label}说明`}
+            className="size-3.5 shrink-0 cursor-help text-fg3 transition-colors hover:text-fg"
+          />
+        </Tooltip>
+      ) : null}
     </span>
   );
 }
