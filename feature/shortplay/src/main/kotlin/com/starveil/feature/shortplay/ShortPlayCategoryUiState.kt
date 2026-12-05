@@ -105,7 +105,7 @@ data class ShortPlayCategoryActions(
 )
 
 /** 客户端虚拟的「全部」：id 固定 0，不占后端任何分类 id。一级、二级共用。 */
-internal const val ALL_CATEGORY_ID = 0
+const val ALL_CATEGORY_ID = 0
 
 /** 两级分类行首项「全部」的文案。 */
 internal const val ALL_CATEGORY_LABEL = "全部"

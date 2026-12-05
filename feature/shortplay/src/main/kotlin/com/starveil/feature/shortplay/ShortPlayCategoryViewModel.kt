@@ -205,15 +205,21 @@ private data class CategorySelection(val parentId: Int, val childId: Int) {
 /**
  * 解析进页落点。
  *
- * 剧场页顶部横滑条可能停在任意一个分类上（父分类或子分类），所以两种都要认：
- * 先按父分类匹配，再在子分类里找它的父分类，都没有就退回第一个父分类。
+ * - 传 [ALL_CATEGORY_ID]（或未命中任何分类）时默认落在「全部」：多父分类下两级都停在
+ *   [ALL_CATEGORY_ID]（平铺所有子分类并按全部父分类聚合拉取）；只有一个父分类时一级行隐藏，
+ *   此时选定那唯一父分类、二级保持「全部」。
+ * - 从首页具体短剧区块「更多」带具体 id 进入时，仍按父分类或子分类精准落位。
  */
 private fun resolveSelection(parents: List<ShortPlayType>, initialTypeId: Int): CategorySelection {
+    val defaultParent = if (parents.size == 1) parents.first().id else ALL_CATEGORY_ID
+    if (initialTypeId == ALL_CATEGORY_ID) {
+        return CategorySelection(defaultParent, ALL_CATEGORY_ID)
+    }
     val exactParent = parents.firstOrNull { it.id == initialTypeId }
     val parentOfChild = parents.firstOrNull { parent -> parent.children.any { it.id == initialTypeId } }
     return when {
         exactParent != null -> CategorySelection(exactParent.id, ALL_CATEGORY_ID)
         parentOfChild != null -> CategorySelection(parentOfChild.id, initialTypeId)
-        else -> CategorySelection(parents.firstOrNull()?.id ?: ALL_CATEGORY_ID, ALL_CATEGORY_ID)
+        else -> CategorySelection(defaultParent, ALL_CATEGORY_ID)
     }
 }

@@ -1,6 +1,7 @@
 package com.starveil.feature.player
 
 import androidx.compose.ui.unit.dp
+import com.starveil.core.model.Vod
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -127,5 +128,30 @@ class PlayerChromeTextTest {
             progressCenterLineY(compact = false, height = height, trackHeight = 3f),
             0.001f,
         )
+    }
+
+    @Test
+    fun `fullRecommendationRows trims incomplete trailing items to complete rows`() {
+        fun sample(count: Int) = List(count) { idx ->
+            Vod(
+                id = idx + 1,
+                name = "剧${idx + 1}",
+                poster = null,
+                remarks = null,
+                year = null,
+                area = null,
+                score = null,
+                blurb = null,
+                playSources = emptyList(),
+            )
+        }
+        assertEquals(0, fullRecommendationRows(sample(0)).size)
+        assertEquals(2, fullRecommendationRows(sample(2)).size)
+        assertEquals(3, fullRecommendationRows(sample(3)).size)
+        assertEquals(3, fullRecommendationRows(sample(4)).size)
+        assertEquals(3, fullRecommendationRows(sample(5)).size)
+        assertEquals(6, fullRecommendationRows(sample(6)).size)
+        assertEquals(9, fullRecommendationRows(sample(11)).size)
+        assertEquals(12, fullRecommendationRows(sample(12)).size)
     }
 }

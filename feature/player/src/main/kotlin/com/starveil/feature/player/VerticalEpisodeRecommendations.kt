@@ -33,10 +33,19 @@ import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.Vod
 
 /** 推荐位 3 列，和独立的相关推荐弹层同一密度。 */
-private const val RECOMMENDATION_COLUMNS = 3
+internal const val RECOMMENDATION_COLUMNS = 3
 
 /** 面板里只铺两行：再多就把选集挤没了，用户想看全部可以走独立推荐入口。 */
 private const val RECOMMENDATION_LIMIT = 6
+
+/**
+ * 裁剪为整行（3 列满行），避免剔除当前剧后末行只剩 1 或 2 张海报留出残缺空位；
+ * 仅当总数不足一行（1–2 部）时原样保留，不把仅有的推荐藏空。
+ */
+internal fun fullRecommendationRows(items: List<Vod>, columns: Int = RECOMMENDATION_COLUMNS): List<Vod> {
+    if (columns <= 0 || items.size < columns) return items
+    return items.take((items.size / columns) * columns)
+}
 
 /**
  * 选集面板最下面的"更多好剧"。数据全部来自 `options.recommendations`，
@@ -45,7 +54,11 @@ private const val RECOMMENDATION_LIMIT = 6
  * 加载中沿用全局 [StarveilLoading]；失败保留已有列表，只有一条都没有时才占位。
  */
 @Composable
-internal fun EpisodeRecommendations(options: VerticalPlayOptions, modifier: Modifier = Modifier) {
+internal fun EpisodeRecommendations(
+    options: VerticalPlayOptions,
+    modifier: Modifier = Modifier,
+    onSelect: (Int) -> Unit = options.onRecommendationClick,
+) {
     val hasItems = options.recommendations.isNotEmpty()
     val awaitingResult = options.recommendationsLoading || options.recommendationsError != null
     if (!hasItems && !awaitingResult) return
@@ -54,20 +67,20 @@ internal fun EpisodeRecommendations(options: VerticalPlayOptions, modifier: Modi
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
         Text(
-            text = "更多好剧",
-            style = MaterialTheme.typography.titleSmall,
+            text = "相关推荐",
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = Spacing.lg),
         )
         when {
-            hasItems -> RecommendationGrid(options.recommendations, options.onRecommendationClick)
+            hasItems -> RecommendationGrid(options.recommendations, onSelect)
             options.recommendationsLoading -> StarveilLoading(
                 modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.xl),
-                message = "正在加载更多好剧",
+                message = "正在加载相关推荐",
             )
             else -> RecommendationNotice(
-                message = options.recommendationsError ?: "暂无更多好剧",
+                message = options.recommendationsError ?: "暂无相关推荐",
                 onRetry = options.onRecommendationsRetry,
             )
         }
@@ -76,11 +89,12 @@ internal fun EpisodeRecommendations(options: VerticalPlayOptions, modifier: Modi
 
 @Composable
 private fun RecommendationGrid(items: List<Vod>, onSelect: (Int) -> Unit) {
+    val aligned = fullRecommendationRows(items.take(RECOMMENDATION_LIMIT), RECOMMENDATION_COLUMNS)
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        items.take(RECOMMENDATION_LIMIT).chunked(RECOMMENDATION_COLUMNS).forEach { rowItems ->
+        aligned.chunked(RECOMMENDATION_COLUMNS).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -99,11 +113,11 @@ private fun RecommendationGrid(items: List<Vod>, onSelect: (Int) -> Unit) {
 @Composable
 private fun RecommendationPoster(vod: Vod, onSelect: (Int) -> Unit, modifier: Modifier) {
     Column(
-        modifier = modifier.clip(AppShape.medium).verticalPress(onClick = rememberHapticClick({ onSelect(vod.id) })),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        modifier = modifier.clip(AppShape.small).verticalPress(onClick = rememberHapticClick({ onSelect(vod.id) })),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(AppShape.medium)
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(AppShape.small)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {

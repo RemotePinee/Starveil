@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -121,9 +120,11 @@ internal fun EpisodeSheetDescription(state: VerticalPlayUiState, modifier: Modif
             overflow = TextOverflow.Ellipsis,
         )
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = Spacing.rowHeight).clip(AppShape.small)
+            modifier = Modifier.clip(AppShape.small)
                 .semantics { stateDescription = if (expanded) "简介已展开" else "简介已收起" }
-                .verticalPress(onClick = rememberHapticClick({ expanded = !expanded })),
+                .verticalPress(onClick = rememberHapticClick({ expanded = !expanded }))
+                .padding(vertical = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

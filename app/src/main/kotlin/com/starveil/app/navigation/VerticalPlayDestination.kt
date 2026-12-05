@@ -173,7 +173,10 @@ internal fun VerticalPlayEntry(
         container, request.vodId, state.title, active = isActive,
     )
     val recommendations = rememberShortPlayRecommendations(
-        container, request.vodId, state.typeId, enabled = true,
+        container = container,
+        vodId = request.vodId,
+        typeId = state.typeId,
+        prefetch = isActive,
     )
     val gateRequest = request.accessRequest(state, gateRefresh, isActive)
     val gate = rememberShortPlayGate(container, viewModel, gateRequest, playbackToken)
@@ -290,8 +293,8 @@ private fun VerticalPlayRequest.contentOptions(
     recommendations = recommendations.items,
     recommendationsLoading = recommendations.loading,
     recommendationsError = recommendations.error,
-    onRecommendationsOpen = recommendations.load,
-    onRecommendationsRetry = recommendations.load,
+    onRecommendationsOpen = recommendations.ensureLoaded,
+    onRecommendationsRetry = recommendations.reload,
     onRecommendationClick = { id -> nav.navigate(verticalPlayRoute(id, FIRST_EPISODE_NUMBER)) },
 )
 

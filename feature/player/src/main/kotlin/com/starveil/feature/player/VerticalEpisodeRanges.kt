@@ -192,7 +192,7 @@ private fun RangeTab(label: String, selected: Boolean, onClick: () -> Unit) {
         MaterialTheme.colorScheme.onSurface
     }
     Box(
-        modifier = Modifier.width(RANGE_TAB_WIDTH).heightIn(min = Spacing.rowHeight)
+        modifier = Modifier.width(RANGE_TAB_WIDTH).heightIn(min = Spacing.xxl + Spacing.xs)
             .clip(AppShape.small)
             .semantics { this.selected = selected }
             .verticalPress(onClick = onClick, role = Role.Tab),

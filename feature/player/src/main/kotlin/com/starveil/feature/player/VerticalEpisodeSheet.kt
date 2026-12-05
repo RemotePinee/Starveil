@@ -70,6 +70,10 @@ internal fun VerticalEpisodeSheet(stage: VerticalPlayStage) {
             pagerState.animateScrollToPage(target)
         }
     }
+    // 打开面板或详情分类刚就绪时自动拉取相关推荐，避免拉高选集面板后底部留大片空白。
+    LaunchedEffect(stage.state.vodId, stage.state.typeId) {
+        if (stage.state.typeId > 0) stage.options.onRecommendationsOpen()
+    }
     StarveilDampedSheet(onDismissRequest = stage.actions.onToggleEpisodes) {
         EpisodeSheetFrame(stage, pagerState, this, Modifier.fillMaxWidth())
     }
@@ -180,6 +184,14 @@ private fun EpisodeSheetBody(
                 EpisodeRangePage(episodes, page, stage)
             }
         }
+        EpisodeRecommendations(
+            options = stage.options,
+            onSelect = { id ->
+                stage.actions.onToggleEpisodes()
+                stage.options.onRecommendationClick(id)
+            },
+            modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.md),
+        )
     }
 }
 

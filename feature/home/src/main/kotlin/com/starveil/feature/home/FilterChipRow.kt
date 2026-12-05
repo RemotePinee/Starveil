@@ -78,8 +78,8 @@ internal fun FilterChipRow(row: FilterRow, onSelect: (FilterKind, String) -> Uni
 }
 
 /**
- * 筛选项。只有选中项套胶囊底，其余是纯文字——参考片库页的做法：
- * 一屏里要并排五六行，满屏色块会把下面的海报压下去。
+ * 筛选项。只有选中项套小圆角底（[AppShape.small]，与短剧分类页及海报圆角统一），其余是纯文字——
+ * 参考片库页的做法：一屏里要并排五六行，满屏色块会把下面的海报压下去。
  */
 @Composable
 private fun FilterChip(
@@ -90,10 +90,10 @@ private fun FilterChip(
 ) {
     if (selected) {
         Surface(
-            shape = AppShape.full,
+            shape = AppShape.small,
             color = MaterialTheme.colorScheme.primary,
             modifier = modifier
-                .clip(AppShape.full)
+                .clip(AppShape.small)
                 .hapticClick(onClick = onClick),
         ) {
             ChipLabel(label = label, selected = true)
@@ -101,7 +101,7 @@ private fun FilterChip(
     } else {
         Box(
             modifier = modifier
-                .clip(AppShape.full)
+                .clip(AppShape.small)
                 .hapticClick(onClick = onClick),
         ) {
             ChipLabel(label = label, selected = false)

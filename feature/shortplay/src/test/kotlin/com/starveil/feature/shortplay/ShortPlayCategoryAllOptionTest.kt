@@ -24,6 +24,23 @@ class ShortPlayCategoryAllOptionTest {
     )
 
     @Test
+    fun `entering with all category id lands on all parents and all subs`() = runTest {
+        val repository = ShortPlayTestRepository(
+            pages = mutableMapOf(1 to AppResult.Success(listOf(shortPlay(1)))),
+        )
+        val viewModel = ShortPlayCategoryViewModel(
+            repository, parents = tree, initialTypeId = ALL_CATEGORY_ID, pageSize = 2,
+        )
+
+        val state = viewModel.state.value
+        assertEquals(ALL_CATEGORY_ID, state.selectedParentId)
+        assertEquals(ALL_CATEGORY_ID, state.selectedChildId)
+        assertEquals(listOf(22, 23, 32), state.visibleChildren.map { it.id })
+        assertEquals(listOf(listOf(21, 31)), repository.typeIdsCalls)
+        assertTrue(repository.calls.isEmpty())
+    }
+
+    @Test
     fun `all on the parent row flattens every parent subs and asks for the default feed`() = runTest {
         val repository = ShortPlayTestRepository(
             pages = mutableMapOf(1 to AppResult.Success(listOf(shortPlay(1)))),

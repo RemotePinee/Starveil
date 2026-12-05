@@ -1,13 +1,5 @@
 package com.starveil.feature.shortplay
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,180 +19,248 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.lerp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
-import com.adamglin.phosphoricons.bold.MagnifyingGlass
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.bold.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import com.adamglin.phosphoricons.regular.X
+import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
-import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.Spacing
-import com.starveil.core.designsystem.starveilExtraColors
 
-/** 收起与展开共用的高度：和列表行同档，展开时页面不抖。 */
-internal val SearchBarHeight = Spacing.rowHeight - Spacing.sm
+/** 收起与展开共用的高度：与分类条同高（48dp），垂直居中后与左右图标同轴。 */
+internal val SearchBarHeight: Dp = Spacing.rowHeight - Spacing.sm
+
+/** 放大镜从独立图标收敛为输入框前置图标时的缩放比（25dp → 20dp）。 */
+private const val ICON_EXPANDED_SCALE = 0.80f
+
+/** 药丸展开到 35% 之后再浮现输入区与关闭按钮，避免窄胶囊阶段把文字挤扁。 */
+private const val CONTENT_REVEAL_START = 0.35f
+
+/** 收起阶段低于此进度后移除输入框节点，常态下不持有焦点或多余组合节点。 */
+private const val MORPH_ACTIVE_THRESHOLD = 0.02f
+
+/** 顶栏菜单与分类条在搜索展开时的淡出倍率：在药丸扫过文字前先优雅退场。 */
+private const val CHROME_FADE_RATE = 2.2f
+
+/** 关闭图标旋入的起始角度：随胶囊展开轻旋归位，收起时反向收回。 */
+private const val CLOSE_START_ROTATION = -45f
+
+/** 输入区与关闭按钮的显现进度：前段留给图标与玻璃胶囊形变，后段平滑浮现。 */
+internal fun searchContentReveal(morphProgress: Float): Float =
+    ((morphProgress.coerceIn(0f, 1f) - CONTENT_REVEAL_START) / (1f - CONTENT_REVEAL_START))
+        .coerceIn(0f, 1f)
+
+/** 顶栏其余元素（菜单 + 分类条）在搜索形变时的透明度。 */
+internal fun headerChromeFade(morphProgress: Float): Float =
+    (1f - morphProgress.coerceIn(0f, 1f) * CHROME_FADE_RATE).coerceIn(0f, 1f)
 
 /**
- * 展开后的宽度。
+ * 剧场页的形态变化搜索条。
  *
- * 刻意不铺满：它是从图标里长出来的一段，不是页面的第二根标题栏。411dp 的机身上占一半，
- * 右侧图标位置固定，视觉上整个胶囊是从图标左缘延伸出去的。值在
- * [Spacing.searchBarExpandedWidth]，这里留模块内别名是因为页面与浮层三处都要引它。
- */
-internal val SearchBarExpandedWidth = Spacing.searchBarExpandedWidth
-
-/**
- * 剧场页的内联搜索。
- *
- * 收起态**没有容器**：只有一根 20dp 的放大镜压在画面上，不套圆、不垫底色。
- * 点开后同一条胶囊从左往右长出来，右端的图标留在原地淡出，左端图标与输入框
- * 滑入——中间每一帧都是合法药丸，不会先出现一个方块再变圆。
+ * 常态是右侧一枚无底色的加粗放大镜（与左侧菜单、中间分类文字同轴）；点击后由同一节点
+ * 原地向右向左延展为半透明玻璃药丸，放大镜随胶囊左缘平滑滑至输入区左侧并细化缩放，
+ * 输入框与关闭键在胶囊撑开后淡入；收起时原路收回为一个图标，没有独立弹窗突兀覆盖。
  */
 @Composable
 internal fun ShortPlaySearchBar(
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSubmit: (String) -> Unit,
+    state: ShortPlaySearchState,
+    morphProgress: Float,
+    maxWidth: Dp,
     modifier: Modifier = Modifier,
-    /** 展开/收起被按下时通知调用方（触感反馈），默认无副作用。 */
     onPressed: () -> Unit = {},
 ) {
-    val colors = MaterialTheme.colorScheme
-    var query by rememberSaveable { mutableStateOf("") }
-    // 首页同款的半透明胶囊，不再用药丸自己的模糊底。
-    val container by animateColorAsState(
-        targetValue = if (expanded) starveilExtraColors.imageGlass else Color.Transparent,
-        animationSpec = tween(durationMillis = Motion.ShortMs, easing = Motion.standard),
-        label = "shortplay-search-container",
-    )
+    val clamped = morphProgress.coerceIn(0f, 1f)
+    val glass = starveilExtraColors.imageGlass
+    val pillWidth = lerp(SearchBarHeight, maxWidth.coerceAtLeast(SearchBarHeight), clamped)
+    val contentAlpha = searchContentReveal(clamped)
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    val outline by animateColorAsState(
-        targetValue = if (expanded) colors.outlineVariant else Color.Transparent,
-        animationSpec = tween(durationMillis = Motion.MediumMs, easing = Motion.standard),
-        label = "shortplay-search-outline",
-    )
+    LaunchedEffect(state.expanded) {
+        if (!state.expanded) keyboard?.hide()
+    }
 
     Box(
         modifier = modifier
+            .width(pillWidth)
             .height(SearchBarHeight)
             .clip(AppShape.full)
-            .background(container)
-            .border(Spacing.hairline, outline, AppShape.full)
+            .drawBehind { drawRect(color = glass, alpha = clamped) }
+            .border(Spacing.hairline, glass.copy(alpha = glass.alpha * clamped), AppShape.full)
             .clickable(
-                enabled = !expanded,
+                enabled = !state.expanded && state.enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClickLabel = "展开搜索",
-                onClick = { onPressed(); onExpandedChange(true) },
+                onClickLabel = "搜索短剧",
+                onClick = {
+                    onPressed()
+                    state.onExpandedChange(true)
+                },
             ),
-        contentAlignment = Alignment.CenterEnd,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        // 首页同款胶囊：底色是半透明玻璃，里面不铺任何图。
-        AnimatedVisibility(
-            visible = !expanded,
-            enter = fadeIn(tween(durationMillis = Motion.ShortMs)),
-            exit = fadeOut(tween(durationMillis = Motion.ShortMs)) +
-                scaleOut(targetScale = 0.82f, animationSpec = tween(durationMillis = Motion.ShortMs)),
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = Spacing.md),
-        ) {
-            Icon(
-                // 顶部入口图标放大一档并加粗：压在视频上，细线在亮背景里会糊掉。
-                PhosphorIcons.Bold.MagnifyingGlass,
-                contentDescription = "搜索短剧",
-                tint = starveilExtraColors.onImage,
-                modifier = Modifier.size(IconSize.md),
-            )
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = fadeIn(tween(durationMillis = Motion.MediumMs, delayMillis = Motion.ShortMs)) +
-                slideInHorizontally(
-                    animationSpec = tween(durationMillis = Motion.MediumMs, easing = Motion.emphasized),
-                    initialOffsetX = { it / 3 },
+        MorphingSearchIcon(progress = clamped)
+        if (state.expanded || clamped > MORPH_ACTIVE_THRESHOLD) {
+            SearchMorphInput(
+                input = SearchMorphInputState(
+                    expanded = state.expanded,
+                    query = state.query,
+                    reveal = contentAlpha,
                 ),
-            exit = fadeOut(tween(durationMillis = Motion.ShortMs)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            SearchField(
-                query = query,
-                onQueryChange = { query = it },
-                onSubmit = { onSubmit(query) },
-                onCollapse = { onPressed(); onExpandedChange(false) },
+                onQueryChange = state.onQueryChange,
+                onCloseClick = {
+                    onPressed()
+                    if (state.query.isNotEmpty()) state.onQueryChange("") else state.onDismiss()
+                },
             )
         }
     }
 }
+
+/** 放大镜本体：始终锚在胶囊左缘 48dp 槽位中心，随胶囊伸缩在左右两端平滑滑动并细化线宽。 */
+@Composable
+private fun MorphingSearchIcon(progress: Float) {
+    val scale = 1f + (ICON_EXPANDED_SCALE - 1f) * progress
+    val tint = starveilExtraColors.onImage
+    Box(
+        modifier = Modifier
+            .size(SearchBarHeight)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (progress < 1f) {
+            Icon(
+                imageVector = PhosphorIcons.Bold.MagnifyingGlass,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier
+                    .size(IconSize.md)
+                    .graphicsLayer { alpha = 1f - progress },
+            )
+        }
+        if (progress > 0f) {
+            Icon(
+                imageVector = PhosphorIcons.Regular.MagnifyingGlass,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier
+                    .size(IconSize.md)
+                    .graphicsLayer { alpha = progress },
+            )
+        }
+    }
+}
+
+/** 输入区渲染所需的最小快照，收成对象避免函数参数触及 detekt 上限。 */
+private data class SearchMorphInputState(
+    val expanded: Boolean,
+    val query: String,
+    val reveal: Float,
+)
 
 @Composable
-private fun SearchField(
-    query: String,
+private fun SearchMorphInput(
+    input: SearchMorphInputState,
     onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    onCollapse: () -> Unit,
+    onCloseClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface)
+    val extra = starveilExtraColors
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(color = extra.onImage)
     val focusRequester = remember { FocusRequester() }
-    // 这一段只在展开时组合，首次进入就把焦点交给输入框，用户不用再点一次。
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(input.expanded) {
+        if (input.expanded) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
     Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Icon(
-            PhosphorIcons.Regular.MagnifyingGlass,
-            contentDescription = null,
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier.size(IconSize.sm),
-        )
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = textStyle,
-            cursorBrush = SolidColor(colors.primary),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-            modifier = Modifier.weight(1f).focusRequester(focusRequester),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text("搜索短剧", style = textStyle, color = colors.onSurfaceVariant)
-                    }
-                    inner()
-                }
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = SearchBarHeight - Spacing.xs, end = Spacing.xs)
+            .graphicsLayer {
+                alpha = input.reveal
+                translationX = Spacing.md.toPx() * (1f - input.reveal)
             },
-        )
-        Icon(
-            PhosphorIcons.Regular.X,
-            contentDescription = "收起搜索",
-            tint = colors.onSurfaceVariant,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (input.query.isEmpty()) {
+                Text(
+                    text = "搜索短剧",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extra.onImageFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = input.query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = textStyle,
+                cursorBrush = SolidColor(extra.onImage),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(),
+                modifier = Modifier.fillMaxSize().focusRequester(focusRequester),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) { inner() }
+                },
+            )
+        }
+        Box(
             modifier = Modifier
-                .size(IconSize.sm)
-                .clickable(onClick = onCollapse),
-        )
+                .size(SearchBarHeight - Spacing.sm)
+                .clip(AppShape.full)
+                .clickable(
+                    enabled = input.expanded,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = if (input.query.isNotEmpty()) "清空搜索词" else "收起搜索",
+                    onClick = onCloseClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = PhosphorIcons.Regular.X,
+                contentDescription = null,
+                tint = extra.onImage,
+                modifier = Modifier
+                    .size(IconSize.sm)
+                    .graphicsLayer { rotationZ = CLOSE_START_ROTATION * (1f - input.reveal) },
+            )
+        }
     }
 }
 
-/** 顶部搜索框的外部状态：展开与否、以及提交回调。 */
+/** 顶部形态变化搜索条的外部状态。 */
 internal data class ShortPlaySearchState(
     val expanded: Boolean = false,
+    val query: String = "",
+    val enabled: Boolean = true,
     val onExpandedChange: (Boolean) -> Unit = {},
-    val onSubmit: (String) -> Unit = {},
+    val onQueryChange: (String) -> Unit = {},
+    val onDismiss: () -> Unit = {},
 )

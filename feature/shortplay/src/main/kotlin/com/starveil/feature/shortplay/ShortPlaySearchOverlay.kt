@@ -1,55 +1,45 @@
 package com.starveil.feature.shortplay
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
-
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import com.starveil.core.designsystem.component.PosterImage
+import androidx.compose.ui.unit.Dp
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.regular.MagnifyingGlass
+import com.adamglin.phosphoricons.regular.CaretRight
+import com.starveil.core.designsystem.component.PosterImage
+import com.starveil.core.designsystem.mirrorIconInRtl
 import com.starveil.core.designsystem.starveilExtraColors
 import com.starveil.core.designsystem.token.AppShape
 import com.starveil.core.designsystem.token.IconSize
@@ -57,180 +47,155 @@ import com.starveil.core.designsystem.token.Motion
 import com.starveil.core.designsystem.token.Spacing
 import com.starveil.core.model.ShortPlay
 
+/** 玻璃面板底层深色压暗：保证白字在亮视频画面上依然清晰，深浅主题一致。 */
+private const val GLASS_PANEL_SCRIM_ALPHA = 0.72f
+
+/** 叠加在深底上的玻璃光泽：与上方搜索药丸的 `imageGlass` 同源，透出柔雾质感。 */
+private const val GLASS_PANEL_TINT_ALPHA = 0.45f
+
+private val CANDIDATE_POSTER_WIDTH: Dp = Spacing.xxl + Spacing.md
+private val CANDIDATE_POSTER_HEIGHT: Dp = Spacing.xxl + Spacing.xl + Spacing.xs
+
 /**
- * 剧场页搜索浮层：边输边出候选，点一条才播。
- *
- * 输入只驱动候选（[onQueryChange] → ViewModel 去抖拉 `searchAllTypes`），
- * 播放由 [onPick] 触发；回车不再是"直接播第一部"。
- *
- * 胶囊底用 `imageGlass`（白 24%），视频从底下透出来才是玻璃；填不透明容器色只是白条。
+ * 剧场页搜索候选玻璃面板：与顶部形态变化后的搜索药丸同材质（半透明深色玻璃 + 1dp 玻璃细边 +
+ * 24dp 大圆角呼应胶囊弧度），紧贴药丸正下方展开并贴合键盘上方可用高度。
  */
 @Composable
-internal fun ShortPlaySearchOverlay(
+internal fun ShortPlaySearchCandidates(
     visible: Boolean,
-    candidates: List<ShortPlay>,
-    onQueryChange: (String) -> Unit,
-    onPick: (ShortPlay) -> Unit,
-    onDismiss: () -> Unit = {},
-) {
-    if (!visible) return
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val width by animateDpAsState(
-        targetValue = if (shown) SearchBarExpandedWidth else SearchBarHeight,
-        animationSpec = spring(dampingRatio = Motion.SpringDampingRatio, stiffness = Motion.SpringStiffness),
-        label = "shortplay-search-width",
-    )
-    val alpha by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = Motion.medium,
-        label = "shortplay-search-alpha",
-    )
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Box(Modifier.fillMaxSize()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
-                    .graphicsLayer { this.alpha = alpha },
-                horizontalAlignment = Alignment.End,
-            ) {
-                SearchField(
-                    onQueryChange = onQueryChange,
-                    modifier = Modifier.width(width).height(SearchBarHeight),
-                )
-                if (candidates.isNotEmpty()) {
-                    CandidateList(
-                        candidates = candidates,
-                        onPick = onPick,
-                        modifier = Modifier
-                            .padding(top = Spacing.sm)
-                            .width(SearchBarExpandedWidth),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchField(onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    val focusRequester = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    var query by rememberSaveable { mutableStateOf("") }
-    val colors = starveilExtraColors
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-        keyboard?.show()
-    }
-    Row(
-        modifier = modifier
-            .clip(AppShape.full)
-            .background(colors.imageGlass)
-            .padding(horizontal = Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-    ) {
-        Icon(
-            PhosphorIcons.Regular.MagnifyingGlass,
-            contentDescription = null,
-            tint = colors.onImage,
-            modifier = Modifier.size(IconSize.sm),
-        )
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    text = "搜索短剧",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onImage,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = {
-                    query = it
-                    onQueryChange(it)
-                },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onImage),
-                cursorBrush = SolidColor(colors.onImage),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(),
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CandidateList(
+    query: String,
     candidates: List<ShortPlay>,
     onPick: (ShortPlay) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    LazyColumn(
-        modifier = modifier
-            .heightIn(max = Spacing.xxl * 10)
-            .clip(AppShape.medium)
-            .background(colors.surfaceContainerHigh),
+    AnimatedVisibility(
+        visible = visible && candidates.isNotEmpty(),
+        enter = fadeIn(tween(Motion.MediumMs, easing = Motion.emphasized)) +
+            expandVertically(
+                animationSpec = tween(Motion.MediumMs, easing = Motion.emphasized),
+                expandFrom = Alignment.Top,
+            ),
+        exit = fadeOut(tween(Motion.ShortMs)) +
+            shrinkVertically(
+                animationSpec = tween(Motion.ShortMs),
+                shrinkTowards = Alignment.Top,
+            ),
+        modifier = modifier,
     ) {
-        items(items = candidates, key = { it.id }) { play ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onPick(play) }
-                    .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-            ) {
-                PosterImage(
-                    url = play.cover,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .width(Spacing.xxl + Spacing.md)
-                        .height(Spacing.xxl + Spacing.xl),
-                    shape = AppShape.small,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = play.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        // 搜索结果不带播放源，`episodeCount` 恒为 0；不要再显示"共0集"。
-                        text = listOfNotNull(
-                            play.category?.takeIf { it.isNotBlank() },
-                            "共${play.episodeCount}集".takeIf { play.episodeCount > 0 },
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
+        GlassCandidateList(query = query, candidates = candidates, onPick = onPick)
+    }
+}
+
+@Composable
+private fun GlassCandidateList(
+    query: String,
+    candidates: List<ShortPlay>,
+    onPick: (ShortPlay) -> Unit,
+) {
+    val extra = starveilExtraColors
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShape.extraLarge)
+            .drawBehind {
+                drawRect(color = extra.scrimStrong, alpha = GLASS_PANEL_SCRIM_ALPHA)
+                drawRect(color = extra.imageGlass, alpha = GLASS_PANEL_TINT_ALPHA)
             }
+            .border(Spacing.hairline, extra.imageGlass, AppShape.extraLarge),
+        contentPadding = PaddingValues(vertical = Spacing.xs),
+    ) {
+        items(items = candidates, key = { play -> play.id }) { play ->
+            CandidateRow(play = play, query = query, onPick = onPick)
         }
     }
 }
+
+@Composable
+private fun CandidateRow(play: ShortPlay, query: String, onPick: (ShortPlay) -> Unit) {
+    val extra = starveilExtraColors
+    val highlighted = remember(play.title, query, extra.accent) {
+        highlightTitle(title = play.title, query = query, accent = extra.accent)
+    }
+    val meta = remember(play.categoryParent, play.category, play.episodeCount) {
+        candidateMetaText(play)
+    }
+    val blurb = play.blurb?.trim().orEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onPick(play) }
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+    ) {
+        PosterImage(
+            url = play.cover,
+            contentDescription = null,
+            modifier = Modifier
+                .width(CANDIDATE_POSTER_WIDTH)
+                .height(CANDIDATE_POSTER_HEIGHT),
+            shape = AppShape.small,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+        ) {
+            Text(
+                text = highlighted,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = extra.onImage,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extra.onImageSubtle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (blurb.isNotEmpty()) {
+                Text(
+                    text = blurb,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = extra.onImageFaint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = PhosphorIcons.Regular.CaretRight,
+            contentDescription = null,
+            tint = extra.onImageFaint,
+            modifier = Modifier.size(IconSize.sm).mirrorIconInRtl(),
+        )
+    }
+}
+
+/** 高亮标题中命中的搜索词（忽略大小写），未命中或关键词为空时保持原样。 */
+internal fun highlightTitle(title: String, query: String, accent: Color): AnnotatedString {
+    val needle = query.trim()
+    if (needle.isEmpty() || title.isEmpty()) return AnnotatedString(title)
+    val style = SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)
+    return buildAnnotatedString {
+        append(title)
+        var cursor = 0
+        while (cursor < title.length) {
+            val found = title.indexOf(needle, startIndex = cursor, ignoreCase = true)
+            if (found < 0) break
+            addStyle(style, start = found, end = found + needle.length)
+            cursor = found + needle.length
+        }
+    }
+}
+
+/** 候选行元信息：依次拼父分类、子分类与非零集数，不显示"共0集"。 */
+internal fun candidateMetaText(play: ShortPlay): String = listOfNotNull(
+    play.categoryParent?.trim()?.takeIf { it.isNotEmpty() },
+    play.category?.trim()?.takeIf { it.isNotEmpty() },
+    "共${play.episodeCount}集".takeIf { play.episodeCount > 0 },
+).distinct().joinToString(" · ")
