@@ -4,6 +4,7 @@ import { useToast } from '@/components/ui/Toast';
 import type { ReactNode } from 'react';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
+import { FieldLabel } from '@/components/ui/Tooltip';
 import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -359,7 +360,8 @@ export function ReleasePage() {
             </div>
 
             <Toggle
-              label="强制更新（弹窗关不掉）"
+              label="强制更新"
+              hint="开启后客户端更新弹窗无法关闭，必须更新后才能继续使用"
               on={form.force}
               onChange={(v) => setForm({ ...form, force: v })}
             />
@@ -404,25 +406,26 @@ function Field({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-mini text-fg3">{label}</span>
+      <FieldLabel label={label} hint={hint} />
       {children}
-      {hint ? <span className="text-micro text-fg3">{hint}</span> : null}
     </div>
   );
 }
 
 function Toggle({
   label,
+  hint,
   on,
   onChange,
 }: {
   label: string;
+  hint?: string;
   on: boolean;
   onChange: (v: boolean) => void;
 }) {
   return (
     <div className="col-span-2 flex items-center justify-between">
-      <span className="text-mini text-fg3">{label}</span>
+      <FieldLabel label={label} hint={hint} />
       <button
         type="button"
         role="switch"
