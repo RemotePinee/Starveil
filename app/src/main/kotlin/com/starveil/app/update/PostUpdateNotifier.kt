@@ -1,6 +1,7 @@
 package com.starveil.app.update
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.starveil.app.BuildConfig
@@ -67,12 +67,30 @@ internal object PostUpdateNotifier {
     }
 
     private fun tryAutoLaunch(context: Context) {
-        // Android 10+ 受 BAL 限制：只有已授悬浮窗权限（或 Android 9 及以下）具备官方豁免；
-        // 其它机型交由上面的高优先级横幅通知一键拉起，避免静默触发 BAL 拒绝日志。
-        val canLaunchFromBackground = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            Settings.canDrawOverlays(context)
-        if (!canLaunchFromBackground) return
-        runCatching { context.startActivity(launchIntent(context)) }
+        val intent = launchIntent(context)
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            REQUEST_CODE_LAUNCH,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // API 34+ 显式声明允许 PendingIntent 启动前台；ROM 拦截时由上方横幅通知兜底
+            @Suppress("DEPRECATION")
+            ActivityOptions.makeBasic().apply {
+                setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                )
+            }.toBundle()
+        } else {
+            null
+        }
+        val sent = runCatching {
+            pendingIntent.send(context, 0, null, null, null, null, options)
+        }.isSuccess
+        if (!sent) {
+            runCatching { context.startActivity(intent) }
+        }
     }
 
     private fun launchIntent(context: Context): Intent =

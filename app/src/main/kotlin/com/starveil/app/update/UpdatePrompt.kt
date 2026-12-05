@@ -1,11 +1,17 @@
 package com.starveil.app.update
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.app.dialog.AppDialogKind
 import com.starveil.app.dialog.DialogRequest
@@ -117,17 +123,39 @@ private fun UpdateOfferDialog(state: UpdatePromptState, scheduler: DialogSchedul
     val current by scheduler.current.collectAsStateWithLifecycle()
     // 排队器说"还没轮到你"时什么都不画，请求留在队里等前面的弹窗处理完
     if (current?.key != request.key) return
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = {},
+    )
     UpdateDialog(
         version = offering,
         stage = state.stage,
         callbacks = UpdateCallbacks(
-            onStartDownload = { state.startDownload(ApkInstaller.enqueue(context, offering)) },
+            onStartDownload = {
+                requestNotificationPermissionIfNeeded(context) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                state.startDownload(ApkInstaller.enqueue(context, offering))
+            },
             onLater = {
                 scheduler.complete(request)
                 state.dismissOffer()
             },
         ),
     )
+}
+
+/**
+ * Android 13+ 通知权限是运行时权限，且项目其它页面未申请过；
+ * 点「立即更新」时顺手申请一次，保证下载栏进度与装完“点击打开”横幅能正常弹出。
+ */
+private fun requestNotificationPermissionIfNeeded(context: Context, launch: () -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!granted) launch()
 }
 
 /** 弹窗上的两个动作，打包成一个参数（detekt 参数上限 5）。 */
