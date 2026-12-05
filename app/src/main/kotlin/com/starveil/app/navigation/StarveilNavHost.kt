@@ -31,6 +31,7 @@ import com.starveil.app.ads.AdRuntime
 import com.starveil.app.ads.AdConsentGateWhenReady
 import com.starveil.app.ads.AdSplashGate
 import com.starveil.app.message.MessagePromptHost
+import com.starveil.app.dialog.NotificationPermissionPromptHost
 import com.starveil.app.update.UpdatePromptHost
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.ad.AdPlacements
@@ -274,6 +275,11 @@ fun StarveilNavHost(
                     repository = container.updateRepository,
                     scheduler = container.dialogScheduler,
                     checkSignal = container.updateCheckSignal,
+                )
+                NotificationPermissionPromptHost(
+                    scheduler = container.dialogScheduler,
+                    onHome = shellState.currentRoute == HOME_ROUTE,
+                    locked = locked,
                 )
                 // 锁屏退场用淡出：登录成功那一刻直接消失太硬，淡出 200ms 收得干净。
                 // 进场不做动画——冷启动时它本来就该当场就在。

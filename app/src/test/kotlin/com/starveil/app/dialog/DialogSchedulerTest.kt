@@ -110,4 +110,27 @@ class DialogSchedulerTest {
         subject.offer(request)
         assertEquals("过了冷却期要能再提", "update:7", subject.current.value?.key)
     }
+
+    @Test
+    fun `通知权限引导排在更新弹窗之后，且七天内不重复提醒`() {
+        val subject = scheduler()
+        val notification = DialogRequest(AppDialogKind.NotificationPermission, "permission:notification")
+        val update = DialogRequest(AppDialogKind.Update, "update:7")
+
+        subject.offer(notification)
+        subject.offer(update)
+        assertEquals("更新弹窗应优先于通知引导", "update:7", subject.current.value?.key)
+
+        subject.complete(update)
+        assertEquals("更新处理完后轮到通知引导", "permission:notification", subject.current.value?.key)
+
+        subject.complete(notification)
+        clock += 24 * 60 * 60 * 1000L
+        subject.offer(notification)
+        assertNull("一天后仍在冷却期，不该再弹", subject.current.value)
+
+        clock += 7L * 24 * 60 * 60 * 1000L
+        subject.offer(notification)
+        assertEquals("满七天后可再次提示", "permission:notification", subject.current.value?.key)
+    }
 }
