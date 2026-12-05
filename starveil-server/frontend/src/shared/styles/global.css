@@ -423,5 +423,11 @@
 }
 
 .page-enter {
-  animation: page-enter var(--duration-fast) var(--ease-out-quint) both;
+  /*
+   * 不能用 both：动画结束后会继续保留最后一帧的 transform。即使值是
+   * matrix(1,0,0,1,0,0)，也会让 `.page-enter` 成为 fixed 后代的包含块，
+   * 播放器“网页全屏”就会按页面内容高度而不是视口铺开，控制条落到屏幕外。
+   * backwards 只在入场前套用第一帧，结束后回到无 transform 的基础样式。
+   */
+  animation: page-enter var(--duration-fast) var(--ease-out-quint) backwards;
 }
