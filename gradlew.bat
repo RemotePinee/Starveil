@@ -16,6 +16,9 @@
 @rem SPDX-License-Identifier: Apache-2.0
 @rem
 
+@rem Starveil wrapper: requires JDK 17+ (AGP 8.13).
+@rem Upgrade with `gradlew wrapper --gradle-version <version>`; do not edit generated content.
+
 @if "%DEBUG%"=="" @echo off
 @rem ##########################################################################
 @rem

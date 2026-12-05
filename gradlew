@@ -1,5 +1,7 @@
 #!/bin/sh
 
+# Starveil wrapper：需要 JDK 17+（AGP 8.13）。升级 Gradle 用
+# `./gradlew wrapper --gradle-version <版本>`，不要手改生成内容。
 #
 # Copyright © 2015-2021 the original authors.
 #
