@@ -33,6 +33,52 @@ public struct StarveilGlassCircleButton: View {
     }
 }
 
+/// 精绘极简圆角漏斗筛选图标（与首页/短剧筛选入口共享同一几何规范）。
+public struct StarveilFunnelShape: Shape {
+    public init() {}
+
+    public func path(in rect: CGRect) -> Path {
+        let w = rect.width
+        let h = rect.height
+        var path = Path()
+        path.move(to: CGPoint(x: w * 0.06, y: h * 0.12))
+        path.addLine(to: CGPoint(x: w * 0.94, y: h * 0.12))
+        path.addLine(to: CGPoint(x: w * 0.60, y: h * 0.54))
+        path.addLine(to: CGPoint(x: w * 0.60, y: h * 0.88))
+        path.addLine(to: CGPoint(x: w * 0.40, y: h * 0.78))
+        path.addLine(to: CGPoint(x: w * 0.40, y: h * 0.54))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// 圆形液态玻璃筛选按钮（默认 40×40，首页与短剧页统一复用）。
+public struct StarveilFilterCircleButton: View {
+    @Environment(\.starveilTheme) private var theme
+    private let size: CGFloat
+    private let action: () -> Void
+
+    public init(size: CGFloat = 40, action: @escaping () -> Void) {
+        self.size = size
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            StarveilFunnelShape()
+                .stroke(
+                    theme.onImage,
+                    style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
+                )
+                .frame(width: size * 0.425, height: size * 0.4)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+                .starveilGlassCircle()
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// JellyGo 风格主色渐变圆角图标徽章（严格对齐 SettingsView `iconBadge`）。
 public struct StarveilIconBadge: View {
     @Environment(\.starveilTheme) private var theme

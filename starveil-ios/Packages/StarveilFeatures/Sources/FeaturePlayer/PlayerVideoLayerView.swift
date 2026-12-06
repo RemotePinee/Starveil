@@ -22,6 +22,10 @@ struct PlayerVideoLayerView: UIViewRepresentable {
             uiView.playerLayer.player = player
         }
     }
+
+    static func dismantleUIView(_ uiView: PlayerLayerHostView, coordinator: ()) {
+        uiView.playerLayer.player = nil
+    }
 }
 
 final class PlayerLayerHostView: UIView {

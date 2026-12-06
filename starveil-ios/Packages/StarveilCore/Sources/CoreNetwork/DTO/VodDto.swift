@@ -11,6 +11,7 @@ public struct VodSummaryDto: Decodable, Sendable {
     public let vodScore: String?
     public let vodYear: String?
     public let vodBlurb: String?
+    public let typeName: String?
 
     private enum CodingKeys: String, CodingKey {
         case vodId = "vod_id"
@@ -21,6 +22,7 @@ public struct VodSummaryDto: Decodable, Sendable {
         case vodScore = "vod_score"
         case vodYear = "vod_year"
         case vodBlurb = "vod_blurb"
+        case typeName = "type_name"
     }
 
     public func toDomain() -> VodSummary {
@@ -32,7 +34,8 @@ public struct VodSummaryDto: Decodable, Sendable {
             score: vodScore ?? "",
             backdropURL: vodPicSlide ?? "",
             year: vodYear ?? "",
-            blurb: vodBlurb ?? ""
+            blurb: vodBlurb ?? "",
+            typeName: typeName ?? ""
         )
     }
 }

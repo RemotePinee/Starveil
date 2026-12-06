@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(CoreImage)
+import CoreImage
+#endif
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)
@@ -43,6 +46,42 @@ public struct StarveilPosterImage: View {
     }
 }
 
+/// 预模糊封面背景（1:1 对齐安卓 `BlurredCoverBackdrop`）：
+/// 在后台将封面降采样后一次性高斯模糊并缓存 `UIImage`，绘制阶段零实时 GPU 模糊开销，彻底消除 `RBLayer: full image queue`。
+public struct StarveilBlurredBackdrop: View {
+    @Environment(\.starveilTheme) private var theme
+    @State private var blurredImage: PlatformImage?
+    private let urlString: String
+
+    public init(urlString: String) {
+        self.urlString = urlString
+    }
+
+    public var body: some View {
+        Color.clear
+            .background(theme.onImageSurface)
+            .overlay {
+                if let blurredImage {
+                    platformImageView(blurredImage)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
+            .clipped()
+            .task(id: urlString) {
+                blurredImage = await PosterImageLoader.shared.loadBlurred(urlString: urlString)
+            }
+    }
+
+    private func platformImageView(_ image: PlatformImage) -> Image {
+        #if canImport(UIKit)
+        Image(uiImage: image)
+        #else
+        Image(nsImage: image)
+        #endif
+    }
+}
+
 #if canImport(UIKit)
 private typealias PlatformImage = UIImage
 #else
@@ -69,6 +108,7 @@ private actor PosterImageLoader {
     static let shared = PosterImageLoader()
 
     private let cache = NSCache<NSString, PlatformImage>()
+    private let blurredCache = NSCache<NSString, PlatformImage>()
     private let session: URLSession
 
     init() {
@@ -93,4 +133,52 @@ private actor PosterImageLoader {
         cache.setObject(image, forKey: trimmed as NSString)
         return image
     }
+
+    func loadBlurred(urlString: String) async -> PlatformImage? {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let cached = blurredCache.object(forKey: trimmed as NSString) {
+            return cached
+        }
+        guard let raw = await load(urlString: trimmed) else { return nil }
+        #if canImport(UIKit) && canImport(CoreImage)
+        let blurred = await Task.detached(priority: .userInitiated) {
+            Self.makeBlurredThumbnail(from: raw)
+        }.value
+        if let blurred {
+            blurredCache.setObject(blurred, forKey: trimmed as NSString)
+        }
+        return blurred ?? raw
+        #else
+        blurredCache.setObject(raw, forKey: trimmed as NSString)
+        return raw
+        #endif
+    }
+
+    private static func makeBlurredThumbnail(from image: PlatformImage) -> PlatformImage? {
+        #if canImport(UIKit) && canImport(CoreImage)
+        let targetWidth: CGFloat = 128
+        let aspect = max(0.25, image.size.height / max(1, image.size.width))
+        let thumbSize = CGSize(width: targetWidth, height: min(320, targetWidth * aspect))
+        let renderer = UIGraphicsImageRenderer(size: thumbSize)
+        let small = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: thumbSize))
+        }
+        guard let ciInput = CIImage(image: small),
+              let filter = CIFilter(name: "CIGaussianBlur") else { return small }
+        let clamped = ciInput.clampedToExtent()
+        filter.setValue(clamped, forKey: kCIInputImageKey)
+        filter.setValue(10.0, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: ciInput.extent),
+              let cgImage = blurredCIContext.createCGImage(output, from: ciInput.extent) else {
+            return small
+        }
+        return UIImage(cgImage: cgImage)
+        #else
+        return image
+        #endif
+    }
 }
+
+#if canImport(UIKit) && canImport(CoreImage)
+private let blurredCIContext = CIContext(options: [.useSoftwareRenderer: false])
+#endif

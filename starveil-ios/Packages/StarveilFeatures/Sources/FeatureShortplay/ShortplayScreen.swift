@@ -4,255 +4,329 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// JellyGo 风格短剧剧场：#08070A 全屏竖滑分页 + VariableBlurView 顶底柔焦 + 液态玻璃分类胶囊 + 白胶囊看全集。
+/// 短剧信息流视口状态（控制 ShortplayFeedRenderContext.init 参数 <= 5）。
+public struct ShortplayFeedViewport: Equatable {
+    public let isPaused: Bool
+    public let isExpanded: Bool
+    public let safeInsets: EdgeInsets
+
+    public init(isPaused: Bool, isExpanded: Bool, safeInsets: EdgeInsets) {
+        self.isPaused = isPaused
+        self.isExpanded = isExpanded
+        self.safeInsets = safeInsets
+    }
+}
+
+/// 短剧信息流整屏舞台上下文（由 :app 桥接至 FeaturePlayer 单 VM 舞台，严守模块单向依赖）。
+public struct ShortplayFeedRenderContext {
+    public let items: [VodSummary]
+    public let activeIndex: Int
+    public let reloadToken: Int
+    public let viewport: ShortplayFeedViewport
+    public let onPageSettled: (Int) -> Void
+
+    public init(
+        items: [VodSummary],
+        activeIndex: Int,
+        reloadToken: Int,
+        viewport: ShortplayFeedViewport,
+        onPageSettled: @escaping (Int) -> Void
+    ) {
+        self.items = items
+        self.activeIndex = activeIndex
+        self.reloadToken = reloadToken
+        self.viewport = viewport
+        self.onPageSettled = onPageSettled
+    }
+}
+
+/// 短剧信息流外部播放状态（控制 ShortplayScreen.init 参数 <= 5）。
+public struct ShortplayFeedPlaybackState: Equatable, Sendable {
+    public let isPaused: Bool
+
+    public init(isPaused: Bool = false) {
+        self.isPaused = isPaused
+    }
+}
+
+/// 短剧剧场交互回调集合（控制 init 参数 <= 5）。
+@MainActor
+public struct ShortplayFeedActions {
+    public let onOpenFilter: () -> Void
+    public let onPrefetch: ([Int]) -> Void
+    public let feedStageSlot: ((ShortplayFeedRenderContext) -> AnyView)?
+
+    public init(
+        onOpenFilter: @escaping () -> Void = {},
+        onPrefetch: @escaping ([Int]) -> Void = { _ in },
+        feedStageSlot: ((ShortplayFeedRenderContext) -> AnyView)? = nil
+    ) {
+        self.onOpenFilter = onOpenFilter
+        self.onPrefetch = onPrefetch
+        self.feedStageSlot = feedStageSlot
+    }
+}
+
+/// 短剧剧场：满屏零黑边原生竖向分页 + 后台配置居中分类条 + 右上角短剧筛选 + 单 VM 共享播放器。
 public struct ShortplayScreen: View {
     @Environment(\.starveilTheme) private var theme
-    @State private var types: [VodTypeItem] = []
+    @Binding private var isSeriesExpanded: Bool
     @State private var selectedTypeId = 0
     @State private var items: [VodSummary] = []
-    @State private var activeVodId: Int?
+    @State private var activeIndex = 0
+    @State private var reloadToken = 0
     @State private var page = 1
     @State private var hasMore = true
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var safeInsets = EdgeInsets()
+    @State private var categoryCache: [Int: [VodSummary]] = [:]
+    @State private var feedLoadTask: Task<Void, Never>?
 
+    private let shortplayConfig: ShortplayConfig
     private let repository: VodDiscoveryRepository?
-    private let onSelectVod: (Int) -> Void
-    private let onOpenSearch: () -> Void
-    private let playerSlot: ((Int) -> AnyView)?
+    private let playbackState: ShortplayFeedPlaybackState
+    private let actions: ShortplayFeedActions
 
     public init(
+        shortplayConfig: ShortplayConfig = .empty,
         repository: VodDiscoveryRepository? = nil,
-        onSelectVod: @escaping (Int) -> Void = { _ in },
-        onOpenSearch: @escaping () -> Void = {},
-        playerSlot: ((Int) -> AnyView)? = nil
+        playbackState: ShortplayFeedPlaybackState = ShortplayFeedPlaybackState(),
+        isSeriesExpanded: Binding<Bool> = .constant(false),
+        actions: ShortplayFeedActions = ShortplayFeedActions()
     ) {
+        self.shortplayConfig = shortplayConfig
         self.repository = repository
-        self.onSelectVod = onSelectVod
-        self.onOpenSearch = onOpenSearch
-        self.playerSlot = playerSlot
+        self.playbackState = playbackState
+        _isSeriesExpanded = isSeriesExpanded
+        self.actions = actions
+    }
+
+    private var isFeedPaused: Bool { playbackState.isPaused }
+
+    private var topTabs: [ShortplayCategoryNode] {
+        shortplayConfig.resolvedTopTabs
     }
 
     public var body: some View {
         ZStack(alignment: .top) {
             theme.background.ignoresSafeArea()
+            safeAreaReader
             feedArea
+                .ignoresSafeArea()
             topCategoryBar
+                .opacity(isSeriesExpanded ? 0 : 1)
+                .offset(y: isSeriesExpanded ? -24 : 0)
+                .allowsHitTesting(!isSeriesExpanded)
+                .animation(.spring(response: 0.32, dampingFraction: 0.88), value: isSeriesExpanded)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .task { await loadInitial() }
+        .task(id: shortplayConfig) {
+            await syncConfigAndLoad()
+        }
+    }
+
+    /// 独立安全区探测器：不包裹分页容器，既能拿到真实刘海/底部安全区，又让舞台真正铺满全屏零黑边。
+    private var safeAreaReader: some View {
+        Color.clear
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { safeInsets = proxy.safeAreaInsets }
+                        .onChange(of: proxy.safeAreaInsets) { safeInsets = $0 }
+                }
+            )
+            .allowsHitTesting(false)
     }
 
     private var topCategoryBar: some View {
-        HStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    categoryChip(id: 0, title: "推荐")
-                    ForEach(types) { item in
-                        categoryChip(id: item.id, title: item.name)
-                    }
+        ZStack {
+            ShortplayCategoryStrip(
+                categories: topTabs,
+                selectedId: selectedTypeId,
+                onSelect: { newId in
+                    switchCategory(to: newId)
                 }
-                .padding(.horizontal, 16)
-            }
-            StarveilGlassCircleButton(systemName: "magnifyingglass", size: 38, action: onOpenSearch)
-                .padding(.trailing, 16)
-        }
-        .padding(.vertical, 8)
-    }
+            )
+            .padding(.horizontal, 60)
 
-    private func categoryChip(id: Int, title: String) -> some View {
-        let isSelected = selectedTypeId == id
-        return Button {
-            guard selectedTypeId != id else { return }
-            selectedTypeId = id
-            Task { await loadFeed(reset: true) }
-        } label: {
-            Text(title)
-                .font(.caption.weight(isSelected ? .bold : .medium))
-                .foregroundStyle(isSelected ? theme.ctaForeground : theme.onImage)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background {
-                    if isSelected {
-                        Capsule().fill(theme.ctaBackground)
-                    } else {
-                        Color.clear.starveilGlassCapsule(clear: true)
-                    }
-                }
+            HStack {
+                Spacer()
+                StarveilFilterCircleButton(size: 40, action: actions.onOpenFilter)
+                    .accessibilityLabel("短剧筛选")
+            }
+            .padding(.horizontal, 16)
         }
-        .buttonStyle(.plain)
+        .padding(.top, 4)
     }
 
     @ViewBuilder
     private var feedArea: some View {
         if isLoading && items.isEmpty {
-            ProgressView().tint(theme.onImage)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                StarveilRollingStatusTicker(
+                    statusText: "正在载入短剧列表",
+                    transitionKey: "feed_loading_\(selectedTypeId)",
+                    showsSpinner: true,
+                    alignment: .leading
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, safeInsets.bottom + 72)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorMessage, items.isEmpty {
             StarveilStatusView(title: "短剧加载失败", message: errorMessage, retryTitle: "重试") {
                 Task { await loadFeed(reset: true) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if items.isEmpty {
-            StarveilStatusView(title: "暂无短剧", message: "切换上方分类试试")
+            StarveilStatusView(title: "暂无短剧内容", message: "切换上方分类或稍后再试")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let feedStageSlot = actions.feedStageSlot {
+            feedStageSlot(
+                ShortplayFeedRenderContext(
+                    items: items,
+                    activeIndex: activeIndex,
+                    reloadToken: reloadToken,
+                    viewport: ShortplayFeedViewport(
+                        isPaused: isFeedPaused,
+                        isExpanded: isSeriesExpanded,
+                        safeInsets: safeInsets
+                    ),
+                    onPageSettled: { settled in
+                        handlePageSettled(settled)
+                    }
+                )
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            GeometryReader { proxy in
-                pagingScroll(size: proxy.size)
-            }
-            .ignoresSafeArea(edges: .top)
+            StarveilBlurredBackdrop(urlString: items[min(activeIndex, items.count - 1)].coverURL)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+private extension ShortplayScreen {
+    func handlePageSettled(_ settled: Int) {
+        guard items.indices.contains(settled) else { return }
+        if activeIndex != settled {
+            activeIndex = settled
+            isSeriesExpanded = false
+        }
+        notifyPrefetch(from: settled)
+        if hasMore && settled >= items.count - 3 {
+            Task { await loadFeed(reset: false) }
         }
     }
 
-    @ViewBuilder
-    private func pagingScroll(size: CGSize) -> some View {
-        let content = ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                ForEach(items) { vod in
-                    ShortplayPageCard(
-                        vod: vod,
-                        size: size,
-                        isActive: activeVodId == vod.id,
-                        playerSlot: playerSlot,
-                        onSelectVod: onSelectVod
-                    )
-                    .id(vod.id)
-                    .onAppear {
-                        activeVodId = vod.id
-                        if hasMore && vod.id == items.last?.id {
-                            Task { await loadFeed(reset: false) }
+    func syncConfigAndLoad() async {
+        let tabs = topTabs
+        if !tabs.contains(where: { $0.id == selectedTypeId }) || selectedTypeId == 0 {
+            selectedTypeId = tabs.first?.id ?? 0
+        }
+        await loadFeed(reset: true)
+    }
+
+    func loadFeed(reset: Bool) async {
+        guard let repository else {
+            isLoading = false
+            return
+        }
+        guard selectedTypeId > 0 else {
+            isLoading = false
+            items = []
+            activeIndex = 0
+            reloadToken += 1
+            return
+        }
+        if reset {
+            page = 1
+            hasMore = true
+            errorMessage = nil
+            if items.isEmpty { isLoading = true }
+        }
+        let requestTypeId = selectedTypeId
+        let targetPage = reset ? 1 : page + 1
+        let query = VodFilterQuery(typeId: requestTypeId, order: "time", page: targetPage)
+        let res = await repository.filter(query: query)
+        guard !Task.isCancelled, requestTypeId == selectedTypeId else { return }
+        isLoading = false
+        switch res {
+        case let .success(loaded):
+            applyLoadedFeed(loaded.list, requestTypeId: requestTypeId, targetPage: targetPage, reset: reset)
+        case let .failure(error):
+            if reset && items.isEmpty { errorMessage = "\(error)" }
+        }
+    }
+
+    func applyLoadedFeed(_ list: [VodSummary], requestTypeId: Int, targetPage: Int, reset: Bool) {
+        page = targetPage
+        if reset {
+            categoryCache[requestTypeId] = list
+            let sameHead = items.first?.id == list.first?.id && !items.isEmpty
+            items = list
+            if !sameHead {
+                activeIndex = 0
+                reloadToken += 1
+            }
+            if !list.isEmpty { notifyPrefetch(from: activeIndex) }
+            prewarmSiblingCategories()
+        } else {
+            let existing = Set(items.map(\.id))
+            items.append(contentsOf: list.filter { !existing.contains($0.id) })
+        }
+        hasMore = list.count >= 18
+    }
+
+    func switchCategory(to newId: Int) {
+        guard selectedTypeId != newId else { return }
+        feedLoadTask?.cancel()
+        selectedTypeId = newId
+        isSeriesExpanded = false
+        activeIndex = 0
+        page = 1
+        hasMore = true
+        errorMessage = nil
+        if let cached = categoryCache[newId], !cached.isEmpty {
+            items = cached
+            isLoading = false
+            reloadToken += 1
+            notifyPrefetch(from: 0)
+        } else {
+            items = []
+            isLoading = true
+            reloadToken += 1
+        }
+        feedLoadTask = Task { await loadFeed(reset: true) }
+    }
+
+    func notifyPrefetch(from index: Int) {
+        guard !isFeedPaused else { return }
+        let nextRange = (index + 1)..<min(items.count, index + 3)
+        guard !nextRange.isEmpty else { return }
+        actions.onPrefetch(items[nextRange].map(\.id))
+    }
+
+    func prewarmSiblingCategories() {
+        guard let repository else { return }
+        let pendingIds = topTabs.map(\.id).filter { $0 > 0 && $0 != selectedTypeId && categoryCache[$0] == nil }
+        guard !pendingIds.isEmpty else { return }
+        Task(priority: .utility) {
+            for typeId in pendingIds {
+                if Task.isCancelled { return }
+                let query = VodFilterQuery(typeId: typeId, order: "time", page: 1)
+                if case let .success(loaded) = await repository.filter(query: query), !loaded.list.isEmpty {
+                    await MainActor.run {
+                        if categoryCache[typeId] == nil {
+                            categoryCache[typeId] = loaded.list
                         }
                     }
                 }
             }
         }
-        if #available(iOS 17.0, macOS 14.0, *) {
-            content.scrollTargetBehavior(.paging)
-        } else {
-            content
-        }
-    }
-
-    private func loadInitial() async {
-        guard let repository else {
-            isLoading = false
-            return
-        }
-        if types.isEmpty {
-            let all = await repository.fetchTypes()
-            let shortplayRoot = all.first { $0.name.contains("短剧") }
-            if let root = shortplayRoot {
-                let children = all.filter { $0.parentId == root.id }
-                types = children.isEmpty ? [root] : children
-                selectedTypeId = root.id
-            } else {
-                types = all.filter { $0.parentId == 0 }
-            }
-        }
-        await loadFeed(reset: true)
-    }
-
-    private func loadFeed(reset: Bool) async {
-        guard let repository else {
-            isLoading = false
-            return
-        }
-        if reset {
-            isLoading = true
-            page = 1
-            hasMore = true
-            errorMessage = nil
-        }
-        let targetPage = reset ? 1 : page + 1
-        let query = VodFilterQuery(typeId: selectedTypeId, order: "time", page: targetPage)
-        let res = await repository.filter(query: query)
-        isLoading = false
-        switch res {
-        case let .success(loaded):
-            page = targetPage
-            items = reset ? loaded.list : (items + loaded.list)
-            if activeVodId == nil { activeVodId = items.first?.id }
-            hasMore = loaded.list.count >= 18
-        case let .failure(error):
-            if reset { errorMessage = "\(error)" }
-        }
-    }
-}
-
-private struct ShortplayPageCard: View {
-    @Environment(\.starveilTheme) private var theme
-    let vod: VodSummary
-    let size: CGSize
-    let isActive: Bool
-    let playerSlot: ((Int) -> AnyView)?
-    let onSelectVod: (Int) -> Void
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            StarveilPosterImage(urlString: vod.coverURL, cornerRadius: 0)
-                .blur(radius: 24)
-                .scaleEffect(1.12)
-                .frame(width: size.width, height: size.height)
-                .clipped()
-
-            if isActive, let playerSlot {
-                playerSlot(vod.id)
-                    .frame(width: size.width, height: size.height)
-            }
-
-            VStack(spacing: 0) {
-                VariableBlurView(maxBlurRadius: 10, direction: .topToBottom)
-                    .frame(height: 110)
-                Spacer()
-                VariableBlurView(maxBlurRadius: 14, direction: .bottomToTop)
-                    .frame(height: 220)
-            }
-            .allowsHitTesting(false)
-
-            LinearGradient(
-                stops: [
-                    .init(color: theme.onImageSurface.opacity(0.45), location: 0.0),
-                    .init(color: Color.clear, location: 0.22),
-                    .init(color: Color.clear, location: 0.56),
-                    .init(color: theme.background.opacity(0.92), location: 1.0)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .allowsHitTesting(false)
-
-            infoOverlay
-        }
-        .frame(width: size.width, height: size.height)
-    }
-
-    private var infoOverlay: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !vod.remarks.isEmpty {
-                Text(vod.remarks)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(theme.onImage)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .starveilGlassCapsule(clear: true)
-            }
-            Text(vod.name)
-                .font(.title2.weight(.bold))
-                .foregroundStyle(theme.onImage)
-                .lineLimit(2)
-            if !vod.blurb.isEmpty {
-                Text(vod.blurb)
-                    .font(.footnote)
-                    .foregroundStyle(theme.onImageSubtle)
-                    .lineLimit(2)
-            }
-            StarveilCinemaCTAButton("看全集 · 选集", systemImage: "play.fill", horizontalPadding: 32) {
-                onSelectVod(vod.id)
-            }
-            .padding(.top, 2)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 108)
     }
 }
