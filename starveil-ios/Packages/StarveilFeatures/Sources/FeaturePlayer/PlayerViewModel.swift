@@ -330,23 +330,7 @@ private extension PlayerViewModel {
     }
 
     func resolveStreamURL(source: PlaySource, rawURL: String) async -> String? {
-        if let direct = ParseRules.normalizePlayURL(rawURL), !source.needParse {
-            return direct
-        }
-        if source.needParse && !source.parseURL.isEmpty,
-           let encoded = rawURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-           let targetURL = URL(string: source.parseURL + encoded) {
-            let probe = RestrictedWebProbe()
-            let probed: String? = await probe.withSlot(urlString: targetURL.absoluteString) {
-                guard let (data, _) = try? await URLSession.shared.data(from: targetURL),
-                      let html = String(data: data, encoding: .utf8) else {
-                    return nil
-                }
-                return ApiClient.sniffFirstURL(in: html)
-            }
-            if let probed { return probed }
-        }
-        return ParseRules.normalizePlayURL(rawURL)
+        await ShortplayStreamResolver.resolve(source: source, rawURL: rawURL)
     }
 
     func attachTimeObserver() {

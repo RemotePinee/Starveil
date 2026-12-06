@@ -114,3 +114,58 @@ public struct LivePage: Sendable, Equatable {
         self.hasMore = hasMore
     }
 }
+
+/// 短剧分类树节点（对齐安卓 `ShortPlayType`：来自 `shortplay_tabs` / `shortplay_types` / `shortplay_categories`）。
+public struct ShortplayCategoryNode: Sendable, Equatable, Codable, Identifiable {
+    public let id: Int
+    public let name: String
+    public let children: [ShortplayCategoryNode]
+
+    public init(id: Int, name: String, children: [ShortplayCategoryNode] = []) {
+        self.id = id
+        self.name = name
+        self.children = children
+    }
+}
+
+/// 后台下发的短剧分类配置集合（来自 `v1.main/startup`）。
+public struct ShortplayConfig: Sendable, Equatable, Codable {
+    public let typeId: Int
+    public let searchTypeId: Int
+    public let types: [ShortplayCategoryNode]
+    public let tabs: [ShortplayCategoryNode]
+    public let categories: [ShortplayCategoryNode]
+
+    public init(
+        typeId: Int = 0,
+        searchTypeId: Int = 0,
+        types: [ShortplayCategoryNode] = [],
+        tabs: [ShortplayCategoryNode] = [],
+        categories: [ShortplayCategoryNode] = []
+    ) {
+        self.typeId = typeId
+        self.searchTypeId = searchTypeId
+        self.types = types
+        self.tabs = tabs
+        self.categories = categories
+    }
+
+    public static let empty = ShortplayConfig()
+
+    /// 顶部横滑分类条数据源：优先后台配置的 `shortplay_tabs`，其次 `shortplay_types`；均未配置时只展示一个「推荐」。
+    public var resolvedTopTabs: [ShortplayCategoryNode] {
+        let configured = tabs.isEmpty ? types : tabs
+        let valid = configured.filter { $0.id > 0 }
+        if !valid.isEmpty {
+            return valid.map { node in
+                let trimmed = node.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                return ShortplayCategoryNode(
+                    id: node.id,
+                    name: trimmed.isEmpty ? "推荐" : trimmed,
+                    children: node.children
+                )
+            }
+        }
+        return [ShortplayCategoryNode(id: max(0, typeId), name: "推荐")]
+    }
+}

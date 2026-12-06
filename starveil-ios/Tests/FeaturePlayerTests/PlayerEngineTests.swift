@@ -1,6 +1,8 @@
+import CoreCommon
 @testable import CoreHongguo
 import CoreModel
 @testable import FeaturePlayer
+import StarveilData
 import XCTest
 
 final class PlayerEngineTests: XCTestCase {
@@ -70,5 +72,153 @@ final class PlayerEngineTests: XCTestCase {
         prefs.selectArea(full: false)
         XCTAssertEqual(prefs.laneCount, 6)
         XCTAssertFalse(prefs.areaFull)
+    }
+
+    func testHongguoStreamStoreCoalescesConcurrentPrepares() async throws {
+        let store = HongguoStreamStore()
+        let counter = AtomicCounter()
+        let sampleURL = try XCTUnwrap(URL(string: "https://example.com/video.mp4"))
+
+        let firstTask = store.getOrCreateInFlight(key: "7706_1") {
+            counter.increment()
+            try? await Task.sleep(for: .milliseconds(40))
+            return PreparedHongguoStream(
+                mainURL: sampleURL,
+                key: Array(repeating: 0, count: 16),
+                table: Mp4SampleTable(entries: []),
+                headBytes: [0, 1, 2, 3],
+                totalLength: 4,
+                savedAt: Date()
+            )
+        }
+        let secondTask = store.getOrCreateInFlight(key: "7706_1") {
+            counter.increment()
+            return nil
+        }
+
+        let resA = await firstTask.value
+        let resB = await secondTask.value
+        XCTAssertEqual(counter.value, 1)
+        XCTAssertNotNil(resA)
+        XCTAssertNotNil(resB)
+        XCTAssertNotNil(store.freshStream(for: "7706_1"))
+    }
+
+    @MainActor
+    func testShortplayViewModelDeactivateCancelsStaleLoad() async {
+        let slowRepo = SlowFakeVodFeedRepository()
+        let vm = ShortplayTheaterViewModel(vodRepository: slowRepo, playbackRepository: nil)
+        let target = ShortplayTheaterTarget(vodId: 999, title: "测试短剧", coverURL: "")
+
+        vm.activate(target: target)
+        try? await Task.sleep(for: .milliseconds(20))
+        vm.deactivate()
+        try? await Task.sleep(for: .milliseconds(90))
+
+        XCTAssertFalse(vm.isLoading)
+        XCTAssertFalse(vm.isBuffering)
+        XCTAssertFalse(vm.isPlaying)
+        XCTAssertFalse(vm.hasVideoFrame)
+        XCTAssertNil(vm.engine.player.currentItem)
+        vm.stop()
+    }
+
+    @MainActor
+    func testShortplayViewModelReattachesObserversAfterStopAndReactivate() async {
+        let repo = SlowFakeVodFeedRepository()
+        let vm = ShortplayTheaterViewModel(vodRepository: repo, playbackRepository: nil)
+        let target = ShortplayTheaterTarget(vodId: 1001, title: "回切测试", coverURL: "")
+
+        vm.stop()
+        XCTAssertNil(vm.timeObserver)
+        XCTAssertNil(vm.statusObserver)
+
+        vm.activate(target: target)
+        XCTAssertNotNil(vm.timeObserver)
+        XCTAssertNotNil(vm.statusObserver)
+        XCTAssertNotNil(vm.endObserver)
+        XCTAssertNotNil(vm.failedEndObserver)
+        vm.stop()
+    }
+
+    func testVodDetailDefaultPlaySourceSkipsRetiredEmptySource() {
+        let retired = PlaySource(
+            sid: 1,
+            from: "retired",
+            label: "退役线",
+            needParse: false,
+            parseURL: "",
+            episodes: []
+        )
+        let active = PlaySource(
+            sid: 2,
+            from: "hongguo",
+            label: "红果",
+            needParse: false,
+            parseURL: "",
+            episodes: [EpisodeItem(nid: 1, name: "第1集", url: "https://example.com/1.mp4")]
+        )
+        let detail = VodDetail(
+            id: 74480,
+            name: "齐嘚隆咚锵",
+            coverURL: "",
+            remarks: "",
+            year: "",
+            area: "",
+            score: "",
+            blurb: "",
+            typeName: "现言",
+            sources: [retired, active]
+        )
+        XCTAssertEqual(detail.defaultPlaySource?.sid, 2)
+        XCTAssertEqual(detail.defaultPlaySource?.episodes.count, 1)
+    }
+}
+
+private final class AtomicCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func increment() {
+        lock.lock()
+        storage += 1
+        lock.unlock()
+    }
+}
+
+private struct SlowFakeVodFeedRepository: VodFeedRepository {
+    func cachedHomeFeed() async -> HomeFeedPayload { HomeFeedPayload() }
+    func fetchHomeFeed(modules: [String], typeId: Int) async -> AppResult<HomeFeedPayload> {
+        .success(HomeFeedPayload())
+    }
+
+    func fetchDetail(vodId: Int) async -> AppResult<VodDetail> {
+        try? await Task.sleep(for: .milliseconds(60))
+        let source = PlaySource(
+            sid: 1,
+            from: "test",
+            label: "测试线路",
+            needParse: false,
+            parseURL: "",
+            episodes: [EpisodeItem(nid: 1, name: "第1集", url: "https://example.com/1.mp4")]
+        )
+        return .success(VodDetail(
+            id: vodId,
+            name: "测试短剧",
+            coverURL: "",
+            remarks: "",
+            year: "",
+            area: "",
+            score: "",
+            blurb: "",
+            typeName: "短剧",
+            sources: [source]
+        ))
     }
 }

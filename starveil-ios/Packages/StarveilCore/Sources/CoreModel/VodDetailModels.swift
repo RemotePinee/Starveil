@@ -88,6 +88,8 @@ public struct PlaySource: Sendable, Equatable, Codable, Identifiable {
     public let needParse: Bool
     public let parseURL: String
     public let episodes: [EpisodeItem]
+    public let hongguoEnabled: Bool
+    public let hongguoMatch: String
 
     public init(
         sid: Int,
@@ -95,7 +97,9 @@ public struct PlaySource: Sendable, Equatable, Codable, Identifiable {
         label: String,
         needParse: Bool,
         parseURL: String,
-        episodes: [EpisodeItem]
+        episodes: [EpisodeItem],
+        hongguoEnabled: Bool = false,
+        hongguoMatch: String = ""
     ) {
         self.sid = sid
         self.from = from
@@ -103,6 +107,8 @@ public struct PlaySource: Sendable, Equatable, Codable, Identifiable {
         self.needParse = needParse
         self.parseURL = parseURL
         self.episodes = episodes
+        self.hongguoEnabled = hongguoEnabled
+        self.hongguoMatch = hongguoMatch
     }
 }
 
@@ -141,5 +147,15 @@ public struct VodDetail: Sendable, Equatable, Codable {
         self.blurb = blurb
         self.typeName = typeName
         self.sources = sources
+    }
+
+    /// 默认可播线路（1:1 对齐安卓 `Vod.defaultSourceIndex()`）：
+    /// 优先选有非空播放地址的线路，若全部因付费墙清空地址则退回第一条有剧集的线路，避开退役空线。
+    public var defaultPlaySource: PlaySource? {
+        let nonEmpty = sources.filter { !$0.episodes.isEmpty }
+        guard !nonEmpty.isEmpty else { return nil }
+        return nonEmpty.first(where: { src in
+            src.episodes.contains { !$0.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }) ?? nonEmpty.first
     }
 }

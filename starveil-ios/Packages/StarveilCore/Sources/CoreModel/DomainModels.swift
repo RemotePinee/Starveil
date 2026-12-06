@@ -10,6 +10,7 @@ public struct VodSummary: Sendable, Equatable, Codable, Identifiable {
     public let score: String
     public let year: String
     public let blurb: String
+    public let typeName: String
 
     public init(
         id: Int,
@@ -19,7 +20,8 @@ public struct VodSummary: Sendable, Equatable, Codable, Identifiable {
         score: String,
         backdropURL: String = "",
         year: String = "",
-        blurb: String = ""
+        blurb: String = "",
+        typeName: String = ""
     ) {
         self.id = id
         self.name = name
@@ -29,6 +31,20 @@ public struct VodSummary: Sendable, Equatable, Codable, Identifiable {
         self.score = score
         self.year = year
         self.blurb = blurb
+        self.typeName = typeName
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        coverURL = try container.decode(String.self, forKey: .coverURL)
+        backdropURL = try container.decodeIfPresent(String.self, forKey: .backdropURL) ?? ""
+        remarks = try container.decodeIfPresent(String.self, forKey: .remarks) ?? ""
+        score = try container.decodeIfPresent(String.self, forKey: .score) ?? ""
+        year = try container.decodeIfPresent(String.self, forKey: .year) ?? ""
+        blurb = try container.decodeIfPresent(String.self, forKey: .blurb) ?? ""
+        typeName = try container.decodeIfPresent(String.self, forKey: .typeName) ?? ""
     }
 }
 

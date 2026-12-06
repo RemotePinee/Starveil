@@ -73,19 +73,8 @@ struct HomeTopBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel("AI 智能选片")
 
-            Button(action: onOpenFilter) {
-                StarveilFunnelShape()
-                    .stroke(
-                        theme.onImage,
-                        style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round)
-                    )
-                    .frame(width: 17, height: 16)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Circle())
-                    .starveilGlassCircle()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("片库筛选")
+            StarveilFilterCircleButton(size: 40, action: onOpenFilter)
+                .accessibilityLabel("片库筛选")
 
             Button(action: onOpenProfile) {
                 StarveilAvatarView(
@@ -103,23 +92,6 @@ struct HomeTopBar: View {
     private var activeTitle: String {
         if props.selectedTypeId == 0 { return "首页" }
         return props.types.first(where: { $0.id == props.selectedTypeId })?.name ?? "首页"
-    }
-}
-
-/// 精绘极简圆角漏斗筛选图标（对齐 Phosphor / Linear 几何美学，替代常规三横线或滑块图标）。
-private struct StarveilFunnelShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = rect.width
-        let h = rect.height
-        var path = Path()
-        path.move(to: CGPoint(x: w * 0.06, y: h * 0.12))
-        path.addLine(to: CGPoint(x: w * 0.94, y: h * 0.12))
-        path.addLine(to: CGPoint(x: w * 0.60, y: h * 0.54))
-        path.addLine(to: CGPoint(x: w * 0.60, y: h * 0.88))
-        path.addLine(to: CGPoint(x: w * 0.40, y: h * 0.78))
-        path.addLine(to: CGPoint(x: w * 0.40, y: h * 0.54))
-        path.closeSubpath()
-        return path
     }
 }
 

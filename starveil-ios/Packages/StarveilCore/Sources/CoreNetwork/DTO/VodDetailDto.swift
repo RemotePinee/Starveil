@@ -97,6 +97,16 @@ public struct VodDetailDto: Decodable, Sendable {
     }
 }
 
+public struct PlaySourcePlayerInfoDto: Decodable, Sendable {
+    public let hongguo: String?
+    public let hongguoMatch: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case hongguo
+        case hongguoMatch = "hongguo_match"
+    }
+}
+
 public struct PlaySourceDto: Decodable, Sendable {
     public let sid: Int?
     public let from: String?
@@ -104,22 +114,27 @@ public struct PlaySourceDto: Decodable, Sendable {
     public let needParse: Int?
     public let parseUrl: String?
     public let urls: [EpisodeDto]?
+    public let playerInfo: PlaySourcePlayerInfoDto?
 
     private enum CodingKeys: String, CodingKey {
         case sid, from, show, urls
         case needParse = "need_parse"
         case parseUrl = "parse_url"
+        case playerInfo = "player_info"
     }
 
     public func toDomain() -> PlaySource {
         let name = (show ?? "").isEmpty ? (from ?? "默认线路") : (show ?? "默认线路")
+        let hgEnabled = (playerInfo?.hongguo ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == "1"
         return PlaySource(
             sid: sid ?? 0,
             from: from ?? "",
             label: name,
             needParse: (needParse ?? 0) == 1,
             parseURL: parseUrl ?? "",
-            episodes: (urls ?? []).map { $0.toDomain() }
+            episodes: (urls ?? []).map { $0.toDomain() },
+            hongguoEnabled: hgEnabled,
+            hongguoMatch: playerInfo?.hongguoMatch ?? ""
         )
     }
 }

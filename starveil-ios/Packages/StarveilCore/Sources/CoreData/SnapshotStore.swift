@@ -9,7 +9,7 @@ private struct SnapshotEnvelope<Value: Codable>: Codable {
 
 /// SWR 本地首帧快照存储（带版本号自动失效与 generation 代次防登出脏写）。
 public actor SnapshotStore {
-    public static let version = 2
+    public static let version = 3
 
     private let directory: URL
     private var generation: UInt64 = 0

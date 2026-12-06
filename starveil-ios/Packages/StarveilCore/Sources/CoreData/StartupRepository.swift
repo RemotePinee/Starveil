@@ -3,7 +3,7 @@ import CoreModel
 import CoreNetwork
 import Foundation
 
-/// 后端启动配置快照模型（驱动底部 Dock 栏、皮肤、首页模块）。
+/// 后端启动配置快照模型（驱动底部 Dock 栏、皮肤、首页模块与短剧分类配置）。
 public struct StartupConfig: Sendable, Equatable, Codable {
     public let themeCode: String
     public let bottomTabs: [BottomTabSpec]
@@ -11,6 +11,7 @@ public struct StartupConfig: Sendable, Equatable, Codable {
     public let searchHot: [String]
     public let payments: [PaymentOption]
     public let memberEnabled: Bool
+    public let shortplay: ShortplayConfig
 
     public init(
         themeCode: String,
@@ -18,7 +19,8 @@ public struct StartupConfig: Sendable, Equatable, Codable {
         homeModules: [String],
         searchHot: [String] = [],
         payments: [PaymentOption] = [],
-        memberEnabled: Bool
+        memberEnabled: Bool,
+        shortplay: ShortplayConfig = .empty
     ) {
         self.themeCode = themeCode
         self.bottomTabs = BottomTabSpec.clamped(bottomTabs)
@@ -26,6 +28,7 @@ public struct StartupConfig: Sendable, Equatable, Codable {
         self.searchHot = searchHot
         self.payments = payments
         self.memberEnabled = memberEnabled
+        self.shortplay = shortplay
     }
 
     public static let fallback = StartupConfig(
@@ -76,7 +79,8 @@ public actor LiveStartupRepository: StartupRepository {
                 homeModules: dto.homeModules ?? StartupConfig.fallback.homeModules,
                 searchHot: dto.searchHot ?? [],
                 payments: (dto.payments ?? []).map { $0.toDomain() },
-                memberEnabled: dto.isMemberEnabled
+                memberEnabled: dto.isMemberEnabled,
+                shortplay: dto.toShortplayConfig()
             )
             await snapshotStore.write(key: Self.snapshotKey, value: config, expectedGeneration: generation)
             return .success(config)
