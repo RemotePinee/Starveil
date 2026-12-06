@@ -45,14 +45,22 @@ public struct CommentPage: Sendable, Equatable {
     }
 }
 
-/// 弹幕条目（v1.danmu）。
+/// 弹幕条目（v1.danmu，字段与展示方式严格对齐安卓端 `Danmu`）。
 public struct DanmuItem: Sendable, Equatable, Identifiable {
+    public static let typeScroll = 0
+    public static let typeTop = 1
+    public static let typeBottom = 2
+    public static let priorityUser = 0
+    public static let priorityOfficial = 1
+
     public let id: Int
     public let timeSeconds: Double
     public let type: Int
     public let colorHex: String
     public let text: String
     public let userName: String
+    public let pending: Bool
+    public let priority: Int
 
     public init(
         id: Int,
@@ -60,7 +68,9 @@ public struct DanmuItem: Sendable, Equatable, Identifiable {
         type: Int = 0,
         colorHex: String = "#FFFFFF",
         text: String,
-        userName: String = ""
+        userName: String = "",
+        pending: Bool = false,
+        priority: Int = 0
     ) {
         self.id = id
         self.timeSeconds = timeSeconds
@@ -68,6 +78,8 @@ public struct DanmuItem: Sendable, Equatable, Identifiable {
         self.colorHex = colorHex
         self.text = text
         self.userName = userName
+        self.pending = pending
+        self.priority = priority
     }
 }
 

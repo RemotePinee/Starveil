@@ -4,30 +4,42 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// 首页导航动作集合（控制参数个数 <= 5）。
-public struct HomeNavigationActions: Sendable {
-    public let onSelectVod: @Sendable (Int) -> Void
-    public let onOpenSearch: @Sendable () -> Void
-    public let onOpenFilter: @Sendable (Int) -> Void
-    public let onOpenAssistant: @Sendable () -> Void
-    public let onOpenLink: @Sendable (QuickLinkItem) -> Void
+/// 首页右上角用户头像状态（未登录显示游客剪影，登录后显示默认/自定义头像）。
+public struct HomeProfileBadge: Sendable, Equatable {
+    public let isLoggedIn: Bool
+    public let avatarURL: String
 
-    public init(
-        onSelectVod: @escaping @Sendable (Int) -> Void = { _ in },
-        onOpenSearch: @escaping @Sendable () -> Void = {},
-        onOpenFilter: @escaping @Sendable (Int) -> Void = { _ in },
-        onOpenAssistant: @escaping @Sendable () -> Void = {},
-        onOpenLink: @escaping @Sendable (QuickLinkItem) -> Void = { _ in }
-    ) {
-        self.onSelectVod = onSelectVod
-        self.onOpenSearch = onOpenSearch
-        self.onOpenFilter = onOpenFilter
-        self.onOpenAssistant = onOpenAssistant
-        self.onOpenLink = onOpenLink
+    public init(isLoggedIn: Bool = false, avatarURL: String = "") {
+        self.isLoggedIn = isLoggedIn
+        self.avatarURL = avatarURL
     }
 }
 
-/// JellyGo `HomeView` 1:1 复刻：动态海报氛围光 + 70% 屏高双层视差 Hero + 滚动自动隐藏顶栏 + 32pt 宽松呼吸间距。
+/// 首页导航动作集合（控制参数个数 <= 5）。
+@MainActor
+public struct HomeNavigationActions {
+    public let onSelectVod: (Int) -> Void
+    public let onPlayVod: (Int) -> Void
+    public let onOpenProfile: () -> Void
+    public let onOpenFilter: (Int) -> Void
+    public let onOpenAssistant: () -> Void
+
+    public init(
+        onSelectVod: @escaping (Int) -> Void = { _ in },
+        onPlayVod: @escaping (Int) -> Void = { _ in },
+        onOpenProfile: @escaping () -> Void = {},
+        onOpenFilter: @escaping (Int) -> Void = { _ in },
+        onOpenAssistant: @escaping () -> Void = {}
+    ) {
+        self.onSelectVod = onSelectVod
+        self.onPlayVod = onPlayVod
+        self.onOpenProfile = onOpenProfile
+        self.onOpenFilter = onOpenFilter
+        self.onOpenAssistant = onOpenAssistant
+    }
+}
+
+/// JellyGo `HomeView` 1:1 复刻：动态海报氛围光 + 70% 屏高双层视差 Hero + 零延迟频道下拉 + 播放/详情分离。
 public struct HomeScreen: View {
     @Environment(\.starveilTheme) private var theme
     @StateObject private var viewModel: HomeViewModel
@@ -35,9 +47,11 @@ public struct HomeScreen: View {
     @State private var heroScrollOffset: CGFloat = 0
     @State private var viewportSize: CGSize = .zero
     @State private var showOverlay = true
+    @State private var showCategoryDropdown = false
 
     private let modules: [String]
     private let searchHot: [String]
+    private let profile: HomeProfileBadge
     private let actions: HomeNavigationActions
 
     private let threeColumns = [
@@ -50,34 +64,53 @@ public struct HomeScreen: View {
         viewModel: HomeViewModel? = nil,
         modules: [String] = [],
         searchHot: [String] = [],
+        profile: HomeProfileBadge = HomeProfileBadge(),
         actions: HomeNavigationActions = HomeNavigationActions()
     ) {
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel(repository: EmptyVodFeedRepository()))
         self.modules = modules
         self.searchHot = searchHot
+        self.profile = profile
         self.actions = actions
     }
 
     public var body: some View {
-        contentBody
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .ambientPage()
-            #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-            #endif
-            .overlay(alignment: .top) {
-                HomeTopBar(
+        ZStack(alignment: .top) {
+            contentBody
+            if showCategoryDropdown {
+                HomeCategoryDropdown(
                     types: viewModel.state.types,
                     selectedTypeId: viewModel.state.selectedTypeId,
-                    showOverlay: showOverlay,
-                    onOpenFilter: { actions.onOpenFilter(viewModel.state.selectedTypeId) },
-                    onOpenAssistant: actions.onOpenAssistant,
-                    onSelectType: { typeId in
-                        Task { await viewModel.selectType(typeId) }
+                    onSelect: { viewModel.selectType($0) },
+                    onDismiss: {
+                        withAnimation(.easeOut(duration: 0.16)) { showCategoryDropdown = false }
                     }
                 )
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
+                .zIndex(30)
             }
-            .task(id: modules) { await viewModel.load(modules: modules) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ambientPage()
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .overlay(alignment: .top) {
+            HomeTopBar(
+                props: HomeTopBarProps(
+                    types: viewModel.state.types,
+                    selectedTypeId: viewModel.state.selectedTypeId,
+                    isSwitching: viewModel.state.isSwitching,
+                    showOverlay: showOverlay,
+                    profile: profile
+                ),
+                showCategoryDropdown: $showCategoryDropdown,
+                onOpenFilter: { actions.onOpenFilter(viewModel.state.selectedTypeId) },
+                onOpenAssistant: actions.onOpenAssistant,
+                onOpenProfile: actions.onOpenProfile
+            )
+        }
+        .task(id: modules) { await viewModel.load(modules: modules) }
     }
 
     @ViewBuilder
@@ -89,15 +122,14 @@ public struct HomeScreen: View {
             StarveilStatusView(title: "加载失败", message: error, retryTitle: "重试") {
                 Task { await viewModel.refresh() }
             }
-        } else if viewModel.state.isSwitching {
-            ProgressView().tint(theme.onImage)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.state.payload.isEmpty {
             StarveilStatusView(title: "该分类暂无内容", message: "切换上方频道或下拉刷新", retryTitle: "刷新") {
                 Task { await viewModel.refresh() }
             }
         } else {
             feedScrollView
+                .opacity(viewModel.state.isSwitching ? 0.65 : 1.0)
+                .animation(.easeOut(duration: 0.16), value: viewModel.state.isSwitching)
         }
     }
 
@@ -110,25 +142,25 @@ public struct HomeScreen: View {
                         banners: viewModel.state.payload.banners,
                         pullDown: heroPullDown,
                         scrollOffset: heroScrollOffset,
-                        viewportSize: viewportSize
-                    ) { banner in
-                        if banner.vodId > 0 { actions.onSelectVod(banner.vodId) }
-                    }
+                        viewportSize: viewportSize,
+                        onPlayBanner: { banner in
+                            if banner.vodId > 0 { actions.onPlayVod(banner.vodId) }
+                        },
+                        onInfoBanner: { banner in
+                            if banner.vodId > 0 { actions.onSelectVod(banner.vodId) }
+                        }
+                    )
                 } else {
                     Color.clear.frame(height: 68)
                 }
 
                 VStack(alignment: .leading, spacing: 32) {
                     HomeLinksRow(links: viewModel.state.quickLinks) { link in
-                        if link.targetId > 0 {
-                            actions.onSelectVod(link.targetId)
-                        } else {
-                            actions.onOpenLink(link)
-                        }
+                        if link.targetId > 0 { actions.onSelectVod(link.targetId) }
                     }
 
                     HomeContinueRail(items: viewModel.state.continueWatching) { vodId in
-                        actions.onSelectVod(vodId)
+                        actions.onPlayVod(vodId)
                     }
 
                     ForEach(viewModel.state.payload.sections) { section in
@@ -136,7 +168,7 @@ public struct HomeScreen: View {
                     }
                 }
                 .padding(.top, 24)
-                .padding(.bottom, 60)
+                .padding(.bottom, 84)
             }
         }
         .ignoresSafeArea(edges: hasBanners ? .top : [])
@@ -208,7 +240,7 @@ private struct ScrollMetricsTracker: ViewModifier {
                 .onGeometryChange(for: CGSize.self) {
                     CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.bottom)
                 } action: { newSize in
-                    if newSize.width > 0, newSize.height > 0,
+                    if newSize.width > 0, newSize.height > newSize.width,
                        abs(newSize.width - viewportSize.width) > 1 || abs(newSize.height - viewportSize.height) > 1 {
                         viewportSize = newSize
                     }

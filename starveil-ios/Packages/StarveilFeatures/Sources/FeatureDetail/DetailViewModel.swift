@@ -3,6 +3,13 @@ import CoreModel
 import Foundation
 import StarveilData
 
+/// 需登录交互动作结果（用于区分成功、401 弹登录层与普通提示）。
+public enum DetailActionOutcome: Sendable, Equatable {
+    case succeeded
+    case unauthorized
+    case failed(String)
+}
+
 /// 详情页仓库依赖集合（控制 init 参数 <= 5）。
 public struct DetailRepositories: Sendable {
     public let vod: VodFeedRepository
@@ -23,12 +30,13 @@ public struct DetailRepositories: Sendable {
     }
 }
 
-/// 优酷式详情页状态协调器：详情 + 云端断点恢复 + 收藏 + 选集 + 评论 + 相关推荐。
+/// 详情页状态协调器：详情 + 云端断点恢复 + 收藏(401 弹登录) + 选集 + 评论(401 弹登录并保留草稿) + 相关推荐。
 @MainActor
 public final class DetailViewModel: ObservableObject {
     @Published public private(set) var detail: VodDetail?
     @Published public private(set) var isLoading = true
     @Published public private(set) var errorMessage: String?
+    @Published public private(set) var actionNotice: String?
     @Published public var selectedSourceIndex = 0
     @Published public var selectedEpisodeIndex = 0
     @Published public private(set) var resumeSeconds = 0
@@ -92,8 +100,23 @@ public final class DetailViewModel: ObservableObject {
             isLoading = false
             await loadRecommendations()
         case let .failure(error):
-            errorMessage = "\(error)"
+            errorMessage = error.userMessage
             isLoading = false
+        }
+    }
+
+    public func refreshUserState() async {
+        async let favRes = repos.playback?.isFavorited(vodId: vodId)
+        async let progressRes = repos.playback?.fetchProgress(vodId: vodId)
+        if let fav = await favRes { isFavorited = fav }
+        if let progress = await progressRes, progress.progressSeconds > 0, let loaded = detail {
+            if loaded.sources.indices.contains(progress.sourceIndex) {
+                selectedSourceIndex = progress.sourceIndex
+            }
+            if let eps = activeSource?.episodes, eps.indices.contains(progress.episodeIndex) {
+                selectedEpisodeIndex = progress.episodeIndex
+            }
+            resumeSeconds = progress.progressSeconds
         }
     }
 
@@ -112,23 +135,45 @@ public final class DetailViewModel: ObservableObject {
         resumeSeconds = 0
     }
 
-    public func toggleFavorite() async {
-        guard let playback = repos.playback else { return }
-        if case let .success(next) = await playback.toggleFavorite(vodId: vodId, currentlyFavorited: isFavorited) {
+    @discardableResult
+    public func toggleFavorite() async -> DetailActionOutcome {
+        guard let playback = repos.playback else { return .failed("收藏服务未就绪") }
+        actionNotice = nil
+        switch await playback.toggleFavorite(vodId: vodId, currentlyFavorited: isFavorited) {
+        case let .success(next):
             isFavorited = next
+            return .succeeded
+        case let .failure(error):
+            if error.isUnauthorized {
+                return .unauthorized
+            }
+            actionNotice = error.userMessage
+            return .failed(error.userMessage)
         }
     }
 
-    public func submitComment() async {
+    /// 发布评论：未登录 401 返回 `.unauthorized` 并保留输入框草稿（与安卓 `DetailCommentController` 一致）。
+    @discardableResult
+    public func submitComment() async -> DetailActionOutcome {
         let trimmed = commentDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let repo = repos.comments else { return }
-        commentDraft = ""
-        if case .success = await repo.postComment(vodId: vodId, content: trimmed) {
+        guard !trimmed.isEmpty, let repo = repos.comments else { return .failed("请输入评论内容") }
+        actionNotice = nil
+        switch await repo.postComment(vodId: vodId, content: trimmed) {
+        case .success:
+            commentDraft = ""
             commentPage = 1
             if case let .success(page) = await repo.fetchComments(vodId: vodId, page: 1) {
                 comments = page.list
                 commentTotal = page.total
+                hasMoreComments = page.list.count >= 20
             }
+            return .succeeded
+        case let .failure(error):
+            if error.isUnauthorized {
+                return .unauthorized
+            }
+            actionNotice = error.userMessage
+            return .failed(error.userMessage)
         }
     }
 

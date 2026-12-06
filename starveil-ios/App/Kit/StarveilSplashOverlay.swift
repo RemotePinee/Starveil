@@ -1,7 +1,7 @@
 import CoreDesignSystem
 import SwiftUI
 
-/// 开屏品牌动画层：对齐安卓 SplashBrandLayer，独占首屏帧率播放 splash_loading 后平滑淡出。
+/// 开屏品牌动画层：主内容并行挂载预热首帧快照，动画跳过前导空白帧并以后台解码零阻塞播完后平滑淡出。
 struct StarveilSplashOverlay: View {
     @Environment(\.starveilTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -16,19 +16,20 @@ struct StarveilSplashOverlay: View {
                 StarveilLottieView(
                     assetName: colorScheme == .dark ? "splash_loading" : "splash_loading_light",
                     loop: false,
-                    speed: 1.0
+                    speed: 1.35,
+                    startFrameOffset: 6
                 )
                 .frame(width: IconSize.xxl * 4.6, height: IconSize.xxl * 4.6)
             }
             .opacity(opacity)
+            .allowsHitTesting(opacity > 0.05)
             .task {
-                try? await Task.sleep(nanoseconds: 1_100_000_000)
                 isContentReady = true
-                try? await Task.sleep(nanoseconds: 350_000_000)
-                withAnimation(.easeOut(duration: 0.28)) {
+                try? await Task.sleep(for: .milliseconds(820))
+                withAnimation(.easeOut(duration: 0.24)) {
                     opacity = 0
                 }
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(for: .milliseconds(260))
                 isVisible = false
             }
         }

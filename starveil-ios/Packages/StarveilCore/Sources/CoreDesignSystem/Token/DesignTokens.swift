@@ -1,4 +1,14 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+#if canImport(UIKit)
+public extension Color {
+    /// 令牌层专用 SwiftUI Color → UIKit UIColor 桥接（供 AVRoutePickerView 等系统控件着色）。
+    var uiKitColor: UIColor { UIColor(self) }
+}
+#endif
 
 /// 圆角语义令牌（4 / 8 / 12 / 16 / 24 / capsule）。
 public enum AppShape {

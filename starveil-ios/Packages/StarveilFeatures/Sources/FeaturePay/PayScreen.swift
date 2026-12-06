@@ -10,6 +10,7 @@ import AuthenticationServices
 /// JellyGo `PaywallView` 1:1 复刻：#08070A 纯暗画布 + 金色光晕皇冠头 + 玻璃套餐卡 + 底部毛玻璃主色光晕购买栏。
 public struct PayScreen: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilLoginPrompt) private var loginPrompt
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var viewModel: PayViewModel
 
@@ -65,6 +66,14 @@ public struct PayScreen: View {
         .onChange(of: viewModel.activeCashierURL) { url in
             if let url { launchCashier(url: url) }
         }
+        .onChange(of: viewModel.needsLogin) { need in
+            if need {
+                viewModel.needsLogin = false
+                loginPrompt.show(.general) {
+                    Task { await viewModel.loadInitial() }
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -109,11 +118,11 @@ public struct PayScreen: View {
                     Text(viewModel.state.isSubmitting ? "正在创建订单…" : "立即开通会员")
                         .font(.body.weight(.bold))
                 }
-                .foregroundStyle(theme.onPrimary)
+                .foregroundStyle(theme.ctaForeground)
                 .frame(maxWidth: .infinity)
                 .frame(height: 52)
-                .background(theme.brandGradient, in: Capsule())
-                .shadow(color: theme.primary.opacity(0.42), radius: 14, y: 6)
+                .background(theme.goldGradient, in: Capsule())
+                .shadow(color: theme.brandGold.opacity(0.35), radius: 14, y: 6)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.state.isSubmitting)

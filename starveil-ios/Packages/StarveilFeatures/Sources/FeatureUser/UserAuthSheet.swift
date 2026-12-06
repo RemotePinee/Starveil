@@ -4,13 +4,14 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// JellyGo 风格登录 / 注册 / 设备一键登录弹窗：品牌极光画布 + 玻璃输入胶囊 + 品牌渐变主按钮。
-struct UserAuthSheet: View {
+/// 全局统一登录 / 注册 / 设备一键登录弹窗（对齐安卓 `LoginSheet`，支持按 `StarveilLoginReason` 显示专属副标题）。
+public struct UserAuthSheet: View {
     @Environment(\.starveilTheme) private var theme
     @Environment(\.dismiss) private var dismiss
 
-    let repository: UserCenterRepository
-    let onSignedIn: (UserDetail) -> Void
+    private let repository: UserCenterRepository
+    private let subtitle: String
+    private let onSignedIn: (UserDetail) -> Void
 
     @State private var isRegisterMode = false
     @State private var userName = ""
@@ -20,7 +21,17 @@ struct UserAuthSheet: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    var body: some View {
+    public init(
+        repository: UserCenterRepository,
+        subtitle: String = StarveilLoginReason.general.subtitle,
+        onSignedIn: @escaping (UserDetail) -> Void
+    ) {
+        self.repository = repository
+        self.subtitle = subtitle
+        self.onSignedIn = onSignedIn
+    }
+
+    public var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -28,7 +39,7 @@ struct UserAuthSheet: View {
                         Text(isRegisterMode ? "创建星幕账号" : "登录星幕")
                             .font(.title.weight(.bold))
                             .foregroundStyle(theme.onImage)
-                        Text(isRegisterMode ? "注册后自动同步收藏与观影记录" : "登录后同步收藏、观看记录与会员权益")
+                        Text(isRegisterMode ? "注册后自动同步收藏与观影记录" : subtitle)
                             .font(.subheadline)
                             .foregroundStyle(theme.onImageSubtle)
                     }
@@ -134,7 +145,7 @@ struct UserAuthSheet: View {
             )
             if case let .failure(err) = regRes {
                 isSubmitting = false
-                errorMessage = "注册失败: \(err)"
+                errorMessage = "注册失败：\(err.userMessage)"
                 return
             }
         }
@@ -145,7 +156,7 @@ struct UserAuthSheet: View {
             onSignedIn(detail)
             dismiss()
         case let .failure(err):
-            errorMessage = "登录失败: \(err)"
+            errorMessage = "登录失败：\(err.userMessage)"
         }
     }
 
@@ -167,7 +178,7 @@ struct UserAuthSheet: View {
             dismiss()
         case let .failure(err):
             isSubmitting = false
-            errorMessage = "设备登录失败: \(err)"
+            errorMessage = "设备登录失败：\(err.userMessage)"
         }
     }
 }

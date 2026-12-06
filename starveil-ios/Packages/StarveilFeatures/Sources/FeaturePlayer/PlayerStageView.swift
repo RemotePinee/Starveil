@@ -3,27 +3,33 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// JellyGo `JellyGoPlayerView` 1:1 复刻：全屏无边画布 + 双击 ±10s 累加 + 长按 2× + 液态玻璃控件。
+/// JellyGo `JellyGoPlayerView` 1:1 复刻：正剧单阶段横屏 + 安卓规格对齐 60fps 弹幕与设置面板 + AirPlay 投屏抽屉 + 三能力位付费墙 + 激励广告 + 选集抽屉。
 public struct PlayerStageView: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilLoginPrompt) private var loginPrompt
+    @Environment(\.starveilDismissLandscape) private var dismissLandscape
     @StateObject private var viewModel: PlayerViewModel
+    @StateObject private var danmuPrefs = DanmuPreferences()
     @State private var chromeVisible = true
-    @State private var showDanmuSheet = false
+    @State private var showDanmuPanel = false
+    @State private var showEpisodeDrawer = false
+    @State private var showCastDrawer = false
     @State private var danmuDraft = ""
     @State private var seekAccumulator = 0
     @State private var seekFeedbackTask: Task<Void, Never>?
     @State private var isSpeedBoosting = false
     @State private var savedRateBeforeBoost: Float = 1.0
+    @State private var isClosing = false
 
     private let target: PlaybackTarget
-    private let onBack: () -> Void
-    private let onOpenVip: () -> Void
+    private let onBack: @MainActor @Sendable () -> Void
+    private let onOpenVip: @MainActor @Sendable () -> Void
 
     public init(
         target: PlaybackTarget,
         repository: VodPlaybackRepository? = nil,
-        onBack: @escaping () -> Void = {},
-        onOpenVip: @escaping () -> Void = {}
+        onBack: @escaping @MainActor @Sendable () -> Void = {},
+        onOpenVip: @escaping @MainActor @Sendable () -> Void = {}
     ) {
         self.target = target
         self.onBack = onBack
@@ -31,65 +37,157 @@ public struct PlayerStageView: View {
         _viewModel = StateObject(wrappedValue: PlayerViewModel(repository: repository))
     }
 
+    private var currentTarget: PlaybackTarget { viewModel.activeTarget ?? target }
+
+    private var danmuDisplayConfig: DanmuDisplayConfig {
+        DanmuDisplayConfig(
+            fontScale: danmuPrefs.fontScale,
+            laneCount: danmuPrefs.laneCount,
+            areaFraction: danmuPrefs.areaFraction,
+            opacity: danmuPrefs.opacity
+        )
+    }
+
     public var body: some View {
         ZStack {
             theme.onImageSurface.ignoresSafeArea()
             PlayerVideoLayerView(player: viewModel.engine.player)
                 .ignoresSafeArea()
-            DanmuCanvasView(items: viewModel.activeDanmuItems(at: viewModel.currentSeconds))
-                .allowsHitTesting(false)
+            DanmuCanvasView(
+                items: viewModel.danmuList,
+                enabled: viewModel.danmuEnabled,
+                isPlaying: viewModel.isPlaying,
+                baseSeconds: viewModel.currentSeconds,
+                tickDate: viewModel.lastTickDate,
+                playbackSpeed: Double(isSpeedBoosting ? 2.0 : viewModel.playbackSpeed),
+                displayConfig: danmuDisplayConfig
+            )
             gestureCatcher
             statusBadges
             PlayerChromeOverlay(
                 viewModel: viewModel,
-                title: target.vodName,
-                subtitle: target.episode.name,
-                isVisible: chromeVisible,
-                onBack: onBack,
-                onOpenDanmuComposer: { showDanmuSheet = true }
+                title: currentTarget.vodName,
+                subtitle: currentTarget.episode.name,
+                isVisible: chromeVisible && !showDanmuPanel && !showCastDrawer && !showEpisodeDrawer,
+                showEpisodesButton: currentTarget.allSources.count > 1 || currentTarget.source.episodes.count > 1,
+                onBack: { dismissPlayer() },
+                onOpenCast: {
+                    withAnimation(.easeOut(duration: 0.2)) { showCastDrawer = true }
+                },
+                onOpenDanmuComposer: {
+                    withAnimation(.easeOut(duration: 0.2)) { showDanmuPanel = true }
+                },
+                onOpenEpisodes: {
+                    withAnimation(.easeOut(duration: 0.2)) { showEpisodeDrawer = true }
+                }
             )
-            if viewModel.isPaywallBlocked {
-                paywallOverlay
-            }
+            overlayModals
         }
-        .onAppear { BackgroundMotion.shared.cover() }
+        #if os(iOS)
+        .statusBarHidden(true)
+        #endif
+        .onAppear {
+            BackgroundMotion.shared.cover()
+        }
         .onDisappear {
             seekFeedbackTask?.cancel()
             BackgroundMotion.shared.uncover()
             viewModel.stop()
         }
         .task(id: target) { await viewModel.load(target: target) }
-        .sheet(isPresented: $showDanmuSheet) { danmuSheet }
     }
 
-    private var gestureCatcher: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { triggerDoubleTapSeek(-10) }
-                    .onTapGesture { toggleChrome() }
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { triggerDoubleTapSeek(10) }
-                    .onTapGesture { toggleChrome() }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .onLongPressGesture(
-                minimumDuration: 0.45,
-                pressing: { pressing in handleSpeedBoost(pressing: pressing) },
-                perform: {}
+    private func toggleChrome() {
+        withAnimation(.easeInOut(duration: 0.22)) { chromeVisible.toggle() }
+    }
+
+    private func dismissPlayer(afterDismiss: (@MainActor @Sendable () -> Void)? = nil) {
+        guard !isClosing else { return }
+        isClosing = true
+        chromeVisible = false
+        viewModel.stop()
+        dismissLandscape(then: {
+            onBack()
+            afterDismiss?()
+        })
+    }
+}
+
+private extension PlayerStageView {
+    @ViewBuilder
+    var overlayModals: some View {
+        if showEpisodeDrawer {
+            PlayerEpisodeDrawer(
+                target: currentTarget,
+                onSelect: { srcIdx, epIdx in
+                    Task { await viewModel.switchEpisode(sourceIndex: srcIdx, episodeIndex: epIdx) }
+                },
+                onClose: { withAnimation(.easeOut(duration: 0.2)) { showEpisodeDrawer = false } }
             )
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(15)
         }
-        .ignoresSafeArea()
+        if showCastDrawer {
+            PlayerCastDrawer(
+                player: viewModel.engine.player,
+                title: currentTarget.vodName,
+                subtitle: currentTarget.episode.name,
+                streamURL: viewModel.activeStreamURL,
+                onClose: { withAnimation(.easeOut(duration: 0.2)) { showCastDrawer = false } }
+            )
+            .transition(.move(edge: .trailing).combined(with: .opacity))
+            .zIndex(16)
+        }
+        if showDanmuPanel {
+            PlayerDanmuPanel(
+                prefs: danmuPrefs,
+                draft: $danmuDraft,
+                isSending: viewModel.isSendingDanmu,
+                onSend: { text, hex, type in
+                    Task { await submitDanmu(text: text, hex: hex, type: type) }
+                },
+                onClose: { withAnimation(.easeOut(duration: 0.2)) { showDanmuPanel = false } }
+            )
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .zIndex(18)
+        }
+        paywallAndAdModals
     }
 
     @ViewBuilder
-    private var statusBadges: some View {
+    var paywallAndAdModals: some View {
+        if viewModel.isPaywallBlocked {
+            PlayerPaywallOverlay(
+                gate: viewModel.trySeeGate,
+                isUnlocking: viewModel.isUnlocking,
+                onOpenVip: { dismissPlayer(afterDismiss: onOpenVip) },
+                onUnlockPoints: { Task { await handleUnlockWithPoints() } },
+                onWatchAd: { Task { await handleWatchRewardAd() } },
+                onClose: { dismissPlayer() }
+            )
+            .zIndex(20)
+        }
+        if let session = viewModel.activeAdSession {
+            PlayerRewardAdOverlay(
+                session: session,
+                onReportProgress: { sec in
+                    await viewModel.reportRewardAdProgress(token: session.token, positionSeconds: sec)
+                },
+                onComplete: {
+                    await viewModel.completeRewardAd(token: session.token)
+                },
+                onCancel: {
+                    viewModel.activeAdSession = nil
+                }
+            )
+            .zIndex(30)
+        }
+    }
+
+    @ViewBuilder
+    var statusBadges: some View {
         if viewModel.isBuffering {
-            ProgressView()
-                .controlSize(.large)
-                .tint(theme.onImage)
+            ProgressView().controlSize(.large).tint(theme.onImage)
         }
         if let error = viewModel.errorMessage {
             Text(error)
@@ -99,6 +197,24 @@ public struct PlayerStageView: View {
                 .padding(.vertical, 8)
                 .starveilGlassCapsule(clear: true)
         }
+        if let toast = viewModel.toastMessage {
+            VStack {
+                Text(toast)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.onImage)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .starveilGlassCapsule(clear: true)
+                    .padding(.top, 64)
+                Spacer()
+            }
+            .allowsHitTesting(false)
+        }
+        seekAndSpeedBadges
+    }
+
+    @ViewBuilder
+    var seekAndSpeedBadges: some View {
         if seekAccumulator != 0 {
             let prefix = seekAccumulator > 0 ? "+" : ""
             HStack(spacing: 6) {
@@ -129,14 +245,10 @@ public struct PlayerStageView: View {
             .allowsHitTesting(false)
         }
     }
+}
 
-    private func toggleChrome() {
-        withAnimation(.easeInOut(duration: 0.22)) {
-            chromeVisible.toggle()
-        }
-    }
-
-    private func triggerDoubleTapSeek(_ delta: Int) {
+private extension PlayerStageView {
+    func triggerDoubleTapSeek(_ delta: Int) {
         viewModel.seekBy(deltaSeconds: Double(delta))
         withAnimation(.spring(response: 0.25, dampingFraction: 0.78)) {
             seekAccumulator = (seekAccumulator * delta >= 0) ? (seekAccumulator + delta) : delta
@@ -149,7 +261,7 @@ public struct PlayerStageView: View {
         }
     }
 
-    private func handleSpeedBoost(pressing: Bool) {
+    func handleSpeedBoost(pressing: Bool) {
         guard viewModel.isPlaying else { return }
         if pressing && !isSpeedBoosting {
             savedRateBeforeBoost = viewModel.playbackSpeed
@@ -161,54 +273,52 @@ public struct PlayerStageView: View {
         }
     }
 
-    private var paywallOverlay: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "crown.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(theme.goldGradient)
-            Text((viewModel.trySeeGate?.trySeeSeconds ?? 0) > 0 ? "试看结束" : TrySeeCopy.title)
-                .font(.title3.weight(.bold))
-                .foregroundStyle(theme.onImage)
-            Text("开通会员解锁完整剧集与高清线路")
-                .font(.subheadline)
-                .foregroundStyle(theme.onImageSubtle)
-            StarveilCinemaCTAButton("立即开通会员", systemImage: "crown.fill", horizontalPadding: 36) {
-                onBack()
-                onOpenVip()
+    var gestureCatcher: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { triggerDoubleTapSeek(-10) }
+                    .onTapGesture { toggleChrome() }
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) { triggerDoubleTapSeek(10) }
+                    .onTapGesture { toggleChrome() }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .onLongPressGesture(
+                minimumDuration: 0.45,
+                pressing: { pressing in handleSpeedBoost(pressing: pressing) },
+                perform: {}
+            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.onImageSurface.opacity(0.92).ignoresSafeArea())
+        .ignoresSafeArea()
     }
 
-    private var danmuSheet: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("发送弹幕")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(theme.textPrimary)
-                Spacer()
-                Button("取消") { showDanmuSheet = false }
-                    .font(.subheadline)
-                    .foregroundStyle(theme.textMuted)
+    func submitDanmu(text: String, hex: String, type: Int) async {
+        switch await viewModel.sendDanmu(text: text, colorHex: hex, type: type) {
+        case .succeeded:
+            danmuDraft = ""
+            withAnimation(.easeOut(duration: 0.2)) { showDanmuPanel = false }
+        case .unauthorized:
+            withAnimation(.easeOut(duration: 0.2)) { showDanmuPanel = false }
+            loginPrompt.show(.comment) {
+                Task { _ = await viewModel.sendDanmu(text: text, colorHex: hex, type: type) }
             }
-            TextField("发一条弹幕吐槽一下…", text: $danmuDraft)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .starveilGlassCapsule()
-                .foregroundStyle(theme.textPrimary)
-            StarveilPrimaryButton("发送弹幕") {
-                let text = danmuDraft
-                danmuDraft = ""
-                showDanmuSheet = false
-                Task { await viewModel.sendDanmu(text: text, colorHex: "") }
-            }
+        case .failed:
+            break
         }
-        .padding(DesignSpacingToken.lg)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(theme.surfaceElevated.ignoresSafeArea())
-        .presentationDetents([.height(220)])
-        .presentationDragIndicator(.visible)
+    }
+
+    func handleUnlockWithPoints() async {
+        if await viewModel.unlockWithPoints() == .unauthorized {
+            loginPrompt.show(.play) { Task { _ = await viewModel.unlockWithPoints() } }
+        }
+    }
+
+    func handleWatchRewardAd() async {
+        if await viewModel.requestRewardAd() == .unauthorized {
+            loginPrompt.show(.play) { Task { _ = await viewModel.requestRewardAd() } }
+        }
     }
 }

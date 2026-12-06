@@ -62,6 +62,9 @@ public struct StarveilTheme: Sendable {
         LinearGradient(colors: [brandGold, brandGoldDeep], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
+    /// iOS 独立极简影院风主题（方案 1：纯白主控 + 深空月光靛蓝微光 + 尊享暖金，不跟随后台主题色）。
+    public static let cinema = buildTheme(spec: SkinPaletteSpec.cinema, darkTheme: true)
+
     public static func resolve(skinCode: String, darkTheme: Bool = true) -> StarveilTheme {
         let spec = SkinPaletteSpec.spec(for: skinCode)
         return buildTheme(spec: spec, darkTheme: darkTheme)
@@ -150,6 +153,20 @@ private enum SkinPaletteSpec {
         }
     }
 
+    /// 方案 1：极简影院风（纯白/微银主控 + 暗黑高对比字 + 月光靛蓝极光）
+    static let cinema = SkinSpec(
+        accent: Palette.white,
+        deep: Palette.cinemaSilver,
+        accentRGB: RGBComponents(red: 1.0, green: 1.0, blue: 1.0),
+        badge: Palette.coral500,
+        badgeRGB: coralRGB,
+        aurora: Palette.auroraMoonlight,
+        ambient: AmbientPalette(colors: [
+            SIMD3(0.11, 0.14, 0.21), SIMD3(0.08, 0.10, 0.16),
+            SIMD3(0.09, 0.12, 0.18), SIMD3(0.12, 0.15, 0.23)
+        ])
+    )
+
     /// 默认：星幕青 #25CEE8
     private static let aqua = SkinSpec(
         accent: Palette.aqua500,
@@ -236,7 +253,7 @@ private enum SkinPaletteSpec {
 }
 
 private struct StarveilThemeKey: EnvironmentKey {
-    static let defaultValue = StarveilTheme.resolve(skinCode: "", darkTheme: true)
+    static let defaultValue = StarveilTheme.cinema
 }
 
 public extension EnvironmentValues {

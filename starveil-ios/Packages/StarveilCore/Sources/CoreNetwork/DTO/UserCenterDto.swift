@@ -65,6 +65,7 @@ public struct UserDetailDto: Decodable, Sendable {
             userId: detail.userId,
             userName: detail.userName,
             nickName: detail.nickName,
+            avatarURL: detail.avatarURL,
             isVIP: detail.isVIP,
             points: detail.points
         )

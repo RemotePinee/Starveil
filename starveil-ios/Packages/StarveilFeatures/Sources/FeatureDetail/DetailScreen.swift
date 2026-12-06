@@ -36,6 +36,7 @@ public struct DetailHeroContext: Sendable {
 /// JellyGo `ItemDetailView` 1:1 复刻：80% 镜像延展海报 Hero + 氛围 MeshGradient + 进度内嵌白胶囊 + 简介弹层。
 public struct DetailScreen: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilLoginPrompt) private var loginPrompt
     @StateObject private var viewModel: DetailViewModel
     @State private var showPlayer = false
     @State private var selectedSection = 0
@@ -78,13 +79,10 @@ public struct DetailScreen: View {
         .starveilZoomDestination(zoomSourceId)
         #if os(iOS)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { detailToolbar }
-        .fullScreenCover(isPresented: $showPlayer) { playerSheet }
-        #else
-        .sheet(isPresented: $showPlayer) { playerSheet }
         #endif
+        .starveilLandscapeCover(isPresented: $showPlayer) { playerSheet }
         .onAppear { AmbientStore.shared.detailDidAppear() }
         .onDisappear {
             AmbientStore.shared.pop(owner: ambientOwner)
@@ -92,20 +90,18 @@ public struct DetailScreen: View {
         }
         .task { await viewModel.load() }
         .task(id: viewModel.detail?.coverURL) { await syncAmbientPalette() }
+        .onChange(of: showPlayer) { presenting in
+            if !presenting {
+                Task { await viewModel.refreshUserState() }
+            }
+        }
     }
 
     #if os(iOS)
     @ToolbarContentBuilder
     private var detailToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        ToolbarItem(placement: .topBarTrailing) {
             if viewModel.detail != nil {
-                Button {
-                    Task { await viewModel.toggleFavorite() }
-                } label: {
-                    Image(systemName: viewModel.isFavorited ? "heart.fill" : "heart")
-                        .foregroundStyle(viewModel.isFavorited ? theme.primary : theme.onImage)
-                }
-
                 Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                         selectedSection = selectedSection == 0 ? 1 : 0
@@ -135,7 +131,7 @@ public struct DetailScreen: View {
                             episodeName: viewModel.activeEpisode?.name ?? "",
                             isFavorited: viewModel.isFavorited,
                             onPlay: { showPlayer = true },
-                            onToggleFavorite: { Task { await viewModel.toggleFavorite() } },
+                            onToggleFavorite: { Task { await handleFavoriteTap() } },
                             onOpenOverview: {
                                 withAnimation(.easeOut(duration: 0.2)) { showOverviewPopup = true }
                             }
@@ -156,8 +152,12 @@ public struct DetailScreen: View {
                 }
                 .ignoresSafeArea(edges: .top)
                 .starveilHideTopScrollEdgeEffect()
-                .onAppear { viewportHeight = geo.size.height }
-                .onChange(of: geo.size.height) { newHeight in viewportHeight = newHeight }
+                .onAppear {
+                    if geo.size.height > geo.size.width { viewportHeight = geo.size.height }
+                }
+                .onChange(of: geo.size) { newSize in
+                    if newSize.height > newSize.width { viewportHeight = newSize.height }
+                }
             }
         } else if viewModel.isLoading {
             ProgressView().tint(theme.onImage)
@@ -202,8 +202,22 @@ public struct DetailScreen: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    private func syncAmbientPalette() async {
+private extension DetailScreen {
+    func handleFavoriteTap() async {
+        let outcome = await viewModel.toggleFavorite()
+        if outcome == .unauthorized {
+            loginPrompt.show(.favorite) {
+                Task {
+                    await viewModel.refreshUserState()
+                    _ = await viewModel.toggleFavorite()
+                }
+            }
+        }
+    }
+
+    func syncAmbientPalette() async {
         guard let url = viewModel.detail?.coverURL, !url.isEmpty else { return }
         if let palette = await StarveilArtworkAmbient.palette(for: url) {
             AmbientStore.shared.push(palette, owner: ambientOwner)
@@ -211,7 +225,7 @@ public struct DetailScreen: View {
     }
 
     @ViewBuilder
-    private var playerSheet: some View {
+    var playerSheet: some View {
         if let detail = viewModel.detail,
            let source = viewModel.activeSource,
            let episode = viewModel.activeEpisode,

@@ -1,5 +1,6 @@
 import AVFoundation
 import AVKit
+import CoreDesignSystem
 import SwiftUI
 
 #if os(iOS)
@@ -34,17 +35,28 @@ final class PlayerLayerHostView: UIView {
     }
 }
 
-/// 系统 AirPlay 投屏路由选择器。
+/// 系统 AirPlay 投屏路由选择器（显式设置图标白/主色，确保在暗底液态玻璃上清晰可点）。
 struct AirPlayRoutePicker: UIViewRepresentable {
     let tintColor: Color
+    let activeTintColor: Color
+
+    init(tintColor: Color, activeTintColor: Color? = nil) {
+        self.tintColor = tintColor
+        self.activeTintColor = activeTintColor ?? tintColor
+    }
 
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
         picker.prioritizesVideoDevices = true
+        picker.tintColor = tintColor.uiKitColor
+        picker.activeTintColor = activeTintColor.uiKitColor
         return picker
     }
 
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        uiView.tintColor = tintColor.uiKitColor
+        uiView.activeTintColor = activeTintColor.uiKitColor
+    }
 }
 #else
 struct PlayerVideoLayerView: View {
@@ -56,6 +68,13 @@ struct PlayerVideoLayerView: View {
 
 struct AirPlayRoutePicker: View {
     let tintColor: Color
+    let activeTintColor: Color
+
+    init(tintColor: Color, activeTintColor: Color? = nil) {
+        self.tintColor = tintColor
+        self.activeTintColor = activeTintColor ?? tintColor
+    }
+
     var body: some View {
         Image(systemName: "airplayvideo")
             .foregroundStyle(tintColor)

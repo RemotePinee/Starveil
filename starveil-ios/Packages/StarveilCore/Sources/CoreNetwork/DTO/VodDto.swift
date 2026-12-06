@@ -67,3 +67,49 @@ public struct TrySeeGateDto: Decodable, Sendable {
         )
     }
 }
+
+/// 单集积分买断解锁 DTO（POST v1.shortPlay/unlock）。
+public struct UnlockEpisodeDto: Decodable, Sendable {
+    public let unlocked: Bool?
+    public let pointsBalance: Int?
+    public let pointsPrice: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case unlocked
+        case pointsBalance = "points_balance"
+        case pointsPrice = "points_price"
+    }
+
+    public func toDomain() -> EpisodeUnlockResult {
+        EpisodeUnlockResult(
+            unlocked: unlocked ?? false,
+            pointsBalance: pointsBalance ?? 0,
+            pointsPrice: pointsPrice ?? 0
+        )
+    }
+}
+
+/// 直投激励视频会话 DTO（POST v1.ad/session）。
+public struct AdSessionDto: Decodable, Sendable {
+    public let token: String?
+    public let seconds: Int?
+    public let videoUrl: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case token, seconds
+        case videoUrl = "video_url"
+    }
+
+    public func toDomain() -> AdRewardSession {
+        AdRewardSession(
+            token: token ?? "",
+            seconds: seconds ?? 0,
+            videoURL: videoUrl ?? ""
+        )
+    }
+}
+
+/// 直投激励视频完成核销 DTO（POST v1.ad/complete）。
+public struct AdCompleteDto: Decodable, Sendable {
+    public let unlocked: Int?
+}

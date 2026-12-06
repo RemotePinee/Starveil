@@ -11,7 +11,8 @@ struct HomeHeroCarousel: View {
     let pullDown: CGFloat
     let scrollOffset: CGFloat
     let viewportSize: CGSize
-    let onSelectBanner: (BannerItem) -> Void
+    let onPlayBanner: (BannerItem) -> Void
+    let onInfoBanner: (BannerItem) -> Void
 
     @State private var indexA = 0
     @State private var indexB = 0
@@ -60,7 +61,7 @@ struct HomeHeroCarousel: View {
                 .offset(y: -pullDown)
                 .padding(.bottom, -pullDown)
                 .contentShape(Rectangle())
-                .onTapGesture { handleSelect(banners[currentItemIndex]) }
+                .onTapGesture { handleInfo(banners[currentItemIndex]) }
                 .gesture(banners.count > 1 ? dragGesture : nil)
                 .onReceive(autoTimer) { handleAutoTick($0) }
                 .onAppear {
@@ -73,6 +74,15 @@ struct HomeHeroCarousel: View {
                 }
                 .onChange(of: currentItemIndex) { idx in
                     if banners.indices.contains(idx) { pushAmbient(for: banners[idx]) }
+                }
+                .onChange(of: banners.map(\.id)) { _ in
+                    indexA = 0
+                    indexB = 0
+                    aIsCurrent = true
+                    dragOffset = 0
+                    isTransitioning = false
+                    isDragging = false
+                    if let first = banners.first { pushAmbient(for: first) }
                 }
         }
     }
@@ -89,14 +99,16 @@ struct HomeHeroCarousel: View {
                 banner: banners[safeA],
                 titleOffset: aIsCurrent ? offsets.outTitle : offsets.inTitle,
                 btnOffset: aIsCurrent ? offsets.outBtn : offsets.inBtn,
-                onSelect: { handleSelect(banners[safeA]) }
+                onPlay: { onPlayBanner(banners[safeA]) },
+                onInfo: { handleInfo(banners[safeA]) }
             )
             .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
             HeroMetaContent(
                 banner: banners[safeB],
                 titleOffset: aIsCurrent ? offsets.inTitle : offsets.outTitle,
                 btnOffset: aIsCurrent ? offsets.inBtn : offsets.outBtn,
-                onSelect: { handleSelect(banners[safeB]) }
+                onPlay: { onPlayBanner(banners[safeB]) },
+                onInfo: { handleInfo(banners[safeB]) }
             )
             .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
             if banners.count > 1 { dotIndicator }
@@ -173,9 +185,9 @@ struct HomeHeroCarousel: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { isDragging = false }
     }
 
-    private func handleSelect(_ banner: BannerItem) {
+    private func handleInfo(_ banner: BannerItem) {
         StarveilZoomContext.announce(vodId: banner.vodId, sourceId: "hero-info-\(banner.vodId)")
-        onSelectBanner(banner)
+        onInfoBanner(banner)
     }
 
     private func pushAmbient(for banner: BannerItem) {
@@ -335,7 +347,8 @@ private struct HeroMetaContent: View {
     let banner: BannerItem
     let titleOffset: CGFloat
     let btnOffset: CGFloat
-    let onSelect: () -> Void
+    let onPlay: () -> Void
+    let onInfo: () -> Void
 
     var body: some View {
         VStack(alignment: .center, spacing: 10) {
@@ -357,9 +370,9 @@ private struct HeroMetaContent: View {
             }
 
             HStack(spacing: 10) {
-                StarveilCinemaCTAButton("播放", systemImage: "play.fill", horizontalPadding: 52, action: onSelect)
+                StarveilCinemaCTAButton("播放", systemImage: "play.fill", horizontalPadding: 52, action: onPlay)
 
-                Button(action: onSelect) {
+                Button(action: onInfo) {
                     Image(systemName: "info.circle")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(theme.onImage)

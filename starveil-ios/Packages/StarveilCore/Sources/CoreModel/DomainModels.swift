@@ -54,14 +54,33 @@ public struct AuthUser: Sendable, Equatable, Codable {
     public let userId: Int
     public let userName: String
     public let nickName: String
+    public let avatarURL: String
     public let isVIP: Bool
     public let points: Int
 
-    public init(userId: Int, userName: String, nickName: String, isVIP: Bool, points: Int) {
+    public init(
+        userId: Int,
+        userName: String,
+        nickName: String,
+        avatarURL: String = "",
+        isVIP: Bool,
+        points: Int
+    ) {
         self.userId = userId
         self.userName = userName
         self.nickName = nickName
+        self.avatarURL = avatarURL
         self.isVIP = isVIP
         self.points = points
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        userId = try container.decode(Int.self, forKey: .userId)
+        userName = try container.decode(String.self, forKey: .userName)
+        nickName = try container.decode(String.self, forKey: .nickName)
+        avatarURL = try container.decodeIfPresent(String.self, forKey: .avatarURL) ?? ""
+        isVIP = try container.decode(Bool.self, forKey: .isVIP)
+        points = try container.decode(Int.self, forKey: .points)
     }
 }

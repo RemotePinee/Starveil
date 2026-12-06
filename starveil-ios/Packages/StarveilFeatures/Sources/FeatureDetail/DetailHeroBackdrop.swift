@@ -136,7 +136,7 @@ struct DetailHeroBackdrop: View {
             Button(action: onToggleFavorite) {
                 Image(systemName: isFavorited ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(isFavorited ? theme.primary : theme.onImage)
+                    .foregroundStyle(isFavorited ? theme.badge : theme.onImage)
                     .frame(width: 44, height: 44)
                     .background(.ultraThinMaterial, in: Circle())
                     .overlay(Circle().strokeBorder(theme.glassBorder, lineWidth: 0.5))

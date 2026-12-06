@@ -11,7 +11,14 @@ enum Palette {
     static let placeholder = Color(argb: 0xFF1A181D)
     static let oledBlack = Color(argb: 0xFF000000)
 
-    // MARK: Starveil 6 Skins (对齐 Android SkinPalettes.kt)
+    // MARK: Cinema Monochrome Accent (方案 1：Apple TV+ / Infuse 极简影院风)
+    static let cinemaSilver = Color(argb: 0xFFDCE0EA)
+    /// 深空月光靛蓝微光（极低饱和，融进 #08070A 不抢海报风头）
+    static let auroraMoonlight: [Color] = [
+        Color(argb: 0xFF1B2436), Color(argb: 0xFF121724), Color(argb: 0xFF182030)
+    ]
+
+    // MARK: Starveil 6 Skins (保留给单测与历史兼容)
     /// 默认：星幕青 #25CEE8
     static let aqua500 = Color(argb: 0xFF25CEE8)
     static let aqua700 = Color(argb: 0xFF0E8AA3)
@@ -92,8 +99,16 @@ enum Palette {
     static let posterShadow = Color(argb: 0x4D000000)
 
     static let danmuSwatches: [Color] = [
-        white, coral500, Color(argb: 0xFFFF8A00), Color(argb: 0xFFFFD700),
-        Color(argb: 0xFF39D98A), aqua500, info, violet500, pink500, white75
+        white,
+        coral500,
+        Color(argb: 0xFFFF8A00),
+        Color(argb: 0xFFFFD700),
+        Color(argb: 0xFF39D98A),
+        aqua500,
+        Color(argb: 0xFF4A9BFF),
+        Color(argb: 0xFF9B6BFF),
+        Color(argb: 0xFFFF6FA8),
+        Color(argb: 0xFFC9CBD3)
     ]
 }
 

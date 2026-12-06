@@ -42,73 +42,60 @@ public struct UserScreen: View {
     }
 
     public var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    profileHeader
-                    if memberEnabled {
-                        UserProBanner(detail: detail, onOpenPay: onOpenPay)
-                    }
-                    UserPrimaryTilesGrid(
-                        points: detail?.points ?? 0,
-                        gold: detail?.gold ?? "0",
-                        historyCount: history.count
-                    )
-                    if !history.isEmpty {
-                        UserHistoryRailView(history: history, onSelectVod: onSelectVod)
-                    }
-                    UserGroupedRowsCard(
-                        canRename: detail != nil,
-                        viewDuration: detail?.formattedViewDuration ?? "0分钟",
-                        onRename: {
-                            nickDraft = detail?.nickName ?? ""
-                            showRenameAlert = true
-                        },
-                        onLogout: detail != nil ? { Task { await performLogout() } } : nil
-                    )
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                profileHeader
+                if memberEnabled {
+                    UserProBanner(detail: detail, onOpenPay: onOpenPay)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 104)
-            }
-            .brandPage()
-            #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-            #endif
-            .navigationDestination(for: UserRoute.self) { routeDestination($0) }
-            .sheet(isPresented: $showAuthSheet) {
-                if let repository {
-                    UserAuthSheet(repository: repository) { signedIn in
-                        detail = signedIn
-                        Task { await loadHistory() }
-                    }
+                UserPrimaryTilesGrid(
+                    points: detail?.points ?? 0,
+                    gold: detail?.gold ?? "0",
+                    historyCount: history.count
+                )
+                if !history.isEmpty {
+                    UserHistoryRailView(history: history, onSelectVod: onSelectVod)
                 }
+                UserGroupedRowsCard(
+                    canRename: detail != nil,
+                    viewDuration: detail?.formattedViewDuration ?? "0分钟",
+                    onRename: {
+                        nickDraft = detail?.nickName ?? ""
+                        showRenameAlert = true
+                    },
+                    onLogout: detail != nil ? { Task { await performLogout() } } : nil
+                )
             }
-            .alert("修改昵称", isPresented: $showRenameAlert) {
-                TextField("新昵称", text: $nickDraft)
-                Button("保存") { Task { await saveNickName() } }
-                Button("取消", role: .cancel) {}
-            }
-            .task { await loadInitial() }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 104)
         }
+        .brandPage()
+        .navigationTitle("个人中心")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        #endif
+        .navigationDestination(for: UserRoute.self) { routeDestination($0) }
+        .sheet(isPresented: $showAuthSheet) {
+            if let repository {
+                UserAuthSheet(repository: repository) { signedIn in
+                    detail = signedIn
+                    Task { await loadHistory() }
+                }
+            }
+        }
+        .alert("修改昵称", isPresented: $showRenameAlert) {
+            TextField("新昵称", text: $nickDraft)
+            Button("保存") { Task { await saveNickName() } }
+            Button("取消", role: .cancel) {}
+        }
+        .task { await loadInitial() }
     }
 
     private var profileHeader: some View {
         HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(theme.brandGradient)
-                    .frame(width: 64, height: 64)
-                if let initial = profileInitial {
-                    Text(initial)
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(theme.onPrimary)
-                } else {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(theme.onPrimary)
-                }
-            }
+            StarveilAvatarView(urlString: detail?.avatarURL ?? "", isLoggedIn: detail != nil, size: 64)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -155,14 +142,6 @@ public struct UserScreen: View {
         }
     }
 
-    private var profileInitial: String? {
-        guard let name = detail?.nickName.trimmingCharacters(in: .whitespacesAndNewlines),
-              let first = name.first else {
-            return nil
-        }
-        return String(first).uppercased()
-    }
-
     @ViewBuilder
     private func routeDestination(_ route: UserRoute) -> some View {
         if let repository {
@@ -187,6 +166,7 @@ public struct UserScreen: View {
                 userId: cached.userId,
                 userName: cached.userName,
                 nickName: cached.nickName,
+                avatarURL: cached.avatarURL,
                 points: cached.points,
                 isVIP: cached.isVIP
             )

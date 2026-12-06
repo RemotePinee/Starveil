@@ -5,10 +5,8 @@ import CoreNetwork
 import FeatureAssistant
 import FeatureDetail
 import FeatureHome
-import FeatureLive
 import FeaturePay
 import FeaturePlayer
-import FeatureRank
 import FeatureShortplay
 import FeatureTopic
 import FeatureUser
@@ -18,10 +16,11 @@ import SwiftUI
 private enum HomeNavRoute: Hashable {
     case detail(vodId: Int)
     case player(title: String, source: PlaySource, episode: EpisodeItem)
-    case search
     case filter(typeId: Int)
     case assistant
     case topicDetail(topicId: String)
+    case profile
+    case pay
 
     static func == (lhs: HomeNavRoute, rhs: HomeNavRoute) -> Bool {
         switch (lhs, rhs) {
@@ -33,7 +32,7 @@ private enum HomeNavRoute: Hashable {
             return a == b
         case let (.topicDetail(a), .topicDetail(b)):
             return a == b
-        case (.search, .search), (.assistant, .assistant):
+        case (.assistant, .assistant), (.profile, .profile), (.pay, .pay):
             return true
         default:
             return false
@@ -50,27 +49,36 @@ private enum HomeNavRoute: Hashable {
             hasher.combine(title)
             hasher.combine(source.sid)
             hasher.combine(episode.nid)
-        case .search:
-            hasher.combine(2)
         case let .filter(typeId):
-            hasher.combine(3)
+            hasher.combine(2)
             hasher.combine(typeId)
         case .assistant:
-            hasher.combine(4)
+            hasher.combine(3)
         case let .topicDetail(topicId):
-            hasher.combine(5)
+            hasher.combine(4)
             hasher.combine(topicId)
+        case .profile:
+            hasher.combine(5)
+        case .pay:
+            hasher.combine(6)
         }
     }
 }
 
-/// 应用根视图壳：同步后端 startup 配置、管理 NavigationStack 主链路与 Deep Link。
+/// 应用根视图壳：固定 JellyGo 风格双 Dock（首页 + 短剧）与右下独立搜索钮 + 全局 401 登录宿主 + 首页直播全屏横屏。
 public struct StarveilRootView: View {
     @State private var config = StartupConfig.fallback
     @State private var selectedTabId = "home"
+    @State private var lastContentTabId = "home"
+    @State private var searchKeyword = ""
+    @State private var searchSubmitToken = 0
     @State private var homePath: [HomeNavRoute] = []
+    @State private var profileBadge = HomeProfileBadge()
+    @State private var directPlayToken: DirectPlayToken?
+    @State private var loginPromptReason: StarveilLoginReason?
+    @State private var pendingAfterLogin: StarveilLoginPrompt.Completion?
     @State private var showSplash = true
-    @State private var isContentReady = false
+    @State private var isContentReady = true
     private let repositories: AppRepositories?
     private let onDeepLink: ((StarveilDeepLink) -> Void)?
 
@@ -101,8 +109,14 @@ public struct StarveilRootView: View {
         self.onDeepLink = onDeepLink
     }
 
-    private var activeTheme: StarveilTheme {
-        StarveilTheme.resolve(skinCode: config.themeCode, darkTheme: true)
+    /// iOS 固定使用方案 1 极简影院风主题（不跟随后台 app_theme_ui）。
+    private var activeTheme: StarveilTheme { .cinema }
+
+    private var globalLoginPrompt: StarveilLoginPrompt {
+        StarveilLoginPrompt { reason, completion in
+            loginPromptReason = reason
+            pendingAfterLogin = completion
+        }
     }
 
     public var body: some View {
@@ -113,6 +127,7 @@ public struct StarveilRootView: View {
                     .tint(activeTheme.primary)
                     .preferredColorScheme(.dark)
                     .environment(\.starveilTheme, activeTheme)
+                    .environment(\.starveilLoginPrompt, globalLoginPrompt)
                     .starveilZoomScope()
             }
 
@@ -120,7 +135,34 @@ public struct StarveilRootView: View {
                 .environment(\.starveilTheme, activeTheme)
         }
         .preferredColorScheme(.dark)
-        .task { await loadStartupConfig() }
+        .sheet(item: $loginPromptReason) { reason in
+            if let userRepo = repositories?.user {
+                UserAuthSheet(repository: userRepo, subtitle: reason.subtitle) { detail in
+                    profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
+                    let resume = pendingAfterLogin
+                    pendingAfterLogin = nil
+                    resume?()
+                }
+                .environment(\.starveilTheme, activeTheme)
+            }
+        }
+        .starveilLandscapeCover(item: $directPlayToken) { token in
+            directPlayCover(vodId: token.id)
+        }
+        .task {
+            #if os(iOS)
+            if directPlayToken == nil, StarveilOrientationController.shared.isCurrentlyLandscape {
+                StarveilOrientationController.shared.lockPortrait()
+            }
+            #endif
+            await loadStartupConfig()
+            await refreshProfileAvatar()
+        }
+        .onChange(of: homePath.count) { count in
+            if count == 0 {
+                Task { await refreshProfileAvatar() }
+            }
+        }
         .onOpenURL { url in
             if let route = StarveilDeepLink.parse(url) {
                 onDeepLink?(route)
@@ -129,47 +171,28 @@ public struct StarveilRootView: View {
     }
 
     private func loadStartupConfig() async {
-        guard let startupRepository = repositories?.startup else {
-            return
-        }
+        guard let startupRepository = repositories?.startup else { return }
         config = await startupRepository.cachedConfig()
         if case let .success(latest) = await startupRepository.fetchConfig() {
             config = latest
         }
     }
 
-    @ViewBuilder
-    private func tabDestination(for tab: BottomTabSpec) -> some View {
-        switch tab.mode {
-        case "shortplay":
-            shortplayDestination
-        case "rank":
-            NavigationStack {
-                RankScreen(repository: repositories?.catalog) { openVodDetail($0) }
-            }
-        case "topic":
-            NavigationStack {
-                TopicScreen(repository: repositories?.catalog) { topic in
-                    selectedTabId = "home"
-                    homePath.append(.topicDetail(topicId: topic.id))
-                }
-            }
-        case "live":
-            LiveScreen(repository: repositories?.catalog)
-        case "vip":
-            vipDestination
-        case "user":
-            userDestination
-        case "home":
-            homeNavigationStack
-        default:
-            TopicScreen(repository: repositories?.catalog)
+    private func refreshProfileAvatar() async {
+        if let cached = await repositories?.session.cachedUser() {
+            profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: cached.avatarURL)
+        } else {
+            profileBadge = HomeProfileBadge()
         }
     }
 
     private func openVodDetail(_ vodId: Int) {
         selectedTabId = "home"
         homePath.append(.detail(vodId: vodId))
+    }
+
+    private var isDockHidden: Bool {
+        selectedTabId == "home" && !homePath.isEmpty
     }
 
     private var homeNavigationStack: some View {
@@ -180,11 +203,13 @@ public struct StarveilRootView: View {
                 },
                 modules: config.homeModules,
                 searchHot: config.searchHot,
+                profile: profileBadge,
                 actions: HomeNavigationActions(
-                    onSelectVod: { vodId in Task { @MainActor in homePath.append(.detail(vodId: vodId)) } },
-                    onOpenSearch: { Task { @MainActor in homePath.append(.search) } },
-                    onOpenFilter: { typeId in Task { @MainActor in homePath.append(.filter(typeId: typeId)) } },
-                    onOpenAssistant: { Task { @MainActor in homePath.append(.assistant) } }
+                    onSelectVod: { homePath.append(.detail(vodId: $0)) },
+                    onPlayVod: { directPlayToken = DirectPlayToken(id: $0) },
+                    onOpenProfile: { homePath.append(.profile) },
+                    onOpenFilter: { homePath.append(.filter(typeId: $0)) },
+                    onOpenAssistant: { homePath.append(.assistant) }
                 )
             )
             .navigationDestination(for: HomeNavRoute.self) { route in
@@ -200,10 +225,6 @@ public struct StarveilRootView: View {
             makeDetailScreen(vodId: vodId)
         case let .player(title, source, episode):
             PlayerScreen(title: title, source: source, episode: episode)
-        case .search:
-            SearchScreen(hotKeywords: config.searchHot, repository: repositories?.discovery) { vodId in
-                homePath.append(.detail(vodId: vodId))
-            }
         case let .filter(typeId):
             FilterScreen(initialTypeId: typeId, repository: repositories?.discovery) { vodId in
                 homePath.append(.detail(vodId: vodId))
@@ -216,10 +237,32 @@ public struct StarveilRootView: View {
             TopicDetailScreen(topicId: topicId, repository: repositories?.catalog) { vodId in
                 homePath.append(.detail(vodId: vodId))
             }
+        case .profile:
+            profileDestination
+        case .pay:
+            payDestination
         }
     }
+}
 
-    private func makeDetailScreen(vodId: Int) -> some View {
+private extension StarveilRootView {
+    func directPlayCover(vodId: Int) -> some View {
+        DirectPlayModalView(
+            vodId: vodId,
+            repositories: repositories,
+            onClose: { directPlayToken = nil },
+            onOpenVip: {
+                directPlayToken = nil
+                homePath.append(.pay)
+            },
+            onSignedIn: { detail in
+                profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
+            }
+        )
+        .environment(\.starveilTheme, activeTheme)
+    }
+
+    func makeDetailScreen(vodId: Int) -> some View {
         let detailRepos = repositories.map {
             DetailRepositories(
                 vod: $0.vod,
@@ -232,60 +275,76 @@ public struct StarveilRootView: View {
             vodId: vodId,
             repos: detailRepos,
             onSelectRecommend: { recId in homePath.append(.detail(vodId: recId)) },
-            heroBuilder: { ctx in
-                let target = PlaybackTarget(
-                    vodId: ctx.detail.id,
-                    vodName: ctx.detail.name,
-                    vodPic: ctx.detail.coverURL,
-                    sourceIndex: ctx.sourceIndex,
-                    episodeIndex: ctx.episodeIndex,
-                    source: ctx.source,
-                    episode: ctx.episode,
-                    resumeSeconds: ctx.resumeSeconds
-                )
-                return AnyView(
+            heroBuilder: { ctx in makeDetailPlayerView(ctx: ctx) }
+        )
+    }
+
+    func makeDetailPlayerView(ctx: DetailHeroContext) -> AnyView {
+        let target = PlaybackTarget(
+            vodId: ctx.detail.id,
+            vodName: ctx.detail.name,
+            vodPic: ctx.detail.coverURL,
+            sourceIndex: ctx.sourceIndex,
+            episodeIndex: ctx.episodeIndex,
+            source: ctx.source,
+            episode: ctx.episode,
+            resumeSeconds: ctx.resumeSeconds,
+            allSources: ctx.detail.sources
+        )
+        return AnyView(
+            StarveilModalLoginHost(
+                userRepository: repositories?.user,
+                onSignedIn: { detail in
+                    profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
+                },
+                content: {
                     PlayerStageView(
                         target: target,
                         repository: repositories?.playback,
                         onBack: ctx.onClose,
-                        onOpenVip: { selectedTabId = "vip" }
+                        onOpenVip: { homePath.append(.pay) }
                     )
-                )
-            }
+                }
+            )
+            .environment(\.starveilTheme, activeTheme)
         )
     }
-}
-
-private extension StarveilRootView {
-    @ViewBuilder
     var mainTabView: some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            TabView(selection: $selectedTabId) {
-                ForEach(config.bottomTabs, id: \.id) { tab in
-                    Tab(tab.title, systemImage: StarveilTabIcon.systemName(for: tab), value: tab.id) {
-                        tabDestination(for: tab)
-                    }
-                }
-                Tab("搜索", systemImage: "magnifyingglass", value: "__search", role: .search) {
-                    searchTabDestination
-                }
-            }
-            .tabViewSearchActivation(.searchTabSelection)
-        } else {
-            legacyTabView
-        }
-        #else
-        legacyTabView
-        #endif
-    }
+        ZStack {
+            homeNavigationStack
+                .opacity(selectedTabId == "home" ? 1 : 0)
+                .allowsHitTesting(selectedTabId == "home")
 
-    var legacyTabView: some View {
-        TabView(selection: $selectedTabId) {
-            ForEach(config.bottomTabs, id: \.id) { tab in
-                tabDestination(for: tab)
-                    .tabItem { Label(tab.title, systemImage: StarveilTabIcon.systemName(for: tab)) }
-                    .tag(tab.id)
+            if selectedTabId == "shortplay" {
+                shortplayDestination
+                    .transition(.opacity)
+            }
+
+            if selectedTabId == "__search" {
+                searchTabDestination
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            StarveilFloatingDock(
+                selectedTabId: $selectedTabId,
+                searchKeyword: $searchKeyword,
+                lastContentTabId: lastContentTabId,
+                isHidden: isDockHidden,
+                searchActions: StarveilDockSearchActions(
+                    onExit: {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                            selectedTabId = lastContentTabId
+                        }
+                    },
+                    onSubmit: { searchSubmitToken += 1 }
+                )
+            )
+        }
+        .onChange(of: selectedTabId) { newTab in
+            if newTab != "__search" {
+                lastContentTabId = newTab
             }
         }
     }
@@ -293,9 +352,10 @@ private extension StarveilRootView {
     var searchTabDestination: some View {
         NavigationStack {
             SearchScreen(
+                keyword: $searchKeyword,
+                submitToken: searchSubmitToken,
                 hotKeywords: config.searchHot,
-                repository: repositories?.discovery,
-                isTab: true
+                repository: repositories?.discovery
             ) { vodId in
                 openVodDetail(vodId)
             }
@@ -307,10 +367,7 @@ private extension StarveilRootView {
             ShortplayScreen(
                 repository: repositories?.discovery,
                 onSelectVod: { openVodDetail($0) },
-                onOpenSearch: {
-                    selectedTabId = "home"
-                    homePath.append(.search)
-                },
+                onOpenSearch: { selectedTabId = "__search" },
                 playerSlot: repositories.map { repos in
                     { vodId in
                         AnyView(ShortplayInlinePlayer(vodId: vodId, vodRepository: repos.vod))
@@ -320,31 +377,25 @@ private extension StarveilRootView {
         }
     }
 
-    var vipDestination: some View {
-        NavigationStack {
-            PayScreen(
-                viewModel: repositories.map {
-                    PayViewModel(
-                        repository: $0.pay,
-                        userRepository: $0.user,
-                        payments: config.payments
-                    )
-                }
-            )
-        }
+    var payDestination: some View {
+        PayScreen(
+            viewModel: repositories.map {
+                PayViewModel(
+                    repository: $0.pay,
+                    userRepository: $0.user,
+                    payments: config.payments
+                )
+            }
+        )
     }
 
-    var userDestination: some View {
+    var profileDestination: some View {
         UserScreen(
             repository: repositories?.user,
             sessionRepository: repositories?.session,
             memberEnabled: config.memberEnabled,
-            onOpenPay: {
-                if let vipTab = config.bottomTabs.first(where: { $0.mode == "vip" }) {
-                    selectedTabId = vipTab.id
-                }
-            },
-            onSelectVod: { openVodDetail($0) }
+            onOpenPay: { homePath.append(.pay) },
+            onSelectVod: { homePath.append(.detail(vodId: $0)) }
         )
     }
 }

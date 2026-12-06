@@ -2,14 +2,20 @@ import CoreDesignSystem
 import CoreModel
 import SwiftUI
 
-/// JellyGo 风格讨论区：液态玻璃输入胶囊 + 玻璃卡片讨论流。
+/// JellyGo 风格讨论区：液态玻璃输入胶囊 + 未登录 401 弹登录框并保留草稿自动续发。
 struct DetailCommentsView: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilLoginPrompt) private var loginPrompt
     @ObservedObject var viewModel: DetailViewModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             composerRow
+            if let notice = viewModel.actionNotice, !notice.isEmpty {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(theme.badge)
+            }
             if viewModel.comments.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "bubble.left.and.bubble.right")
@@ -50,10 +56,10 @@ struct DetailCommentsView: View {
                 .padding(.vertical, 11)
                 .starveilGlassCapsule()
                 .foregroundStyle(theme.textPrimary)
-                .onSubmit { Task { await viewModel.submitComment() } }
+                .onSubmit { Task { await handleSubmit() } }
 
             Button("发送") {
-                Task { await viewModel.submitComment() }
+                Task { await handleSubmit() }
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(theme.ctaForeground)
@@ -61,6 +67,15 @@ struct DetailCommentsView: View {
             .padding(.vertical, 11)
             .background(theme.ctaBackground, in: Capsule())
             .buttonStyle(.plain)
+        }
+    }
+
+    private func handleSubmit() async {
+        let outcome = await viewModel.submitComment()
+        if outcome == .unauthorized {
+            loginPrompt.show(.comment) {
+                Task { _ = await viewModel.submitComment() }
+            }
         }
     }
 

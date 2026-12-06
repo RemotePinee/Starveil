@@ -38,7 +38,6 @@ public struct TopicDetailScreen: View {
             .ambientPage()
             #if os(iOS)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbar(.hidden, for: .tabBar)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .onAppear { AmbientStore.shared.detailDidAppear() }
