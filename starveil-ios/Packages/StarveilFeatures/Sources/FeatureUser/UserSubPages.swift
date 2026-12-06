@@ -119,6 +119,7 @@ struct UserHistoryView: View {
 /// 每日签到与积分任务页。
 struct UserTasksSignView: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilLoginPrompt) private var loginPrompt
     let repository: UserCenterRepository
 
     @State private var signStatus: SignStatus?
@@ -160,12 +161,7 @@ struct UserTasksSignView: View {
             }
             Spacer()
             Button(signStatus?.signed == true ? "今日已签" : "立即签到") {
-                Task {
-                    if case let .success(msg) = await repository.performSign() {
-                        notice = msg
-                        await reload()
-                    }
-                }
+                Task { await handleSign() }
             }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(signStatus?.signed == true ? theme.onImageSubtle : theme.onPrimary)
@@ -202,12 +198,7 @@ struct UserTasksSignView: View {
                     .foregroundStyle(theme.onImageFaint)
             } else if task.done {
                 Button("领取") {
-                    Task {
-                        if case let .success(msg) = await repository.claimTask(key: task.key) {
-                            notice = msg
-                            await reload()
-                        }
-                    }
+                    Task { await handleClaim(key: task.key) }
                 }
                 .font(.caption.weight(.bold))
                 .foregroundStyle(theme.onPrimary)
@@ -223,6 +214,34 @@ struct UserTasksSignView: View {
         }
         .padding(DesignSpacingToken.md)
         .starveilGlassCard(cornerRadius: 18, bordered: false)
+    }
+
+    private func handleSign() async {
+        switch await repository.performSign() {
+        case let .success(msg):
+            notice = msg
+            await reload()
+        case let .failure(error):
+            if error.isUnauthorized {
+                loginPrompt.show(.general) { Task { await handleSign() } }
+            } else {
+                notice = error.userMessage
+            }
+        }
+    }
+
+    private func handleClaim(key: String) async {
+        switch await repository.claimTask(key: key) {
+        case let .success(msg):
+            notice = msg
+            await reload()
+        case let .failure(error):
+            if error.isUnauthorized {
+                loginPrompt.show(.general) { Task { await handleClaim(key: key) } }
+            } else {
+                notice = error.userMessage
+            }
+        }
     }
 
     private func reload() async {
@@ -257,7 +276,7 @@ struct UserMessagesView: View {
                                     Spacer()
                                     if !msg.isRead {
                                         Circle()
-                                            .fill(theme.primary)
+                                            .fill(theme.badge)
                                             .frame(width: 8, height: 8)
                                     }
                                 }
@@ -291,6 +310,7 @@ struct UserMessagesView: View {
 /// 意见反馈页。
 struct UserFeedbackView: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilLoginPrompt) private var loginPrompt
     let repository: UserCenterRepository
     @State private var feedbacks: [FeedbackItem] = []
     @State private var draft = ""
@@ -354,11 +374,18 @@ struct UserFeedbackView: View {
     private func submit() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        if case .success = await repository.submitFeedback(content: text) {
+        switch await repository.submitFeedback(content: text) {
+        case .success:
             draft = ""
             notice = "反馈已提交"
             if case let .success(list) = await repository.fetchFeedbacks() {
                 feedbacks = list
+            }
+        case let .failure(error):
+            if error.isUnauthorized {
+                loginPrompt.show(.general) { Task { await submit() } }
+            } else {
+                notice = error.userMessage
             }
         }
     }

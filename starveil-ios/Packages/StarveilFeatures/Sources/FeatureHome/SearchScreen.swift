@@ -4,10 +4,10 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// JellyGo `SearchView` 1:1 复刻：品牌极光底 + 系统 `.searchable`（与 iOS 26 独立搜索 Tab 原生融合）+ 3 列海报网格。
+/// 搜索页：品牌极光底 + 底部统一 48pt 液态玻璃搜索栏联动 + 垂直居中空态 + 3 列海报网格。
 public struct SearchScreen: View {
     @Environment(\.starveilTheme) private var theme
-    @State private var keyword = ""
+    @Binding private var keyword: String
     @State private var results: [VodSummary] = []
     @State private var history: [String] = []
     @State private var currentPage = 1
@@ -17,9 +17,9 @@ public struct SearchScreen: View {
     @State private var errorMessage: String?
 
     private static let historyKey = "starveil.search_history"
+    private let submitToken: Int
     private let hotKeywords: [String]
     private let repository: VodDiscoveryRepository?
-    private let isTab: Bool
     private let onSelectVod: (Int) -> Void
 
     private let columns = [
@@ -27,14 +27,16 @@ public struct SearchScreen: View {
     ]
 
     public init(
+        keyword: Binding<String>,
+        submitToken: Int = 0,
         hotKeywords: [String] = [],
         repository: VodDiscoveryRepository? = nil,
-        isTab: Bool = false,
         onSelectVod: @escaping (Int) -> Void = { _ in }
     ) {
+        _keyword = keyword
+        self.submitToken = submitToken
         self.hotKeywords = hotKeywords
         self.repository = repository
-        self.isTab = isTab
         self.onSelectVod = onSelectVod
     }
 
@@ -42,13 +44,10 @@ public struct SearchScreen: View {
         contentArea
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .brandPage()
-            .navigationTitle("搜索")
             #if os(iOS)
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar(isTab ? .automatic : .hidden, for: .tabBar)
+            .toolbar(.hidden, for: .navigationBar)
             #endif
-            .searchable(text: $keyword, prompt: "电影、剧集、演员…")
-            .onSubmit(of: .search) {
+            .onChange(of: submitToken) { _ in
                 Task { await performSearch(reset: true) }
             }
             .onChange(of: keyword) { newValue in
@@ -67,12 +66,17 @@ public struct SearchScreen: View {
         if isLoading && results.isEmpty {
             ProgressView().tint(theme.onImage)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.bottom, 54)
         } else if let errorMessage, results.isEmpty {
             StarveilStatusView(title: "搜索失败", message: errorMessage, retryTitle: "重试") {
                 Task { await performSearch(reset: true) }
             }
+            .padding(.bottom, 54)
         } else if hasSearched && results.isEmpty {
             StarveilStatusView(title: "未找到相关影片", message: "换个片名、主演或关键词试试")
+                .padding(.bottom, 54)
+        } else if results.isEmpty && history.isEmpty && hotKeywords.isEmpty {
+            emptyPrompt
         } else if results.isEmpty {
             discoveryBody
         } else {
@@ -89,14 +93,12 @@ public struct SearchScreen: View {
                 if !hotKeywords.isEmpty {
                     keywordSection(title: "热门搜索", words: hotKeywords, showClear: false)
                 }
-                if history.isEmpty && hotKeywords.isEmpty {
-                    emptyPrompt
-                }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 40)
+            .padding(.top, 16)
+            .padding(.bottom, 84)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func keywordSection(title: String, words: [String], showClear: Bool) -> some View {
@@ -152,8 +154,9 @@ public struct SearchScreen: View {
                 .font(.subheadline)
                 .foregroundStyle(theme.textFaint)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 80)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 54)
     }
 
     private var resultsGrid: some View {
@@ -169,9 +172,10 @@ public struct SearchScreen: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 40)
+            .padding(.top, 16)
+            .padding(.bottom, 84)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func performSearch(reset: Bool) async {

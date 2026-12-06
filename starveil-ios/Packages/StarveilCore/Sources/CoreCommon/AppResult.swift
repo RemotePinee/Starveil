@@ -7,6 +7,36 @@ public enum AppError: Error, Equatable, Sendable {
     case business(code: Int, message: String)
     case serialization(message: String)
     case unknown(message: String)
+
+    /// 后端 401（HTTP 401 或业务码 401）统一判定为未登录/登录过期。
+    public var isUnauthorized: Bool {
+        switch self {
+        case .http(statusCode: 401, _), .business(code: 401, _):
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 面向用户的简洁中文提示（避免把 Swift enum 调试串直接吐给界面）。
+    public var userMessage: String {
+        switch self {
+        case .http(statusCode: 401, _), .business(code: 401, _):
+            return "请先登录"
+        case .http(statusCode: 429, _):
+            return "操作太频繁，请稍后再试"
+        case let .business(_, message):
+            return message.isEmpty ? "请求失败，请稍后再试" : message
+        case let .http(statusCode, _):
+            return "服务暂时不可用（\(statusCode)）"
+        case .network:
+            return "网络开小差了，请稍后再试"
+        case .serialization:
+            return "数据解析异常，请稍后再试"
+        case let .unknown(message):
+            return message.isEmpty ? "操作失败" : message
+        }
+    }
 }
 
 /// 所有可能失败调用的统一返回壳。

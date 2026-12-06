@@ -140,6 +140,26 @@ public extension View {
         #endif
     }
 
+    /// 圆角矩形液态玻璃面板（iOS 26 原生 `.glassEffect`，用于悬浮菜单与弹出卡片）。
+    @ViewBuilder
+    func starveilLiquidGlassRect(cornerRadius: CGFloat = 22, clear: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(clear ? .clear.interactive() : .regular.interactive(), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+        }
+        #else
+        self.background(.ultraThinMaterial, in: shape)
+        #endif
+    }
+
+    /// 影院深色熏黑液态玻璃面板（压在明亮视频画面上仍保持高对比度清晰可读，同时保留 iOS 26 液态玻璃折射边光）。
+    func starveilSmokedLiquidGlassRect(cornerRadius: CGFloat = 24) -> some View {
+        modifier(SmokedLiquidGlassRectModifier(cornerRadius: cornerRadius))
+    }
+
     /// iOS 26 顶部滚动边缘渐隐关闭，防止 Hero 上方出现多余系统雾带。
     @ViewBuilder
     func starveilHideTopScrollEdgeEffect() -> some View {
@@ -187,6 +207,31 @@ private struct JellyGlassCardModifier: ViewModifier {
                 )
             )
             .contentShape(shape)
+    }
+}
+
+private struct SmokedLiquidGlassRectModifier: ViewModifier {
+    @Environment(\.starveilTheme) private var theme
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(theme.onImageSurface.opacity(0.72)), in: shape)
+                .overlay(shape.strokeBorder(theme.glassBorder, lineWidth: 0.6))
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .background(theme.onImageSurface.opacity(0.72), in: shape)
+                .overlay(shape.strokeBorder(theme.glassBorder, lineWidth: 0.6))
+        }
+        #else
+        content
+            .background(theme.surfaceElevated.opacity(0.92), in: shape)
+            .overlay(shape.strokeBorder(theme.glassBorder, lineWidth: 0.6))
+        #endif
     }
 }
 

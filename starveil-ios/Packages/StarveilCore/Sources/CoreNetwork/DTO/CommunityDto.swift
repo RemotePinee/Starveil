@@ -64,6 +64,7 @@ public struct DanmuDto: Decodable, Sendable {
     public let danmakuColor: String?
     public let danmakuText: String?
     public let userName: String?
+    public let status: Int?
 
     private enum CodingKeys: String, CodingKey {
         case danmakuId = "danmaku_id"
@@ -72,16 +73,19 @@ public struct DanmuDto: Decodable, Sendable {
         case danmakuColor = "danmaku_color"
         case danmakuText = "danmaku_text"
         case userName = "user_name"
+        case status
     }
 
     public func toDomain() -> DanmuItem {
         DanmuItem(
             id: danmakuId ?? 0,
             timeSeconds: danmakuTime ?? 0,
-            type: danmakuType ?? 0,
+            type: danmakuType ?? DanmuItem.typeScroll,
             colorHex: danmakuColor ?? "#FFFFFF",
             text: danmakuText ?? "",
-            userName: userName ?? ""
+            userName: userName ?? "",
+            pending: status == 0,
+            priority: DanmuItem.priorityUser
         )
     }
 }

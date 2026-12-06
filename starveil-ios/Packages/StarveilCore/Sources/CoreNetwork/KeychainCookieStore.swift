@@ -7,7 +7,8 @@ public actor KeychainCookieStore {
 
     private let service: String
     private let account: String
-    private var cookies: [String: StoredCookie]
+    private var cookies: [String: StoredCookie] = [:]
+    private var isLoaded = false
 
     private struct StoredCookie: Codable, Sendable {
         let name: String
@@ -19,7 +20,12 @@ public actor KeychainCookieStore {
     public init(service: String = "com.starveil.ios.cookies", account: String = "session") {
         self.service = service
         self.account = account
-        self.cookies = Self.loadFromKeychain(service: service, account: account)
+    }
+
+    private func ensureLoaded() {
+        guard !isLoaded else { return }
+        isLoaded = true
+        cookies = Self.loadFromKeychain(service: service, account: account)
     }
 
     /// 过滤非 ASCII 字符，防止 HTTP Header 编码异常。
@@ -28,6 +34,7 @@ public actor KeychainCookieStore {
     }
 
     public func saveResponseCookies(headers: [AnyHashable: Any], url: URL) {
+        ensureLoaded()
         let stringHeaders = headers.reduce(into: [String: String]()) { result, pair in
             if let key = pair.key as? String, let val = pair.value as? String {
                 result[key] = val
@@ -48,6 +55,7 @@ public actor KeychainCookieStore {
     }
 
     public func cookieHeader(for host: String?) -> String? {
+        ensureLoaded()
         let now = Date().timeIntervalSince1970
         let active = cookies.values.filter { cookie in
             cookie.expiresAt > now && (host == nil || hostMatches(cookie.domain, host: host ?? ""))
@@ -61,6 +69,7 @@ public actor KeychainCookieStore {
     }
 
     public func clearAll() {
+        isLoaded = true
         cookies.removeAll()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

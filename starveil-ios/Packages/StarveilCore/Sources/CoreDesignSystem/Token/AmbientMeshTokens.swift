@@ -11,10 +11,10 @@ public struct AmbientPalette: Equatable, Sendable {
 
     public static let neutral = AmbientPalette(colors: Array(repeating: SIMD3(0.10, 0.10, 0.12), count: 4))
 
-    /// 默认星幕青氛围色板（未加载到海报前的兜底色）。
+    /// 默认深空月光靛蓝氛围色板（未加载到海报前的兜底色）。
     public static let brand = AmbientPalette(colors: [
-        SIMD3(0.05, 0.28, 0.34), SIMD3(0.03, 0.17, 0.22),
-        SIMD3(0.04, 0.21, 0.26), SIMD3(0.06, 0.32, 0.38)
+        SIMD3(0.11, 0.14, 0.21), SIMD3(0.08, 0.10, 0.16),
+        SIMD3(0.09, 0.12, 0.18), SIMD3(0.12, 0.15, 0.23)
     ])
 
     public init(colors: [SIMD3<Double>]) {

@@ -209,15 +209,15 @@ private struct LiveChannelCard: View {
             }
             HStack(spacing: 4) {
                 Circle()
-                    .fill(theme.onPrimary)
+                    .fill(theme.onImage)
                     .frame(width: 5, height: 5)
                 Text("LIVE")
                     .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(theme.onPrimary)
+                    .foregroundStyle(theme.onImage)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(theme.brandGradient, in: Capsule())
+            .background(theme.badge, in: Capsule())
             .padding(DesignSpacingToken.xs)
         }
         .padding([.top, .horizontal], 6)

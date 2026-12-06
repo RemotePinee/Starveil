@@ -1,14 +1,19 @@
+import CoreCommon
 import CoreModel
 import Foundation
 import StarveilData
 
-/// 首页 ViewModel：SWR 首帧铺底 + 并发拉取分类 Tab、快捷入口、继续观看与首页分区。
+/// 首页 ViewModel：SWR 首帧铺底 + 分频道内存/磁盘双层缓存 + 后台预热，确保切换频道 0 延迟。
 @MainActor
 public final class HomeViewModel: ObservableObject {
     @Published public private(set) var state = HomeUiState()
     private let repository: VodFeedRepository
     private let discoveryRepository: VodDiscoveryRepository?
     private var modules: [String] = []
+    private var feedCache: [Int: HomeFeedPayload] = [:]
+    private var linksCache: [Int: [QuickLinkItem]] = [:]
+    private var switchTask: Task<Void, Never>?
+    private var prewarmTask: Task<Void, Never>?
 
     public init(repository: VodFeedRepository, discoveryRepository: VodDiscoveryRepository? = nil) {
         self.repository = repository
@@ -17,7 +22,10 @@ public final class HomeViewModel: ObservableObject {
 
     public func load(modules: [String]) async {
         self.modules = modules
-        let cached = await repository.cachedHomeFeed()
+        let cached = await repository.cachedHomeFeed(typeId: 0)
+        if !cached.isEmpty {
+            feedCache[0] = cached
+        }
         state = HomeUiState(
             payload: cached,
             types: state.types,
@@ -27,23 +35,50 @@ public final class HomeViewModel: ObservableObject {
             isLoading: cached.isEmpty
         )
         await refresh()
+        schedulePrewarm()
     }
 
-    public func selectType(_ typeId: Int) async {
+    /// 切换频道：优先读内存缓存 0ms 秒切，其次读磁盘快照，最后后台静默刷新。
+    public func selectType(_ typeId: Int) {
         guard typeId != state.selectedTypeId else { return }
+        switchTask?.cancel()
+
+        let memFeed = feedCache[typeId]
+        let memLinks = linksCache[typeId] ?? []
         state = HomeUiState(
-            payload: state.payload,
+            payload: memFeed ?? state.payload,
             types: state.types,
             selectedTypeId: typeId,
-            quickLinks: state.quickLinks,
+            quickLinks: memFeed != nil ? memLinks : state.quickLinks,
             continueWatching: state.continueWatching,
             isLoading: false,
-            isSwitching: true
+            isSwitching: memFeed == nil
         )
-        await fetchForCurrentType(typeId: typeId, fallbackPayload: state.payload)
+
+        let fallback = memFeed ?? state.payload
+        switchTask = Task { [weak self] in
+            guard let self else { return }
+            if memFeed == nil {
+                let diskFeed = await repository.cachedHomeFeed(typeId: typeId)
+                if !Task.isCancelled, typeId == state.selectedTypeId, !diskFeed.isEmpty {
+                    feedCache[typeId] = diskFeed
+                    state = HomeUiState(
+                        payload: diskFeed,
+                        types: state.types,
+                        selectedTypeId: typeId,
+                        quickLinks: state.quickLinks,
+                        continueWatching: state.continueWatching,
+                        isLoading: false,
+                        isSwitching: false
+                    )
+                }
+            }
+            await fetchForTypeSwitch(typeId: typeId, fallbackPayload: feedCache[typeId] ?? fallback)
+        }
     }
 
     public func refresh() async {
+        switchTask?.cancel()
         let current = state.payload
         if current.isEmpty {
             state = HomeUiState(
@@ -55,39 +90,85 @@ public final class HomeViewModel: ObservableObject {
                 isLoading: true
             )
         }
-        await fetchForCurrentType(typeId: state.selectedTypeId, fallbackPayload: current)
+        await fetchFull(typeId: state.selectedTypeId, fallbackPayload: current)
     }
 
-    private func fetchForCurrentType(typeId: Int, fallbackPayload: HomeFeedPayload) async {
+    private func schedulePrewarm() {
+        prewarmTask?.cancel()
+        let targets = Array(state.types.prefix(4).map(\.id))
+        guard !targets.isEmpty else { return }
+        let mods = modules
+        prewarmTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            for tid in targets where !Task.isCancelled {
+                if feedCache[tid] != nil { continue }
+                let disk = await repository.cachedHomeFeed(typeId: tid)
+                if !disk.isEmpty {
+                    feedCache[tid] = disk
+                    continue
+                }
+                if case let .success(loaded) = await repository.fetchHomeFeed(modules: mods, typeId: tid),
+                   !loaded.isEmpty {
+                    feedCache[tid] = loaded
+                }
+            }
+        }
+    }
+
+    private func fetchForTypeSwitch(typeId: Int, fallbackPayload: HomeFeedPayload) async {
+        async let feedRes = repository.fetchHomeFeed(modules: modules, typeId: typeId)
+        async let linksRes = discoveryRepository?.fetchQuickLinks(typeId: typeId) ?? []
+
+        let (result, links) = await (feedRes, linksRes)
+        guard !Task.isCancelled, typeId == state.selectedTypeId else { return }
+
+        linksCache[typeId] = links
+        let meta = FeedSideSnapshot(types: state.types, links: links, progress: state.continueWatching)
+        applyFeedResult(result, typeId: typeId, meta: meta, fallbackPayload: fallbackPayload)
+    }
+
+    private func fetchFull(typeId: Int, fallbackPayload: HomeFeedPayload) async {
         async let feedRes = repository.fetchHomeFeed(modules: modules, typeId: typeId)
         async let typesRes = loadPrimaryTypesIfNeeded()
         async let linksRes = discoveryRepository?.fetchQuickLinks(typeId: typeId) ?? []
         async let continueItems = discoveryRepository?.fetchContinueWatching() ?? []
 
         let (result, primaryTypes, links, progress) = await (feedRes, typesRes, linksRes, continueItems)
-        guard typeId == state.selectedTypeId else { return }
+        guard !Task.isCancelled, typeId == state.selectedTypeId else { return }
 
+        linksCache[typeId] = links
+        let meta = FeedSideSnapshot(types: primaryTypes, links: links, progress: progress)
+        applyFeedResult(result, typeId: typeId, meta: meta, fallbackPayload: fallbackPayload)
+    }
+
+    private func applyFeedResult(
+        _ result: AppResult<HomeFeedPayload>,
+        typeId: Int,
+        meta: FeedSideSnapshot,
+        fallbackPayload: HomeFeedPayload
+    ) {
         switch result {
         case let .success(latest):
+            feedCache[typeId] = latest
             state = HomeUiState(
                 payload: latest,
-                types: primaryTypes,
+                types: meta.types,
                 selectedTypeId: typeId,
-                quickLinks: links,
-                continueWatching: progress,
+                quickLinks: meta.links,
+                continueWatching: meta.progress,
                 isLoading: false,
                 isSwitching: false
             )
         case let .failure(error):
             state = HomeUiState(
                 payload: fallbackPayload,
-                types: primaryTypes,
+                types: meta.types,
                 selectedTypeId: typeId,
-                quickLinks: links,
-                continueWatching: progress,
+                quickLinks: meta.links,
+                continueWatching: meta.progress,
                 isLoading: false,
                 isSwitching: false,
-                errorMessage: fallbackPayload.isEmpty ? "\(error)" : nil
+                errorMessage: fallbackPayload.isEmpty ? error.userMessage : nil
             )
         }
     }
@@ -97,4 +178,10 @@ public final class HomeViewModel: ObservableObject {
         let allTypes = await discoveryRepository?.fetchTypes() ?? []
         return allTypes.filter { $0.parentId == 0 }
     }
+}
+
+private struct FeedSideSnapshot {
+    let types: [VodTypeItem]
+    let links: [QuickLinkItem]
+    let progress: [ContinueWatchingItem]
 }

@@ -19,6 +19,10 @@ public final class AVPlayerEngine: PlayerEngine {
 
     public init(player: AVPlayer = AVPlayer()) {
         self.player = player
+        self.player.allowsExternalPlayback = true
+        #if os(iOS)
+        self.player.usesExternalPlaybackWhileExternalScreenIsActive = true
+        #endif
         configureAudioSession()
     }
 
@@ -43,8 +47,15 @@ public final class AVPlayerEngine: PlayerEngine {
     }
 
     public func seek(toSeconds: Double) {
+        seek(toSeconds: toSeconds, completion: nil)
+    }
+
+    public func seek(toSeconds: Double, completion: (@MainActor @Sendable (Bool) -> Void)?) {
         let time = CMTime(seconds: max(0, toSeconds), preferredTimescale: 600)
-        player.seek(to: time)
+        player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+            guard let completion else { return }
+            Task { @MainActor in completion(finished) }
+        }
     }
 
     public func stop() {

@@ -1,45 +1,78 @@
 import CoreDesignSystem
 import SwiftUI
 
-/// JellyGo `JellyGoPlayerView` 1:1 液态玻璃控制层：44pt 顶栏 + 64/92/64 居中球形玻璃键 + 44pt 胶囊进度条（拖动 8→14pt）。
+/// JellyGo `JellyGoPlayerView` 1:1 液态玻璃控制层：44pt 顶栏 + 64/92/64 居中球形玻璃键 + 试看倒计时 + 选集/下一集 + 44pt 进度条。
 struct PlayerChromeOverlay: View {
     @Environment(\.starveilTheme) private var theme
     @ObservedObject var viewModel: PlayerViewModel
     let title: String
     let subtitle: String
     let isVisible: Bool
+    let showEpisodesButton: Bool
     let onBack: () -> Void
+    let onOpenCast: () -> Void
     let onOpenDanmuComposer: () -> Void
+    let onOpenEpisodes: () -> Void
 
     @State private var isScrubbing = false
     @State private var scrubSeconds: Double = 0
 
     var body: some View {
-        if isVisible {
-            VStack(spacing: 0) {
-                topBar
-                Spacer()
-                centerControls
-                Spacer()
-                bottomCluster
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .background(
-                LinearGradient(
-                    colors: [
-                        theme.onImageSurface.opacity(0.62),
-                        Color.clear,
-                        Color.clear,
-                        theme.onImageSurface.opacity(0.72)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+        ZStack {
+            if isVisible {
+                VStack(spacing: 0) {
+                    topBar
+                    Spacer()
+                    centerControls
+                    Spacer()
+                    bottomCluster
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            theme.onImageSurface.opacity(0.62),
+                            Color.clear,
+                            Color.clear,
+                            theme.onImageSurface.opacity(0.72)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
                 )
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-            )
-            .transition(.opacity)
+                .transition(.opacity)
+            }
+            if let remaining = viewModel.trySeeRemainingSeconds {
+                trySeePill(remaining: remaining)
+            }
+        }
+    }
+
+    private func trySeePill(remaining: Int) -> some View {
+        VStack {
+            Spacer()
+            HStack {
+                Button { viewModel.requestPaywallEarly() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "crown.fill")
+                            .font(.caption2)
+                            .foregroundStyle(theme.brandGold)
+                        Text("试看剩余 \(remaining)s · 解锁全集")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(theme.onImage)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .starveilGlassCapsule(clear: true)
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.leading, 20)
+            .padding(.bottom, isVisible ? 114 : 24)
         }
     }
 
@@ -73,10 +106,16 @@ struct PlayerChromeOverlay: View {
 
             Spacer()
 
-            AirPlayRoutePicker(tintColor: theme.onImage)
-                .frame(width: 22, height: 22)
-                .frame(width: 44, height: 44)
-                .starveilGlassCircle(clear: true)
+            Button(action: onOpenCast) {
+                Image(systemName: "airplayvideo")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(theme.onImage)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Circle())
+                    .starveilGlassCircle(clear: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("投屏播放")
         }
     }
 
@@ -129,23 +168,31 @@ struct PlayerChromeOverlay: View {
     }
 
     private var actionPillsRow: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Spacer()
-            Button {
-                viewModel.danmuEnabled.toggle()
-            } label: {
-                Label(
-                    viewModel.danmuEnabled ? "弹幕开" : "弹幕关",
-                    systemImage: viewModel.danmuEnabled ? "captions.bubble.fill" : "captions.bubble"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(viewModel.danmuEnabled ? theme.onImage : theme.onImageFaint)
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .starveilGlassCapsule(clear: true)
+            if viewModel.hasNextEpisode {
+                Button { Task { await viewModel.playNextEpisode() } } label: {
+                    Label("下一集", systemImage: "forward.end.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.onImage)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .starveilGlassCapsule(clear: true)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-
+            if showEpisodesButton {
+                Button(action: onOpenEpisodes) {
+                    Label("选集", systemImage: "list.bullet")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.onImage)
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .starveilGlassCapsule(clear: true)
+                }
+                .buttonStyle(.plain)
+            }
+            danmuTogglePill
             Button(action: onOpenDanmuComposer) {
                 Label("发弹幕", systemImage: "plus.bubble")
                     .font(.caption.weight(.semibold))
@@ -156,9 +203,7 @@ struct PlayerChromeOverlay: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                viewModel.cycleSpeed()
-            } label: {
+            Button { viewModel.cycleSpeed() } label: {
                 Text(String(format: "%.2g×", viewModel.playbackSpeed))
                     .font(.caption.weight(.bold).monospacedDigit())
                     .foregroundStyle(theme.onImage)
@@ -168,6 +213,23 @@ struct PlayerChromeOverlay: View {
             }
             .buttonStyle(.plain)
         }
+    }
+}
+
+private extension PlayerChromeOverlay {
+    var danmuTogglePill: some View {
+        Button { viewModel.danmuEnabled.toggle() } label: {
+            Label(
+                viewModel.danmuEnabled ? "弹幕开" : "弹幕关",
+                systemImage: viewModel.danmuEnabled ? "captions.bubble.fill" : "captions.bubble"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(viewModel.danmuEnabled ? theme.onImage : theme.onImageFaint)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .starveilGlassCapsule(clear: true)
+        }
+        .buttonStyle(.plain)
     }
 }
 

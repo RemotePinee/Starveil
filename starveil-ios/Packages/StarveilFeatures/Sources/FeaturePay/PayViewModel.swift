@@ -7,6 +7,7 @@ import StarveilData
 public final class PayViewModel: ObservableObject {
     @Published public private(set) var state = PayUiState()
     @Published public var activeCashierURL: URL?
+    @Published public var needsLogin = false
 
     private let repository: PayOrderRepository
     private let userRepository: UserCenterRepository?
@@ -97,9 +98,10 @@ public final class PayViewModel: ObservableObject {
             }
             activeCashierURL = cashierURL
         case let .failure(error):
+            if error.isUnauthorized { needsLogin = true }
             mutate {
                 $0.isSubmitting = false
-                $0.noticeMessage = "下单失败: \(error)"
+                $0.noticeMessage = error.isUnauthorized ? "请先登录后再开通会员" : error.userMessage
             }
         }
     }
@@ -124,9 +126,10 @@ public final class PayViewModel: ObservableObject {
                 $0.noticeMessage = result.message
             }
         case let .failure(error):
+            if error.isUnauthorized { needsLogin = true }
             mutate {
                 $0.isRedeemingCard = false
-                $0.noticeMessage = "兑换失败: \(error)"
+                $0.noticeMessage = error.isUnauthorized ? "请先登录后再兑换卡密" : error.userMessage
             }
         }
     }
@@ -146,9 +149,10 @@ public final class PayViewModel: ObservableObject {
                 $0.noticeMessage = msg
             }
         case let .failure(error):
+            if error.isUnauthorized { needsLogin = true }
             mutate {
                 $0.isSubmitting = false
-                $0.noticeMessage = "积分兑换失败: \(error)"
+                $0.noticeMessage = error.isUnauthorized ? "请先登录后再使用积分兑换" : error.userMessage
             }
         }
     }

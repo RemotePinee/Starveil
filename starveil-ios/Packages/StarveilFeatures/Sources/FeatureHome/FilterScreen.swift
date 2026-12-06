@@ -41,7 +41,6 @@ public struct FilterScreen: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         #endif
         .task { await viewModel.loadInitial() }
     }

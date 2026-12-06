@@ -83,18 +83,13 @@ public final class LivePayOrderRepository: PayOrderRepository, Sendable {
     }
 
     public func createOrder(planId: Int, price: String, payment: String) async -> AppResult<String> {
-        let items = [
-            URLQueryItem(name: "plan_id", value: String(planId)),
-            URLQueryItem(name: "price", value: price),
-            URLQueryItem(name: "payment", value: payment)
-        ]
-        var components = URLComponents()
-        components.queryItems = items
-        let body = Data((components.percentEncodedQuery ?? "").utf8)
-        let result: AppResult<CreateOrderDto> = await apiClient.request(
+        let result: AppResult<CreateOrderDto> = await apiClient.sendForm(
             path: ApiPaths.order,
-            method: "POST",
-            body: body
+            fields: [
+                "plan_id": String(planId),
+                "price": price,
+                "payment": payment
+            ]
         )
         switch result {
         case let .success(dto):

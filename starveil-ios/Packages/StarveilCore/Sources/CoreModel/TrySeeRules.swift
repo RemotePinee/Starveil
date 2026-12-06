@@ -33,6 +33,32 @@ public struct TrySeeGate: Sendable, Equatable {
     }
 }
 
+/// 单集积分买断解锁结果（来自 `POST v1.shortPlay/unlock`）。
+public struct EpisodeUnlockResult: Sendable, Equatable {
+    public let unlocked: Bool
+    public let pointsBalance: Int
+    public let pointsPrice: Int
+
+    public init(unlocked: Bool, pointsBalance: Int = 0, pointsPrice: Int = 0) {
+        self.unlocked = unlocked
+        self.pointsBalance = pointsBalance
+        self.pointsPrice = pointsPrice
+    }
+}
+
+/// 直投激励视频会话（来自 `POST v1.ad/session`）。
+public struct AdRewardSession: Sendable, Equatable {
+    public let token: String
+    public let seconds: Int
+    public let videoURL: String
+
+    public init(token: String, seconds: Int, videoURL: String) {
+        self.token = token
+        self.seconds = seconds
+        self.videoURL = videoURL
+    }
+}
+
 /// 付费墙统一文案。
 public enum TrySeeCopy {
     public static let title = "需要解锁"

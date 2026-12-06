@@ -29,7 +29,6 @@ public struct AssistantScreen: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         #endif
         .toolbar {
             if !viewModel.isEmptyState {

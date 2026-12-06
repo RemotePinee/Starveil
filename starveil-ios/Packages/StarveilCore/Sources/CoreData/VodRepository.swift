@@ -3,14 +3,19 @@ import CoreModel
 import CoreNetwork
 import Foundation
 
-/// 首页与详情仓储契约（支持 SWR 首帧快照与分类切换）。
+/// 首页与详情仓储契约（支持 SWR 首帧快照与分频道快照）。
 public protocol VodFeedRepository: Sendable {
     func cachedHomeFeed() async -> HomeFeedPayload
+    func cachedHomeFeed(typeId: Int) async -> HomeFeedPayload
     func fetchHomeFeed(modules: [String], typeId: Int) async -> AppResult<HomeFeedPayload>
     func fetchDetail(vodId: Int) async -> AppResult<VodDetail>
 }
 
 public extension VodFeedRepository {
+    func cachedHomeFeed(typeId: Int) async -> HomeFeedPayload {
+        typeId == 0 ? await cachedHomeFeed() : HomeFeedPayload()
+    }
+
     func fetchHomeFeed(modules: [String]) async -> AppResult<HomeFeedPayload> {
         await fetchHomeFeed(modules: modules, typeId: 0)
     }
@@ -28,7 +33,12 @@ public actor LiveVodFeedRepository: VodFeedRepository {
     }
 
     public func cachedHomeFeed() async -> HomeFeedPayload {
-        await snapshotStore.read(key: Self.homeSnapshotKey, as: HomeFeedPayload.self) ?? HomeFeedPayload()
+        await cachedHomeFeed(typeId: 0)
+    }
+
+    public func cachedHomeFeed(typeId: Int) async -> HomeFeedPayload {
+        let key = typeId == 0 ? Self.homeSnapshotKey : "\(Self.homeSnapshotKey)_\(typeId)"
+        return await snapshotStore.read(key: key, as: HomeFeedPayload.self) ?? HomeFeedPayload()
     }
 
     public func fetchHomeFeed(modules: [String], typeId: Int) async -> AppResult<HomeFeedPayload> {
@@ -68,8 +78,9 @@ public actor LiveVodFeedRepository: VodFeedRepository {
         if payload.isEmpty, case let .failure(error) = await listRes {
             return .failure(error)
         }
-        if typeId == 0 {
-            await snapshotStore.write(key: Self.homeSnapshotKey, value: payload, expectedGeneration: generation)
+        let snapKey = typeId == 0 ? Self.homeSnapshotKey : "\(Self.homeSnapshotKey)_\(typeId)"
+        if !payload.isEmpty {
+            await snapshotStore.write(key: snapKey, value: payload, expectedGeneration: generation)
         }
         return .success(payload)
     }
