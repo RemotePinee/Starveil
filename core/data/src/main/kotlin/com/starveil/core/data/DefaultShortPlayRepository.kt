@@ -149,7 +149,7 @@ private fun Vod.toShortPlay(): ShortPlay = ShortPlay(
     // 不拿 remarks 顶替（那是猜，不是映射）。
     category = typeName?.takeIf { it.isNotBlank() },
     categoryParent = typeParentName?.takeIf { it.isNotBlank() },
-    blurb = blurb,
+    blurb = blurb?.takeIf { it.isNotBlank() },
 )
 
 /**

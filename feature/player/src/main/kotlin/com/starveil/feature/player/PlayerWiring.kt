@@ -80,6 +80,10 @@ private fun PlayerBridgeEffect(engine: Media3Player, viewModel: PlayerViewModel)
     val bridge = remember(viewModel) { PlayerBridge(viewModel) }
     DisposableEffect(engine, bridge) {
         engine.setListener(bridge)
+        // 缓存命中或引擎先于监听挂载进入 STATE_READY 时同步一次，避免 isBuffering 永久滞留 true
+        if (engine.mediaPlayer.playbackState == Player.STATE_READY) {
+            viewModel.onBufferingChanged(false)
+        }
         onDispose { engine.setListener(null) }
     }
 }

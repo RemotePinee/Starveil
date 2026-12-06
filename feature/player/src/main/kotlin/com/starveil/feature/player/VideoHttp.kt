@@ -202,11 +202,12 @@ private object SharedVideoClient {
         // 连接与读取都给到 15 秒：资源站首包偶尔要十几秒，8 秒会把还能连上的线路判死。
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
-        // 池子要够大：红果头部解密会开 4 条并行的 Range 请求，加上播放流本身，
-        // 原来只有 4 条会被迫边下边淘汰，等于每集都重做一遍 TLS 握手。
-        .connectionPool(ConnectionPool(8, 10, TimeUnit.MINUTES))
-        // 连接失败直接报错，不自动重试：重试会悄悄把首帧拖长几秒，而我们宁可立刻降级
-        .retryOnConnectionFailure(false)
+        // 池子保留 30 秒空闲连接：国内 CDN 边缘节点通常 15~60 秒单方面关闭空闲 keep-alive，
+        // 10 分钟保活会让长剧攒满 50 秒停拉后再恢复时频繁撞上已被服务端关掉的僵尸连接。
+        .connectionPool(ConnectionPool(8, 30, TimeUnit.SECONDS))
+        // 允许连接级失败重试：复用池里遇到服务端刚关闭的半开连接时静默换新连接重发，
+        // 避免把 EOF 直接抛给 ExoPlayer 触发退避重缓冲。
+        .retryOnConnectionFailure(true)
         .build()
 }
 
