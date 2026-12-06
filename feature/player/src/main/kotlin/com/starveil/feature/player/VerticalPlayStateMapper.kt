@@ -45,12 +45,13 @@ internal fun verticalInitialState(
     cached: Vod?,
 ): VerticalPlayUiState = VerticalPlayUiState(
     vodId = vodId,
-    title = preview?.title ?: cached?.name.orEmpty(),
-    cover = preview?.cover ?: cached?.poster,
-    description = preview?.blurb ?: cached?.blurb.orEmpty(),
-    category = preview?.category ?: cached?.typeName.orEmpty(),
+    title = preview?.title?.takeIf(String::isNotBlank) ?: cached?.name.orEmpty(),
+    cover = preview?.cover?.takeIf(String::isNotBlank) ?: cached?.poster,
+    // 列表简介若为空白（如旧缓存快照），回落到详情缓存，不把已有简介盖成空串
+    description = preview?.blurb?.takeIf(String::isNotBlank) ?: cached?.blurb.orEmpty(),
+    category = preview?.category?.takeIf(String::isNotBlank) ?: cached?.typeName.orEmpty(),
     // 父分类也走首帧预览：详情没回来之前药丸就得是对的，否则会先显示上一部剧的父分类。
-    categoryParent = preview?.categoryParent ?: cached?.typeParentName.orEmpty(),
+    categoryParent = preview?.categoryParent?.takeIf(String::isNotBlank) ?: cached?.typeParentName.orEmpty(),
     typeId = cached?.typeId ?: 0,
     episodeCountHint = preview?.episodeCount ?: cachedEpisodeCount(cached) ?: 0,
 )

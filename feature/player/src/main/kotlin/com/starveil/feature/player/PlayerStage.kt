@@ -76,7 +76,7 @@ internal fun BoxScope.PlayerStage(
     DanmuStage(
         items = ui.danmu,
         position = ui.position,
-        isPlaying = state.isPlaying && ui.isResumed,
+        isPlaying = state.isPlaying && !state.isBuffering && ui.isResumed,
         prefs = ui.danmuPrefs,
     )
     PlayerGestureLayer(
@@ -102,6 +102,7 @@ internal fun BoxScope.PlayerStage(
         modifier = Modifier.fillMaxSize(),
         unlock = handlers.unlock,
         onWatchAd = handlers.onWatchAd,
+        hasRenderedFrame = ui.engine.hasRenderedCurrentFrame,
     )
     if (stalled) {
         StalledHint(

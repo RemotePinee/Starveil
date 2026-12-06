@@ -49,6 +49,9 @@ func (r *VodRepo) List(ctx context.Context, f vod.Filter) ([]vod.Item, int, erro
 	if err != nil {
 		return nil, 0, err
 	}
+	// 列表页同样需要首帧简介（如短剧滑页时标题/分类/简介同帧展示）：
+	// 单次主键 IN 查询只补 blurb 为空的行，不把长文本带进 ORDER BY 临时表。
+	fillBlurbFallback(ctx, r.db, items)
 	return items, total, nil
 }
 

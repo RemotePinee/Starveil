@@ -235,7 +235,7 @@ class Media3Player(
         val source = if (audioUrl.isNullOrBlank() || audioUrl == url) {
             videoSource
         } else {
-            MergingMediaSource(videoSource, buildSource(audioUrl, dataSource))
+            MergingMediaSource(true, true, videoSource, buildSource(audioUrl, dataSource))
         }
         // 换源只换媒体项，不 new 播放器：先停掉当前源让 Media3 归还上一套硬件解码器，
         // 清空队列后再挂新 source。短剧页曾因"每部剧一个播放器"把解码器堆到 839 个
@@ -296,8 +296,8 @@ class Media3Player(
         val item = MediaItem.Builder().setUri(Uri.parse(secureUrl)).setMediaId(frames.mediaId).build()
         return if (isHls(secureUrl)) {
             HlsMediaSource.Factory(dataSource)
-                // 资源站的 m3u8 大多没有独立 init segment：允许 chunkless 准备，少一次请求
-                .setAllowChunklessPreparation(true)
+                // 关闭 chunkless 准备：资源站 m3u8 常带去广告拼接与不规范编码声明，避免跨分片反复抖动缓冲
+                .setAllowChunklessPreparation(false)
                 .createMediaSource(item)
         } else {
             ProgressiveMediaSource.Factory(dataSource).createMediaSource(item)

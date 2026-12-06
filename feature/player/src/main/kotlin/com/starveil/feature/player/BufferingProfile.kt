@@ -29,7 +29,10 @@ enum class BufferingProfile(
     private val bufferForPlaybackMs: Int,
     private val bufferForPlaybackAfterRebufferMs: Int,
 ) {
-    /** 长剧：30 秒预读、50 秒封顶，恢复播放要等 5 秒余量——宁可多等半秒，不要一卡一卡。 */
+    /**
+     * 长剧：30 秒预读、50 秒封顶，恢复播放要等 5 秒余量，且优先满足时长阈值——
+     * 防止高码率 1080p/4K 正剧提前撞上字节上限而陷入「停拉→抽空→再缓冲」死循环。
+     */
     LongForm(
         minBufferMs = 30_000,
         maxBufferMs = 50_000,
@@ -37,7 +40,7 @@ enum class BufferingProfile(
         bufferForPlaybackAfterRebufferMs = 5_000,
     ),
 
-    /** 短剧竖屏：窗口压到一集以内，堆上常驻缓冲 6MB 上下，滑走换源不累积。 */
+    /** 短剧竖屏：窗口压到一集以内且严格保留字节上限，滑走换源不累积堆内存。 */
     ShortForm(
         minBufferMs = 6_000,
         maxBufferMs = 12_000,
@@ -45,6 +48,9 @@ enum class BufferingProfile(
         bufferForPlaybackAfterRebufferMs = 3_000,
     ),
     ;
+
+    private val prioritizeTimeOverSizeThresholds: Boolean
+        get() = this == LongForm
 
     /** 每次建播放器各建一份：`DefaultLoadControl` 带可变状态，不能跨播放器复用。 */
     fun newLoadControl(): LoadControl = DefaultLoadControl.Builder()
@@ -54,5 +60,6 @@ enum class BufferingProfile(
             bufferForPlaybackMs,
             bufferForPlaybackAfterRebufferMs,
         )
+        .setPrioritizeTimeOverSizeThresholds(prioritizeTimeOverSizeThresholds)
         .build()
 }

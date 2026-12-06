@@ -45,9 +45,6 @@ import kotlinx.coroutines.delay
 /** 控制层显示后无操作的停留时长。 */
 private const val CHROME_IDLE_MS = 3000L
 
-/** 缓冲多久算卡死：既没时长也没进度就一直转圈，得给用户一个重试出口。 */
-private const val STALL_MS = 10_000L
-
 @Immutable
 class PlayerActions(
     val onPlayPause: () -> Unit = {},
@@ -250,7 +247,11 @@ fun PlayerScreen(
     // 少了"退全屏"这一级，全屏按返回会直接把播放页弹出栈：先看到首页再转回竖屏，就是那一下闪
     BackHandler(enabled = page.sheet != null) { page.sheet = null }
     BackHandler(enabled = page.sheet == null && state.isFullscreen) { actions.onFullscreenToggle() }
-    val stalled = rememberStalled(isBuffering = state.isBuffering, durationMs = state.durationMs)
+    val stalled = rememberPlaybackStalled(
+        isBuffering = state.isBuffering,
+        isPlaying = state.isPlaying,
+        durationMs = state.durationMs,
+    )
     // 投屏面板显隐：跟着控制层走（点开胶囊才出现），随播放器一同销毁
     var castPanelOpen by rememberSaveable { mutableStateOf(false) }
     val castTargetOfState = state.castTarget?.takeIf { it.canCast }
@@ -348,24 +349,6 @@ private fun gestureCallbacks(
         onSeekPreview = onPreview,
     )
 
-/**
- * 缓冲卡死检测：既没时长也没进度，10 秒后返回 true。
- *
- * 不在这里自动重开线路——重开是用户决定的事，这里只负责把"一直转圈"变成一个有出口的状态。
- */
-@Composable
-private fun rememberStalled(isBuffering: Boolean, durationMs: Long): Boolean {
-    var stalled by remember { mutableStateOf(false) }
-    LaunchedEffect(isBuffering, durationMs) {
-        stalled = false
-        if (isBuffering && durationMs == 0L) {
-            delay(STALL_MS)
-            stalled = true
-        }
-    }
-    return stalled
-}
-
 /** 播放中 3 秒无操作就收起控制层；暂停或控制层已隐藏时不再计时。 */
 @Composable
 internal fun ChromeIdleEffect(playing: Boolean, shown: Boolean, idleKey: Int, onIdle: () -> Unit) {
@@ -378,7 +361,7 @@ internal fun ChromeIdleEffect(playing: Boolean, shown: Boolean, idleKey: Int, on
     }
 }
 
-/** 弹幕可见性：开关关掉、试看拦截、缓冲或出错时不画；时间轴照常在跑。 */
+/** 弹幕可见性：开关关掉、试看拦截、首帧未出或出错时不画；中途缓冲暂停推进但不清屏。 */
 private fun visibleDanmu(
     enabled: Boolean,
     state: PlayerUiState,
@@ -388,9 +371,9 @@ private fun visibleDanmu(
 private fun drawableDanmu(enabled: Boolean, state: PlayerUiState): Boolean =
     enabled && !blockingForDanmu(state) && state.phase is PlaybackPhase.Playing
 
-/** 这些状态下不该出现弹幕：试看拦截、缓冲中、或已经有错误覆盖层。 */
+/** 这些状态下不该出现弹幕：试看拦截、首帧缓冲中、或已经有错误覆盖层。 */
 private fun blockingForDanmu(state: PlayerUiState): Boolean =
-    state.isBlocked || state.isBuffering || state.errorMessage != null
+    state.isBlocked || state.errorMessage != null || (state.isBuffering && state.durationMs == 0L)
 
 /** 弹层打开时控制层保持可见；抽成纯函数，避免主 Composable 的圈复杂度继续上涨。 */
 internal fun chromeShownOf(visible: Boolean, sheet: PlayerSheetKind?): Boolean =

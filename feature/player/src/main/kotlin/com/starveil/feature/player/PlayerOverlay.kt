@@ -79,19 +79,25 @@ internal fun PlayerOverlay(
     modifier: Modifier = Modifier,
     unlock: UnlockOptions = UnlockOptions(),
     onWatchAd: () -> Unit = {},
+    hasRenderedFrame: Boolean = false,
 ) {
+    val hasStarted = hasRenderedFrame || state.durationMs > 0L
+    val bufferingVisual = rememberBufferingVisual(
+        isBuffering = state.isBuffering,
+        isPlaying = state.isPlaying,
+        hasStarted = hasStarted,
+    )
     when (state.phase) {
         is PlaybackPhase.Parsing, PlaybackPhase.Idle -> PlaybackVeil(label = MSG_LOADING, modifier = modifier)
         is PlaybackPhase.Failed -> FailedOverlay(state.errorMessage.orEmpty(), actions.onRetry, modifier)
         // 拦截层不在这里画：它要常驻到树上才跑得了入场动画（见 BlockedLayer）
         is PlaybackPhase.Blocked -> Unit
-        is PlaybackPhase.Playing -> when {
-            state.errorMessage != null -> FailedOverlay(state.errorMessage.orEmpty(), actions.onRetry, modifier)
-            // 暂停时 Media3 仍可能停在 STATE_BUFFERING（缓冲区还没填满），那不是"等流"，
-            // 是用户自己按了暂停：只在有意播放时才盖这层，否则暂停画面会被遮罩当成卡死。
-            state.isBuffering && state.isPlaying -> PlaybackVeil(label = MSG_BUFFERING, modifier = modifier)
-            else -> Unit
-        }
+        is PlaybackPhase.Playing -> PlayingPhaseOverlay(
+            errorMessage = state.errorMessage,
+            bufferingVisual = bufferingVisual,
+            onRetry = actions.onRetry,
+            modifier = modifier,
+        )
     }
     PlayerBlockedOverlay(
         visible = state.phase is PlaybackPhase.Blocked,
@@ -104,6 +110,21 @@ internal fun PlayerOverlay(
         ),
         modifier = modifier,
     )
+}
+
+@Composable
+private fun PlayingPhaseOverlay(
+    errorMessage: String?,
+    bufferingVisual: BufferingVisual,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        errorMessage != null -> FailedOverlay(errorMessage, onRetry, modifier)
+        bufferingVisual == BufferingVisual.StartupVeil -> PlaybackVeil(label = MSG_BUFFERING, modifier = modifier)
+        bufferingVisual == BufferingVisual.MidPlaybackPill -> RebufferingPill(modifier = modifier)
+        else -> Unit
+    }
 }
 
 
@@ -201,6 +222,33 @@ internal fun StalledHint(
                         Text(text = MSG_SWITCH_LINE)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RebufferingPill(modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Surface(
+            shape = AppShape.full,
+            color = starveilExtraColors.imageGlass,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(IconSize.sm),
+                    strokeWidth = Spacing.xxs,
+                    color = starveilExtraColors.onImage,
+                )
+                Text(
+                    text = MSG_BUFFERING,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = starveilExtraColors.onImage,
+                )
             }
         }
     }
