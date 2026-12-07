@@ -77,14 +77,16 @@ type MessageRow struct {
 // 库里沿用 version/build 两列，对后台/客户端暴露成 name/code：
 // 老列名在 SQL 里出现一次，语义只在 Go 侧定义，避免两套同义字段。
 type VersionRow struct {
-	ID        int    `json:"id"`
-	Code      int    `json:"code"` // 版本号，对应 app_version.build
-	Name      string `json:"name"` // 版本名，对应 app_version.version
-	URL       string `json:"url"`
-	SHA256    string `json:"sha256"`
-	Force     bool   `json:"force"`
-	Changelog string `json:"changelog"`
-	CreatedAt string `json:"created_at"`
+	ID          int    `json:"id"`
+	Platform    string `json:"platform"`     // android / ios
+	InstallMode string `json:"install_mode"` // iOS 分发模式：ipa_source / cert_site / ota；Android 为空
+	Code        int    `json:"code"`         // 版本号，对应 app_version.build
+	Name        string `json:"name"`         // 版本名，对应 app_version.version
+	URL         string `json:"url"`
+	SHA256      string `json:"sha256"`
+	Force       bool   `json:"force"`
+	Changelog   string `json:"changelog"`
+	CreatedAt   string `json:"created_at"`
 }
 
 // ---- 专题 ----

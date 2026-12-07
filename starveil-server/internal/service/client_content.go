@@ -22,6 +22,7 @@ type ClientContentRepo interface {
 	RankCatalog(ctx context.Context, categoryLimit, perCategory, days int) ([]mysql.RankGroupRow, error)
 	MarkMessageRead(ctx context.Context, accountID int64, messageID int) error
 	LatestVersion(ctx context.Context, platform string) (map[string]any, error)
+	PublishedVersions(ctx context.Context, platform string, limit int) ([]mysql.VersionRow, error)
 
 	CreateAdSession(ctx context.Context, accountID int64, vodID, episodeNo int, slot string, requiredSec int, ttl time.Duration) (string, time.Time, error)
 	RecordAdProgress(ctx context.Context, token string, accountID int64, positionSec int) error
@@ -230,6 +231,18 @@ func (s *ClientContentService) Version(ctx context.Context, platform string) (ma
 		return nil, fmt.Errorf("service: 版本查询失败: %w", err)
 	}
 	return v, nil
+}
+
+// PublishedVersions 返回指定平台的已发布版本列表（新版本在前）。
+func (s *ClientContentService) PublishedVersions(ctx context.Context, platform string, limit int) ([]mysql.VersionRow, error) {
+	if platform != "ios" {
+		platform = "android"
+	}
+	list, err := s.repo.PublishedVersions(ctx, platform, limit)
+	if err != nil {
+		return nil, fmt.Errorf("service: 版本列表查询失败: %w", err)
+	}
+	return list, nil
 }
 
 // adSessionTTL 是广告会话有效期：5 分钟足够客户端看完一次激励视频。

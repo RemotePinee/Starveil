@@ -15,6 +15,7 @@ enum UserRoute: Hashable {
 /// JellyGo `SettingsView` 1:1 复刻：品牌极光背景 + 64pt 渐变头像顶栏 + 26pt 金边 Pro 横幅 + 2×2 玻璃磁贴 + 56pt 缩进分组行。
 public struct UserScreen: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.starveilCheckUpdate) private var checkUpdate
     @State private var detail: UserDetail?
     @State private var history: [UserHistoryItem] = []
     @State private var showAuthSheet = false
@@ -23,6 +24,8 @@ public struct UserScreen: View {
     @State private var nickDraft = ""
     @State private var hasLoadedInitial = false
     @State private var renameError: String?
+    @State private var isCheckingUpdate = false
+    @State private var updateNotice: String?
 
     private let repository: UserCenterRepository?
     private let sessionRepository: UserSessionRepository?
@@ -67,7 +70,10 @@ public struct UserScreen: View {
                     UserHistoryRailView(history: history, onSelectVod: onSelectVod)
                 }
                 UserGroupedRowsCard(
-                    viewDuration: detail?.formattedViewDuration ?? "0分钟"
+                    viewDuration: detail?.formattedViewDuration ?? "0分钟",
+                    versionLabel: currentVersionLabel,
+                    isCheckingUpdate: isCheckingUpdate,
+                    onCheckUpdate: { Task { await triggerUpdateCheck() } }
                 )
                 if detail != nil {
                     UserLogoutButton { showLogoutConfirm = true }
@@ -105,6 +111,14 @@ public struct UserScreen: View {
             Button("好", role: .cancel) { renameError = nil }
         } message: {
             Text(renameError ?? "")
+        }
+        .alert("版本更新", isPresented: Binding(
+            get: { updateNotice != nil },
+            set: { if !$0 { updateNotice = nil } }
+        )) {
+            Button("好", role: .cancel) { updateNotice = nil }
+        } message: {
+            Text(updateNotice ?? "")
         }
         .task { await loadInitial() }
         .onAppear {
@@ -176,6 +190,21 @@ public struct UserScreen: View {
             }
         case let .failure(error):
             renameError = error.userMessage
+        }
+    }
+
+    private var currentVersionLabel: String {
+        let info = AppVersion.currentBundleVersion()
+        return "v\(info.name) (\(info.code))"
+    }
+
+    private func triggerUpdateCheck() async {
+        guard !isCheckingUpdate else { return }
+        isCheckingUpdate = true
+        let message = await checkUpdate.check()
+        isCheckingUpdate = false
+        if let message, !message.isEmpty {
+            updateNotice = message
         }
     }
 

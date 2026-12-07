@@ -14,6 +14,8 @@ public enum ApiPaths {
     public static let guess = "v1.main/guess"
     public static let messages = "v1.main/messages"
     public static let messageRead = "v1.main/messageRead"
+    public static let version = "v1.main/version"
+    public static let iosSource = "v1.main/iosSource.json"
 
     // 影片与详情
     public static let vodList = "v1.vod"

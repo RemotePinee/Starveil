@@ -196,28 +196,61 @@ func (r *AdminOpsRepo) MarkMessageRead(ctx context.Context, accountID int64, mes
 // 避免还有读 version/build 的调用方在这一版断掉。
 func (r *AdminOpsRepo) LatestVersion(ctx context.Context, platform string) (map[string]any, error) {
 	var (
-		code      int
-		name      string
-		url       string
-		sha256    string
-		changelog string
-		force     bool
+		id          int
+		installMode string
+		code        int
+		name        string
+		url         string
+		sha256      string
+		changelog   string
+		force       bool
 	)
-	err := r.db.db.QueryRowContext(ctx, `SELECT build, version, url, COALESCE(sha256,''), COALESCE(changelog,''), `+"`force`"+`
-FROM app_version WHERE platform = ? AND status = 'published' ORDER BY build DESC, id DESC LIMIT 1`, platform).
-		Scan(&code, &name, &url, &sha256, &changelog, &force)
+	err := r.db.db.QueryRowContext(ctx,
+		`SELECT id, COALESCE(install_mode,''), build, version, url, COALESCE(sha256,''), COALESCE(changelog,''), `+
+			"`force`"+` FROM app_version WHERE platform = ? AND status = 'published' ORDER BY build DESC, id DESC LIMIT 1`,
+		platform).
+		Scan(&id, &installMode, &code, &name, &url, &sha256, &changelog, &force)
 	if err != nil {
 		// 没有版本记录不是错误：客户端按"无更新"处理
 		return map[string]any{
+			"id": 0, "install_mode": "",
 			"code": 0, "name": "", "url": "", "sha256": "", "changelog": "", "force": false,
 			"platform": platform, "version": "", "build": 0,
 		}, nil
 	}
 	return map[string]any{
+		"id": id, "install_mode": installMode,
 		"code": code, "name": name, "url": url, "sha256": sha256,
 		"changelog": changelog, "force": force,
 		"platform": platform, "version": name, "build": code,
 	}, nil
+}
+
+// PublishedVersions 返回指定平台的已发布版本列表（新版本在前，用于软件源 JSON 与 OTA manifest）。
+func (r *AdminOpsRepo) PublishedVersions(ctx context.Context, platform string, limit int) ([]VersionRow, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 20
+	}
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT id, platform, COALESCE(install_mode,''), build, version, url, COALESCE(sha256,''), "+
+			"`force`, COALESCE(changelog,''), COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d'),'') "+
+			"FROM app_version WHERE platform = ? AND status = 'published' ORDER BY build DESC, id DESC LIMIT ?",
+		platform, limit)
+	if err != nil {
+		return nil, fmt.Errorf("mysql: 查询已发布版本失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := make([]VersionRow, 0, 8)
+	for rows.Next() {
+		var v VersionRow
+		if err := rows.Scan(&v.ID, &v.Platform, &v.InstallMode, &v.Code, &v.Name, &v.URL, &v.SHA256,
+			&v.Force, &v.Changelog, &v.CreatedAt); err != nil {
+			return nil, fmt.Errorf("mysql: 扫描已发布版本失败: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
 }
 
 // TopByHits 让后台仓库也满足客户端内容接口：榜单查询复用影片仓库的同一段 SQL，

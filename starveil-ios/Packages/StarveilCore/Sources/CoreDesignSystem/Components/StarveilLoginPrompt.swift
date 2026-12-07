@@ -39,13 +39,37 @@ public struct StarveilLoginPrompt: Sendable {
     }
 }
 
+/// 全局手动检查更新触发器（对齐安卓 `LocalCheckUpdate`，返回 nil 表示已弹出更新框，返回文案则提示用户）。
+public struct StarveilCheckUpdateAction: Sendable {
+    public typealias Handler = @MainActor @Sendable () async -> String?
+    private let handler: Handler
+
+    public init(handler: @escaping Handler = { nil }) {
+        self.handler = handler
+    }
+
+    @MainActor
+    public func check() async -> String? {
+        await handler()
+    }
+}
+
 private struct StarveilLoginPromptKey: EnvironmentKey {
     static let defaultValue = StarveilLoginPrompt()
+}
+
+private struct StarveilCheckUpdateKey: EnvironmentKey {
+    static let defaultValue = StarveilCheckUpdateAction()
 }
 
 public extension EnvironmentValues {
     var starveilLoginPrompt: StarveilLoginPrompt {
         get { self[StarveilLoginPromptKey.self] }
         set { self[StarveilLoginPromptKey.self] = newValue }
+    }
+
+    var starveilCheckUpdate: StarveilCheckUpdateAction {
+        get { self[StarveilCheckUpdateKey.self] }
+        set { self[StarveilCheckUpdateKey.self] = newValue }
     }
 }

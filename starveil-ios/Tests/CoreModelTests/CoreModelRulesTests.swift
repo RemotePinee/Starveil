@@ -40,4 +40,60 @@ final class CoreModelRulesTests: XCTestCase {
         XCTAssertEqual(ParseRules.normalizePlayURL("//cdn.example.com/a.m3u8"), "https://cdn.example.com/a.m3u8")
         XCTAssertTrue(ParseRules.isPlayableURL("https://example.com/stream", streamType: "dash"))
     }
+
+    func testAppVersionUpdateRulesAndInstallURLBuilders() {
+        let validIPA = AppVersion(
+            code: 2,
+            name: "1.1.0",
+            url: "https://cdn.example.com/starveil.ipa",
+            changelog: "第一条\n\n  第二条  ",
+            installMode: .ipaSource,
+            sourceURL: "https://api.example.com/api/v1.main/iosSource.json"
+        )
+        XCTAssertTrue(validIPA.isNewerThan(1))
+        XCTAssertFalse(validIPA.isNewerThan(2))
+        XCTAssertEqual(validIPA.changelogLines, ["第一条", "第二条"])
+
+        let validOTA = AppVersion(
+            code: 3,
+            name: "1.2.0",
+            url: "itms-services://?action=download-manifest&url=https://api.example.com/api/v1.main/iosManifest.plist",
+            installMode: .ota
+        )
+        XCTAssertTrue(validOTA.isNewerThan(2))
+        XCTAssertTrue(validOTA.isOTADirectInstall)
+
+        let unsafeHTTP = AppVersion(code: 5, name: "2.0.0", url: "http://evil.example.com/a.ipa")
+        XCTAssertFalse(unsafeHTTP.isNewerThan(1))
+        let badOTA = AppVersion(code: 5, name: "2.0.0", url: "itms-services://?action=bad&url=http://evil.com/x")
+        XCTAssertFalse(badOTA.isNewerThan(1))
+
+        XCTAssertTrue(
+            AppVersion.trollStoreInstallURL(for: validIPA.url)?.absoluteString
+                .hasPrefix("apple-magnifier://install?url=https") == true
+        )
+        XCTAssertTrue(
+            AppVersion.sideStoreSourceURL(for: validIPA.sourceURL)?.absoluteString
+                .hasPrefix("sidestore://source?url=https") == true
+        )
+        XCTAssertTrue(
+            AppVersion.altStoreSourceURL(for: validIPA.sourceURL)?.absoluteString
+                .hasPrefix("altstore://source?url=https") == true
+        )
+        XCTAssertEqual(
+            AppVersion.featherSourceURL(for: validIPA.sourceURL)?.absoluteString,
+            "feather://source/https://api.example.com/api/v1.main/iosSource.json"
+        )
+    }
+
+    func testAppVersionTrollStoreMarkerDetection() {
+        let tmpContainer = FileManager.default.temporaryDirectory
+            .appendingPathComponent("starveil_ts_test_\(UUID().uuidString)", isDirectory: true)
+        let fakeApp = tmpContainer.appendingPathComponent("Starveil.app", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmpContainer) }
+        try? FileManager.default.createDirectory(at: fakeApp, withIntermediateDirectories: true)
+        XCTAssertFalse(AppVersion.isInstalledViaTrollStore(bundleURL: fakeApp))
+        FileManager.default.createFile(atPath: tmpContainer.appendingPathComponent("_TrollStore").path, contents: nil)
+        XCTAssertTrue(AppVersion.isInstalledViaTrollStore(bundleURL: fakeApp))
+    }
 }

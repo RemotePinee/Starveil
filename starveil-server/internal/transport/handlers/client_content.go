@@ -53,6 +53,8 @@ func (h *ClientContent) Register(d *transport.Dispatcher) {
 	d.Handle(http.MethodGet, "v1.main", "messages", h.messages)
 	d.Handle(http.MethodPost, "v1.main", "messageRead", h.messageRead)
 	d.Handle(http.MethodGet, "v1.main", "version", h.version)
+	d.Handle(http.MethodGet, "v1.main", "iosSource.json", h.iosSource)
+	d.Handle(http.MethodGet, "v1.main", "iosManifest.plist", h.iosManifest)
 	h.RegisterOps(d)
 	h.RegisterClientExtra(d)
 }
@@ -322,12 +324,17 @@ func dedupeIDs(ids []int) []int {
 }
 
 func (h *ClientContent) version(w http.ResponseWriter, r *http.Request) {
-	v, err := h.svc.Version(r.Context(), r.URL.Query().Get("platform"))
+	platform := r.URL.Query().Get("platform")
+	v, err := h.svc.Version(r.Context(), platform)
 	if err != nil {
 		failInternal(w, r, "版本查询失败", err)
 		return
 	}
-	transport.OK(w, toVersionDTO(v))
+	resp := toVersionDTO(v)
+	if platform == "ios" {
+		h.enrichIOSVersionResp(r, v, &resp)
+	}
+	transport.OK(w, resp)
 }
 
 // accountErrOrFail 把参数错误映射成 400，其余按 500 处理。

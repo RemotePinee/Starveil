@@ -13,6 +13,7 @@ struct AppRepositories {
     let pay: PayOrderRepository
     let session: UserSessionRepository
     let user: UserCenterRepository
+    let update: UpdateRepository
 
     static func makeDefault() -> AppRepositories? {
         guard case let .success(appConfig) = StarveilAppConfig.resolve() else {
@@ -36,7 +37,8 @@ struct AppRepositories {
                 apiClient: client,
                 sessionRepository: sessionRepo,
                 snapshotStore: store
-            )
+            ),
+            update: LiveUpdateRepository(baseURL: appConfig.apiBaseURL, apiClient: client)
         )
     }
 }

@@ -251,10 +251,12 @@ type MessageResp struct {
 //
 // `code` 是 build 号（与客户端 VERSION_CODE 比大小），0 表示后端没配版本。
 type VersionResp struct {
-	Code      int    `json:"code"`
-	Name      string `json:"name"`
-	URL       string `json:"url"`
-	SHA256    string `json:"sha256"`
-	Force     bool   `json:"force"`
-	Changelog string `json:"changelog"`
+	Code        int    `json:"code"`
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	SHA256      string `json:"sha256"`
+	Force       bool   `json:"force"`
+	Changelog   string `json:"changelog"`
+	InstallMode string `json:"install_mode,omitempty"`
+	SourceURL   string `json:"source_url,omitempty"`
 }
