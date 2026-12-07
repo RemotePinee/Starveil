@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// 通用空态与错误重试视图。
+/// 通用空态与错误重试视图（对齐 iOS 26 原生无边框留白美学，直接悬浮于极光画布之上）。
 public struct StarveilStatusView: View {
     @Environment(\.starveilTheme) private var theme
+    private let systemImage: String?
     private let title: String
     private let message: String
     private let retryTitle: String?
@@ -11,9 +12,11 @@ public struct StarveilStatusView: View {
     public init(
         title: String,
         message: String,
+        systemImage: String? = nil,
         retryTitle: String? = nil,
         onRetry: (() -> Void)? = nil
     ) {
+        self.systemImage = systemImage
         self.title = title
         self.message = message
         self.retryTitle = retryTitle
@@ -21,19 +24,42 @@ public struct StarveilStatusView: View {
     }
 
     public var body: some View {
-        VStack(spacing: DesignSpacingToken.sm) {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(theme.textPrimary)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(theme.textMuted)
-                .multilineTextAlignment(.center)
+        VStack(spacing: DesignSpacingToken.md) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 28, weight: .light))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(theme.onImage.opacity(0.86))
+                    .frame(width: 68, height: 68)
+                    .starveilGlassCircle(clear: true)
+                    .padding(.bottom, DesignSpacingToken.xxs)
+            }
+
+            VStack(spacing: DesignSpacingToken.xs) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(theme.onImage)
+                    .multilineTextAlignment(.center)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(theme.onImageFaint)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 260)
+            }
+
             if let retryTitle, let onRetry {
-                StarveilPrimaryButton(retryTitle, action: onRetry)
+                Button(retryTitle, action: onRetry)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.ctaForeground)
+                    .padding(.horizontal, DesignSpacingToken.xl)
+                    .frame(height: 44)
+                    .background(theme.ctaBackground, in: Capsule())
+                    .buttonStyle(StarveilButtonPressStyle())
+                    .padding(.top, DesignSpacingToken.xs)
             }
         }
-        .padding(DesignSpacingToken.lg)
+        .padding(.horizontal, DesignSpacingToken.xl)
+        .offset(y: -24)
     }
 }
 

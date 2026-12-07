@@ -2,56 +2,138 @@ import CoreDesignSystem
 import CoreModel
 import SwiftUI
 
-/// JellyGo `proBanner` 1:1 复刻：26pt 圆角玻璃横幅 + 1pt 金色渐变描边 + 38pt 皇冠徽章。
+/// 居中 Apple Account 风格个人顶栏：78pt 微光头像（已登录自带右下液态玻璃编辑键）+ 标题副标题 + 未登录纯白登录胶囊。
+struct UserProfileHero: View {
+    @Environment(\.starveilTheme) private var theme
+    let detail: UserDetail?
+    let canLogin: Bool
+    let onTapLogin: () -> Void
+    let onTapRename: () -> Void
+
+    var body: some View {
+        VStack(spacing: DesignSpacingToken.sm) {
+            avatarCluster
+            VStack(spacing: DesignSpacingToken.xxs) {
+                HStack(spacing: DesignSpacingToken.xs) {
+                    Text(detail?.nickName ?? "登录星幕")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(theme.onImage)
+                        .lineLimit(1)
+                    if detail?.isVIP == true {
+                        Text("PRO")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(theme.ctaForeground)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(theme.goldGradient, in: Capsule())
+                    }
+                }
+                Text(detail?.formattedEndTime ?? "同步观影记录、收藏片单与会员权益")
+                    .font(.footnote)
+                    .foregroundStyle(theme.onImageFaint)
+                    .lineLimit(1)
+            }
+            if detail == nil && canLogin {
+                Button("登录 / 注册", action: onTapLogin)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.ctaForeground)
+                    .padding(.horizontal, DesignSpacingToken.xl)
+                    .frame(height: 40)
+                    .background(theme.ctaBackground, in: Capsule())
+                    .buttonStyle(StarveilButtonPressStyle())
+                    .padding(.top, DesignSpacingToken.xxs)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, DesignSpacingToken.xs)
+        .padding(.bottom, DesignSpacingToken.xxs)
+    }
+
+    private var avatarCluster: some View {
+        ZStack(alignment: .bottomTrailing) {
+            ZStack {
+                Circle()
+                    .fill((detail?.isVIP == true ? theme.brandGold : theme.primary).opacity(0.14))
+                    .frame(width: 96, height: 96)
+                    .blur(radius: 24)
+                StarveilAvatarView(urlString: detail?.avatarURL ?? "", isLoggedIn: detail != nil, size: 78)
+                    .overlay {
+                        if detail?.isVIP == true {
+                            Circle()
+                                .strokeBorder(theme.brandGold.opacity(0.6), lineWidth: DesignSpacingToken.strokeBold)
+                        }
+                    }
+            }
+            .contentShape(Circle())
+            .onTapGesture {
+                if detail == nil && canLogin {
+                    onTapLogin()
+                } else if detail != nil {
+                    onTapRename()
+                }
+            }
+
+            if detail != nil {
+                StarveilGlassCircleButton(systemName: "pencil", size: 28, action: onTapRename)
+                    .offset(x: 2, y: 2)
+                    .accessibilityLabel("修改昵称")
+            }
+        }
+    }
+}
+
+/// 轻奢黑金 Pro 横幅：微金斜向光泽 + 细金描边 + 透明圆环皇冠图标 + 右侧轻量行动胶囊。
 struct UserProBanner: View {
     @Environment(\.starveilTheme) private var theme
     let detail: UserDetail?
     let onOpenPay: () -> Void
 
     var body: some View {
-        Button(action: onOpenPay) {
-            HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(theme.goldGradient)
+        let isVIP = detail?.isVIP == true
+        return Button(action: onOpenPay) {
+            HStack(spacing: DesignSpacingToken.sm) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(theme.brandGold)
                     .frame(width: 38, height: 38)
-                    .overlay(
-                        Image(systemName: "crown.fill")
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(theme.ctaForeground)
-                    )
+                    .background(theme.brandGold.opacity(0.16), in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(detail?.isVIP == true ? "星幕尊享会员" : "升级星幕 Pro")
-                        .font(.subheadline.weight(.bold))
+                    Text(isVIP ? "星幕尊享会员" : "升级星幕 Pro")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.onImage)
-                    Text(detail?.isVIP == true ? (detail?.formattedEndTime ?? "会员生效中") : "解锁全站高清片库与极速线路")
+                    Text(isVIP ? (detail?.formattedEndTime ?? "会员权益生效中") : "解锁全站高清片库与极速线路")
                         .font(.caption)
-                        .foregroundStyle(theme.onImageSubtle)
+                        .foregroundStyle(theme.onImageFaint)
                         .lineLimit(1)
                 }
 
                 Spacer(minLength: 0)
 
-                Image(systemName: "chevron.right")
+                Text(isVIP ? "续费" : "开通")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(theme.brandGold)
+                    .padding(.horizontal, DesignSpacingToken.sm)
+                    .padding(.vertical, 6)
+                    .background(theme.brandGold.opacity(0.16), in: Capsule())
             }
-            .padding(DesignSpacingToken.md)
-            .starveilGlassCard(cornerRadius: 26, bordered: false)
-            .overlay(
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .strokeBorder(theme.goldGradient.opacity(0.7), lineWidth: 1)
+            .padding(.horizontal, DesignSpacingToken.md)
+            .padding(.vertical, 14)
+            .contentShape(RoundedRectangle(cornerRadius: AppShape.xl, style: .continuous))
+            .starveilLiquidGlassSurface(
+                cornerRadius: AppShape.xl,
+                tint: theme.brandGold.opacity(0.12),
+                interactive: true
             )
         }
         .buttonStyle(.plain)
     }
 }
 
-/// JellyGo `primaryTiles` 1:1 复刻：2×2 26pt 圆角玻璃磁贴，左上 38pt 渐变徽章 + 右上箭头 + 底部标题与实时摘要。
+/// 2×2 原生暗色磨砂磁贴：去白砖化半透明圆环语义图标 + 柔和层级字重 + 轻压微弹反馈。
 struct UserPrimaryTilesGrid: View {
     @Environment(\.starveilTheme) private var theme
     let points: Int
-    let gold: String
     let historyCount: Int
 
     private let columns = [
@@ -62,13 +144,21 @@ struct UserPrimaryTilesGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
             NavigationLink(value: UserRoute.favorites) {
-                tileContent(icon: "heart.fill", title: "我的收藏", value: "片单与追剧")
+                tileContent(
+                    icon: "heart.fill",
+                    iconTint: theme.badge,
+                    iconBg: theme.badge.opacity(0.14),
+                    title: "我的收藏",
+                    value: "片单与追剧"
+                )
             }
             .buttonStyle(.plain)
 
             NavigationLink(value: UserRoute.history) {
                 tileContent(
-                    icon: "clock.arrow.circlepath",
+                    icon: "clock.fill",
+                    iconTint: theme.onImage.opacity(0.9),
+                    iconBg: theme.chipBackground,
                     title: "观看记录",
                     value: historyCount > 0 ? "最近 \(historyCount) 部" : "暂无记录"
                 )
@@ -76,172 +166,210 @@ struct UserPrimaryTilesGrid: View {
             .buttonStyle(.plain)
 
             NavigationLink(value: UserRoute.tasks) {
-                tileContent(icon: "calendar.badge.checkmark", title: "签到任务", value: "\(points) 积分")
+                tileContent(
+                    icon: "calendar.badge.checkmark",
+                    iconTint: theme.brandGold,
+                    iconBg: theme.brandGold.opacity(0.14),
+                    title: "签到任务",
+                    value: "\(points) 积分"
+                )
             }
             .buttonStyle(.plain)
 
             NavigationLink(value: UserRoute.messages) {
-                tileContent(icon: "bell.fill", title: "站内消息", value: "金币 \(gold)")
+                tileContent(
+                    icon: "bell.fill",
+                    iconTint: theme.onImage.opacity(0.9),
+                    iconBg: theme.chipBackground,
+                    title: "站内消息",
+                    value: "通知与公告"
+                )
             }
             .buttonStyle(.plain)
         }
     }
 
-    private func tileContent(icon: String, title: String, value: String) -> some View {
+    private func tileContent(
+        icon: String,
+        iconTint: Color,
+        iconBg: Color,
+        title: String,
+        value: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                StarveilIconBadge(systemName: icon, size: 38)
+            HStack(alignment: .center) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(iconTint)
+                    .frame(width: 36, height: 36)
+                    .background(iconBg, in: Circle())
                 Spacer()
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(theme.onImageFaint)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(theme.onImageFaint.opacity(0.55))
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(theme.onImage)
                 Text(value)
                     .font(.caption)
-                    .foregroundStyle(theme.onImageSubtle)
+                    .foregroundStyle(theme.onImageFaint)
                     .lineLimit(1)
             }
         }
         .padding(DesignSpacingToken.md)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .leading)
-        .starveilGlassCard(cornerRadius: 26, bordered: false)
+        .frame(maxWidth: .infinity, minHeight: 102, alignment: .leading)
+        .contentShape(RoundedRectangle(cornerRadius: AppShape.xl, style: .continuous))
+        .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: true)
     }
 }
 
-/// JellyGo 16:9 续播记录横轨（底部 VariableBlurView 玻璃条）。
+/// 16:9 续播记录横轨（底部 VariableBlurView 玻璃条）。
 struct UserHistoryRailView: View {
     @Environment(\.starveilTheme) private var theme
     let history: [UserHistoryItem]
     let onSelectVod: (Int) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: DesignSpacingToken.sm) {
             Text("继续观看")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(theme.onImage)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(theme.onImageFaint)
+                .padding(.leading, DesignSpacingToken.xxs)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: DesignSpacingToken.sm) {
                     ForEach(history) { item in
                         Button { onSelectVod(item.vodId) } label: {
-                            ZStack(alignment: .bottomLeading) {
-                                StarveilPosterImage(urlString: item.vodPic, cornerRadius: 12)
-                                    .frame(width: 220, height: 124)
-
-                                VariableBlurView(maxBlurRadius: 10, direction: .bottomToTop)
-                                    .frame(height: 44)
-                                    .allowsHitTesting(false)
-
-                                LinearGradient(
-                                    colors: [Color.clear, theme.onImageSurface.opacity(0.75)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                                .frame(height: 52)
-                                .allowsHitTesting(false)
-
-                                HStack(spacing: 6) {
-                                    Image(systemName: "play.fill")
-                                        .font(.caption2)
-                                        .foregroundStyle(theme.onImage)
-                                    Text(item.vodName)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(theme.onImage)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text(item.progressLabel)
-                                        .font(.caption2)
-                                        .foregroundStyle(theme.onImageSubtle)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 8)
-                            }
-                            .frame(width: 220, height: 124)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .shadow(color: theme.posterShadow, radius: 6, y: 3)
+                            historyCard(item)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(StarveilCardPressStyle())
                     }
                 }
             }
         }
     }
+
+    private func historyCard(_ item: UserHistoryItem) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            StarveilPosterImage(urlString: item.vodPic, cornerRadius: 14)
+                .frame(width: 216, height: 122)
+
+            VariableBlurView(maxBlurRadius: 10, direction: .bottomToTop)
+                .frame(height: 44)
+                .allowsHitTesting(false)
+
+            LinearGradient(
+                colors: [Color.clear, theme.onImageSurface.opacity(0.75)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 52)
+            .allowsHitTesting(false)
+
+            HStack(spacing: 6) {
+                Image(systemName: "play.fill")
+                    .font(.caption2)
+                    .foregroundStyle(theme.onImage)
+                Text(item.vodName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.onImage)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(item.progressLabel)
+                    .font(.caption2)
+                    .foregroundStyle(theme.onImageSubtle)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 8)
+        }
+        .frame(width: 216, height: 122)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .shadow(color: theme.posterShadow, radius: 6, y: 3)
+    }
 }
 
-/// JellyGo 26pt 分组玻璃卡片：30pt 渐变图标徽章 + 52pt 行高 + 56pt 左侧缩进细分割线。
+/// iOS 原生分组工具卡：细线 SF Symbol 图标 + 52pt 舒展行高 + 缩进细分割线。
 struct UserGroupedRowsCard: View {
     @Environment(\.starveilTheme) private var theme
-    let canRename: Bool
     let viewDuration: String
-    let onRename: () -> Void
-    let onLogout: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 0) {
-            rowContent(icon: "clock.fill", title: "累计观影时长", trailing: viewDuration, showChevron: false)
+        VStack(spacing: DesignSpacingToken.none) {
+            rowContent(icon: "clock", title: "累计观影时长", trailing: viewDuration, showChevron: false)
 
-            Divider().overlay(theme.divider).padding(.leading, 56)
+            Rectangle()
+                .fill(theme.divider)
+                .frame(height: 0.5)
+                .padding(.leading, 50)
 
             NavigationLink(value: UserRoute.feedback) {
-                rowContent(icon: "bubble.left.and.bubble.right.fill", title: "意见反馈", trailing: nil, showChevron: true)
+                rowContent(
+                    icon: "bubble.left.and.bubble.right",
+                    title: "意见反馈",
+                    trailing: nil,
+                    showChevron: true
+                )
             }
             .buttonStyle(.plain)
-
-            if canRename {
-                Divider().overlay(theme.divider).padding(.leading, 56)
-                Button(action: onRename) {
-                    rowContent(icon: "pencil", title: "修改昵称", trailing: nil, showChevron: true)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if let onLogout {
-                Divider().overlay(theme.divider).padding(.leading, 56)
-                Button(action: onLogout) {
-                    rowContent(
-                        icon: "rectangle.portrait.and.arrow.right",
-                        title: "退出登录",
-                        trailing: nil,
-                        showChevron: false,
-                        muted: true
-                    )
-                }
-                .buttonStyle(.plain)
-            }
         }
-        .starveilGlassCard(cornerRadius: 26, bordered: false)
+        .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: false)
     }
 
     private func rowContent(
         icon: String,
         title: String,
         trailing: String?,
-        showChevron: Bool,
-        muted: Bool = false
+        showChevron: Bool
     ) -> some View {
-        HStack(spacing: 12) {
-            StarveilIconBadge(systemName: icon, size: 30, muted: muted)
+        HStack(spacing: DesignSpacingToken.sm) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(theme.onImageSubtle)
+                .frame(width: IconSize.md, alignment: .center)
             Text(title)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(muted ? theme.onImageSubtle : theme.onImage)
+                .foregroundStyle(theme.onImage)
             Spacer()
             if let trailing {
                 Text(trailing)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(theme.onImageSubtle)
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(theme.onImageFaint)
             }
             if showChevron {
                 Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(theme.onImageFaint)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(theme.onImageFaint.opacity(0.55))
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DesignSpacingToken.md)
         .frame(minHeight: 52)
+        .contentShape(Rectangle())
+    }
+}
+
+/// 独立退出登录胶囊按钮（微红磨砂玻璃描边 + 居中强调 + 按压微弹）。
+struct UserLogoutButton: View {
+    @Environment(\.starveilTheme) private var theme
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DesignSpacingToken.xs) {
+                Image(systemName: "rectangle.portrait.and.arrow.right")
+                    .font(.subheadline.weight(.semibold))
+                Text("退出登录")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(theme.badge)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .contentShape(Capsule())
+            .starveilLiquidGlassCapsule(tint: theme.badge.opacity(0.14), interactive: true)
+        }
+        .buttonStyle(.plain)
     }
 }

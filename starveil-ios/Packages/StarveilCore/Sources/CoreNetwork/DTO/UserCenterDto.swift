@@ -3,7 +3,7 @@ import Foundation
 
 /// 设备登录响应 DTO（POST v1.auth/deviceLogin）。
 public struct DeviceLoginDto: Decodable, Sendable {
-    public let token: String
+    public let token: String?
 }
 
 /// 用户详细资料 DTO（GET v1.user/detail & POST v1.auth/login）。
@@ -110,7 +110,7 @@ public struct ScoreEarnedDto: Decodable, Sendable {
 
 /// 任务列表 DTO（GET v1.user/task）。
 public struct TaskListDto: Decodable, Sendable {
-    public let list: [UserTaskDto]
+    public let list: [UserTaskDto]?
 }
 
 public struct UserTaskDto: Decodable, Sendable {
@@ -138,7 +138,7 @@ public struct UserTaskDto: Decodable, Sendable {
 /// 收藏列表 DTO（GET v1.user/favs）。
 public struct FavListDto: Decodable, Sendable {
     public let total: Int?
-    public let list: [UserFavDto]
+    public let list: [UserFavDto]?
 }
 
 public struct UserFavDto: Decodable, Sendable {
@@ -166,7 +166,7 @@ public struct UserFavDto: Decodable, Sendable {
 
 /// 观看历史列表 DTO（GET v1.user/videoProgressList）。
 public struct VideoProgressListDto: Decodable, Sendable {
-    public let list: [UserVideoProgressDto]
+    public let list: [UserVideoProgressDto]?
 }
 
 public struct UserVideoProgressDto: Decodable, Sendable {
@@ -206,7 +206,7 @@ public struct UserVideoProgressDto: Decodable, Sendable {
 
 /// 反馈列表 DTO（GET v1.gbook）。
 public struct FeedbackListDto: Decodable, Sendable {
-    public let list: [FeedbackDto]
+    public let list: [FeedbackDto]?
 }
 
 public struct FeedbackDto: Decodable, Sendable {
@@ -244,6 +244,7 @@ public struct UserMessageDto: Decodable, Sendable {
     public let id: Int
     public let title: String?
     public let content: String?
+    public let read: Bool?
     public let isRead: Int?
     public let createdAt: Int64?
 
@@ -251,16 +252,18 @@ public struct UserMessageDto: Decodable, Sendable {
         case id
         case title
         case content
+        case read
         case isRead = "is_read"
         case createdAt = "created_at"
     }
 
     public func toDomain() -> UserMessageItem {
-        UserMessageItem(
+        let resolvedRead = read ?? ((isRead ?? 0) == 1)
+        return UserMessageItem(
             id: id,
             title: title ?? "系统通知",
             content: content ?? "",
-            isRead: (isRead ?? 0) == 1,
+            isRead: resolvedRead,
             createdAt: createdAt ?? 0
         )
     }

@@ -35,12 +35,20 @@ public actor KeychainCookieStore {
 
     public func saveResponseCookies(headers: [AnyHashable: Any], url: URL) {
         ensureLoaded()
-        let stringHeaders = headers.reduce(into: [String: String]()) { result, pair in
-            if let key = pair.key as? String, let val = pair.value as? String {
-                result[key] = val
+        var normalizedHeaders: [String: String] = [:]
+        for (rawKey, rawVal) in headers {
+            guard let key = rawKey as? String, let val = rawVal as? String else { continue }
+            if key.caseInsensitiveCompare("Set-Cookie") == .orderedSame {
+                if let existing = normalizedHeaders["Set-Cookie"], !existing.isEmpty {
+                    normalizedHeaders["Set-Cookie"] = existing + ", " + val
+                } else {
+                    normalizedHeaders["Set-Cookie"] = val
+                }
+            } else {
+                normalizedHeaders[key] = val
             }
         }
-        let parsed = HTTPCookie.cookies(withResponseHeaderFields: stringHeaders, for: url)
+        let parsed = HTTPCookie.cookies(withResponseHeaderFields: normalizedHeaders, for: url)
         let now = Date().timeIntervalSince1970
         for cookie in parsed where Self.isASCII(cookie.value) {
             let expiry = cookie.expiresDate?.timeIntervalSince1970 ?? (now + Self.defaultTTLSeconds)
@@ -77,6 +85,8 @@ public actor KeychainCookieStore {
             kSecAttrAccount as String: account
         ]
         SecItemDelete(query as CFDictionary)
+        // 同步清理系统共享 Cookie 存储，防止历史遗留 Cookie 在退出后自动复活会话。
+        HTTPCookieStorage.shared.cookies?.forEach { HTTPCookieStorage.shared.deleteCookie($0) }
     }
 
     private func hostMatches(_ domain: String, host: String) -> Bool {

@@ -12,7 +12,7 @@ public protocol UserCenterRepository: Sendable {
         passwordConfirm: String,
         inviteCode: String
     ) async -> AppResult<Void>
-    func deviceLogin(token: String, deviceName: String) async -> AppResult<String>
+    func deviceLogin(token: String, deviceName: String, recovery: String) async -> AppResult<String>
     func fetchDetail() async -> AppResult<UserDetail>
     func fetchSignStatus() async -> AppResult<SignStatus>
     func performSign() async -> AppResult<String>
@@ -74,15 +74,20 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
         )
     }
 
-    public func deviceLogin(token: String, deviceName: String) async -> AppResult<String> {
+    public func deviceLogin(token: String, deviceName: String, recovery: String) async -> AppResult<String> {
         let res: AppResult<DeviceLoginDto> = await apiClient.sendForm(
             path: ApiPaths.deviceLogin,
-            fields: ["token": token, "device_name": deviceName, "recovery": ""]
+            fields: [
+                "device_token": token,
+                "device_name": deviceName,
+                "recovery": recovery
+            ]
         )
         switch res {
         case let .success(dto):
             _ = await fetchDetail()
-            return .success(dto.token)
+            let issued = dto.token?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return .success((issued?.isEmpty == false ? issued : nil) ?? token)
         case let .failure(error):
             return .failure(error)
         }
@@ -118,7 +123,7 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
     public func fetchTasks() async -> AppResult<[UserTaskItem]> {
         let res: AppResult<TaskListDto> = await apiClient.request(path: ApiPaths.taskList)
         switch res {
-        case let .success(dto): return .success(dto.list.map { $0.toDomain() })
+        case let .success(dto): return .success((dto.list ?? []).map { $0.toDomain() })
         case let .failure(error): return .failure(error)
         }
     }
@@ -143,7 +148,7 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
             ]
         )
         switch res {
-        case let .success(dto): return .success(dto.list.map { $0.toDomain() })
+        case let .success(dto): return .success((dto.list ?? []).map { $0.toDomain() })
         case let .failure(error): return .failure(error)
         }
     }
@@ -151,7 +156,7 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
     public func fetchWatchHistory() async -> AppResult<[UserHistoryItem]> {
         let res: AppResult<VideoProgressListDto> = await apiClient.request(path: ApiPaths.videoProgressList)
         switch res {
-        case let .success(dto): return .success(dto.list.map { $0.toDomain() })
+        case let .success(dto): return .success((dto.list ?? []).map { $0.toDomain() })
         case let .failure(error): return .failure(error)
         }
     }
@@ -165,13 +170,13 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
     }
 
     public func markMessageRead(id: Int) async -> AppResult<Void> {
-        await apiClient.sendVoid(path: ApiPaths.messageRead, fields: ["id": String(id)])
+        await apiClient.sendVoid(path: ApiPaths.messageRead, fields: ["ids": String(id)])
     }
 
     public func fetchFeedbacks() async -> AppResult<[FeedbackItem]> {
         let res: AppResult<FeedbackListDto> = await apiClient.request(path: ApiPaths.feedback)
         switch res {
-        case let .success(dto): return .success(dto.list.map { $0.toDomain() })
+        case let .success(dto): return .success((dto.list ?? []).map { $0.toDomain() })
         case let .failure(error): return .failure(error)
         }
     }

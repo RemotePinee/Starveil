@@ -141,12 +141,12 @@ public struct StarveilRootView: View {
     }
 
     func openHomePay() {
-        navContainer.homeNav.path.append(.pay)
+        navContainer.homeNav.push(.pay)
     }
 
     private func openVodDetail(_ vodId: Int) {
         selectedTabId = "home"
-        navContainer.homeNav.path.append(.detail(vodId: vodId))
+        navContainer.homeNav.push(.detail(vodId: vodId))
     }
 
     private var homeNavigationStack: some View {
@@ -160,12 +160,12 @@ public struct StarveilRootView: View {
                     searchHot: config.searchHot,
                     profile: profileBadge,
                     actions: HomeNavigationActions(
-                        onSelectVod: { navContainer.homeNav.path.append(.detail(vodId: $0)) },
+                        onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) },
                         onPlayVod: { directPlayToken = DirectPlayToken(id: $0) },
-                        onOpenProfile: { navContainer.homeNav.path.append(.profile) },
-                        onOpenFilter: { navContainer.homeNav.path.append(.filter(typeId: $0)) },
-                        onOpenAssistant: { navContainer.homeNav.path.append(.assistant) }
-                    ).withTopicSelection { navContainer.homeNav.path.append(.topicDetail(topicId: $0)) }
+                        onOpenProfile: { navContainer.homeNav.push(.profile) },
+                        onOpenFilter: { navContainer.homeNav.push(.filter(typeId: $0)) },
+                        onOpenAssistant: { navContainer.homeNav.push(.assistant) }
+                    ).withTopicSelection { navContainer.homeNav.push(.topicDetail(topicId: $0)) }
                 )
             },
             destination: { route in
@@ -183,15 +183,15 @@ public struct StarveilRootView: View {
             PlayerScreen(title: title, source: source, episode: episode)
         case let .filter(typeId):
             FilterScreen(initialTypeId: typeId, repository: repositories?.discovery) { vodId in
-                navContainer.homeNav.path.append(.detail(vodId: vodId))
+                navContainer.homeNav.push(.detail(vodId: vodId))
             }
         case .assistant:
             AssistantScreen(repository: repositories?.assistant) { vodId in
-                navContainer.homeNav.path.append(.detail(vodId: vodId))
+                navContainer.homeNav.push(.detail(vodId: vodId))
             }
         case let .topicDetail(topicId):
             TopicDetailScreen(topicId: topicId, repository: repositories?.catalog) { vodId in
-                navContainer.homeNav.path.append(.detail(vodId: vodId))
+                navContainer.homeNav.push(.detail(vodId: vodId))
             }
         case .profile:
             profileDestination
@@ -209,7 +209,7 @@ private extension StarveilRootView {
             onClose: { directPlayToken = nil },
             onOpenVip: {
                 directPlayToken = nil
-                navContainer.homeNav.path.append(.pay)
+                navContainer.homeNav.push(.pay)
             },
             onSignedIn: { detail in
                 profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
@@ -230,7 +230,7 @@ private extension StarveilRootView {
         return DetailScreen(
             vodId: vodId,
             repos: detailRepos,
-            onSelectRecommend: { recId in navContainer.homeNav.path.append(.detail(vodId: recId)) },
+            onSelectRecommend: { recId in navContainer.homeNav.push(.detail(vodId: recId)) },
             heroBuilder: { ctx in makeDetailPlayerView(ctx: ctx) }
         )
     }
@@ -258,7 +258,7 @@ private extension StarveilRootView {
                         target: target,
                         repository: repositories?.playback,
                         onBack: ctx.onClose,
-                        onOpenVip: { navContainer.homeNav.path.append(.pay) }
+                        onOpenVip: { navContainer.homeNav.push(.pay) }
                     )
                 }
             )
@@ -358,8 +358,8 @@ private extension StarveilRootView {
             repository: repositories?.user,
             sessionRepository: repositories?.session,
             memberEnabled: config.memberEnabled,
-            onOpenPay: { navContainer.homeNav.path.append(.pay) },
-            onSelectVod: { navContainer.homeNav.path.append(.detail(vodId: $0)) }
+            onOpenPay: { navContainer.homeNav.push(.pay) },
+            onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) }
         )
     }
 }

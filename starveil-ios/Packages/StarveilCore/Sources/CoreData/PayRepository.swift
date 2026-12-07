@@ -6,6 +6,7 @@ import Foundation
 /// 支付下单与查单仓储契约（对接 POST/GET v1.user/order、GET v1.user/groups、v1.user/buy 等）。
 public protocol PayOrderRepository: Sendable {
     func fetchPlans() async -> AppResult<[PayPlanItem]>
+    func fetchPayChannels() async -> [PaymentOption]
     func fetchTips() async -> PayTips
     func createOrder(planId: Int, price: String, payment: String) async -> AppResult<String>
     func orderStatus(orderCode: String) async -> AppResult<OrderStatus>
@@ -17,6 +18,7 @@ public protocol PayOrderRepository: Sendable {
 
 public extension PayOrderRepository {
     func fetchPlans() async -> AppResult<[PayPlanItem]> { .success([]) }
+    func fetchPayChannels() async -> [PaymentOption] { [] }
     func fetchTips() async -> PayTips { PayTips() }
     func redeemCard(code: String) async -> AppResult<CardRedeemResult> {
         .success(CardRedeemResult(message: "兑换成功"))
@@ -42,6 +44,11 @@ public final class LivePayOrderRepository: PayOrderRepository, Sendable {
         case let .success(dto): return .success(dto.toPlans())
         case let .failure(error): return .failure(error)
         }
+    }
+
+    public func fetchPayChannels() async -> [PaymentOption] {
+        let res: AppResult<PayChannelListDto> = await apiClient.request(path: ApiPaths.payChannels)
+        return (res.valueOrNil?.list ?? []).map { $0.toDomain() }
     }
 
     public func fetchTips() async -> PayTips {

@@ -254,7 +254,7 @@ public actor LiveVodPlaybackRepository: VodPlaybackRepository {
             URLQueryItem(name: "limit", value: "100")
         ]
         let res: AppResult<FavListDto> = await apiClient.request(path: ApiPaths.favs, query: query)
-        let ids = res.valueOrNil?.list.map(\.vodId) ?? []
+        let ids = res.valueOrNil?.list?.map(\.vodId) ?? []
         return ids.contains(vodId)
     }
 

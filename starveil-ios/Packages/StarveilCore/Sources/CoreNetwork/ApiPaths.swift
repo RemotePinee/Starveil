@@ -54,6 +54,7 @@ public enum ApiPaths {
     public static let buyCard = "v1.user/buy"
     public static let redeemPlan = "v1.user/redeemPlan"
     public static let groupScores = "v1.user/groups"
+    public static let payChannels = "v1.user/payChannels"
     public static let order = "v1.user/order"
     public static let pay = "v1.user/pay"
     public static let payTip = "v1.user/payTip"
