@@ -109,8 +109,9 @@ struct ShortplayFeedDramaPage: View {
     private var scrimLayer: some View {
         LinearGradient(
             stops: [
-                .init(color: theme.onImageSurface.opacity(0.45), location: 0.0),
-                .init(color: Color.clear, location: 0.18),
+                .init(color: theme.onImageSurface.opacity(0.56), location: 0.0),
+                .init(color: theme.onImageSurface.opacity(0.22), location: 0.13),
+                .init(color: Color.clear, location: 0.24),
                 .init(color: Color.clear, location: 0.56),
                 .init(color: theme.onImageSurface.opacity(0.92), location: 1.0)
             ],

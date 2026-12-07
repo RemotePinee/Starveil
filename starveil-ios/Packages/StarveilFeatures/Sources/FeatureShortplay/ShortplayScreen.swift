@@ -3,6 +3,9 @@ import CoreDesignSystem
 import CoreModel
 import StarveilData
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// 短剧信息流视口状态（控制 ShortplayFeedRenderContext.init 参数 <= 5）。
 public struct ShortplayFeedViewport: Equatable {
@@ -108,6 +111,11 @@ public struct ShortplayScreen: View {
         shortplayConfig.resolvedTopTabs
     }
 
+    private var resolvedSafeInsets: EdgeInsets {
+        if safeInsets.top > 0 || safeInsets.bottom > 0 { return safeInsets }
+        return Self.initialWindowSafeInsets()
+    }
+
     public var body: some View {
         ZStack(alignment: .top) {
             theme.background.ignoresSafeArea()
@@ -151,16 +159,27 @@ public struct ShortplayScreen: View {
                     switchCategory(to: newId)
                 }
             )
-            .padding(.horizontal, 60)
+            .padding(.horizontal, 54)
 
             HStack {
                 Spacer()
-                StarveilFilterCircleButton(size: 40, action: actions.onOpenFilter)
-                    .accessibilityLabel("短剧筛选")
+                Button(action: actions.onOpenFilter) {
+                    StarveilFunnelShape()
+                        .stroke(
+                            theme.onImage,
+                            style: StrokeStyle(lineWidth: 1.85, lineCap: .round, lineJoin: .round)
+                        )
+                        .frame(width: 18, height: 17)
+                        .shadow(color: theme.onImageSurface.opacity(0.75), radius: 4, y: 1)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("短剧筛选")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
         }
-        .padding(.top, 4)
+        .padding(.top, 6)
     }
 
     @ViewBuilder
@@ -175,7 +194,7 @@ public struct ShortplayScreen: View {
                     alignment: .leading
                 )
                 .padding(.horizontal, 20)
-                .padding(.bottom, safeInsets.bottom + 72)
+                .padding(.bottom, resolvedSafeInsets.bottom + 246)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorMessage, items.isEmpty {
@@ -195,7 +214,7 @@ public struct ShortplayScreen: View {
                     viewport: ShortplayFeedViewport(
                         isPaused: isFeedPaused,
                         isExpanded: isSeriesExpanded,
-                        safeInsets: safeInsets
+                        safeInsets: resolvedSafeInsets
                     ),
                     onPageSettled: { settled in
                         handlePageSettled(settled)
@@ -211,6 +230,25 @@ public struct ShortplayScreen: View {
 }
 
 private extension ShortplayScreen {
+    @MainActor
+    static func initialWindowSafeInsets() -> EdgeInsets {
+        #if os(iOS)
+        let insets = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?
+            .safeAreaInsets ?? .zero
+        return EdgeInsets(
+            top: insets.top,
+            leading: insets.left,
+            bottom: insets.bottom,
+            trailing: insets.right
+        )
+        #else
+        return EdgeInsets()
+        #endif
+    }
+
     func handlePageSettled(_ settled: Int) {
         guard items.indices.contains(settled) else { return }
         if activeIndex != settled {

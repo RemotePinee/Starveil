@@ -60,12 +60,15 @@ extension ShortplayTheaterViewModel {
     }
 
     func resumeIfPaused() {
+        engine.player.defaultRate = playbackSpeed
         engine.play()
-        engine.player.rate = playbackSpeed
         isPlaying = true
         if !hasVideoFrame {
             isBuffering = true
             loadingPhase = .waitingFrame
+        } else if engine.player.timeControlStatus == .playing {
+            isBuffering = false
+            if loadingPhase == .buffering { loadingPhase = nil }
         }
     }
 
@@ -353,9 +356,11 @@ private extension ShortplayTheaterViewModel {
             }
         case .playing:
             isBuffering = false
-            if engine.player.currentItem?.status == .readyToPlay {
-                markFirstFrameRendered()
-            } else if loadingPhase == .buffering {
+            if !hasVideoFrame {
+                if engine.player.currentItem?.status == .readyToPlay {
+                    markFirstFrameRendered()
+                }
+            } else if loadingPhase == .buffering || loadingPhase == .waitingFrame {
                 loadingPhase = nil
             }
         case .paused:
@@ -409,6 +414,11 @@ private extension ShortplayTheaterViewModel {
            engine.player.currentItem?.status == .readyToPlay,
            seconds > 0.02 || engine.player.timeControlStatus == .playing {
             markFirstFrameRendered()
+        } else if hasVideoFrame,
+                  engine.player.timeControlStatus == .playing,
+                  loadingPhase == .buffering || loadingPhase == .waitingFrame {
+            isBuffering = false
+            loadingPhase = nil
         }
         if let total = engine.player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             durationSeconds = total
