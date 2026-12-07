@@ -60,30 +60,39 @@ private struct ShortplayPlaybackSyncKey: Equatable {
     let isPaused: Bool
 }
 
-/// 整条短剧信息流唯一的常驻视频渲染宿主（1:1 对齐安卓 `VerticalVideoOutput`）：
-/// 永不随切剧/切集销毁重建，始终保持 `opacity(1)` 垫在预模糊封面下方，确保 CoreMedia 永远输出真实 DisplaySize、零黑屏。
+/// 整条短剧信息流唯一的常驻视频渲染宿主（红果短剧标准零裁切视口 + 1:1 对齐安卓 `VerticalVideoOutput`）：
+/// - 保持 `.resizeAspect` 左右 0% 裁切；
+/// - 将 9:16 视口贴合灵动岛下沿、底部余量自然留给 Dock/选集条，上下沿柔光黑羽化过渡，彻底消除顶部硬黑边与按钮骑线。
 private struct ShortplayPermanentVideoHost: View {
     @Environment(\.starveilTheme) private var theme
     @ObservedObject var viewModel: ShortplayTheaterViewModel
     @ObservedObject var offsetBridge: ShortplayVideoOffsetBridge
+    let safeTop: CGFloat
 
     var body: some View {
-        ZStack {
-            PlayerVideoLayerView(player: viewModel.engine.player)
-                .ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack {
+                ShortplayFeatheredVideoSurface(
+                    player: viewModel.engine.player,
+                    size: proxy.size,
+                    safeTop: safeTop
+                )
 
-            if viewModel.isActiveCard && !viewModel.isPlaying && !viewModel.isPaywallBlocked
-                && viewModel.hasRevealedFrame && viewModel.errorMessage == nil {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(theme.onImage)
-                    .frame(width: 68, height: 68)
-                    .starveilGlassCircle()
-                    .allowsHitTesting(false)
+                if viewModel.isActiveCard && !viewModel.isPlaying && !viewModel.isPaywallBlocked
+                    && viewModel.hasRevealedFrame && viewModel.errorMessage == nil {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(theme.onImage)
+                        .frame(width: 68, height: 68)
+                        .starveilGlassCircle()
+                        .allowsHitTesting(false)
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+            .offset(y: offsetBridge.offsetY)
+            .allowsHitTesting(false)
         }
-        .offset(y: offsetBridge.offsetY)
-        .allowsHitTesting(false)
+        .ignoresSafeArea()
     }
 }
 
@@ -145,7 +154,11 @@ public struct ShortplayFeedStageView: View {
     public var body: some View {
         ZStack {
             theme.onImageSurface.ignoresSafeArea()
-            ShortplayPermanentVideoHost(viewModel: viewModel, offsetBridge: videoOffset)
+            ShortplayPermanentVideoHost(
+                viewModel: viewModel,
+                offsetBridge: videoOffset,
+                safeTop: input.safeInsets.top
+            )
             StarveilVerticalPager(
                 config: StarveilVerticalPagerConfig(
                     pageCount: input.items.count,

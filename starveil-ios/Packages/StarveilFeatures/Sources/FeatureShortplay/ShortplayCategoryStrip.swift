@@ -60,16 +60,17 @@ struct ShortplayCategoryStrip: View {
             }
         } label: {
             Text(label.isEmpty ? "推荐" : label)
-                .font(.system(size: selected ? 18 : 17, weight: selected ? .bold : .medium))
+                .font(.system(size: selected ? 17 : 16, weight: selected ? .bold : .medium))
                 .foregroundStyle(selected ? theme.onImage : theme.onImageSubtle)
-                .shadow(color: theme.onImageSurface.opacity(0.65), radius: 3, y: 1)
+                .shadow(color: theme.onImageSurface.opacity(0.75), radius: 4, y: 1)
                 .lineLimit(1)
                 .fixedSize()
                 .overlay(alignment: .bottom) {
                     if selected {
                         Capsule()
                             .fill(theme.onImage)
-                            .frame(width: 20, height: 2.5)
+                            .frame(width: 18, height: 2.5)
+                            .shadow(color: theme.onImageSurface.opacity(0.55), radius: 2, y: 1)
                             .matchedGeometryEffect(id: "shortplay.tab.indicator", in: underlineNamespace)
                             .offset(y: 6)
                     }

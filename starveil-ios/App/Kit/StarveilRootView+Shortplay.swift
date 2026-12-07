@@ -1,3 +1,4 @@
+import CoreDesignSystem
 import FeaturePlayer
 import FeatureShortplay
 import SwiftUI
@@ -58,6 +59,8 @@ extension StarveilRootView {
                 shortplayRouteDestination(route)
             }
         }
+        .onAppear { BackgroundMotion.shared.cover() }
+        .onDisappear { BackgroundMotion.shared.uncover() }
     }
 
     @ViewBuilder
