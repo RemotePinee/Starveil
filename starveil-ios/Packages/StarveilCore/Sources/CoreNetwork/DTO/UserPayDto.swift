@@ -114,15 +114,30 @@ public struct MemberPlanDto: Decodable, Sendable {
 
     public func toDomain() -> PayPlanItem? {
         let yuan = priceYuan ?? 0
-        guard planId > 0, yuan > 0 else { return nil }
+        let pts = pointsPrice ?? 0
+        guard planId > 0, yuan > 0 || pts > 0 else { return nil }
         return PayPlanItem(
             id: planId,
             title: title ?? "",
             period: period ?? "",
             days: days ?? 0,
             priceYuan: yuan,
-            pointsPrice: pointsPrice ?? 0
+            pointsPrice: pts
         )
+    }
+}
+
+/// 支付渠道列表 DTO（GET v1.user/payChannels）。
+public struct PayChannelListDto: Decodable, Sendable {
+    public let list: [PayChannelItemDto]?
+}
+
+public struct PayChannelItemDto: Decodable, Sendable {
+    public let code: String
+    public let name: String?
+
+    public func toDomain() -> PaymentOption {
+        PaymentOption(payment: code, name: (name?.isEmpty == false ? name : nil) ?? code, status: 1)
     }
 }
 

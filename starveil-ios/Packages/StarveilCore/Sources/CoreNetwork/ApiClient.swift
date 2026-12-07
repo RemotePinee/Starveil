@@ -80,6 +80,11 @@ public final class ApiClient: Sendable {
             let (data, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if code != 401, code != 429,
+                   let envelope = try? decoder.decode(ApiStatusEnvelope.self, from: data),
+                   let msg = envelope.msg, !msg.isEmpty {
+                    return .failure(.business(code: envelope.code, message: msg))
+                }
                 return .failure(.http(statusCode: code, message: "HTTP \(code)"))
             }
             let status = try decoder.decode(ApiStatusEnvelope.self, from: data)
@@ -144,6 +149,8 @@ public final class ApiClient: Sendable {
         var request = URLRequest(url: finalURL)
         request.httpMethod = method
         request.httpBody = body
+        // 统一由 KeychainCookieStore 注入与回收 Cookie，禁止 URLSession.shared 偷偷缓存/回传旧会话 Cookie。
+        request.httpShouldHandleCookies = false
         if let cookie = await cookieStore.cookieHeader(for: finalURL.host) {
             request.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
@@ -162,6 +169,11 @@ public final class ApiClient: Sendable {
             await cookieStore.saveResponseCookies(headers: http.allHeaderFields, url: requestURL)
         }
         guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode != 401, http.statusCode != 429,
+               let envelope = try? decoder.decode(ApiStatusEnvelope.self, from: data),
+               let msg = envelope.msg, !msg.isEmpty {
+                return .failure(.business(code: envelope.code, message: msg))
+            }
             return .failure(.http(statusCode: http.statusCode, message: "HTTP \(http.statusCode)"))
         }
         do {

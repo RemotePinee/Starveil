@@ -53,6 +53,34 @@ public extension View {
         #endif
     }
 
+    /// iOS 17+ 原生错误触感反馈（表单校验失败、认证拒绝）。
+    @ViewBuilder
+    func starveilErrorHaptic<T: Equatable>(trigger: T) -> some View {
+        #if os(iOS)
+        if #available(iOS 17.0, *) {
+            self.sensoryFeedback(.error, trigger: trigger)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// iOS 17+ 原生成功触感反馈（登录/注册完成）。
+    @ViewBuilder
+    func starveilSuccessHaptic<T: Equatable>(trigger: T) -> some View {
+        #if os(iOS)
+        if #available(iOS 17.0, *) {
+            self.sensoryFeedback(.success, trigger: trigger)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
     /// iOS 17+ 原生 SF Symbol 弹跳与切换动效（如收藏爱心点亮）。
     @ViewBuilder
     func starveilSymbolBounce<T: Equatable>(trigger: T) -> some View {

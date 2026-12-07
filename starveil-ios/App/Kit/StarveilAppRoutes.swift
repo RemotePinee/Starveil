@@ -4,10 +4,15 @@ import FeaturePlayer
 import Foundation
 import SwiftUI
 
-/// 隔离式首页路由状态：仅由首页 NavigationStack 与 Dock 可见性观察，Push/Pop 时不触发根视图/短剧/搜索整树重算。
+/// 隔离式首页路由状态：使用异构 NavigationPath 兼容跨模块子路由（HomeNavRoute / UserRoute），
+/// 仅由首页 NavigationStack 与 TabBar 可见性观察，Push/Pop 时不触发根视图/短剧/搜索整树重算。
 @MainActor
 final class HomeNavStore: ObservableObject {
-    @Published var path: [HomeNavRoute] = []
+    @Published var path = NavigationPath()
+
+    func push(_ route: HomeNavRoute) {
+        path.append(route)
+    }
 }
 
 /// 零重绘路由容器：让 StarveilRootView 持有稳定引用而自身不订阅 path 变更。

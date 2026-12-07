@@ -19,6 +19,7 @@ public struct UserScreen: View {
     @State private var history: [UserHistoryItem] = []
     @State private var showAuthSheet = false
     @State private var showRenameAlert = false
+    @State private var showLogoutConfirm = false
     @State private var nickDraft = ""
 
     private let repository: UserCenterRepository?
@@ -43,31 +44,36 @@ public struct UserScreen: View {
 
     public var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                profileHeader
+            VStack(alignment: .leading, spacing: DesignSpacingToken.md) {
+                UserProfileHero(
+                    detail: detail,
+                    canLogin: repository != nil,
+                    onTapLogin: { showAuthSheet = true },
+                    onTapRename: {
+                        nickDraft = detail?.nickName ?? ""
+                        showRenameAlert = true
+                    }
+                )
                 if memberEnabled {
                     UserProBanner(detail: detail, onOpenPay: onOpenPay)
                 }
                 UserPrimaryTilesGrid(
                     points: detail?.points ?? 0,
-                    gold: detail?.gold ?? "0",
                     historyCount: history.count
                 )
                 if !history.isEmpty {
                     UserHistoryRailView(history: history, onSelectVod: onSelectVod)
                 }
                 UserGroupedRowsCard(
-                    canRename: detail != nil,
-                    viewDuration: detail?.formattedViewDuration ?? "0分钟",
-                    onRename: {
-                        nickDraft = detail?.nickName ?? ""
-                        showRenameAlert = true
-                    },
-                    onLogout: detail != nil ? { Task { await performLogout() } } : nil
+                    viewDuration: detail?.formattedViewDuration ?? "0分钟"
                 )
+                if detail != nil {
+                    UserLogoutButton { showLogoutConfirm = true }
+                        .padding(.top, DesignSpacingToken.xs)
+                }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .padding(.horizontal, DesignSpacingToken.lg)
+            .padding(.top, DesignSpacingToken.xs)
             .padding(.bottom, 104)
         }
         .brandPage()
@@ -86,56 +92,13 @@ public struct UserScreen: View {
             Button("保存") { Task { await saveNickName() } }
             Button("取消", role: .cancel) {}
         }
+        .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) { Task { await performLogout() } }
+            Button("取消", role: .cancel) {}
+        }
         .task { await loadInitial() }
-    }
-
-    private var profileHeader: some View {
-        HStack(spacing: 14) {
-            StarveilAvatarView(urlString: detail?.avatarURL ?? "", isLoggedIn: detail != nil, size: 64)
-
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(detail?.nickName ?? "未登录")
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(theme.onImage)
-                        .lineLimit(1)
-                    if detail?.isVIP == true {
-                        Text("VIP")
-                            .font(.system(size: 10, weight: .heavy))
-                            .foregroundStyle(theme.ctaForeground)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(theme.goldGradient, in: Capsule())
-                    }
-                }
-                Text(detail?.formattedEndTime ?? "登录同步观影记录、收藏与会员权益")
-                    .font(.caption)
-                    .foregroundStyle(theme.onImageSubtle)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 0)
-
-            if detail == nil && repository != nil {
-                Button("登录") { showAuthSheet = true }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.ctaForeground)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
-                    .background(theme.ctaBackground, in: Capsule())
-                    .buttonStyle(.plain)
-            } else if detail != nil {
-                StarveilGlassCircleButton(systemName: "pencil", size: 38) {
-                    nickDraft = detail?.nickName ?? ""
-                    showRenameAlert = true
-                }
-            }
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if detail == nil && repository != nil { showAuthSheet = true }
-        }
+        .onAppear { Task { await refreshLiveDetail() } }
+        .refreshable { await refreshLiveDetail() }
     }
 
     @ViewBuilder
@@ -145,7 +108,7 @@ public struct UserScreen: View {
             case .favorites:
                 UserFavoritesView(repository: repository, onSelectVod: onSelectVod)
             case .history:
-                UserHistoryView(items: history, onSelectVod: onSelectVod)
+                UserHistoryView(repository: repository, initialItems: history, onSelectVod: onSelectVod)
             case .tasks:
                 UserTasksSignView(repository: repository)
             case .messages:
@@ -170,6 +133,19 @@ public struct UserScreen: View {
         if case let .success(loaded) = await repository?.fetchDetail() {
             detail = loaded
             await loadHistory()
+        }
+    }
+
+    private func refreshLiveDetail() async {
+        switch await repository?.fetchDetail() {
+        case let .success(loaded):
+            detail = loaded
+            await loadHistory()
+        case let .failure(error) where error.isUnauthorized:
+            detail = nil
+            history = []
+        default:
+            break
         }
     }
 

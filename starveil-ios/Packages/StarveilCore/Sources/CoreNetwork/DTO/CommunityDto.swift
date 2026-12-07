@@ -64,6 +64,7 @@ public struct DanmuDto: Decodable, Sendable {
     public let danmakuColor: String?
     public let danmakuText: String?
     public let userName: String?
+    public let pending: Bool?
     public let status: Int?
 
     private enum CodingKeys: String, CodingKey {
@@ -73,6 +74,7 @@ public struct DanmuDto: Decodable, Sendable {
         case danmakuColor = "danmaku_color"
         case danmakuText = "danmaku_text"
         case userName = "user_name"
+        case pending
         case status
     }
 
@@ -84,7 +86,7 @@ public struct DanmuDto: Decodable, Sendable {
             colorHex: danmakuColor ?? "#FFFFFF",
             text: danmakuText ?? "",
             userName: userName ?? "",
-            pending: status == 0,
+            pending: pending ?? (status == 0),
             priority: DanmuItem.priorityUser
         )
     }

@@ -32,10 +32,13 @@ public final class PayViewModel: ObservableObject {
     public func loadInitial() async {
         mutate { $0.isLoading = true }
         async let plansRes = repository.fetchPlans()
+        async let channelsRes = repository.fetchPayChannels()
         async let tipsRes = repository.fetchTips()
         async let userRes = userRepository?.fetchDetail()
 
         let plans = (await plansRes).valueOrNil ?? state.plans
+        let fetchedChannels = await channelsRes
+        let resolvedPayments = configuredPayments.isEmpty ? fetchedChannels : configuredPayments
         let tips = await tipsRes
         let detail = await userRes
         let userDetail = detail?.valueOrNil ?? state.userDetail
@@ -43,9 +46,9 @@ public final class PayViewModel: ObservableObject {
         mutate { next in
             next.plans = plans
             next.selectedPlanId = next.selectedPlanId ?? plans.first?.id
-            if !configuredPayments.isEmpty {
-                next.payments = configuredPayments
-                next.selectedPaymentCode = next.selectedPaymentCode ?? configuredPayments.first?.payment
+            if !resolvedPayments.isEmpty {
+                next.payments = resolvedPayments
+                next.selectedPaymentCode = next.selectedPaymentCode ?? resolvedPayments.first?.payment
             }
             next.tips = tips
             next.userDetail = userDetail
@@ -193,7 +196,7 @@ public final class PayViewModel: ObservableObject {
             mutate {
                 $0.isCheckingOrder = false
                 $0.pendingOrderCode = nil
-                $0.noticeMessage = "查单失败: \(error)"
+                $0.noticeMessage = "查单失败：\(error.userMessage)"
             }
         }
     }

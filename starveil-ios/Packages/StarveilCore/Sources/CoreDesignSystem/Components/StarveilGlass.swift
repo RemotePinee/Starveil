@@ -201,6 +201,51 @@ public extension View {
         #endif
     }
 
+    /// 原生 iOS 26 液态玻璃表面（支持可选着色与交互高光，低版本自动降级为磨砂材质）。
+    @ViewBuilder
+    func starveilLiquidGlassSurface(
+        cornerRadius: CGFloat = 24,
+        tint: Color? = nil,
+        interactive: Bool = false
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            if let tint {
+                self.glassEffect(interactive ? .regular.tint(tint).interactive() : .regular.tint(tint), in: shape)
+            } else {
+                self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+            }
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .background(tint ?? Color.clear, in: shape)
+        }
+        #else
+        self.background(.ultraThinMaterial, in: shape)
+            .background(tint ?? Color.clear, in: shape)
+        #endif
+    }
+
+    /// 原生 iOS 26 液态玻璃胶囊（支持可选着色与交互高光）。
+    @ViewBuilder
+    func starveilLiquidGlassCapsule(tint: Color? = nil, interactive: Bool = true) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            if let tint {
+                self.glassEffect(interactive ? .regular.tint(tint).interactive() : .regular.tint(tint), in: .capsule)
+            } else {
+                self.glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
+            }
+        } else {
+            self.background(.ultraThinMaterial, in: Capsule())
+                .background(tint ?? Color.clear, in: Capsule())
+        }
+        #else
+        self.background(.ultraThinMaterial, in: Capsule())
+            .background(tint ?? Color.clear, in: Capsule())
+        #endif
+    }
+
     /// 影院深色熏黑液态玻璃面板（压在明亮视频画面上仍保持高对比度清晰可读，同时保留 iOS 26 液态玻璃折射边光）。
     func starveilSmokedLiquidGlassRect(cornerRadius: CGFloat = 24) -> some View {
         modifier(SmokedLiquidGlassRectModifier(cornerRadius: cornerRadius))
