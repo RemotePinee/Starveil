@@ -289,26 +289,85 @@ func (s *AdminOpsService) Versions(ctx context.Context) ([]mysql.VersionRow, err
 	return out, nil
 }
 
-// SaveVersion 校验并保存版本。
+// SaveVersion 校验并保存版本（兼容 Android 与 iOS 多分发模式）。
 func (s *AdminOpsService) SaveVersion(ctx context.Context, v mysql.VersionRow) (int, error) {
 	if v.Code <= 0 {
 		return 0, fmt.Errorf("service: 版本号 code 必须是正整数")
 	}
-	if strings.TrimSpace(v.Name) == "" {
+	v.Name = strings.TrimSpace(v.Name)
+	if v.Name == "" {
 		return 0, fmt.Errorf("service: 版本名不能为空")
 	}
-	if !isHTTPSURL(v.URL) {
-		return 0, fmt.Errorf("service: 下载地址必须是 https 链接")
-	}
+	v.URL = strings.TrimSpace(v.URL)
 	v.SHA256 = strings.ToLower(strings.TrimSpace(v.SHA256))
-	if !isSHA256Hex(v.SHA256) {
-		return 0, fmt.Errorf("service: sha256 必须是 64 位十六进制串")
+	v.Platform = normalizeVersionPlatform(v.Platform)
+
+	var err error
+	v.InstallMode, err = validateVersionInstallFields(v.Platform, v.InstallMode, v.URL, v.SHA256)
+	if err != nil {
+		return 0, err
 	}
 	id, err := s.repo.SaveVersion(ctx, v)
 	if err != nil {
 		return 0, fmt.Errorf("service: 保存版本失败: %w", err)
 	}
 	return id, nil
+}
+
+func normalizeVersionPlatform(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), "ios") {
+		return "ios"
+	}
+	return "android"
+}
+
+func validateVersionInstallFields(platform, rawMode, rawURL, sha256 string) (string, error) {
+	if platform != "ios" {
+		if !isHTTPSURL(rawURL) {
+			return "", fmt.Errorf("service: 下载地址必须是 https 链接")
+		}
+		if !isSHA256Hex(sha256) {
+			return "", fmt.Errorf("service: sha256 必须是 64 位十六进制串")
+		}
+		return "", nil
+	}
+	mode := normalizeIOSInstallMode(rawMode)
+	if mode == "" {
+		return "", fmt.Errorf("service: iOS 分发模式仅支持 ipa_source / cert_site / ota")
+	}
+	if mode == "ota" {
+		if !isHTTPSURL(rawURL) && !isITMSServicesURL(rawURL) {
+			return "", fmt.Errorf("service: OTA 模式下载地址必须是 https 签名 IPA 链接或 itms-services:// 链接")
+		}
+	} else if !isHTTPSURL(rawURL) {
+		return "", fmt.Errorf("service: 下载地址必须是 https 链接")
+	}
+	if sha256 != "" && !isSHA256Hex(sha256) {
+		return "", fmt.Errorf("service: sha256 必须是 64 位十六进制串（或留空）")
+	}
+	return mode, nil
+}
+
+func normalizeIOSInstallMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "ipa_source":
+		return "ipa_source"
+	case "cert_site":
+		return "cert_site"
+	case "ota":
+		return "ota"
+	default:
+		return ""
+	}
+}
+
+func isITMSServicesURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(u.Scheme, "itms-services") {
+		return false
+	}
+	q := u.Query()
+	return q.Get("action") == "download-manifest" && isHTTPSURL(q.Get("url"))
 }
 
 // DeleteVersion 删除版本。

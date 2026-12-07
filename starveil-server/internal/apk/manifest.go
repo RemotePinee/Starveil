@@ -38,23 +38,29 @@ const (
 )
 
 var (
-	errNoManifest    = errors.New("安装包缺少 AndroidManifest.xml")
 	errInvalidAXML   = errors.New("AndroidManifest.xml 不是合法的二进制清单")
 	errNoVersionCode = errors.New("未能从安装包解析出有效的 versionCode")
 )
 
-// InspectZip 从已打开的 APK ZIP 读取并解析 AndroidManifest.xml。
+// InspectZip 从已打开的 APK/IPA ZIP 读取并解析 AndroidManifest.xml 或 Payload/*.app/Info.plist。
 func InspectZip(r io.ReaderAt, size int64) (Info, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
-		return Info{}, fmt.Errorf("安装包不是有效的 APK/ZIP 归档: %w", err)
+		return Info{}, fmt.Errorf("安装包不是有效的 APK/IPA 归档: %w", err)
 	}
+	var ipaPlist *zip.File
 	for _, f := range zr.File {
 		if f.Name == "AndroidManifest.xml" {
 			return readManifestFile(f)
 		}
+		if ipaPlist == nil && isIPAInfoPlistPath(f.Name) {
+			ipaPlist = f
+		}
 	}
-	return Info{}, errNoManifest
+	if ipaPlist != nil {
+		return readIPAInfoPlistFile(ipaPlist)
+	}
+	return Info{}, errNoInfoPlist
 }
 
 func readManifestFile(f *zip.File) (Info, error) {

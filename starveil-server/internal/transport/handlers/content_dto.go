@@ -167,5 +167,6 @@ func toVersionDTO(m map[string]any) dto.VersionResp {
 	return dto.VersionResp{
 		Code: anyInt(m["code"]), Name: anyString(m["name"]), URL: anyString(m["url"]),
 		SHA256: anyString(m["sha256"]), Force: force, Changelog: anyString(m["changelog"]),
+		InstallMode: anyString(m["install_mode"]),
 	}
 }

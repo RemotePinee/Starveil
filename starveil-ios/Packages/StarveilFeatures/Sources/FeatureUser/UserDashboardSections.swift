@@ -295,15 +295,15 @@ struct UserHistoryRailView: View {
 struct UserGroupedRowsCard: View {
     @Environment(\.starveilTheme) private var theme
     let viewDuration: String
+    let versionLabel: String
+    let isCheckingUpdate: Bool
+    let onCheckUpdate: () -> Void
 
     var body: some View {
         VStack(spacing: DesignSpacingToken.none) {
             rowContent(icon: "clock", title: "累计观影时长", trailing: viewDuration, showChevron: false)
 
-            Rectangle()
-                .fill(theme.divider)
-                .frame(height: 0.5)
-                .padding(.leading, 50)
+            rowDivider
 
             NavigationLink(value: UserRoute.feedback) {
                 rowContent(
@@ -314,8 +314,28 @@ struct UserGroupedRowsCard: View {
                 )
             }
             .buttonStyle(.plain)
+
+            rowDivider
+
+            Button(action: onCheckUpdate) {
+                rowContent(
+                    icon: "arrow.down.circle",
+                    title: "检查更新",
+                    trailing: isCheckingUpdate ? "检查中…" : versionLabel,
+                    showChevron: !isCheckingUpdate
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isCheckingUpdate)
         }
         .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: false)
+    }
+
+    private var rowDivider: some View {
+        Rectangle()
+            .fill(theme.divider)
+            .frame(height: 0.5)
+            .padding(.leading, 50)
     }
 
     private func rowContent(

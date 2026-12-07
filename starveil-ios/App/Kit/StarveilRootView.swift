@@ -15,6 +15,7 @@ import SwiftUI
 
 /// 应用根视图壳：iOS 26 原生液态玻璃 `TabView` + `Tab(role: .search)` + 下滑自动收小 + 全局 401 登录宿主 + 全屏横屏播放。
 public struct StarveilRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State var config = StartupConfig.fallback
     @State var selectedTabId = "home"
     @State private var isHomeCoveredByTab = false
@@ -23,6 +24,7 @@ public struct StarveilRootView: View {
     @State var isShortplayExpanded = false
     @StateObject var shortplayFeedPlayback = ShortplayFeedPlayback()
     @StateObject private var homeViewModel: HomeViewModel
+    @StateObject private var updateCoordinator = StarveilUpdateCoordinator()
     @State private var profileBadge = HomeProfileBadge()
     @State private var directPlayToken: DirectPlayToken?
     @State private var loginPromptReason: StarveilLoginReason?
@@ -52,7 +54,8 @@ public struct StarveilRootView: View {
                 catalog: defaults.catalog,
                 pay: defaults.pay,
                 session: defaults.session,
-                user: defaults.user
+                user: defaults.user,
+                update: defaults.update
             )
         } else {
             resolvedRepos = nil
@@ -87,6 +90,7 @@ public struct StarveilRootView: View {
                     .preferredColorScheme(.dark)
                     .environment(\.starveilTheme, activeTheme)
                     .environment(\.starveilLoginPrompt, globalLoginPrompt)
+                    .environment(\.starveilCheckUpdate, globalCheckUpdate)
                     .starveilZoomScope()
             }
 
@@ -109,8 +113,26 @@ public struct StarveilRootView: View {
                 }
             }
         )
+        .sheet(item: $updateCoordinator.activeOffer) { offer in
+            StarveilUpdateSheet(
+                version: offer,
+                currentVersionLabel: updateCoordinator.currentVersionLabel,
+                onDismiss: { updateCoordinator.dismissIfAllowed() }
+            )
+            .environment(\.starveilTheme, activeTheme)
+        }
         .starveilLandscapeCover(item: $directPlayToken) { token in
             directPlayCover(vodId: token.id)
+        }
+        .onChange(of: showSplash) { visible in
+            if !visible {
+                Task { await updateCoordinator.checkOnLaunch(repository: repositories?.update) }
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await updateCoordinator.recheckIfForced(repository: repositories?.update) }
+            }
         }
         .task {
             #if os(iOS)
@@ -203,6 +225,12 @@ public struct StarveilRootView: View {
 }
 
 private extension StarveilRootView {
+    var globalCheckUpdate: StarveilCheckUpdateAction {
+        StarveilCheckUpdateAction {
+            await updateCoordinator.checkManually(repository: repositories?.update)
+        }
+    }
+
     @ViewBuilder
     var rootContent: some View {
         if repositories == nil {

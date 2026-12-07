@@ -95,6 +95,28 @@ final class ContractFixturesTests: XCTestCase {
         await store.clearAll()
         XCTAssertEqual(header, "PHPSESSID=abc123")
     }
+
+    func testVersionDtoDecodesAllIOSInstallModes() throws {
+        let json = """
+        {
+          "code": 12,
+          "name": "1.2.0",
+          "url": "https://cer.iosk.cn/app/starveil",
+          "sha256": "",
+          "force": true,
+          "changelog": "优化播放\\n新增更新",
+          "install_mode": "cert_site",
+          "source_url": "https://api.example.com/api/v1.main/iosSource.json"
+        }
+        """
+        let dto = try JSONDecoder().decode(VersionDto.self, from: Data(json.utf8))
+        let version = dto.toDomain()
+        XCTAssertEqual(version.code, 12)
+        XCTAssertEqual(version.name, "1.2.0")
+        XCTAssertEqual(version.installMode, .certSite)
+        XCTAssertTrue(version.force)
+        XCTAssertEqual(version.changelogLines, ["优化播放", "新增更新"])
+    }
 }
 
 private struct UserContractWrapper: Decodable {

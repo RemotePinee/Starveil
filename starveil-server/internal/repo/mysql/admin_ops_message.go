@@ -94,9 +94,10 @@ func (r *AdminOpsRepo) ListVersions(ctx context.Context) ([]VersionRow, error) {
 //
 //nolint:dupl // 与其它列表 scan 同形，见 collect_admin.go 说明
 func (r *AdminOpsRepo) ListVersionsLimit(ctx context.Context, limit int) ([]VersionRow, error) {
-	rows, err := r.db.db.QueryContext(ctx, "SELECT id, build, version, url, COALESCE(sha256,''), "+
-		"`force`, COALESCE(changelog,''), COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
-		"FROM app_version ORDER BY build DESC, id DESC LIMIT ?", adminListLimit(limit))
+	rows, err := r.db.db.QueryContext(ctx,
+		"SELECT id, platform, COALESCE(install_mode,''), build, version, url, COALESCE(sha256,''), "+
+			"`force`, COALESCE(changelog,''), COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
+			"FROM app_version ORDER BY build DESC, id DESC LIMIT ?", adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询版本失败: %w", err)
 	}
@@ -105,7 +106,7 @@ func (r *AdminOpsRepo) ListVersionsLimit(ctx context.Context, limit int) ([]Vers
 	out := make([]VersionRow, 0, 8)
 	for rows.Next() {
 		var v VersionRow
-		if err := rows.Scan(&v.ID, &v.Code, &v.Name, &v.URL, &v.SHA256,
+		if err := rows.Scan(&v.ID, &v.Platform, &v.InstallMode, &v.Code, &v.Name, &v.URL, &v.SHA256,
 			&v.Force, &v.Changelog, &v.CreatedAt); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描版本失败: %w", err)
 		}
@@ -114,16 +115,21 @@ func (r *AdminOpsRepo) ListVersionsLimit(ctx context.Context, limit int) ([]Vers
 	return out, rows.Err()
 }
 
-// SaveVersion 新增或更新版本。
-//
-// 后台版本页只发 Android 客户端，platform 在插入时固定为 android；
-// 灰度与发布状态不在页面里配，新版本直接 100% 发布。
+// SaveVersion 新增或更新版本（支持 android / ios 平台与 iOS 分发模式）。
 func (r *AdminOpsRepo) SaveVersion(ctx context.Context, v VersionRow) (int, error) {
+	platform := "android"
+	if v.Platform == "ios" {
+		platform = "ios"
+	}
+	installMode := v.InstallMode
+	if platform != "ios" {
+		installMode = ""
+	}
 	if v.ID == 0 {
 		res, err := r.db.db.ExecContext(ctx, "INSERT INTO app_version "+
-			"(platform, version, build, url, sha256, changelog, `force`, `gray`, status) "+
-			"VALUES ('android',?,?,?,?,?,?,100,'published')",
-			v.Name, v.Code, v.URL, v.SHA256, v.Changelog, v.Force)
+			"(platform, install_mode, version, build, url, sha256, changelog, `force`, `gray`, status) "+
+			"VALUES (?,?,?,?,?,?,?,?,100,'published')",
+			platform, installMode, v.Name, v.Code, v.URL, v.SHA256, v.Changelog, v.Force)
 		if err != nil {
 			return 0, fmt.Errorf("mysql: 新增版本失败: %w", err)
 		}
@@ -131,8 +137,8 @@ func (r *AdminOpsRepo) SaveVersion(ctx context.Context, v VersionRow) (int, erro
 		return int(id), nil
 	}
 	if _, err := r.db.db.ExecContext(ctx, "UPDATE app_version SET "+
-		"version=?, build=?, url=?, sha256=?, changelog=?, `force`=? WHERE id=?",
-		v.Name, v.Code, v.URL, v.SHA256, v.Changelog, v.Force, v.ID); err != nil {
+		"platform=?, install_mode=?, version=?, build=?, url=?, sha256=?, changelog=?, `force`=? WHERE id=?",
+		platform, installMode, v.Name, v.Code, v.URL, v.SHA256, v.Changelog, v.Force, v.ID); err != nil {
 		return 0, fmt.Errorf("mysql: 更新版本失败: %w", err)
 	}
 	return v.ID, nil

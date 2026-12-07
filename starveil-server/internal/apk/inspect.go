@@ -83,7 +83,7 @@ func checkAPKResponse(resp *http.Response) error {
 	}
 	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
 	if strings.HasPrefix(ct, "text/html") || strings.HasPrefix(ct, "text/plain") {
-		return fmt.Errorf("链接返回的是网页或文本（%s），请填写 APK 文件直链", ct)
+		return fmt.Errorf("链接返回的是网页或文本（%s），请填写 APK / IPA 文件直链", ct)
 	}
 	return nil
 }
