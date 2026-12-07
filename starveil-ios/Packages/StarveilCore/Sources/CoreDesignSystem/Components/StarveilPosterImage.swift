@@ -29,6 +29,7 @@ public struct StarveilPosterImage: View {
                     platformImageView(loadedImage)
                         .resizable()
                         .scaledToFill()
+                        .transition(.opacity)
                 }
             }
             .clipped()
@@ -38,7 +39,10 @@ public struct StarveilPosterImage: View {
                     if loadedImage !== hit { loadedImage = hit }
                     return
                 }
-                loadedImage = await PosterImageLoader.shared.load(urlString: urlString)
+                let fetched = await PosterImageLoader.shared.load(urlString: urlString)
+                withAnimation(.easeOut(duration: 0.18)) {
+                    loadedImage = fetched
+                }
             }
     }
 

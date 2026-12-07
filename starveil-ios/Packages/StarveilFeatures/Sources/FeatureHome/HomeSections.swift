@@ -83,8 +83,10 @@ struct HomeEditorialRow: View {
                     editorialCard(vod)
                 }
             }
+            .starveilScrollTargetLayout()
             .padding(.horizontal, 20)
         }
+        .starveilCardScrollSnapping()
     }
 
     private func editorialCard(_ vod: VodSummary) -> some View {
@@ -128,7 +130,58 @@ struct HomeEditorialRow: View {
                 .frame(width: cardWidth, alignment: .leading)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StarveilCardPressStyle())
+    }
+}
+
+/// 首页专题横滑轨：受 `home_modules` 的 `topic` 控制，无独立专题列表页，点击直达专题详情。
+struct HomeTopicRow: View {
+    @Environment(\.starveilTheme) private var theme
+    let topics: [TopicItem]
+    let onSelectTopic: (String) -> Void
+
+    private let cardWidth: CGFloat = 220
+    private let cardHeight: CGFloat = 124
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 12) {
+                ForEach(topics) { topic in
+                    Button { onSelectTopic(topic.id) } label: {
+                        topicCard(topic)
+                    }
+                    .buttonStyle(StarveilCardPressStyle())
+                }
+            }
+            .starveilScrollTargetLayout()
+            .padding(.horizontal, 20)
+        }
+        .starveilCardScrollSnapping()
+    }
+
+    private func topicCard(_ topic: TopicItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottomLeading) {
+                StarveilPosterImage(urlString: topic.coverURL, cornerRadius: 12)
+                    .frame(width: cardWidth, height: cardHeight)
+                    .shadow(color: theme.posterShadow, radius: 6, y: 3)
+
+                LinearGradient(
+                    colors: [theme.heroScrimStart, theme.onImageSurface.opacity(0.65)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .allowsHitTesting(false)
+            }
+            .frame(width: cardWidth, height: cardHeight)
+
+            Text(topic.name)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.textPrimary)
+                .lineLimit(1)
+                .frame(width: cardWidth, alignment: .leading)
+        }
     }
 }
 

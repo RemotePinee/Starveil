@@ -44,6 +44,7 @@ public struct DetailScreen: View {
     @State private var viewportHeight: CGFloat = 852
     @State private var ambientOwner = UUID()
     @State private var zoomSourceId: String?
+    @Namespace private var sectionNamespace
 
     private let vodId: Int
     private let onSelectRecommend: (Int) -> Void
@@ -68,9 +69,9 @@ public struct DetailScreen: View {
             detailBody
             if showOverviewPopup, let detail = viewModel.detail {
                 DetailOverviewPopup(detail: detail) {
-                    withAnimation(.easeOut(duration: 0.2)) { showOverviewPopup = false }
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) { showOverviewPopup = false }
                 }
-                .transition(.opacity)
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
                 .zIndex(20)
             }
         }
@@ -125,7 +126,9 @@ public struct DetailScreen: View {
                             onPlay: { showPlayer = true },
                             onToggleFavorite: { Task { await handleFavoriteTap() } },
                             onOpenOverview: {
-                                withAnimation(.easeOut(duration: 0.2)) { showOverviewPopup = true }
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    showOverviewPopup = true
+                                }
                             }
                         )
                         sectionSwitcher
@@ -171,12 +174,13 @@ public struct DetailScreen: View {
             Spacer()
         }
         .padding(.horizontal, 20)
+        .starveilSelectionHaptic(trigger: selectedSection)
     }
 
     private func sectionPill(title: String, index: Int) -> some View {
         let active = selectedSection == index
         return Button(title) {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.84)) {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                 selectedSection = index
             }
         }
@@ -186,7 +190,9 @@ public struct DetailScreen: View {
         .padding(.vertical, 8)
         .background {
             if active {
-                Capsule().fill(theme.ctaBackground)
+                Capsule()
+                    .fill(theme.ctaBackground)
+                    .matchedGeometryEffect(id: "detail.section.pill", in: sectionNamespace)
             } else {
                 Capsule().fill(.ultraThinMaterial)
                     .overlay(Capsule().strokeBorder(theme.glassBorder, lineWidth: 0.5))

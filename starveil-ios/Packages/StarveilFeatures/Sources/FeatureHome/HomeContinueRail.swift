@@ -25,8 +25,10 @@ struct HomeContinueRail: View {
                             continueCard(item)
                         }
                     }
+                    .starveilScrollTargetLayout()
                     .padding(.horizontal, 20)
                 }
+                .starveilCardScrollSnapping()
             }
         }
     }
@@ -61,7 +63,7 @@ struct HomeContinueRail: View {
                 .frame(width: cardWidth, alignment: .leading)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StarveilCardPressStyle())
     }
 
     private func playBlurStrip(ratio: Double, progressSeconds: Int) -> some View {

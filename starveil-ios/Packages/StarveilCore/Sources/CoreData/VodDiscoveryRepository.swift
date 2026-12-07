@@ -39,10 +39,20 @@ public struct VodFilterQuery: Sendable, Equatable {
         self.page = page
         self.facets = facets
     }
+
+    public var snapshotKey: String {
+        let resolvedOrder = order.isEmpty ? "time" : order
+        return "vod_filter_v1_\(typeId)_\(typeIds)_\(resolvedOrder)_"
+            + "\(facets.area)_\(facets.year)_\(facets.className)_\(facets.lang)"
+    }
 }
 
 /// 搜索、片库筛选、快捷入口与继续观看仓储。
 public protocol VodDiscoveryRepository: Sendable {
+    func cachedTypesSync() -> [VodTypeItem]
+    func cachedFilterSync(query: VodFilterQuery) -> [VodSummary]
+    func cachedTypes() async -> [VodTypeItem]
+    func cachedFilter(query: VodFilterQuery) async -> [VodSummary]
     func fetchTypes() async -> [VodTypeItem]
     func fetchQuickLinks(typeId: Int) async -> [QuickLinkItem]
     func fetchContinueWatching() async -> [ContinueWatchingItem]
@@ -52,22 +62,96 @@ public protocol VodDiscoveryRepository: Sendable {
 }
 
 public extension VodDiscoveryRepository {
+    func cachedTypesSync() -> [VodTypeItem] { [] }
+    func cachedFilterSync(query: VodFilterQuery) -> [VodSummary] { [] }
+    func cachedTypes() async -> [VodTypeItem] { [] }
+    func cachedFilter(query: VodFilterQuery) async -> [VodSummary] { [] }
+
     func fetchQuickLinks() async -> [QuickLinkItem] {
         await fetchQuickLinks(typeId: 0)
     }
 }
 
+private final class DiscoveryMemoryCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var typesStorage: [VodTypeItem] = []
+    private var filterStorage: [String: [VodSummary]] = [:]
+
+    func types() -> [VodTypeItem] {
+        lock.withLock { typesStorage }
+    }
+
+    func storeTypes(_ items: [VodTypeItem]) {
+        guard !items.isEmpty else { return }
+        lock.withLock { typesStorage = items }
+    }
+
+    func filterItems(for key: String) -> [VodSummary] {
+        lock.withLock { filterStorage[key] ?? [] }
+    }
+
+    func storeFilterItems(_ items: [VodSummary], for key: String) {
+        guard !items.isEmpty else { return }
+        lock.withLock {
+            if filterStorage.count >= 40 {
+                filterStorage.removeAll(keepingCapacity: true)
+            }
+            filterStorage[key] = items
+        }
+    }
+}
+
 public actor LiveVodDiscoveryRepository: VodDiscoveryRepository {
     private static let defaultPageSize = 18
-    private let apiClient: ApiClient
+    private static let typesSnapshotKey = "vod_types_v1"
 
-    public init(apiClient: ApiClient) {
+    private let apiClient: ApiClient
+    private let snapshotStore: SnapshotStore
+    private let memoryCache = DiscoveryMemoryCache()
+
+    public init(apiClient: ApiClient, snapshotStore: SnapshotStore = SnapshotStore()) {
         self.apiClient = apiClient
+        self.snapshotStore = snapshotStore
+    }
+
+    public nonisolated func cachedTypesSync() -> [VodTypeItem] {
+        memoryCache.types()
+    }
+
+    public nonisolated func cachedFilterSync(query: VodFilterQuery) -> [VodSummary] {
+        memoryCache.filterItems(for: query.snapshotKey)
+    }
+
+    public func cachedTypes() async -> [VodTypeItem] {
+        let mem = memoryCache.types()
+        if !mem.isEmpty { return mem }
+        let disk = await snapshotStore.read(key: Self.typesSnapshotKey, as: [VodTypeItem].self) ?? []
+        if !disk.isEmpty {
+            memoryCache.storeTypes(disk)
+        }
+        return disk
+    }
+
+    public func cachedFilter(query: VodFilterQuery) async -> [VodSummary] {
+        let key = query.snapshotKey
+        let mem = memoryCache.filterItems(for: key)
+        if !mem.isEmpty { return mem }
+        let disk = await snapshotStore.read(key: key, as: [VodSummary].self) ?? []
+        if !disk.isEmpty {
+            memoryCache.storeFilterItems(disk, for: key)
+        }
+        return disk
     }
 
     public func fetchTypes() async -> [VodTypeItem] {
+        let generation = await snapshotStore.currentGeneration()
         let res: AppResult<VodTypeListDto> = await apiClient.request(path: ApiPaths.vodTypes)
-        return res.valueOrNil?.list.map { $0.toDomain() } ?? []
+        let list = res.valueOrNil?.list.map { $0.toDomain() } ?? []
+        if !list.isEmpty {
+            memoryCache.storeTypes(list)
+            await snapshotStore.write(key: Self.typesSnapshotKey, value: list, expectedGeneration: generation)
+        }
+        return list
     }
 
     public func fetchQuickLinks(typeId: Int) async -> [QuickLinkItem] {
@@ -97,6 +181,7 @@ public actor LiveVodDiscoveryRepository: VodDiscoveryRepository {
     }
 
     public func filter(query: VodFilterQuery) async -> AppResult<VodPageResult> {
+        let generation = await snapshotStore.currentGeneration()
         let resolvedOrder = query.order.isEmpty ? "time" : query.order
         var items = [
             URLQueryItem(name: "type", value: String(query.typeId)),
@@ -110,7 +195,13 @@ public actor LiveVodDiscoveryRepository: VodDiscoveryRepository {
         if !query.facets.className.isEmpty { items.append(URLQueryItem(name: "class", value: query.facets.className)) }
         if !query.facets.lang.isEmpty { items.append(URLQueryItem(name: "lang", value: query.facets.lang)) }
         let res: AppResult<VodPageDto> = await apiClient.request(path: ApiPaths.vodList, query: items)
-        return mapPageResult(res)
+        let mapped = mapPageResult(res)
+        if case let .success(page) = mapped, query.page == 1, !page.list.isEmpty {
+            let key = query.snapshotKey
+            memoryCache.storeFilterItems(page.list, for: key)
+            await snapshotStore.write(key: key, value: page.list, expectedGeneration: generation)
+        }
+        return mapped
     }
 
     private func mapPageResult(_ result: AppResult<VodPageDto>) -> AppResult<VodPageResult> {

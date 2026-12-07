@@ -50,9 +50,7 @@ let featureNames = [
     "FeatureShortplay",
     "FeatureUser",
     "FeatureTopic",
-    "FeatureLive",
     "FeaturePay",
-    "FeatureRank",
     "FeatureDetail",
     "FeatureAssistant"
 ]
@@ -66,7 +64,7 @@ let appKitTarget = Target.target(
     dependencies: [
         "CoreCommon", "CoreModel", "CoreNetwork", "CoreHongguo", "StarveilData", "CoreDesignSystem",
         "FeatureHome", "FeatureShortplay", "FeaturePlayer", "FeatureUser", "FeatureTopic",
-        "FeatureLive", "FeaturePay", "FeatureRank", "FeatureDetail", "FeatureAssistant"
+        "FeaturePay", "FeatureDetail", "FeatureAssistant"
     ],
     path: "App/Kit"
 )

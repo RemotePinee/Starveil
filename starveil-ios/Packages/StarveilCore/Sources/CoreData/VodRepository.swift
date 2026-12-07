@@ -64,6 +64,7 @@ public actor LiveVodFeedRepository: VodFeedRepository {
         let banners = (await bannerRes).valueOrNil?.list.map { $0.toDomain() } ?? []
         let fallbackList = (await listRes).valueOrNil?.list.map { $0.toDomain() } ?? []
         let spotlights = HomeSpotlights(
+            typeId: typeId,
             featured: (await featuredRes).valueOrNil,
             hot: (await hotRes).valueOrNil,
             guess: (await guessRes).valueOrNil
@@ -97,6 +98,7 @@ public actor LiveVodFeedRepository: VodFeedRepository {
     }
 
     private struct HomeSpotlights {
+        let typeId: Int
         let featured: FeaturedDto?
         let hot: FeaturedDto?
         let guess: FeaturedDto?
@@ -111,39 +113,54 @@ public actor LiveVodFeedRepository: VodFeedRepository {
         let order = modules.isEmpty ? ["featured", "hot", "blocks", "guess"] : modules
         var sections: [HomeSection] = []
         for key in order {
-            switch key {
-            case "featured":
-                if let featured = spotlights.featured, !featured.vods.isEmpty {
-                    sections.append(makeSection(id: "featured", defaultTitle: "编辑精选", kind: "featured", dto: featured))
-                }
-            case "hot":
-                if let hot = spotlights.hot, !hot.vods.isEmpty {
-                    sections.append(makeSection(id: "hot", defaultTitle: "热度榜", kind: "hot", dto: hot))
-                }
-            case "blocks", "category":
-                sections.append(contentsOf: categories.filter { !$0.vods.isEmpty })
-            case "guess":
-                let vods = (spotlights.guess?.vods.map { $0.toDomain() } ?? []).isEmpty
-                    ? fallbackList
-                    : (spotlights.guess?.vods.map { $0.toDomain() } ?? [])
-                if !vods.isEmpty {
-                    let title = (spotlights.guess?.title ?? "").isEmpty
-                        ? "猜你喜欢"
-                        : (spotlights.guess?.title ?? "猜你喜欢")
-                    sections.append(HomeSection(
-                        id: "guess",
-                        title: title,
-                        subtitle: spotlights.guess?.subtitle ?? "",
-                        vods: vods,
-                        layout: "grid3",
-                        kind: "guess"
-                    ))
-                }
-            default:
-                break
-            }
+            sections.append(contentsOf: sectionsForKey(
+                key,
+                spotlights: spotlights,
+                categories: categories,
+                fallbackList: fallbackList
+            ))
         }
         return sections
+    }
+
+    private func sectionsForKey(
+        _ key: String,
+        spotlights: HomeSpotlights,
+        categories: [HomeSection],
+        fallbackList: [VodSummary]
+    ) -> [HomeSection] {
+        switch key {
+        case "featured":
+            guard let featured = spotlights.featured, !featured.vods.isEmpty else { return [] }
+            return [makeSection(id: "featured", defaultTitle: "编辑精选", kind: "featured", dto: featured)]
+        case "hot":
+            guard let hot = spotlights.hot, !hot.vods.isEmpty else { return [] }
+            return [makeSection(id: "hot", defaultTitle: "热度榜", kind: "hot", dto: hot)]
+        case "blocks", "category":
+            return categories.filter { !$0.vods.isEmpty }
+        case "topic":
+            guard spotlights.typeId == 0 else { return [] }
+            return [HomeSection(id: "topic", title: "专题", subtitle: "", vods: [], layout: "row", kind: "topic")]
+        case "guess":
+            return makeGuessSection(dto: spotlights.guess, fallbackList: fallbackList).map { [$0] } ?? []
+        default:
+            return []
+        }
+    }
+
+    private func makeGuessSection(dto: FeaturedDto?, fallbackList: [VodSummary]) -> HomeSection? {
+        let guessVods = dto?.vods.map { $0.toDomain() } ?? []
+        let vods = guessVods.isEmpty ? fallbackList : guessVods
+        guard !vods.isEmpty else { return nil }
+        let title = (dto?.title ?? "").isEmpty ? "猜你喜欢" : (dto?.title ?? "猜你喜欢")
+        return HomeSection(
+            id: "guess",
+            title: title,
+            subtitle: dto?.subtitle ?? "",
+            vods: vods,
+            layout: "grid3",
+            kind: "guess"
+        )
     }
 
     private func makeSection(

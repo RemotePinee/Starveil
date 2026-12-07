@@ -128,7 +128,9 @@ public struct ShortplayFilterScreen: View {
                 }
             }
             .padding(.horizontal, 16)
+            .animation(.spring(response: 0.26, dampingFraction: 0.84), value: selectedId)
         }
+        .starveilSelectionHaptic(trigger: selectedId)
     }
 }
 
@@ -206,7 +208,7 @@ private extension ShortplayFilterScreen {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StarveilCardPressStyle())
     }
 
     func resolvedQuery(page targetPage: Int) -> VodFilterQuery? {
@@ -238,7 +240,8 @@ private extension ShortplayFilterScreen {
             return
         }
         if reset {
-            isLoading = true
+            await hydrateCachedItems(for: query, repository: repository)
+            isLoading = items.isEmpty
             page = 1
             hasMore = true
             errorMessage = nil
@@ -259,7 +262,19 @@ private extension ShortplayFilterScreen {
             }
             hasMore = loaded.list.count >= 18
         case let .failure(error):
-            if reset { errorMessage = "\(error)" }
+            if reset && items.isEmpty { errorMessage = "\(error)" }
+        }
+    }
+
+    func hydrateCachedItems(for query: VodFilterQuery, repository: VodDiscoveryRepository) async {
+        let memCached = repository.cachedFilterSync(query: query)
+        if !memCached.isEmpty {
+            items = memCached
+            return
+        }
+        let diskCached = await repository.cachedFilter(query: query)
+        if !diskCached.isEmpty {
+            items = diskCached
         }
     }
 }

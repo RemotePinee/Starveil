@@ -123,36 +123,26 @@ public struct TopicDetailScreen: View {
                     StarveilZoomContext.announce(vodId: vod.id, sourceId: sourceId)
                     onSelectVod(vod.id)
                 } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        ZStack(alignment: .bottomLeading) {
-                            StarveilPosterImage(urlString: vod.coverURL, cornerRadius: 10)
-                                .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                            LinearGradient(
-                                colors: [Color.clear, theme.onImageSurface.opacity(0.75)],
-                                startPoint: .center,
-                                endPoint: .bottom
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            Text(vod.name)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(theme.onImage)
-                                .lineLimit(2)
-                                .padding(.horizontal, 6)
-                                .padding(.bottom, 6)
-                        }
-                        .shadow(color: theme.posterShadow, radius: 6, y: 3)
-                        .starveilZoomSource(sourceId)
-
-                        let sub = vod.remarks.isEmpty ? vod.year : vod.remarks
-                        if !sub.isEmpty {
-                            Text(sub)
-                                .font(.caption2)
-                                .foregroundStyle(theme.onImageFaint)
-                                .lineLimit(1)
-                        }
+                    ZStack(alignment: .bottomLeading) {
+                        StarveilPosterImage(urlString: vod.coverURL, cornerRadius: 10)
+                            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+                        LinearGradient(
+                            colors: [Color.clear, theme.onImageSurface.opacity(0.75)],
+                            startPoint: .center,
+                            endPoint: .bottom
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        Text(vod.name)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(theme.onImage)
+                            .lineLimit(2)
+                            .padding(.horizontal, 6)
+                            .padding(.bottom, 6)
                     }
+                    .shadow(color: theme.posterShadow, radius: 6, y: 3)
+                    .starveilZoomSource(sourceId)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(StarveilCardPressStyle())
             }
         }
         .padding(.horizontal, 20)

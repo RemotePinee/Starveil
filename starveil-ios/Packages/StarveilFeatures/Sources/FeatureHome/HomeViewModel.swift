@@ -9,15 +9,21 @@ public final class HomeViewModel: ObservableObject {
     @Published public private(set) var state = HomeUiState()
     private let repository: VodFeedRepository
     private let discoveryRepository: VodDiscoveryRepository?
+    private let topicRepository: TopicRepository?
     private var modules: [String] = []
     private var feedCache: [Int: HomeFeedPayload] = [:]
     private var linksCache: [Int: [QuickLinkItem]] = [:]
     private var switchTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
 
-    public init(repository: VodFeedRepository? = nil, discoveryRepository: VodDiscoveryRepository? = nil) {
+    public init(
+        repository: VodFeedRepository? = nil,
+        discoveryRepository: VodDiscoveryRepository? = nil,
+        topicRepository: TopicRepository? = nil
+    ) {
         self.repository = repository ?? EmptyVodFeedRepository()
         self.discoveryRepository = discoveryRepository
+        self.topicRepository = topicRepository
     }
 
     public func load(modules: [String]) async {
@@ -32,6 +38,7 @@ public final class HomeViewModel: ObservableObject {
             selectedTypeId: state.selectedTypeId,
             quickLinks: state.quickLinks,
             continueWatching: state.continueWatching,
+            topics: state.topics,
             isLoading: cached.isEmpty
         )
         await refresh()
@@ -51,6 +58,7 @@ public final class HomeViewModel: ObservableObject {
             selectedTypeId: typeId,
             quickLinks: memFeed != nil ? memLinks : state.quickLinks,
             continueWatching: state.continueWatching,
+            topics: state.topics,
             isLoading: false,
             isSwitching: memFeed == nil
         )
@@ -68,6 +76,7 @@ public final class HomeViewModel: ObservableObject {
                         selectedTypeId: typeId,
                         quickLinks: state.quickLinks,
                         continueWatching: state.continueWatching,
+                        topics: state.topics,
                         isLoading: false,
                         isSwitching: false
                     )
@@ -87,6 +96,7 @@ public final class HomeViewModel: ObservableObject {
                 selectedTypeId: state.selectedTypeId,
                 quickLinks: state.quickLinks,
                 continueWatching: state.continueWatching,
+                topics: state.topics,
                 isLoading: true
             )
         }
@@ -96,12 +106,19 @@ public final class HomeViewModel: ObservableObject {
     private func schedulePrewarm() {
         prewarmTask?.cancel()
         let targets = Array(state.types.prefix(4).map(\.id)).filter { feedCache[$0] == nil }
-        guard !targets.isEmpty else { return }
         let mods = modules
         let repo = repository
+        let discovery = discoveryRepository
         prewarmTask = Task.detached(priority: .utility) { [weak self] in
-            // 错开冷启动后首 2 秒交互黄金期，避免后台频道预热抢占主线程与网络带宽。
+            // 错开冷启动后首 2 秒交互黄金期，避免后台预热抢占主线程与网络带宽。
             try? await Task.sleep(for: .seconds(2))
+            if let discovery, !Task.isCancelled {
+                _ = await discovery.cachedTypes()
+                let defaultFilter = VodFilterQuery(typeId: 0, page: 1)
+                if await discovery.cachedFilter(query: defaultFilter).isEmpty {
+                    _ = await discovery.filter(query: defaultFilter)
+                }
+            }
             for tid in targets where !Task.isCancelled {
                 let disk = await repo.cachedHomeFeed(typeId: tid)
                 if !disk.isEmpty {
@@ -124,7 +141,12 @@ public final class HomeViewModel: ObservableObject {
         guard !Task.isCancelled, typeId == state.selectedTypeId else { return }
 
         linksCache[typeId] = links
-        let meta = FeedSideSnapshot(types: state.types, links: links, progress: state.continueWatching)
+        let meta = FeedSideSnapshot(
+            types: state.types,
+            links: links,
+            progress: state.continueWatching,
+            topics: state.topics
+        )
         applyFeedResult(result, typeId: typeId, meta: meta, fallbackPayload: fallbackPayload)
     }
 
@@ -133,12 +155,19 @@ public final class HomeViewModel: ObservableObject {
         async let typesRes = loadPrimaryTypesIfNeeded()
         async let linksRes = discoveryRepository?.fetchQuickLinks(typeId: typeId) ?? []
         async let continueItems = discoveryRepository?.fetchContinueWatching() ?? []
+        async let topicsRes = loadHomeTopicsIfNeeded(typeId: typeId)
 
-        let (result, primaryTypes, links, progress) = await (feedRes, typesRes, linksRes, continueItems)
+        let (result, primaryTypes, links, progress, topics) = await (
+            feedRes,
+            typesRes,
+            linksRes,
+            continueItems,
+            topicsRes
+        )
         guard !Task.isCancelled, typeId == state.selectedTypeId else { return }
 
         linksCache[typeId] = links
-        let meta = FeedSideSnapshot(types: primaryTypes, links: links, progress: progress)
+        let meta = FeedSideSnapshot(types: primaryTypes, links: links, progress: progress, topics: topics)
         applyFeedResult(result, typeId: typeId, meta: meta, fallbackPayload: fallbackPayload)
     }
 
@@ -157,6 +186,7 @@ public final class HomeViewModel: ObservableObject {
                 selectedTypeId: typeId,
                 quickLinks: meta.links,
                 continueWatching: meta.progress,
+                topics: meta.topics,
                 isLoading: false,
                 isSwitching: false
             )
@@ -167,6 +197,7 @@ public final class HomeViewModel: ObservableObject {
                 selectedTypeId: typeId,
                 quickLinks: meta.links,
                 continueWatching: meta.progress,
+                topics: meta.topics,
                 isLoading: false,
                 isSwitching: false,
                 errorMessage: fallbackPayload.isEmpty ? error.userMessage : nil
@@ -179,10 +210,19 @@ public final class HomeViewModel: ObservableObject {
         let allTypes = await discoveryRepository?.fetchTypes() ?? []
         return allTypes.filter { $0.parentId == 0 }
     }
+
+    private func loadHomeTopicsIfNeeded(typeId: Int) async -> [TopicItem] {
+        guard typeId == 0, modules.contains("topic"), let topicRepository else { return state.topics }
+        if case let .success(list) = await topicRepository.fetchTopics() {
+            return list
+        }
+        return state.topics
+    }
 }
 
 private struct FeedSideSnapshot {
     let types: [VodTypeItem]
     let links: [QuickLinkItem]
     let progress: [ContinueWatchingItem]
+    let topics: [TopicItem]
 }

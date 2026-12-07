@@ -1,3 +1,4 @@
+import CoreDesignSystem
 import FeaturePlayer
 import FeatureShortplay
 import SwiftUI
@@ -47,7 +48,7 @@ extension StarveilRootView {
                                             isShortplayExpanded = false
                                             shortplayPath.removeAll()
                                             selectedTabId = "home"
-                                            homePath.append(.pay)
+                                            openHomePay()
                                         }
                                     )
                                 )
@@ -56,6 +57,7 @@ extension StarveilRootView {
                     }
                 )
             )
+            .starveilTabBarHidden(!shortplayPath.isEmpty || isShortplayExpanded)
             .navigationDestination(for: ShortplayNavRoute.self) { route in
                 shortplayRouteDestination(route)
             }
@@ -95,7 +97,7 @@ extension StarveilRootView {
                     onOpenVip: {
                         shortplayPath.removeAll()
                         selectedTabId = "home"
-                        homePath.append(.pay)
+                        openHomePay()
                     }
                 )
             }

@@ -4,10 +4,10 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// 搜索页：品牌极光底 + 底部统一 48pt 液态玻璃搜索栏联动 + 垂直居中空态 + 3 列海报网格。
+/// JellyGo `SearchView` 1:1 复刻：品牌极光底 + 系统 `.searchable`（与 iOS 26 独立搜索 Tab 原生融合）+ 3 列海报网格。
 public struct SearchScreen: View {
     @Environment(\.starveilTheme) private var theme
-    @Binding private var keyword: String
+    @State private var keyword = ""
     @State private var results: [VodSummary] = []
     @State private var history: [String] = []
     @State private var currentPage = 1
@@ -17,9 +17,9 @@ public struct SearchScreen: View {
     @State private var errorMessage: String?
 
     private static let historyKey = "starveil.search_history"
-    private let submitToken: Int
     private let hotKeywords: [String]
     private let repository: VodDiscoveryRepository?
+    private let isTab: Bool
     private let onSelectVod: (Int) -> Void
 
     private let columns = [
@@ -27,24 +27,28 @@ public struct SearchScreen: View {
     ]
 
     public init(
-        keyword: Binding<String>,
-        submitToken: Int = 0,
         hotKeywords: [String] = [],
         repository: VodDiscoveryRepository? = nil,
+        isTab: Bool = false,
         onSelectVod: @escaping (Int) -> Void = { _ in }
     ) {
-        _keyword = keyword
-        self.submitToken = submitToken
         self.hotKeywords = hotKeywords
         self.repository = repository
+        self.isTab = isTab
         self.onSelectVod = onSelectVod
     }
 
     public var body: some View {
         contentArea
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(BrandGlowBackground())
-            .onChange(of: submitToken) { _ in
+            .brandPage()
+            .navigationTitle("搜索")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar(isTab ? .automatic : .hidden, for: .tabBar)
+            #endif
+            .searchable(text: $keyword, prompt: "电影、剧集、演员…")
+            .onSubmit(of: .search) {
                 Task { await performSearch(reset: true) }
             }
             .onChange(of: keyword) { newValue in
