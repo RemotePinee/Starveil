@@ -77,11 +77,7 @@ public struct DetailScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ambientPage()
         .starveilZoomDestination(zoomSourceId)
-        #if os(iOS)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { detailToolbar }
-        #endif
+        .starveilFloatingBackHeader { detailSectionToggle }
         .starveilLandscapeCover(isPresented: $showPlayer) { playerSheet }
         .onAppear { AmbientStore.shared.detailDidAppear() }
         .onDisappear {
@@ -97,26 +93,22 @@ public struct DetailScreen: View {
         }
     }
 
-    #if os(iOS)
-    @ToolbarContentBuilder
-    private var detailToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            if viewModel.detail != nil {
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        selectedSection = selectedSection == 0 ? 1 : 0
-                    }
-                } label: {
-                    let icon = selectedSection == 1
-                        ? "bubble.left.and.bubble.right.fill"
-                        : "bubble.left.and.bubble.right"
-                    Image(systemName: icon)
-                        .foregroundStyle(selectedSection == 1 ? theme.primary : theme.onImage)
-                }
+    private var detailSectionToggle: some View {
+        let icon = selectedSection == 1
+            ? "bubble.left.and.bubble.right.fill"
+            : "bubble.left.and.bubble.right"
+        return StarveilGlassCircleButton(
+            systemName: icon,
+            size: 40,
+            tint: selectedSection == 1 ? theme.primary : theme.onImage
+        ) {
+            guard viewModel.detail != nil else { return }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                selectedSection = selectedSection == 0 ? 1 : 0
             }
         }
+        .accessibilityLabel(selectedSection == 1 ? "返回剧集" : "查看讨论")
     }
-    #endif
 
     @ViewBuilder
     private var detailBody: some View {

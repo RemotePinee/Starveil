@@ -21,6 +21,13 @@ struct StarveilApp: App {
     @UIApplicationDelegateAdaptor(StarveilAppDelegate.self) private var appDelegate
     #endif
 
+    init() {
+        Task.detached(priority: .userInitiated) {
+            await StarveilLottieView.preload(named: "splash_loading")
+            await StarveilLottieView.preload(named: "home_logo_ai")
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             StarveilRootView()

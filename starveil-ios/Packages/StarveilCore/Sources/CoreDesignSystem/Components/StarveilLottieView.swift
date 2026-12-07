@@ -29,31 +29,45 @@ public struct StarveilLottieView: View {
     @ObservedObject private var motion = BackgroundMotion.shared
     @State private var composition: LottieComposition?
     @State private var startDate: Date
+    @State private var hasFinished = false
     private let assetName: String
     private let loop: Bool
     private let speed: Double
     private let startFrameOffset: Double
+    private let respectsBackgroundCover: Bool
 
     public init(
         assetName: String = "home_logo_ai",
         loop: Bool = true,
         speed: Double = 1.0,
-        startFrameOffset: Double = 0
+        startFrameOffset: Double = 0,
+        respectsBackgroundCover: Bool = true
     ) {
         self.assetName = assetName
         self.loop = loop
         self.speed = speed
         self.startFrameOffset = startFrameOffset
+        self.respectsBackgroundCover = respectsBackgroundCover
         _composition = State(initialValue: LottieCompositionCache.cached(named: assetName))
         _startDate = State(initialValue: Date())
     }
 
+    @MainActor
+    public static func isPreloaded(named assetName: String) -> Bool {
+        LottieCompositionCache.cached(named: assetName) != nil
+    }
+
+    @MainActor
+    public static func preload(named assetName: String) async {
+        _ = await LottieCompositionCache.loadAsync(named: assetName)
+    }
+
     private var isPaused: Bool {
-        scenePhase != .active || motion.isCovered || composition == nil
+        scenePhase != .active || (respectsBackgroundCover && motion.isCovered) || composition == nil || hasFinished
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isPaused)) { timeline in
+        TimelineView(.animation(minimumInterval: loop ? (1.0 / 30.0) : nil, paused: isPaused)) { timeline in
             Canvas { context, size in
                 guard let composition else { return }
                 let elapsed = max(0, timeline.date.timeIntervalSince(startDate)) * speed
@@ -65,19 +79,24 @@ public struct StarveilLottieView: View {
                     : min(composition.op, baseFrame + rawFrame)
                 LottieRenderer.draw(composition: composition, frame: currentFrame, in: &context, size: size)
             }
-            .drawingGroup()
         }
         .task(id: assetName) {
+            hasFinished = false
             if let hit = LottieCompositionCache.cached(named: assetName) {
                 if composition == nil {
                     composition = hit
                     startDate = Date()
                 }
-                return
-            }
-            if let decoded = await LottieCompositionCache.loadAsync(named: assetName) {
+            } else if let decoded = await LottieCompositionCache.loadAsync(named: assetName) {
                 composition = decoded
                 startDate = Date()
+            }
+            guard !loop, let comp = composition else { return }
+            let remainingFrames = max(0, comp.op - (comp.ip + startFrameOffset))
+            let durationSec = remainingFrames / max(1, comp.fr * max(speed, 0.1))
+            try? await Task.sleep(for: .seconds(durationSec + 0.05))
+            if !Task.isCancelled {
+                hasFinished = true
             }
         }
     }

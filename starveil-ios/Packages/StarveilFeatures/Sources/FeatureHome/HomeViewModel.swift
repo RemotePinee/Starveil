@@ -15,8 +15,8 @@ public final class HomeViewModel: ObservableObject {
     private var switchTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
 
-    public init(repository: VodFeedRepository, discoveryRepository: VodDiscoveryRepository? = nil) {
-        self.repository = repository
+    public init(repository: VodFeedRepository? = nil, discoveryRepository: VodDiscoveryRepository? = nil) {
+        self.repository = repository ?? EmptyVodFeedRepository()
         self.discoveryRepository = discoveryRepository
     }
 
@@ -95,21 +95,22 @@ public final class HomeViewModel: ObservableObject {
 
     private func schedulePrewarm() {
         prewarmTask?.cancel()
-        let targets = Array(state.types.prefix(4).map(\.id))
+        let targets = Array(state.types.prefix(4).map(\.id)).filter { feedCache[$0] == nil }
         guard !targets.isEmpty else { return }
         let mods = modules
-        prewarmTask = Task(priority: .utility) { [weak self] in
-            guard let self else { return }
+        let repo = repository
+        prewarmTask = Task.detached(priority: .utility) { [weak self] in
+            // 错开冷启动后首 2 秒交互黄金期，避免后台频道预热抢占主线程与网络带宽。
+            try? await Task.sleep(for: .seconds(2))
             for tid in targets where !Task.isCancelled {
-                if feedCache[tid] != nil { continue }
-                let disk = await repository.cachedHomeFeed(typeId: tid)
+                let disk = await repo.cachedHomeFeed(typeId: tid)
                 if !disk.isEmpty {
-                    feedCache[tid] = disk
+                    await MainActor.run { [weak self] in self?.feedCache[tid] = disk }
                     continue
                 }
-                if case let .success(loaded) = await repository.fetchHomeFeed(modules: mods, typeId: tid),
+                if case let .success(loaded) = await repo.fetchHomeFeed(modules: mods, typeId: tid),
                    !loaded.isEmpty {
-                    feedCache[tid] = loaded
+                    await MainActor.run { [weak self] in self?.feedCache[tid] = loaded }
                 }
             }
         }

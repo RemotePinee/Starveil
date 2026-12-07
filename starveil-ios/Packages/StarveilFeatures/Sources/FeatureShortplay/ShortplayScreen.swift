@@ -129,9 +129,7 @@ public struct ShortplayScreen: View {
                 .animation(.spring(response: 0.32, dampingFraction: 0.88), value: isSeriesExpanded)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        #if os(iOS)
-        .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .starveilHiddenSystemNavBar()
         .task(id: shortplayConfig) {
             await syncConfigAndLoad()
         }
@@ -350,10 +348,11 @@ private extension ShortplayScreen {
     }
 
     func prewarmSiblingCategories() {
-        guard let repository else { return }
+        guard !isFeedPaused, let repository else { return }
         let pendingIds = topTabs.map(\.id).filter { $0 > 0 && $0 != selectedTypeId && categoryCache[$0] == nil }
         guard !pendingIds.isEmpty else { return }
-        Task(priority: .utility) {
+        Task.detached(priority: .utility) {
+            try? await Task.sleep(for: .milliseconds(900))
             for typeId in pendingIds {
                 if Task.isCancelled { return }
                 let query = VodFilterQuery(typeId: typeId, order: "time", page: 1)

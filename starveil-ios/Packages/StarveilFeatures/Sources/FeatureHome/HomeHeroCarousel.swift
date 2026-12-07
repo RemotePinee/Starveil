@@ -95,22 +95,26 @@ struct HomeHeroCarousel: View {
     ) -> some View {
         ZStack(alignment: .bottom) {
             artworkStack(safeA: safeA, safeB: safeB, fadeProg: fadeProg, offsets: offsets)
-            HeroMetaContent(
-                banner: banners[safeA],
-                titleOffset: aIsCurrent ? offsets.outTitle : offsets.inTitle,
-                btnOffset: aIsCurrent ? offsets.outBtn : offsets.inBtn,
-                onPlay: { onPlayBanner(banners[safeA]) },
-                onInfo: { handleInfo(banners[safeA]) }
-            )
-            .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
-            HeroMetaContent(
-                banner: banners[safeB],
-                titleOffset: aIsCurrent ? offsets.inTitle : offsets.outTitle,
-                btnOffset: aIsCurrent ? offsets.inBtn : offsets.outBtn,
-                onPlay: { onPlayBanner(banners[safeB]) },
-                onInfo: { handleInfo(banners[safeB]) }
-            )
-            .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
+            if aIsCurrent || isDragging || isTransitioning {
+                HeroMetaContent(
+                    banner: banners[safeA],
+                    titleOffset: aIsCurrent ? offsets.outTitle : offsets.inTitle,
+                    btnOffset: aIsCurrent ? offsets.outBtn : offsets.inBtn,
+                    onPlay: { onPlayBanner(banners[safeA]) },
+                    onInfo: { handleInfo(banners[safeA]) }
+                )
+                .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
+            }
+            if !aIsCurrent || isDragging || isTransitioning {
+                HeroMetaContent(
+                    banner: banners[safeB],
+                    titleOffset: aIsCurrent ? offsets.inTitle : offsets.outTitle,
+                    btnOffset: aIsCurrent ? offsets.inBtn : offsets.outBtn,
+                    onPlay: { onPlayBanner(banners[safeB]) },
+                    onInfo: { handleInfo(banners[safeB]) }
+                )
+                .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
+            }
             if banners.count > 1 { dotIndicator }
         }
     }
@@ -141,7 +145,7 @@ struct HomeHeroCarousel: View {
     }
 
     private func handleAutoTick(_ now: Date) {
-        if AmbientStore.shared.openDetailCount > 0 {
+        if AmbientStore.shared.openDetailCount > 0 || BackgroundMotion.shared.isCovered {
             heldForDetail = true
             return
         }
@@ -220,24 +224,28 @@ private extension HomeHeroCarousel {
         offsets: ParallaxOffsets
     ) -> some View {
         ZStack(alignment: .bottom) {
-            HeroArtworkLayer(
-                urlString: banners[safeA].imageURL,
-                heroHeight: heroHeight,
-                imageHeight: imageHeight,
-                pullDown: pullDown,
-                scrollOffset: scrollOffset,
-                parallaxX: aIsCurrent ? offsets.outBg : offsets.inBg
-            )
-            .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
-            HeroArtworkLayer(
-                urlString: banners[safeB].imageURL,
-                heroHeight: heroHeight,
-                imageHeight: imageHeight,
-                pullDown: pullDown,
-                scrollOffset: scrollOffset,
-                parallaxX: aIsCurrent ? offsets.inBg : offsets.outBg
-            )
-            .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
+            if aIsCurrent || isDragging || isTransitioning {
+                HeroArtworkLayer(
+                    urlString: banners[safeA].imageURL,
+                    heroHeight: heroHeight,
+                    imageHeight: imageHeight,
+                    pullDown: pullDown,
+                    scrollOffset: scrollOffset,
+                    parallaxX: aIsCurrent ? offsets.outBg : offsets.inBg
+                )
+                .opacity(Double(aIsCurrent ? 1.0 - fadeProg : fadeProg))
+            }
+            if !aIsCurrent || isDragging || isTransitioning {
+                HeroArtworkLayer(
+                    urlString: banners[safeB].imageURL,
+                    heroHeight: heroHeight,
+                    imageHeight: imageHeight,
+                    pullDown: pullDown,
+                    scrollOffset: scrollOffset,
+                    parallaxX: aIsCurrent ? offsets.inBg : offsets.outBg
+                )
+                .opacity(Double(aIsCurrent ? fadeProg : 1.0 - fadeProg))
+            }
             HeroBackdropScrim(height: heroHeight + pullDown)
         }
         .mask {

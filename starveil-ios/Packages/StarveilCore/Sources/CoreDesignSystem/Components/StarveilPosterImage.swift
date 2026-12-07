@@ -18,6 +18,7 @@ public struct StarveilPosterImage: View {
     public init(urlString: String, cornerRadius: CGFloat = AppShape.sm) {
         self.urlString = urlString
         self.cornerRadius = cornerRadius
+        _loadedImage = State(initialValue: PosterImageMemoryCache.shared.image(for: urlString))
     }
 
     public var body: some View {
@@ -33,6 +34,10 @@ public struct StarveilPosterImage: View {
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .task(id: urlString) {
+                if let hit = PosterImageMemoryCache.shared.image(for: urlString) {
+                    if loadedImage !== hit { loadedImage = hit }
+                    return
+                }
                 loadedImage = await PosterImageLoader.shared.load(urlString: urlString)
             }
     }
@@ -55,6 +60,7 @@ public struct StarveilBlurredBackdrop: View {
 
     public init(urlString: String) {
         self.urlString = urlString
+        _blurredImage = State(initialValue: PosterImageMemoryCache.shared.blurred(for: urlString))
     }
 
     public var body: some View {
@@ -69,6 +75,10 @@ public struct StarveilBlurredBackdrop: View {
             }
             .clipped()
             .task(id: urlString) {
+                if let hit = PosterImageMemoryCache.shared.blurred(for: urlString) {
+                    if blurredImage !== hit { blurredImage = hit }
+                    return
+                }
                 blurredImage = await PosterImageLoader.shared.loadBlurred(urlString: urlString)
             }
     }
@@ -104,12 +114,43 @@ public enum StarveilArtworkAmbient {
     }
 }
 
+private final class PosterImageMemoryCache: @unchecked Sendable {
+    static let shared = PosterImageMemoryCache()
+
+    private let images = NSCache<NSString, PlatformImage>()
+    private let blurredImages = NSCache<NSString, PlatformImage>()
+
+    private init() {
+        images.countLimit = 240
+        blurredImages.countLimit = 48
+    }
+
+    func image(for urlString: String) -> PlatformImage? {
+        let key = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return images.object(forKey: key as NSString)
+    }
+
+    func storeImage(_ image: PlatformImage, for key: String) {
+        images.setObject(image, forKey: key as NSString)
+    }
+
+    func blurred(for urlString: String) -> PlatformImage? {
+        let key = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return nil }
+        return blurredImages.object(forKey: key as NSString)
+    }
+
+    func storeBlurred(_ image: PlatformImage, for key: String) {
+        blurredImages.setObject(image, forKey: key as NSString)
+    }
+}
+
 private actor PosterImageLoader {
     static let shared = PosterImageLoader()
 
-    private let cache = NSCache<NSString, PlatformImage>()
-    private let blurredCache = NSCache<NSString, PlatformImage>()
     private let session: URLSession
+    private var inFlight: [String: Task<Void, Never>] = [:]
 
     init() {
         let config = URLSessionConfiguration.default
@@ -120,23 +161,41 @@ private actor PosterImageLoader {
 
     func load(urlString: String) async -> PlatformImage? {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let cached = cache.object(forKey: trimmed as NSString) {
+        if let cached = PosterImageMemoryCache.shared.image(for: trimmed) {
             return cached
+        }
+        if let existing = inFlight[trimmed] {
+            await existing.value
+            return PosterImageMemoryCache.shared.image(for: trimmed)
         }
         guard let url = URL(string: trimmed), url.scheme?.lowercased() == "https" else {
             return nil
         }
-        guard let (data, _) = try? await session.data(from: url),
-              let image = PlatformImage(data: data) else {
-            return nil
+        let session = self.session
+        let task = Task<Void, Never> {
+            guard let (data, _) = try? await session.data(from: url) else {
+                return
+            }
+            #if canImport(UIKit)
+            let decoded = await Task.detached(priority: .userInitiated) {
+                Self.decodeForDisplay(data)
+            }.value
+            #else
+            let decoded = Self.decodeForDisplay(data)
+            #endif
+            if let decoded {
+                PosterImageMemoryCache.shared.storeImage(decoded, for: trimmed)
+            }
         }
-        cache.setObject(image, forKey: trimmed as NSString)
-        return image
+        inFlight[trimmed] = task
+        await task.value
+        inFlight[trimmed] = nil
+        return PosterImageMemoryCache.shared.image(for: trimmed)
     }
 
     func loadBlurred(urlString: String) async -> PlatformImage? {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let cached = blurredCache.object(forKey: trimmed as NSString) {
+        if let cached = PosterImageMemoryCache.shared.blurred(for: trimmed) {
             return cached
         }
         guard let raw = await load(urlString: trimmed) else { return nil }
@@ -145,16 +204,25 @@ private actor PosterImageLoader {
             Self.makeBlurredThumbnail(from: raw)
         }.value
         if let blurred {
-            blurredCache.setObject(blurred, forKey: trimmed as NSString)
+            PosterImageMemoryCache.shared.storeBlurred(blurred, for: trimmed)
         }
         return blurred ?? raw
         #else
-        blurredCache.setObject(raw, forKey: trimmed as NSString)
+        PosterImageMemoryCache.shared.storeBlurred(raw, for: trimmed)
         return raw
         #endif
     }
 
-    private static func makeBlurredThumbnail(from image: PlatformImage) -> PlatformImage? {
+    private nonisolated static func decodeForDisplay(_ data: Data) -> PlatformImage? {
+        #if canImport(UIKit)
+        guard let raw = UIImage(data: data) else { return nil }
+        return raw.preparingForDisplay() ?? raw
+        #else
+        return NSImage(data: data)
+        #endif
+    }
+
+    private nonisolated static func makeBlurredThumbnail(from image: PlatformImage) -> PlatformImage? {
         #if canImport(UIKit) && canImport(CoreImage)
         let targetWidth: CGFloat = 128
         let aspect = max(0.25, image.size.height / max(1, image.size.width))
@@ -172,7 +240,8 @@ private actor PosterImageLoader {
               let cgImage = blurredCIContext.createCGImage(output, from: ciInput.extent) else {
             return small
         }
-        return UIImage(cgImage: cgImage)
+        let result = UIImage(cgImage: cgImage)
+        return result.preparingForDisplay() ?? result
         #else
         return image
         #endif

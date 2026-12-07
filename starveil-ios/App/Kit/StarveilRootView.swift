@@ -18,18 +18,22 @@ public struct StarveilRootView: View {
     @State var config = StartupConfig.fallback
     @State var selectedTabId = "home"
     @State private var lastContentTabId = "home"
+    @State private var hasMountedShortplay = false
+    @State private var hasMountedSearch = false
+    @State private var isHomeCoveredByTab = false
     @State private var searchKeyword = ""
     @State private var searchSubmitToken = 0
     @State var homePath: [HomeNavRoute] = []
     @State var shortplayPath: [ShortplayNavRoute] = []
     @State var isShortplayExpanded = false
     @StateObject var shortplayFeedPlayback = ShortplayFeedPlayback()
+    @StateObject private var homeViewModel: HomeViewModel
     @State private var profileBadge = HomeProfileBadge()
     @State private var directPlayToken: DirectPlayToken?
     @State private var loginPromptReason: StarveilLoginReason?
     @State private var pendingAfterLogin: StarveilLoginPrompt.Completion?
     @State private var showSplash = true
-    @State private var isContentReady = true
+    @State private var isContentReady = false
     let repositories: AppRepositories?
     private let onDeepLink: ((StarveilDeepLink) -> Void)?
 
@@ -41,8 +45,9 @@ public struct StarveilRootView: View {
         onDeepLink: ((StarveilDeepLink) -> Void)? = nil
     ) {
         let defaults = AppRepositories.makeDefault()
+        let resolvedRepos: AppRepositories?
         if let defaults {
-            self.repositories = AppRepositories(
+            resolvedRepos = AppRepositories(
                 startup: startupRepository ?? defaults.startup,
                 vod: vodRepository ?? defaults.vod,
                 discovery: discoveryRepository ?? defaults.discovery,
@@ -55,9 +60,16 @@ public struct StarveilRootView: View {
                 user: defaults.user
             )
         } else {
-            self.repositories = nil
+            resolvedRepos = nil
         }
+        self.repositories = resolvedRepos
         self.onDeepLink = onDeepLink
+        _homeViewModel = StateObject(
+            wrappedValue: HomeViewModel(
+                repository: resolvedRepos?.vod,
+                discoveryRepository: resolvedRepos?.discovery
+            )
+        )
     }
 
     /// iOS 固定使用方案 1 极简影院风主题（不跟随后台 app_theme_ui）。
@@ -114,6 +126,19 @@ public struct StarveilRootView: View {
                 Task { await refreshProfileAvatar() }
             }
         }
+        .onChange(of: showSplash) { visible in
+            guard !visible else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(260))
+                if !hasMountedShortplay {
+                    hasMountedShortplay = true
+                }
+                try? await Task.sleep(for: .milliseconds(180))
+                if !hasMountedSearch {
+                    hasMountedSearch = true
+                }
+            }
+        }
         .onOpenURL { url in
             if let route = StarveilDeepLink.parse(url) {
                 onDeepLink?(route)
@@ -150,9 +175,7 @@ public struct StarveilRootView: View {
     private var homeNavigationStack: some View {
         NavigationStack(path: $homePath) {
             HomeScreen(
-                viewModel: repositories.map {
-                    HomeViewModel(repository: $0.vod, discoveryRepository: $0.discovery)
-                },
+                viewModel: homeViewModel,
                 modules: config.homeModules,
                 searchHot: config.searchHot,
                 profile: profileBadge,
@@ -262,19 +285,28 @@ private extension StarveilRootView {
         )
     }
     var mainTabView: some View {
-        ZStack {
-            homeNavigationStack
-                .opacity(selectedTabId == "home" ? 1 : 0)
-                .allowsHitTesting(selectedTabId == "home")
+        let isSearchMode = selectedTabId == "__search"
+        let showHomeLayer = selectedTabId == "home" || (isSearchMode && lastContentTabId == "home")
+        let showShortplayLayer = selectedTabId == "shortplay" || (isSearchMode && lastContentTabId == "shortplay")
+        return ZStack {
+            ZStack {
+                homeNavigationStack
+                    .opacity(showHomeLayer ? 1 : 0)
+                    .allowsHitTesting(selectedTabId == "home")
 
-            if selectedTabId == "shortplay" {
-                shortplayDestination
-                    .transition(.opacity)
+                if hasMountedShortplay {
+                    shortplayDestination
+                        .opacity(showShortplayLayer ? 1 : 0)
+                        .allowsHitTesting(selectedTabId == "shortplay")
+                }
             }
+            .transaction { $0.animation = nil }
 
-            if selectedTabId == "__search" {
+            if hasMountedSearch {
                 searchTabDestination
-                    .transition(.opacity)
+                    .opacity(isSearchMode ? 1 : 0)
+                    .allowsHitTesting(isSearchMode)
+                    .animation(.easeOut(duration: 0.22), value: isSearchMode)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -285,36 +317,49 @@ private extension StarveilRootView {
                 lastContentTabId: lastContentTabId,
                 isHidden: isDockHidden,
                 searchActions: StarveilDockSearchActions(
-                    onExit: {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
-                            selectedTabId = lastContentTabId
-                        }
-                    },
+                    onExit: { selectedTabId = lastContentTabId },
                     onSubmit: { searchSubmitToken += 1 }
                 )
             )
         }
         .onChange(of: selectedTabId) { newTab in
-            if newTab != "__search" {
-                lastContentTabId = newTab
-            }
-            if newTab != "shortplay" {
-                shortplayFeedPlayback.releaseAll()
-                Task { await ShortplayPrefetcher.shared.cancelPending() }
+            handleTabChange(to: newTab)
+        }
+    }
+
+    func handleTabChange(to newTab: String) {
+        if newTab == "shortplay" && !hasMountedShortplay {
+            hasMountedShortplay = true
+        }
+        if newTab == "__search" && !hasMountedSearch {
+            hasMountedSearch = true
+        }
+        if newTab != "__search" {
+            lastContentTabId = newTab
+        }
+        let shouldCoverHome = newTab != "home"
+        if shouldCoverHome && !isHomeCoveredByTab {
+            isHomeCoveredByTab = true
+            BackgroundMotion.shared.cover()
+        } else if !shouldCoverHome && isHomeCoveredByTab {
+            isHomeCoveredByTab = false
+            BackgroundMotion.shared.uncover()
+        }
+        if newTab != "shortplay" {
+            Task { @MainActor in
+                await ShortplayPrefetcher.shared.cancelPending()
             }
         }
     }
 
     var searchTabDestination: some View {
-        NavigationStack {
-            SearchScreen(
-                keyword: $searchKeyword,
-                submitToken: searchSubmitToken,
-                hotKeywords: config.searchHot,
-                repository: repositories?.discovery
-            ) { vodId in
-                openVodDetail(vodId)
-            }
+        SearchScreen(
+            keyword: $searchKeyword,
+            submitToken: searchSubmitToken,
+            hotKeywords: config.searchHot,
+            repository: repositories?.discovery
+        ) { vodId in
+            openVodDetail(vodId)
         }
     }
 

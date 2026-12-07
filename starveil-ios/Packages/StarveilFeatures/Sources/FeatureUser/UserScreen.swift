@@ -71,11 +71,7 @@ public struct UserScreen: View {
             .padding(.bottom, 104)
         }
         .brandPage()
-        .navigationTitle("个人中心")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        #endif
+        .starveilPageHeader("个人中心")
         .navigationDestination(for: UserRoute.self) { routeDestination($0) }
         .sheet(isPresented: $showAuthSheet) {
             if let repository {

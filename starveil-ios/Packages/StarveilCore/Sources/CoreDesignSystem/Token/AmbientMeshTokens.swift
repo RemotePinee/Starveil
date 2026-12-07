@@ -140,7 +140,7 @@ public final class BackgroundMotion: ObservableObject {
     }
 }
 
-/// JellyGo `AmbientMeshBackground` 1:1 复刻：3×3 缓慢漂移 MeshGradient，顶部海报氛围色，底部溶进 #08070A。
+/// JellyGo `AmbientMeshBackground` 1:1 复刻：3×3 氛围 MeshGradient，仅在色板切换 1.2s 内驱动 30fps 平滑过渡，静止期 0fps 零 GPU 占满。
 public struct AmbientMeshBackground: View {
     let palette: AmbientPalette
 
@@ -151,6 +151,8 @@ public struct AmbientMeshBackground: View {
     @State private var from = AmbientPalette.brand
     @State private var to = AmbientPalette.brand
     @State private var changedAt = Date.distantPast
+    @State private var isFading = false
+    @State private var fadeStopTask: Task<Void, Never>?
     private let fadeDuration = 1.2
 
     public init(palette: AmbientPalette) {
@@ -158,26 +160,48 @@ public struct AmbientMeshBackground: View {
     }
 
     private var isStill: Bool {
-        reduceMotion || scenePhase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled || motion.isCovered
+        reduceMotion || scenePhase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled
+            || motion.isCovered || !isFading
     }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: isStill)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isStill)) { context in
             meshLayer(at: context.date)
         }
         .background(Palette.canvas)
         .onAppear {
             from = palette
             to = palette
+            isFading = false
+        }
+        .onDisappear {
+            fadeStopTask?.cancel()
+            fadeStopTask = nil
+            isFading = false
         }
         .onChange(of: palette) { newValue in
             from = current(at: Date())
             to = newValue
             changedAt = Date()
+            if reduceMotion || motion.isCovered {
+                from = newValue
+                isFading = false
+                return
+            }
+            isFading = true
+            fadeStopTask?.cancel()
+            fadeStopTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1250))
+                if !Task.isCancelled {
+                    from = to
+                    isFading = false
+                }
+            }
         }
     }
 
     private func current(at date: Date) -> AmbientPalette {
+        guard isFading else { return to }
         let ratio = min(max(date.timeIntervalSince(changedAt) / fadeDuration, 0), 1)
         let eased = ratio * ratio * (3 - 2 * ratio)
         return from.mixed(with: to, eased)
@@ -187,7 +211,7 @@ public struct AmbientMeshBackground: View {
     private func meshLayer(at date: Date) -> some View {
         let colors = current(at: date).colors
         if #available(iOS 18.0, macOS 15.0, *) {
-            meshGradientView(colors: colors, date: date)
+            meshGradientView(colors: colors)
         } else {
             LinearGradient(
                 colors: [
@@ -202,11 +226,7 @@ public struct AmbientMeshBackground: View {
     }
 
     @available(iOS 18.0, macOS 15.0, *)
-    private func meshGradientView(colors p: [SIMD3<Double>], date: Date) -> some View {
-        let time = isStill ? 0 : date.timeIntervalSinceReferenceDate
-        func wave(_ period: Double, _ phase: Double = 0) -> Float {
-            Float(sin(time / period * 2 * .pi + phase))
-        }
+    private func meshGradientView(colors p: [SIMD3<Double>]) -> some View {
         func rgb(_ c: SIMD3<Double>, _ scale: Double = 1) -> Color {
             Color(red: c.x * scale, green: c.y * scale, blue: c.z * scale)
         }
@@ -217,10 +237,8 @@ public struct AmbientMeshBackground: View {
             width: 3,
             height: 3,
             points: [
-                [0, 0], [0.5 + 0.16 * wave(11), 0], [1, 0],
-                [0, 0.46 + 0.07 * wave(9, 1.3)],
-                [0.5 + 0.14 * wave(13, 0.6), 0.42 + 0.09 * wave(7, 2.1)],
-                [1, 0.50 + 0.08 * wave(10, 3.0)],
+                [0, 0], [0.54, 0], [1, 0],
+                [0, 0.47], [0.53, 0.43], [1, 0.51],
                 [0, 1], [0.5, 1], [1, 1]
             ],
             colors: [
@@ -233,74 +251,44 @@ public struct AmbientMeshBackground: View {
     }
 }
 
-/// 随后端 `app_theme_ui` 皮肤联动的极光软光晕背景（搜索/筛选/直播/榜单/专题/我的）。
+/// 随后端 `app_theme_ui` 皮肤联动的静态极光软光晕背景（零 TimelineView 逐帧重绘，切页首帧 0 掉帧）。
 public struct BrandGlowBackground: View {
     @Environment(\.starveilTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @ObservedObject private var motion = BackgroundMotion.shared
 
     private struct GlowAnchor {
         let center: CGPoint
         let radius: CGSize
-        let period: Double
-        let phase: Double
     }
 
     private let anchors: [GlowAnchor] = [
-        GlowAnchor(
-            center: CGPoint(x: 0.25, y: 0.15),
-            radius: CGSize(width: 0.62, height: 0.36),
-            period: 19,
-            phase: 0
-        ),
-        GlowAnchor(
-            center: CGPoint(x: 0.85, y: 0.44),
-            radius: CGSize(width: 0.56, height: 0.31),
-            period: 23,
-            phase: 2.4
-        ),
-        GlowAnchor(
-            center: CGPoint(x: 0.38, y: 0.89),
-            radius: CGSize(width: 0.66, height: 0.36),
-            period: 27,
-            phase: 4.1
-        )
+        GlowAnchor(center: CGPoint(x: 0.25, y: 0.15), radius: CGSize(width: 0.62, height: 0.36)),
+        GlowAnchor(center: CGPoint(x: 0.85, y: 0.44), radius: CGSize(width: 0.56, height: 0.31)),
+        GlowAnchor(center: CGPoint(x: 0.38, y: 0.89), radius: CGSize(width: 0.66, height: 0.36))
     ]
 
     public init() {}
 
-    private var isStill: Bool {
-        reduceMotion || scenePhase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled || motion.isCovered
-    }
-
     public var body: some View {
         let colors = theme.auroraColors
-        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: isStill)) { context in
-            let time = isStill ? 0 : context.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, size in
-                for (index, anchor) in anchors.enumerated() {
-                    let color = colors.indices.contains(index) ? colors[index] : theme.primaryDeep
-                    let wave = sin(time / anchor.period * 2 * .pi + anchor.phase)
-                    let cx = (anchor.center.x + 0.07 * wave) * size.width
-                    let cy = (anchor.center.y + 0.05 * wave) * size.height
-                    var local = ctx
-                    local.translateBy(x: cx, y: cy)
-                    local.scaleBy(x: anchor.radius.width * size.width, y: anchor.radius.height * size.height)
-                    local.fill(
-                        Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
-                        with: .radialGradient(
-                            Gradient(stops: [
-                                .init(color: color.opacity(0.85), location: 0),
-                                .init(color: color.opacity(0.55), location: 0.45),
-                                .init(color: color.opacity(0), location: 1)
-                            ]),
-                            center: .zero,
-                            startRadius: 0,
-                            endRadius: 1
-                        )
+        Canvas { ctx, size in
+            for (index, anchor) in anchors.enumerated() {
+                let color = colors.indices.contains(index) ? colors[index] : theme.primaryDeep
+                var local = ctx
+                local.translateBy(x: anchor.center.x * size.width, y: anchor.center.y * size.height)
+                local.scaleBy(x: anchor.radius.width * size.width, y: anchor.radius.height * size.height)
+                local.fill(
+                    Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)),
+                    with: .radialGradient(
+                        Gradient(stops: [
+                            .init(color: color.opacity(0.85), location: 0),
+                            .init(color: color.opacity(0.55), location: 0.45),
+                            .init(color: color.opacity(0), location: 1)
+                        ]),
+                        center: .zero,
+                        startRadius: 0,
+                        endRadius: 1
                     )
-                }
+                )
             }
         }
         .background(theme.background)

@@ -53,10 +53,7 @@ public struct PayScreen: View {
         }
         .safeAreaInset(edge: .bottom) { bottomFooter }
         .background(theme.background.ignoresSafeArea())
-        #if os(iOS)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .starveilPageHeader("会员中心")
         .task { await viewModel.loadInitial() }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
