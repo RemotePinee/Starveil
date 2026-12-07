@@ -30,6 +30,12 @@
   /* 图片上的遮罩：见 tokens.css 里为什么固定用黑 */
   --color-scrim: var(--sf-scrim);
   --color-olive: var(--sf-olive);
+  /* iOS 极简影院风预览令牌 */
+  --color-ios-canvas: var(--sf-ios-canvas);
+  --color-ios-oled: var(--sf-ios-oled);
+  --color-ios-surface: var(--sf-ios-surface);
+  --color-ios-gold: var(--sf-ios-gold);
+  --color-ios-coral: var(--sf-ios-coral);
 
   --radius-phone: var(--sf-radius-phone);
   --radius-control: var(--sf-radius-control);

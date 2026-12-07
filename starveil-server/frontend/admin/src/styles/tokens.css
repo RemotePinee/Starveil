@@ -292,6 +292,35 @@
    * 主格底色是品牌青柠，与页面明暗无关，曲线跟着主题改色只会一边清楚一边发灰。
    */
   --sf-chart-ink: #000000;
+
+  /*
+   * iOS 极简影院风预览色板（对应 starveil-ios Palette.swift / StarveilTheme.cinema）。
+   * iOS 端强制深色（preferredColorScheme(.dark)），不跟随运营后台的明暗主题。
+   */
+  --sf-ios-canvas: #08070a;
+  --sf-ios-oled: #000000;
+  --sf-ios-surface: #1a181d;
+  --sf-ios-gold: #f2c46b;
+  --sf-ios-coral: #ff4159;
+  --sf-ios-glass: rgb(28 27 32 / 58%);
+  --sf-ios-glass-border: rgb(255 255 255 / 16%);
+  --sf-ios-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 22%);
+  --sf-ios-tabbar: rgb(24 23 28 / 74%);
+  --sf-ios-tabbar-border: rgb(255 255 255 / 18%);
+  --sf-ios-tabbar-shadow: 0 10px 28px rgb(0 0 0 / 55%), inset 0 1px 0 rgb(255 255 255 / 24%);
+  --sf-ios-ambient: radial-gradient(120% 55% at 50% 0%, rgb(46 36 30 / 48%) 0%, rgb(8 7 10 / 0%) 72%);
+  --sf-ios-hero-scrim: linear-gradient(
+    to bottom,
+    rgb(8 7 10 / 18%) 0%,
+    rgb(8 7 10 / 0%) 24%,
+    rgb(8 7 10 / 0%) 52%,
+    rgb(8 7 10 / 56%) 76%,
+    rgb(8 7 10 / 92%) 92%,
+    #08070a 100%
+  );
+  --sf-ios-poster-scrim: linear-gradient(to bottom, rgb(0 0 0 / 0%) 45%, rgb(0 0 0 / 78%) 100%);
+  --sf-ios-continue-strip: linear-gradient(to bottom, rgb(0 0 0 / 0%) 0%, rgb(0 0 0 / 72%) 100%);
+  --sf-ios-tabbar-fade: linear-gradient(to bottom, rgb(8 7 10 / 0%) 0%, rgb(8 7 10 / 88%) 100%);
 }
 
 :root[data-theme='dark'] {
