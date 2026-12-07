@@ -190,12 +190,24 @@ private extension PlayerStageView {
             ProgressView().controlSize(.large).tint(theme.onImage)
         }
         if let error = viewModel.errorMessage {
-            Text(error)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(theme.onImage)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .starveilGlassCapsule(clear: true)
+            VStack(spacing: 12) {
+                Text(error)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(theme.onImage)
+                    .multilineTextAlignment(.center)
+                Button("重试") {
+                    Task { await viewModel.retryCurrent() }
+                }
+                .font(.caption.weight(.bold))
+                .foregroundStyle(theme.ctaForeground)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 7)
+                .background(theme.ctaBackground, in: Capsule())
+                .buttonStyle(StarveilButtonPressStyle())
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .starveilSmokedLiquidGlassRect(cornerRadius: 18)
         }
         if let toast = viewModel.toastMessage {
             VStack {
@@ -262,15 +274,19 @@ private extension PlayerStageView {
     }
 
     func handleSpeedBoost(pressing: Bool) {
-        guard viewModel.isPlaying else { return }
-        if pressing && !isSpeedBoosting {
-            savedRateBeforeBoost = viewModel.playbackSpeed
-            isSpeedBoosting = true
-            viewModel.engine.player.rate = 2.0
-        } else if !pressing && isSpeedBoosting {
-            isSpeedBoosting = false
-            viewModel.engine.player.rate = savedRateBeforeBoost
+        if !pressing {
+            if isSpeedBoosting {
+                isSpeedBoosting = false
+                if viewModel.isPlaying {
+                    viewModel.engine.player.rate = savedRateBeforeBoost
+                }
+            }
+            return
         }
+        guard viewModel.isPlaying, !isSpeedBoosting else { return }
+        savedRateBeforeBoost = viewModel.playbackSpeed
+        isSpeedBoosting = true
+        viewModel.engine.player.rate = 2.0
     }
 
     var gestureCatcher: some View {

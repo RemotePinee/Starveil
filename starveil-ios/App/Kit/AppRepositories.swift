@@ -1,22 +1,6 @@
-import CoreModel
 import CoreNetwork
 import Foundation
 import StarveilData
-
-enum StarveilTabIcon {
-    static func systemName(for tab: BottomTabSpec) -> String {
-        switch tab.icon.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "home": return "house.fill"
-        case "rank": return "chart.bar.fill"
-        case "vip", "member": return "crown.fill"
-        case "user", "mine": return "person.fill"
-        case "topic": return "number"
-        case "shortplay": return "play.rectangle.fill"
-        case "live": return "dot.radiowaves.left.and.right"
-        default: return "square.grid.2x2.fill"
-        }
-    }
-}
 
 struct AppRepositories {
     let startup: StartupRepository

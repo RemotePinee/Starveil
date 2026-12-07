@@ -33,33 +33,16 @@ public actor HongguoLoopbackProxy {
     private let store = HongguoStreamStore()
     private var listener: NWListener?
     private var activePort: UInt16?
+    private var startingPortTask: Task<UInt16?, Never>?
     private let queue = DispatchQueue(label: "com.starveil.hongguo.proxy", qos: .userInitiated)
 
     public init(sessionToken: String = UUID().uuidString) {
         self.sessionToken = sessionToken
     }
 
-    public func start() throws -> URL {
-        if let port = activePort {
-            return loopbackURL(port: port, streamId: nil)
-        }
-        let params = NWParameters.tcp
-        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
-        let newListener = try NWListener(using: params)
-        let token = sessionToken
-        let store = self.store
-        let queue = self.queue
-        newListener.newConnectionHandler = { connection in
-            Self.acceptConnection(connection, token: token, store: store, queue: queue)
-        }
-        newListener.start(queue: queue)
-        self.listener = newListener
-        let port = newListener.port?.rawValue ?? 0
-        self.activePort = port
-        return loopbackURL(port: port, streamId: nil)
-    }
-
     public func stop() {
+        startingPortTask?.cancel()
+        startingPortTask = nil
         listener?.cancel()
         listener = nil
         activePort = nil
@@ -139,6 +122,17 @@ private extension HongguoLoopbackProxy {
         if let port = activePort, port > 0, listener != nil {
             return port
         }
+        if let inflight = startingPortTask {
+            return await inflight.value
+        }
+        let task = Task<UInt16?, Never> { await bindNewListener() }
+        startingPortTask = task
+        let port = await task.value
+        startingPortTask = nil
+        return port
+    }
+
+    func bindNewListener() async -> UInt16? {
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
         guard let newListener = try? NWListener(using: params) else { return nil }
@@ -148,15 +142,17 @@ private extension HongguoLoopbackProxy {
         newListener.newConnectionHandler = { connection in
             Self.acceptConnection(connection, token: token, store: store, queue: queue)
         }
+        self.listener?.cancel()
         self.listener = newListener
         let boundPort: UInt16? = await withCheckedContinuation { continuation in
             let box = PortContinuationBox(continuation)
-            newListener.stateUpdateHandler = { state in
+            newListener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
                     box.resumeOnce(with: newListener.port?.rawValue)
                 case .failed, .cancelled:
                     box.resumeOnce(with: nil)
+                    Task { await self?.handleListenerTerminated(newListener) }
                 default:
                     break
                 }
@@ -168,8 +164,15 @@ private extension HongguoLoopbackProxy {
             return boundPort
         }
         newListener.cancel()
-        listener = nil
+        if listener === newListener { listener = nil }
+        activePort = nil
         return nil
+    }
+
+    func handleListenerTerminated(_ terminated: NWListener) {
+        guard listener === terminated else { return }
+        listener = nil
+        activePort = nil
     }
 
     func loopbackURL(port: UInt16, streamId: String?) -> URL {
@@ -259,7 +262,10 @@ private extension HongguoLoopbackProxy {
             sendAndClose(Data(header.utf8), on: connection)
             return
         }
-        let parsedRange = parseByteRange(rangeLine: rangeLine, total: total)
+        guard let parsedRange = parseByteRange(rangeLine: rangeLine, total: total) else {
+            sendSimple(status: "416 Range Not Satisfiable", on: connection)
+            return
+        }
         streamDecryptedRange(range: parsedRange, stream: stream, connection: connection)
     }
 
@@ -309,11 +315,11 @@ private extension HongguoLoopbackProxy {
         return Data((headers.joined(separator: "\r\n") + "\r\n\r\n").utf8)
     }
 
-    static func parseByteRange(rangeLine: String?, total: UInt64) -> ParsedByteRange {
+    static func parseByteRange(rangeLine: String?, total: UInt64) -> ParsedByteRange? {
         let maxChunk: UInt64 = 2 * 1024 * 1024 - 1
         guard let rangeLine,
               let eqIdx = rangeLine.firstIndex(of: "=") else {
-            return ParsedByteRange(start: 0, end: min(total - 1, maxChunk), isPartial: false)
+            return ParsedByteRange(start: 0, end: total - 1, isPartial: false)
         }
         let spec = rangeLine[rangeLine.index(after: eqIdx)...]
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -322,16 +328,20 @@ private extension HongguoLoopbackProxy {
         guard parts.count == 2 else {
             return ParsedByteRange(start: 0, end: min(total - 1, maxChunk), isPartial: true)
         }
-        let start = UInt64(parts[0].trimmingCharacters(in: .whitespaces)) ?? 0
-        let clampedStart = min(start, total - 1)
-        if let explicitEnd = UInt64(parts[1].trimmingCharacters(in: .whitespaces)) {
-            return ParsedByteRange(
-                start: clampedStart,
-                end: min(max(clampedStart, explicitEnd), total - 1),
-                isPartial: true
-            )
+        let startStr = parts[0].trimmingCharacters(in: .whitespaces)
+        let endStr = parts[1].trimmingCharacters(in: .whitespaces)
+        if startStr.isEmpty, let suffix = UInt64(endStr), suffix > 0 {
+            let start = total > suffix ? (total - suffix) : 0
+            return ParsedByteRange(start: start, end: total - 1, isPartial: true)
         }
-        return ParsedByteRange(start: clampedStart, end: min(total - 1, clampedStart + maxChunk), isPartial: true)
+        guard let start = UInt64(startStr), start < total else {
+            return nil
+        }
+        if let explicitEnd = UInt64(endStr) {
+            guard explicitEnd >= start else { return nil }
+            return ParsedByteRange(start: start, end: min(explicitEnd, total - 1), isPartial: true)
+        }
+        return ParsedByteRange(start: start, end: min(total - 1, start + maxChunk), isPartial: true)
     }
 
     static func sendSimple(status: String, on connection: NWConnection) {

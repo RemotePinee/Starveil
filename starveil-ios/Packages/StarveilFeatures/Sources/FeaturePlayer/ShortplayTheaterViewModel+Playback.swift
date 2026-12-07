@@ -21,6 +21,7 @@ public extension ShortplayTheaterViewModel {
     }
 
     func unlockWithPoints() async -> PlayerActionOutcome {
+        guard !isUnlocking else { return .failed("正在解锁中") }
         guard let target = activeTarget, let ep = currentEpisode, let playbackRepository else {
             return .failed("暂不支持积分解锁")
         }
@@ -28,7 +29,12 @@ public extension ShortplayTheaterViewModel {
         let res = await playbackRepository.unlockEpisode(vodId: target.id, episodeIndex: max(1, ep.nid))
         isUnlocking = false
         switch res {
-        case .success:
+        case let .success(unlock):
+            guard unlock.unlocked else {
+                let msg = "本集尚未解锁，请重试"
+                showToast(msg)
+                return .failed(msg)
+            }
             showToast("积分已解锁本集")
             await playEpisode(at: currentIndex, resumeSeconds: currentSeconds)
             return .succeeded
@@ -37,10 +43,6 @@ public extension ShortplayTheaterViewModel {
             showToast(error.userMessage)
             return .failed(error.userMessage)
         }
-    }
-
-    func recheckAfterAuth() async {
-        await playEpisode(at: currentIndex, resumeSeconds: currentSeconds)
     }
 
     func stop() {
@@ -201,6 +203,14 @@ extension ShortplayTheaterViewModel {
             self?.toastMessage = nil
         }
     }
+
+    func blockByPaywall() {
+        isPaywallBlocked = true
+        isBuffering = false
+        loadingPhase = nil
+        playback.stopIfOwned(by: ownershipToken)
+        isPlaying = false
+    }
 }
 
 private extension ShortplayTheaterViewModel {
@@ -222,19 +232,12 @@ private extension ShortplayTheaterViewModel {
         pendingSeekTarget = nil
     }
 
-    func blockByPaywall() {
-        isPaywallBlocked = true
-        isBuffering = false
-        loadingPhase = nil
-        playback.stopIfOwned(by: ownershipToken)
-        isPlaying = false
-    }
-
     func startEnginePlayback(url: String, episodeIndex: Int, resumeSeconds: Double) {
         ensurePlayerObserversAttached()
         loadingPhase = .waitingFrame
         isBuffering = true
-        pendingInitialSeek = resumeSeconds > 2 ? resumeSeconds : nil
+        let safeResume = clampSeekForTrySee(resumeSeconds)
+        pendingInitialSeek = safeResume > 2 ? safeResume : nil
         preparedEpisodeIndex = episodeIndex
         engine.load(stream: PlayStream(videoURL: url))
         observeCurrentItemStatus()

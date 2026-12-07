@@ -7,12 +7,25 @@ private struct SnapshotEnvelope<Value: Codable>: Codable {
     let payload: Value
 }
 
+private final class GenerationBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: UInt64 = 0
+
+    func current() -> UInt64 {
+        lock.withLock { value }
+    }
+
+    func advance() {
+        lock.withLock { value &+= 1 }
+    }
+}
+
 /// SWR 本地首帧快照存储（带版本号自动失效与 generation 代次防登出脏写）。
 public actor SnapshotStore {
-    public static let version = 3
+    public static let version = 4
 
     private let directory: URL
-    private var generation: UInt64 = 0
+    private let generationBox = GenerationBox()
 
     public init(directory: URL? = nil) {
         if let directory {
@@ -24,9 +37,14 @@ public actor SnapshotStore {
         }
     }
 
+    /// 供同进程内存缓存同步校验代次（避免登出后内存缓存穿透）。
+    public nonisolated func syncGeneration() -> UInt64 {
+        generationBox.current()
+    }
+
     /// 在发起网络请求前记录当前代次；登出后会递增代次。
     public func currentGeneration() -> UInt64 {
-        generation
+        generationBox.current()
     }
 
     public func read<Value: Codable & Sendable>(key: String, as type: Value.Type) -> Value? {
@@ -45,7 +63,7 @@ public actor SnapshotStore {
         value: Value,
         expectedGeneration: UInt64? = nil
     ) {
-        if let expectedGeneration, expectedGeneration != generation {
+        if let expectedGeneration, expectedGeneration != generationBox.current() {
             return
         }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -62,7 +80,7 @@ public actor SnapshotStore {
 
     /// 登录/登出时清空全部快照并递增代次，拦截在途请求写回旧用户数据。
     public func clearAll() {
-        generation &+= 1
+        generationBox.advance()
         try? FileManager.default.removeItem(at: directory)
     }
 

@@ -41,6 +41,7 @@ public final class FilterViewModel: ObservableObject {
 
     private var types: [VodTypeItem] = []
     private var query: VodFilterQuery
+    private var loadGeneration = 0
     private let repository: VodDiscoveryRepository?
 
     public init(initialTypeId: Int = 0, repository: VodDiscoveryRepository?) {
@@ -105,32 +106,43 @@ public final class FilterViewModel: ObservableObject {
 
     public func reload() async {
         guard let repository else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
+        query.page = 1
+        let requestQuery = query
         if items.isEmpty {
-            let disk = await repository.cachedFilter(query: query)
+            let disk = await repository.cachedFilter(query: requestQuery)
+            guard generation == loadGeneration else { return }
             if !disk.isEmpty { items = disk }
         }
         isLoading = items.isEmpty
+        isLoadingMore = false
         errorMessage = nil
-        query.page = 1
         hasMore = true
-        let result = await repository.filter(query: query)
+        let result = await repository.filter(query: requestQuery)
+        guard generation == loadGeneration else { return }
         isLoading = false
         applyPageResult(result)
     }
 
     private func refreshTypesAndPage(repository: VodDiscoveryRepository) async {
+        loadGeneration += 1
+        let generation = loadGeneration
         let shouldFetchTypes = types.isEmpty
         isLoading = items.isEmpty
+        isLoadingMore = false
         errorMessage = nil
         query.page = 1
+        let requestQuery = query
         hasMore = true
         async let fetchedTypes: [VodTypeItem] = shouldFetchTypes ? repository.fetchTypes() : types
-        async let pageResult = repository.filter(query: query)
+        async let pageResult = repository.filter(query: requestQuery)
         let (latestTypes, result) = await (fetchedTypes, pageResult)
         if !latestTypes.isEmpty, latestTypes != types {
             types = latestTypes
             rows = Self.buildRows(types: types, query: query)
         }
+        guard generation == loadGeneration else { return }
         isLoading = false
         applyPageResult(result)
     }
@@ -142,7 +154,7 @@ public final class FilterViewModel: ObservableObject {
             hasMore = page.list.count >= 18
         case let .failure(error):
             if items.isEmpty {
-                errorMessage = "\(error)"
+                errorMessage = error.userMessage
             }
         }
     }
@@ -150,10 +162,12 @@ public final class FilterViewModel: ObservableObject {
     public func loadMoreIfNeeded(currentItem: VodSummary) async {
         guard let repository, !isLoading, !isLoadingMore, hasMore else { return }
         guard items.last?.id == currentItem.id else { return }
+        let generation = loadGeneration
         isLoadingMore = true
         var nextQuery = query
         nextQuery.page = query.page + 1
         let result = await repository.filter(query: nextQuery)
+        guard generation == loadGeneration else { return }
         isLoadingMore = false
         if case let .success(page) = result {
             query.page = nextQuery.page

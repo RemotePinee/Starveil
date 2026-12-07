@@ -1,8 +1,5 @@
 import CoreModel
 import Foundation
-#if canImport(WebKit)
-import WebKit
-#endif
 
 /// 受限解析探测器：限制并发 2、超时 15s、非持久化 Cookie 与 ParseHostPolicy 白名单。
 public actor RestrictedWebProbe {
@@ -28,16 +25,4 @@ public actor RestrictedWebProbe {
         defer { activeCount -= 1 }
         return await operation()
     }
-
-    #if canImport(WebKit)
-    @MainActor
-    public static func makeRestrictedConfiguration() -> WKWebViewConfiguration {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        #if os(iOS)
-        config.allowsInlineMediaPlayback = true
-        #endif
-        return config
-    }
-    #endif
 }

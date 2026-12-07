@@ -25,5 +25,18 @@ final class SnapshotStoreTests: XCTestCase {
         await store.write(key: "home_featured", value: [vod], expectedGeneration: genBeforeLogout)
         let blocked = await store.read(key: "home_featured", as: [VodSummary].self)
         XCTAssertNil(blocked)
+        XCTAssertNotEqual(store.syncGeneration(), genBeforeLogout)
+    }
+
+    func testDeviceCredentialTokenFormatAndRecoveryAnchor() {
+        let tokenA = DeviceCredentialStore.generateRandomHex(byteCount: 32)
+        let tokenB = DeviceCredentialStore.generateRandomHex(byteCount: 32)
+        XCTAssertEqual(tokenA.count, 64)
+        XCTAssertTrue(tokenA.allSatisfy(\.isHexDigit))
+        XCTAssertNotEqual(tokenA, tokenB)
+
+        let vendorId = "E621E1F8-C36C-495A-93FC-0C247A3E6E5F"
+        XCTAssertEqual(DeviceCredentialStore.recoveryAnchor(vendorId: vendorId), vendorId)
+        XCTAssertFalse(DeviceCredentialStore.recoveryAnchor(vendorId: nil).isEmpty)
     }
 }

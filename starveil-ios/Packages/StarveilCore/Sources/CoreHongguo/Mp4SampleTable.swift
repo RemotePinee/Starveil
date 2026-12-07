@@ -143,8 +143,10 @@ private enum Mp4BoxParser {
         let raw = u32(b, at: offset)
         let isLarge = raw == 1
         if isLarge && offset + 16 > end { return nil }
-        let declared = isLarge ? Int(u64(b, at: offset + 8)) : Int(raw)
-        let total = raw == 0 ? (end - offset) : declared
+        let declared64 = isLarge ? u64(b, at: offset + 8) : UInt64(raw)
+        let remaining = UInt64(max(0, end - offset))
+        guard declared64 <= remaining else { return nil }
+        let total = raw == 0 ? (end - offset) : Int(declared64)
         let headerLen = isLarge ? 16 : 8
         guard total >= headerLen, offset + total <= end else { return nil }
         return Header(type: type, bodyStart: offset + headerLen, bodyEnd: offset + total, total: total)
@@ -153,14 +155,18 @@ private enum Mp4BoxParser {
     static func readSizes(_ b: [UInt8], box: Box) -> [UInt32] {
         guard box.start + 12 <= box.end else { return [] }
         let fixed = u32(b, at: box.start + 4)
-        let count = Int(u32(b, at: box.start + 8))
-        guard count > 0 else { return [] }
-        if fixed != 0 { return Array(repeating: fixed, count: count) }
+        let rawCount = Int(u32(b, at: box.start + 8))
+        guard rawCount > 0 else { return [] }
+        if fixed != 0 {
+            let safeCount = min(rawCount, 1_000_000)
+            return Array(repeating: fixed, count: safeCount)
+        }
+        let maxEntries = max(0, (box.end - box.start - 12) / 4)
+        let count = min(rawCount, maxEntries)
         var out: [UInt32] = []
         out.reserveCapacity(count)
         for idx in 0..<count {
             let at = box.start + 12 + idx * 4
-            guard at + 4 <= box.end else { break }
             out.append(u32(b, at: at))
         }
         return out
@@ -168,12 +174,11 @@ private enum Mp4BoxParser {
 
     static func readChunkOffsets32(_ b: [UInt8], box: Box) -> [UInt64] {
         guard box.start + 8 <= box.end else { return [] }
-        let count = Int(u32(b, at: box.start + 4))
+        let count = min(Int(u32(b, at: box.start + 4)), max(0, (box.end - box.start - 8) / 4))
         var out: [UInt64] = []
         out.reserveCapacity(count)
         for idx in 0..<count {
             let at = box.start + 8 + idx * 4
-            guard at + 4 <= box.end else { break }
             out.append(UInt64(u32(b, at: at)))
         }
         return out
@@ -181,12 +186,11 @@ private enum Mp4BoxParser {
 
     static func readChunkOffsets64(_ b: [UInt8], box: Box) -> [UInt64] {
         guard box.start + 8 <= box.end else { return [] }
-        let count = Int(u32(b, at: box.start + 4))
+        let count = min(Int(u32(b, at: box.start + 4)), max(0, (box.end - box.start - 8) / 8))
         var out: [UInt64] = []
         out.reserveCapacity(count)
         for idx in 0..<count {
             let at = box.start + 8 + idx * 8
-            guard at + 8 <= box.end else { break }
             out.append(u64(b, at: at))
         }
         return out
@@ -195,13 +199,12 @@ private enum Mp4BoxParser {
     static func readSamplesPerChunk(_ b: [UInt8], box: Box, chunkCount: Int) -> [Int] {
         var out = Array(repeating: 1, count: chunkCount)
         guard box.start + 8 <= box.end else { return out }
-        let count = Int(u32(b, at: box.start + 4))
+        let count = min(Int(u32(b, at: box.start + 4)), max(0, (box.end - box.start - 8) / 12))
         guard count > 0 else { return out }
         var rows: [(firstChunk: Int, perChunk: Int)] = []
         rows.reserveCapacity(count)
         for idx in 0..<count {
             let base = box.start + 8 + idx * 12
-            guard base + 12 <= box.end else { break }
             rows.append((Int(u32(b, at: base)), Int(u32(b, at: base + 4))))
         }
         for idx in rows.indices {
@@ -219,16 +222,12 @@ private enum Mp4BoxParser {
 
     static func readIvs(_ b: [UInt8], box: Box) -> [[UInt8]] {
         guard box.start + 8 <= box.end else { return [] }
-        let count = Int(u32(b, at: box.start + 4))
+        let count = min(Int(u32(b, at: box.start + 4)), max(0, (box.end - box.start - 8) / 8))
         var out: [[UInt8]] = []
         out.reserveCapacity(count)
         for idx in 0..<count {
             let at = box.start + 8 + idx * 8
-            if at + 8 <= box.end {
-                out.append(Array(b[at..<(at + 8)]))
-            } else {
-                out.append(Array(repeating: 0, count: 8))
-            }
+            out.append(Array(b[at..<(at + 8)]))
         }
         return out
     }

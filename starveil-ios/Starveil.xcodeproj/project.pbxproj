@@ -10,6 +10,8 @@
 		A00000000000000000000001 /* StarveilApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000002 /* StarveilApp.swift */; };
 		A00000000000000000000003 /* StarveilAppKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000004 /* StarveilAppKit */; };
 		A00000000000000000000051 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000052 /* Assets.xcassets */; };
+		A00000000000000000000054 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000055 /* LaunchScreen.storyboard */; };
+		A00000000000000000000056 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000057 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -19,6 +21,8 @@
 		A00000000000000000000007 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App/Config/Release.xcconfig; sourceTree = "<group>"; };
 		A00000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = App/Config/Info.plist; sourceTree = "<group>"; };
 		A00000000000000000000052 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = App/Resources/Assets.xcassets; sourceTree = "<group>"; };
+		A00000000000000000000055 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = App/Resources/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A00000000000000000000057 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = App/Resources/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -41,6 +45,8 @@
 				A00000000000000000000007 /* Release.xcconfig */,
 				A00000000000000000000008 /* Info.plist */,
 				A00000000000000000000052 /* Assets.xcassets */,
+				A00000000000000000000055 /* LaunchScreen.storyboard */,
+				A00000000000000000000057 /* PrivacyInfo.xcprivacy */,
 				A00000000000000000000021 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -114,6 +120,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				A00000000000000000000051 /* Assets.xcassets in Resources */,
+				A00000000000000000000054 /* LaunchScreen.storyboard in Resources */,
+				A00000000000000000000056 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

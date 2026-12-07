@@ -5,6 +5,8 @@ import StarveilData
 /// 支付状态协调器：加载套餐与支付渠道 -> 下单 -> ASWebAuthenticationSession -> 自动回跳/回前台核验终态。
 @MainActor
 public final class PayViewModel: ObservableObject {
+    public static let payReturnNotification = Notification.Name("com.starveil.ios.payReturn")
+
     @Published public private(set) var state = PayUiState()
     @Published public var activeCashierURL: URL?
     @Published public var needsLogin = false
@@ -12,15 +14,18 @@ public final class PayViewModel: ObservableObject {
     private let repository: PayOrderRepository
     private let userRepository: UserCenterRepository?
     private let configuredPayments: [PaymentOption]
+    private var initialOrderCode: String?
 
     public init(
         repository: PayOrderRepository,
         userRepository: UserCenterRepository? = nil,
-        payments: [PaymentOption] = []
+        payments: [PaymentOption] = [],
+        initialOrderCode: String? = nil
     ) {
         self.repository = repository
         self.userRepository = userRepository
         self.configuredPayments = payments
+        self.initialOrderCode = initialOrderCode
         if !payments.isEmpty {
             self.state = PayUiState(
                 payments: payments,
@@ -36,7 +41,8 @@ public final class PayViewModel: ObservableObject {
         async let tipsRes = repository.fetchTips()
         async let userRes = userRepository?.fetchDetail()
 
-        let plans = (await plansRes).valueOrNil ?? state.plans
+        let resolvedPlansRes = await plansRes
+        let plans = resolvedPlansRes.valueOrNil ?? state.plans
         let fetchedChannels = await channelsRes
         let resolvedPayments = configuredPayments.isEmpty ? fetchedChannels : configuredPayments
         let tips = await tipsRes
@@ -52,7 +58,14 @@ public final class PayViewModel: ObservableObject {
             }
             next.tips = tips
             next.userDetail = userDetail
+            if case let .failure(error) = resolvedPlansRes, plans.isEmpty {
+                next.noticeMessage = "套餐加载失败：\(error.userMessage)"
+            }
             next.isLoading = false
+        }
+        if let pending = initialOrderCode, !pending.isEmpty {
+            initialOrderCode = nil
+            await settleOrder(orderCode: pending)
         }
     }
 
@@ -160,7 +173,15 @@ public final class PayViewModel: ObservableObject {
         }
     }
 
-    public func handleDeepLinkReturn(url: URL) async {
+    private func mutate(_ block: (inout PayUiState) -> Void) {
+        var next = state
+        block(&next)
+        state = next
+    }
+}
+
+public extension PayViewModel {
+    func handleDeepLinkReturn(url: URL) async {
         activeCashierURL = nil
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let code = items.first(where: { $0.name == "order_code" })?.value ?? state.pendingOrderCode
@@ -169,14 +190,14 @@ public final class PayViewModel: ObservableObject {
         }
     }
 
-    public func checkPendingOrderIfNeeded() async {
+    func checkPendingOrderIfNeeded() async {
         guard let code = state.pendingOrderCode, !state.isCheckingOrder else {
             return
         }
         await settleOrder(orderCode: code)
     }
 
-    public func settleOrder(orderCode: String) async {
+    func settleOrder(orderCode: String) async {
         mutate {
             $0.isCheckingOrder = true
             $0.pendingOrderCode = orderCode
@@ -195,15 +216,9 @@ public final class PayViewModel: ObservableObject {
         case let .failure(error):
             mutate {
                 $0.isCheckingOrder = false
-                $0.pendingOrderCode = nil
+                $0.pendingOrderCode = orderCode
                 $0.noticeMessage = "查单失败：\(error.userMessage)"
             }
         }
-    }
-
-    private func mutate(_ block: (inout PayUiState) -> Void) {
-        var next = state
-        block(&next)
-        state = next
     }
 }

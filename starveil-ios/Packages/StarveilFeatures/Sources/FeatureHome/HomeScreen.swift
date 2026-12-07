@@ -49,7 +49,8 @@ public struct HomeNavigationActions {
 /// JellyGo `HomeView` 1:1 复刻：动态海报氛围光 + 70% 屏高双层视差 Hero + 零延迟频道下拉 + 播放/详情分离。
 public struct HomeScreen: View {
     @Environment(\.starveilTheme) private var theme
-    @StateObject private var viewModel: HomeViewModel
+    @Environment(\.openURL) private var openURL
+    @ObservedObject private var viewModel: HomeViewModel
     @State private var heroPullDown: CGFloat = 0
     @State private var heroScrollOffset: CGFloat = 0
     @State private var viewportSize: CGSize = .zero
@@ -57,7 +58,6 @@ public struct HomeScreen: View {
     @State private var showCategoryDropdown = false
 
     private let modules: [String]
-    private let searchHot: [String]
     private let profile: HomeProfileBadge
     private let actions: HomeNavigationActions
 
@@ -68,15 +68,13 @@ public struct HomeScreen: View {
     ]
 
     public init(
-        viewModel: HomeViewModel? = nil,
+        viewModel: HomeViewModel,
         modules: [String] = [],
-        searchHot: [String] = [],
         profile: HomeProfileBadge = HomeProfileBadge(),
         actions: HomeNavigationActions = HomeNavigationActions()
     ) {
-        _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel(repository: EmptyVodFeedRepository()))
+        self.viewModel = viewModel
         self.modules = modules
-        self.searchHot = searchHot
         self.profile = profile
         self.actions = actions
     }
@@ -161,7 +159,7 @@ public struct HomeScreen: View {
 
                 VStack(alignment: .leading, spacing: 32) {
                     HomeLinksRow(links: viewModel.state.quickLinks) { link in
-                        if link.targetId > 0 { actions.onSelectVod(link.targetId) }
+                        handleQuickLink(link)
                     }
 
                     HomeContinueRail(items: viewModel.state.continueWatching) { vodId in
@@ -188,9 +186,11 @@ public struct HomeScreen: View {
             await viewModel.refresh()
         }
     }
+}
 
+private extension HomeScreen {
     @ViewBuilder
-    private func sectionView(_ section: HomeSection) -> some View {
+    func sectionView(_ section: HomeSection) -> some View {
         if section.kind == "topic" {
             if viewModel.state.selectedTypeId == 0 && !viewModel.state.topics.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -213,7 +213,7 @@ public struct HomeScreen: View {
     }
 
     @ViewBuilder
-    private func sectionContent(_ section: HomeSection) -> some View {
+    func sectionContent(_ section: HomeSection) -> some View {
         switch section.kind {
         case "featured":
             HomeEditorialRow(vods: section.vods, onSelectVod: actions.onSelectVod)
@@ -231,7 +231,32 @@ public struct HomeScreen: View {
         }
     }
 
-    private func horizontalPosterRow(_ vods: [VodSummary]) -> some View {
+    func handleQuickLink(_ link: QuickLinkItem) {
+        switch link.targetType.lowercased() {
+        case "topic":
+            if link.targetId > 0 { actions.onSelectTopic(String(link.targetId)) }
+        case "type", "filter", "category":
+            actions.onOpenFilter(link.targetId)
+        case "assistant", "ai":
+            actions.onOpenAssistant()
+        case "url", "web", "link":
+            if let url = URL(string: link.url),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "http" || scheme == "https" {
+                openURL(url)
+            }
+        default:
+            if link.targetId > 0 {
+                actions.onSelectVod(link.targetId)
+            } else if let url = URL(string: link.url),
+                      let scheme = url.scheme?.lowercased(),
+                      scheme == "http" || scheme == "https" {
+                openURL(url)
+            }
+        }
+    }
+
+    func horizontalPosterRow(_ vods: [VodSummary]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(vods) { vod in

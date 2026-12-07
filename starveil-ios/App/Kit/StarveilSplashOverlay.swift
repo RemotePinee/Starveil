@@ -4,16 +4,13 @@ import SwiftUI
 /// 开屏品牌动画层：先独占首帧预解码并冻结底层动画，完整播完品牌动效后再平滑淡出；期间后台挂载主内容，零卡顿不截断。
 struct StarveilSplashOverlay: View {
     @Environment(\.starveilTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
     @Binding var isVisible: Bool
     @Binding var isContentReady: Bool
     @State private var isLottieReady = false
     @State private var opacity = 1.0
     @State private var didCoverMotion = false
 
-    private var assetName: String {
-        colorScheme == .dark ? "splash_loading" : "splash_loading_light"
-    }
+    private let assetName = "splash_loading"
 
     var body: some View {
         if isVisible {

@@ -54,8 +54,17 @@ public enum ParseRules {
         if lower.hasPrefix("https://") || lower.hasPrefix("http://") { // security-baseline-allow: 协议前缀归一化非明文站点
             return url
         }
-        if url.hasPrefix("//") || url.contains("://") {
+        if url.hasPrefix("//") {
             return "https:\(url)"
+        }
+        if url.contains("://") {
+            return nil
+        }
+        if let colon = url.firstIndex(of: ":") {
+            let prefix = url[..<colon]
+            if !prefix.contains("/") && !prefix.contains(".") {
+                return nil
+            }
         }
         return "https://\(url)"
     }

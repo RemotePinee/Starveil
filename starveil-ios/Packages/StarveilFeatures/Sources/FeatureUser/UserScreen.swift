@@ -21,6 +21,8 @@ public struct UserScreen: View {
     @State private var showRenameAlert = false
     @State private var showLogoutConfirm = false
     @State private var nickDraft = ""
+    @State private var hasLoadedInitial = false
+    @State private var renameError: String?
 
     private let repository: UserCenterRepository?
     private let sessionRepository: UserSessionRepository?
@@ -96,8 +98,19 @@ public struct UserScreen: View {
             Button("退出登录", role: .destructive) { Task { await performLogout() } }
             Button("取消", role: .cancel) {}
         }
+        .alert("修改昵称失败", isPresented: Binding(
+            get: { renameError != nil },
+            set: { if !$0 { renameError = nil } }
+        )) {
+            Button("好", role: .cancel) { renameError = nil }
+        } message: {
+            Text(renameError ?? "")
+        }
         .task { await loadInitial() }
-        .onAppear { Task { await refreshLiveDetail() } }
+        .onAppear {
+            guard hasLoadedInitial else { return }
+            Task { await refreshLiveDetail() }
+        }
         .refreshable { await refreshLiveDetail() }
     }
 
@@ -120,6 +133,7 @@ public struct UserScreen: View {
     }
 
     private func loadInitial() async {
+        hasLoadedInitial = true
         if let cached = await sessionRepository?.cachedUser() {
             detail = UserDetail(
                 userId: cached.userId,
@@ -130,10 +144,7 @@ public struct UserScreen: View {
                 isVIP: cached.isVIP
             )
         }
-        if case let .success(loaded) = await repository?.fetchDetail() {
-            detail = loaded
-            await loadHistory()
-        }
+        await refreshLiveDetail()
     }
 
     private func refreshLiveDetail() async {
@@ -158,9 +169,13 @@ public struct UserScreen: View {
     private func saveNickName() async {
         let trimmed = nickDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let repository else { return }
-        if case .success = await repository.updateNickName(trimmed),
-           case let .success(refreshed) = await repository.fetchDetail() {
-            detail = refreshed
+        switch await repository.updateNickName(trimmed) {
+        case .success:
+            if case let .success(refreshed) = await repository.fetchDetail() {
+                detail = refreshed
+            }
+        case let .failure(error):
+            renameError = error.userMessage
         }
     }
 

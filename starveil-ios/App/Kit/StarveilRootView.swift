@@ -82,7 +82,7 @@ public struct StarveilRootView: View {
         ZStack {
             activeTheme.background.ignoresSafeArea()
             if isContentReady {
-                mainTabView
+                rootContent
                     .tint(activeTheme.primary)
                     .preferredColorScheme(.dark)
                     .environment(\.starveilTheme, activeTheme)
@@ -94,17 +94,21 @@ public struct StarveilRootView: View {
                 .environment(\.starveilTheme, activeTheme)
         }
         .preferredColorScheme(.dark)
-        .sheet(item: $loginPromptReason) { reason in
-            if let userRepo = repositories?.user {
-                UserAuthSheet(repository: userRepo, subtitle: reason.subtitle) { detail in
-                    profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
-                    let resume = pendingAfterLogin
-                    pendingAfterLogin = nil
-                    resume?()
+        .sheet(
+            item: $loginPromptReason,
+            onDismiss: { pendingAfterLogin = nil },
+            content: { reason in
+                if let userRepo = repositories?.user {
+                    UserAuthSheet(repository: userRepo, subtitle: reason.subtitle) { detail in
+                        profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
+                        let resume = pendingAfterLogin
+                        pendingAfterLogin = nil
+                        resume?()
+                    }
+                    .environment(\.starveilTheme, activeTheme)
                 }
-                .environment(\.starveilTheme, activeTheme)
             }
-        }
+        )
         .starveilLandscapeCover(item: $directPlayToken) { token in
             directPlayCover(vodId: token.id)
         }
@@ -119,7 +123,7 @@ public struct StarveilRootView: View {
         }
         .onOpenURL { url in
             if let route = StarveilDeepLink.parse(url) {
-                onDeepLink?(route)
+                handleDeepLink(route)
             }
         }
     }
@@ -141,7 +145,7 @@ public struct StarveilRootView: View {
     }
 
     func openHomePay() {
-        navContainer.homeNav.push(.pay)
+        navContainer.homeNav.push(.pay())
     }
 
     private func openVodDetail(_ vodId: Int) {
@@ -157,7 +161,6 @@ public struct StarveilRootView: View {
                 HomeScreen(
                     viewModel: homeViewModel,
                     modules: config.homeModules,
-                    searchHot: config.searchHot,
                     profile: profileBadge,
                     actions: HomeNavigationActions(
                         onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) },
@@ -179,8 +182,6 @@ public struct StarveilRootView: View {
         switch route {
         case let .detail(vodId):
             makeDetailScreen(vodId: vodId)
-        case let .player(title, source, episode):
-            PlayerScreen(title: title, source: source, episode: episode)
         case let .filter(typeId):
             FilterScreen(initialTypeId: typeId, repository: repositories?.discovery) { vodId in
                 navContainer.homeNav.push(.detail(vodId: vodId))
@@ -195,21 +196,61 @@ public struct StarveilRootView: View {
             }
         case .profile:
             profileDestination
-        case .pay:
-            payDestination
+        case let .pay(orderCode):
+            payDestination(orderCode: orderCode)
         }
     }
 }
 
 private extension StarveilRootView {
+    @ViewBuilder
+    var rootContent: some View {
+        if repositories == nil {
+            StarveilStatusView(
+                title: "服务配置异常",
+                message: "未检测到有效的接口地址，请检查应用配置后重启。"
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            mainTabView
+        }
+    }
+
+    func handleDeepLink(_ route: StarveilDeepLink) {
+        onDeepLink?(route)
+        switch route {
+        case let .payReturn(orderCode):
+            selectedTabId = "home"
+            if navContainer.homeNav.path.isEmpty {
+                navContainer.homeNav.push(.pay(orderCode: orderCode))
+            } else {
+                var userInfo: [AnyHashable: Any] = [:]
+                if let orderCode, !orderCode.isEmpty {
+                    userInfo["order_code"] = orderCode
+                }
+                NotificationCenter.default.post(
+                    name: PayViewModel.payReturnNotification,
+                    object: nil,
+                    userInfo: userInfo
+                )
+            }
+        case .qrLogin:
+            break
+        }
+    }
+
     func directPlayCover(vodId: Int) -> some View {
         DirectPlayModalView(
             vodId: vodId,
             repositories: repositories,
             onClose: { directPlayToken = nil },
+            onOpenDetail: {
+                directPlayToken = nil
+                navContainer.homeNav.push(.detail(vodId: vodId))
+            },
             onOpenVip: {
                 directPlayToken = nil
-                navContainer.homeNav.push(.pay)
+                navContainer.homeNav.push(.pay())
             },
             onSignedIn: { detail in
                 profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
@@ -258,7 +299,7 @@ private extension StarveilRootView {
                         target: target,
                         repository: repositories?.playback,
                         onBack: ctx.onClose,
-                        onOpenVip: { navContainer.homeNav.push(.pay) }
+                        onOpenVip: { navContainer.homeNav.push(.pay()) }
                     )
                 }
             )
@@ -341,13 +382,14 @@ private extension StarveilRootView {
         }
     }
 
-    var payDestination: some View {
+    func payDestination(orderCode: String? = nil) -> some View {
         PayScreen(
             viewModel: repositories.map {
                 PayViewModel(
                     repository: $0.pay,
                     userRepository: $0.user,
-                    payments: config.payments
+                    payments: config.payments,
+                    initialOrderCode: orderCode
                 )
             }
         )
@@ -358,7 +400,7 @@ private extension StarveilRootView {
             repository: repositories?.user,
             sessionRepository: repositories?.session,
             memberEnabled: config.memberEnabled,
-            onOpenPay: { navContainer.homeNav.push(.pay) },
+            onOpenPay: { navContainer.homeNav.push(.pay()) },
             onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) }
         )
     }

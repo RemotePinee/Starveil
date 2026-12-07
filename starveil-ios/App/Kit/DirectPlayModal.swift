@@ -18,6 +18,7 @@ struct DirectPlayModalView: View {
     let vodId: Int
     let repositories: AppRepositories?
     let onClose: @MainActor @Sendable () -> Void
+    let onOpenDetail: @MainActor @Sendable () -> Void
     let onOpenVip: @MainActor @Sendable () -> Void
     let onSignedIn: (UserDetail) -> Void
 
@@ -39,7 +40,17 @@ struct DirectPlayModalView: View {
                         onOpenVip: onOpenVip
                     )
                 } else if let errorMessage {
-                    StarveilStatusView(title: "无法起播", message: errorMessage, retryTitle: "关闭", onRetry: closeModal)
+                    StarveilStatusView(
+                        title: "无法起播",
+                        message: errorMessage,
+                        retryTitle: "查看详情",
+                        onRetry: openDetailModal
+                    )
+                    .overlay(alignment: .topLeading) {
+                        StarveilGlassCircleButton(systemName: "xmark", size: 44, action: closeModal)
+                            .padding(DesignSpacingToken.lg)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: 14) {
                         ProgressView().controlSize(.large).tint(theme.onImage)
@@ -60,6 +71,10 @@ struct DirectPlayModalView: View {
 
     private func closeModal() {
         dismissLandscape(then: { onClose() })
+    }
+
+    private func openDetailModal() {
+        dismissLandscape(then: { onOpenDetail() })
     }
 
     private func resolveTarget() async {
@@ -116,15 +131,19 @@ struct StarveilModalLoginHost<Content: View>: View {
                 activeReason = reason
                 pendingAction = completion
             })
-            .sheet(item: $activeReason) { reason in
-                if let userRepository {
-                    UserAuthSheet(repository: userRepository, subtitle: reason.subtitle) { detail in
-                        onSignedIn(detail)
-                        let resume = pendingAction
-                        pendingAction = nil
-                        resume?()
+            .sheet(
+                item: $activeReason,
+                onDismiss: { pendingAction = nil },
+                content: { reason in
+                    if let userRepository {
+                        UserAuthSheet(repository: userRepository, subtitle: reason.subtitle) { detail in
+                            onSignedIn(detail)
+                            let resume = pendingAction
+                            pendingAction = nil
+                            resume?()
+                        }
                     }
                 }
-            }
+            )
     }
 }

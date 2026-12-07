@@ -13,8 +13,13 @@ public final class HomeViewModel: ObservableObject {
     private var modules: [String] = []
     private var feedCache: [Int: HomeFeedPayload] = [:]
     private var linksCache: [Int: [QuickLinkItem]] = [:]
-    private var switchTask: Task<Void, Never>?
-    private var prewarmTask: Task<Void, Never>?
+    private nonisolated(unsafe) var switchTask: Task<Void, Never>?
+    private nonisolated(unsafe) var prewarmTask: Task<Void, Never>?
+
+    deinit {
+        switchTask?.cancel()
+        prewarmTask?.cancel()
+    }
 
     public init(
         repository: VodFeedRepository? = nil,
@@ -28,18 +33,21 @@ public final class HomeViewModel: ObservableObject {
 
     public func load(modules: [String]) async {
         self.modules = modules
-        let cached = await repository.cachedHomeFeed(typeId: 0)
+        let activeTypeId = state.selectedTypeId
+        let cached = await repository.cachedHomeFeed(typeId: activeTypeId)
+        guard activeTypeId == state.selectedTypeId else { return }
         if !cached.isEmpty {
-            feedCache[0] = cached
+            feedCache[activeTypeId] = cached
         }
+        let initialPayload = state.payload.isEmpty ? cached : state.payload
         state = HomeUiState(
-            payload: cached,
+            payload: initialPayload,
             types: state.types,
-            selectedTypeId: state.selectedTypeId,
+            selectedTypeId: activeTypeId,
             quickLinks: state.quickLinks,
             continueWatching: state.continueWatching,
             topics: state.topics,
-            isLoading: cached.isEmpty
+            isLoading: initialPayload.isEmpty
         )
         await refresh()
         schedulePrewarm()
@@ -204,14 +212,16 @@ public final class HomeViewModel: ObservableObject {
             )
         }
     }
+}
 
-    private func loadPrimaryTypesIfNeeded() async -> [VodTypeItem] {
+private extension HomeViewModel {
+    func loadPrimaryTypesIfNeeded() async -> [VodTypeItem] {
         if !state.types.isEmpty { return state.types }
         let allTypes = await discoveryRepository?.fetchTypes() ?? []
         return allTypes.filter { $0.parentId == 0 }
     }
 
-    private func loadHomeTopicsIfNeeded(typeId: Int) async -> [TopicItem] {
+    func loadHomeTopicsIfNeeded(typeId: Int) async -> [TopicItem] {
         guard typeId == 0, modules.contains("topic"), let topicRepository else { return state.topics }
         if case let .success(list) = await topicRepository.fetchTopics() {
             return list

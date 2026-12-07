@@ -17,6 +17,7 @@ public struct ShortplayFilterScreen: View {
     @State private var hasMore = true
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var loadGeneration = 0
     @State private var errorMessage: String?
 
     private let shortplayConfig: ShortplayConfig
@@ -191,6 +192,7 @@ private extension ShortplayFilterScreen {
                 ZStack(alignment: .bottomLeading) {
                     StarveilPosterImage(urlString: vod.coverURL, cornerRadius: 12)
                         .aspectRatio(2.0 / 3.0, contentMode: .fill)
+                        .clipped()
                     if !vod.remarks.isEmpty {
                         Text(vod.remarks)
                             .font(.caption2.weight(.semibold))
@@ -233,6 +235,9 @@ private extension ShortplayFilterScreen {
             isLoading = false
             return
         }
+        if !reset {
+            guard !isLoading, !isLoadingMore, hasMore else { return }
+        }
         let targetPage = reset ? 1 : page + 1
         guard let query = resolvedQuery(page: targetPage) else {
             isLoading = false
@@ -240,17 +245,28 @@ private extension ShortplayFilterScreen {
             return
         }
         if reset {
+            loadGeneration += 1
+            isLoadingMore = false
+        } else {
+            isLoadingMore = true
+        }
+        let generation = loadGeneration
+        if reset {
             await hydrateCachedItems(for: query, repository: repository)
+            guard generation == loadGeneration else { return }
             isLoading = items.isEmpty
             page = 1
             hasMore = true
             errorMessage = nil
-        } else {
-            isLoadingMore = true
         }
         let res = await repository.filter(query: query)
+        guard generation == loadGeneration else { return }
         isLoading = false
         isLoadingMore = false
+        applyPageResult(res, targetPage: targetPage, reset: reset)
+    }
+
+    func applyPageResult(_ res: AppResult<VodPageResult>, targetPage: Int, reset: Bool) {
         switch res {
         case let .success(loaded):
             page = targetPage
@@ -262,7 +278,7 @@ private extension ShortplayFilterScreen {
             }
             hasMore = loaded.list.count >= 18
         case let .failure(error):
-            if reset && items.isEmpty { errorMessage = "\(error)" }
+            if reset && items.isEmpty { errorMessage = error.userMessage }
         }
     }
 

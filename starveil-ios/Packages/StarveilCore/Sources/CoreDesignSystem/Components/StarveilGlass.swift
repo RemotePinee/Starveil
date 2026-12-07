@@ -79,35 +79,6 @@ public struct StarveilFilterCircleButton: View {
     }
 }
 
-/// JellyGo 风格主色渐变圆角图标徽章（严格对齐 SettingsView `iconBadge`）。
-public struct StarveilIconBadge: View {
-    @Environment(\.starveilTheme) private var theme
-    private let systemName: String
-    private let size: CGFloat
-    private let muted: Bool
-
-    public init(systemName: String, size: CGFloat = 32, muted: Bool = false) {
-        self.systemName = systemName
-        self.size = size
-        self.muted = muted
-    }
-
-    public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-        Image(systemName: systemName)
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(theme.onPrimary)
-            .frame(width: size, height: size)
-            .background {
-                if muted {
-                    shape.fill(theme.chipBackground)
-                } else {
-                    shape.fill(theme.brandGradient)
-                }
-            }
-    }
-}
-
 /// JellyGo 风格高对比白色药丸主按钮（`▶ 播放`，严格对齐 `bannerPlayLabel`）。
 public struct StarveilCinemaCTAButton: View {
     @Environment(\.starveilTheme) private var theme

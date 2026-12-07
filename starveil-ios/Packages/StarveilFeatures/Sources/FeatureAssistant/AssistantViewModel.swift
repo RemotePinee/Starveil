@@ -18,12 +18,16 @@ public final class AssistantViewModel: ObservableObject {
     @Published public private(set) var wishlistHits: [String: Int] = [:]
 
     private let repository: AssistantRepository?
-    private var chatTask: Task<Void, Never>?
+    private nonisolated(unsafe) var chatTask: Task<Void, Never>?
     private var lastPrompt: String?
     private var nextTurnId = 1
 
     public init(repository: AssistantRepository?) {
         self.repository = repository
+    }
+
+    deinit {
+        chatTask?.cancel()
     }
 
     public var isEmptyState: Bool {
@@ -34,7 +38,7 @@ public final class AssistantViewModel: ObservableObject {
 
     public func send() {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isLoading, repository != nil else { return }
         input = ""
         start(message: trimmed, archivePrevious: true)
     }

@@ -2,20 +2,11 @@
 import XCTest
 
 final class DesignSystemTests: XCTestCase {
-    func testAllSixSkinCodesResolveDistinctThemes() {
-        var ambientPalettes: [AmbientPalette] = []
-        for code in ["", "1", "2", "3", "4", "5"] {
-            let dark = StarveilTheme.resolve(skinCode: code, darkTheme: true)
-            let light = StarveilTheme.resolve(skinCode: code, darkTheme: false)
-            XCTAssertEqual(dark.danmuColors.count, 10)
-            XCTAssertEqual(light.danmuColors.count, 10)
-            XCTAssertEqual(dark.auroraColors.count, 3)
-            XCTAssertFalse(ambientPalettes.contains(dark.brandAmbientPalette))
-            ambientPalettes.append(dark.brandAmbientPalette)
-        }
-        let fallback = StarveilTheme.resolve(skinCode: "unknown", darkTheme: true)
-        let defaultTheme = StarveilTheme.resolve(skinCode: "", darkTheme: true)
-        XCTAssertEqual(fallback.brandAmbientPalette, defaultTheme.brandAmbientPalette)
+    func testCinemaThemeProvidesConsistentTokens() {
+        let cinema = StarveilTheme.cinema
+        XCTAssertEqual(cinema.danmuColors.count, 10)
+        XCTAssertEqual(cinema.auroraColors.count, 3)
+        XCTAssertEqual(cinema.brandAmbientPalette.colors.count, 4)
     }
 
     func testColorTokenParserHandlesValidAndInvalidHex() {
@@ -32,7 +23,7 @@ final class DesignSystemTests: XCTestCase {
     }
 
     func testAllBundledLottieAnimationsDecode() throws {
-        for name in ["home_logo_ai", "home_logo_ai_black", "splash_loading", "splash_loading_light"] {
+        for name in ["home_logo_ai", "splash_loading"] {
             let url = Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Animations")
                 ?? Bundle.module.url(forResource: name, withExtension: "json")
             let fileURL = try XCTUnwrap(url, "Missing animation \(name)")

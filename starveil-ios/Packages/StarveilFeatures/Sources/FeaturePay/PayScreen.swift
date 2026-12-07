@@ -51,10 +51,21 @@ public struct PayScreen: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomFooter }
         .background(theme.background.ignoresSafeArea())
         .starveilPageHeader("会员中心")
         .task { await viewModel.loadInitial() }
+        .onReceive(NotificationCenter.default.publisher(for: PayViewModel.payReturnNotification)) { note in
+            let code = note.userInfo?["order_code"] as? String
+            Task {
+                if let code, !code.isEmpty {
+                    await viewModel.settleOrder(orderCode: code)
+                } else {
+                    await viewModel.checkPendingOrderIfNeeded()
+                }
+            }
+        }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 Task { await viewModel.checkPendingOrderIfNeeded() }
@@ -133,8 +144,11 @@ public struct PayScreen: View {
 
     private func launchCashier(url: URL) {
         #if canImport(AuthenticationServices) && os(iOS)
+        PayWebAuthPresenter.shared.activeSession?.cancel()
         let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "starveil") { callbackURL, _ in
             Task { @MainActor in
+                PayWebAuthPresenter.shared.activeSession = nil
+                viewModel.activeCashierURL = nil
                 if let callbackURL {
                     await viewModel.handleDeepLinkReturn(url: callbackURL)
                 } else {
@@ -144,6 +158,7 @@ public struct PayScreen: View {
         }
         session.presentationContextProvider = PayWebAuthPresenter.shared
         session.prefersEphemeralWebBrowserSession = true
+        PayWebAuthPresenter.shared.activeSession = session
         session.start()
         #endif
     }
@@ -153,6 +168,7 @@ public struct PayScreen: View {
 @MainActor
 private final class PayWebAuthPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = PayWebAuthPresenter()
+    var activeSession: ASWebAuthenticationSession?
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }

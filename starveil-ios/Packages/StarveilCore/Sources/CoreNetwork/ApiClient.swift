@@ -3,6 +3,8 @@ import Foundation
 
 /// 统一网络客户端：封装 {code,msg,data} 解包、Cookie 注入、204 上报与 SSE 流。
 public final class ApiClient: Sendable {
+    private static let defaultTimeoutSeconds: TimeInterval = 15
+
     private let baseURL: URL
     let session: URLSession
     private let cookieStore: KeychainCookieStore
@@ -40,15 +42,13 @@ public final class ApiClient: Sendable {
         }
     }
 
-    /// 表单 POST/DELETE 辅助：自动 URL 编码字段并设置 application/x-www-form-urlencoded。
+    /// 表单 POST/DELETE 辅助：按 x-www-form-urlencoded 规范编码（显式转义 `+`），防止密码/卡密被解成空格。
     public func sendForm<T: Decodable & Sendable>(
         path: String,
         method: String = "POST",
         fields: [String: String]
     ) async -> AppResult<T> {
-        var components = URLComponents()
-        components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
-        let formData = components.percentEncodedQuery?.data(using: .utf8) ?? Data()
+        let formData = Self.encodeFormFields(fields)
         return await request(
             path: path,
             method: method,
@@ -57,62 +57,69 @@ public final class ApiClient: Sendable {
         )
     }
 
-    /// 适用于 `{code:200,msg,data:null}` 的表单/DELETE 操作，只校验 code == 200。
+    /// 适用于 `{code:200,msg,data:null}` 的表单/DELETE 操作，只校验 code == 200 并保留响应 Cookie。
     public func sendVoid(
         path: String,
         method: String = "POST",
         query: [URLQueryItem] = [],
         fields: [String: String] = [:]
     ) async -> AppResult<Void> {
-        var formData: Data?
-        if !fields.isEmpty {
-            var components = URLComponents()
-            components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
-            formData = components.percentEncodedQuery?.data(using: .utf8)
-        }
+        let formData = fields.isEmpty ? nil : Self.encodeFormFields(fields)
         guard var req = await buildRequest(path: path, method: method, query: query, body: formData) else {
             return .failure(.unknown(message: "无效请求路径: \(path)"))
         }
         if formData != nil {
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         }
+        let data: Data
+        let response: URLResponse
         do {
-            let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                if code != 401, code != 429,
-                   let envelope = try? decoder.decode(ApiStatusEnvelope.self, from: data),
-                   let msg = envelope.msg, !msg.isEmpty {
-                    return .failure(.business(code: envelope.code, message: msg))
-                }
-                return .failure(.http(statusCode: code, message: "HTTP \(code)"))
-            }
+            (data, response) = try await session.data(for: req)
+        } catch {
+            return .failure(.network(message: error.localizedDescription))
+        }
+        return await decodeVoidStatus(data: data, response: response, requestURL: req.url)
+    }
+
+    /// 按 `application/x-www-form-urlencoded` 严格编码，额外转义 `+` 避免服务端把 `+` 还原为空格。
+    public static func encodeFormFields(_ fields: [String: String]) -> Data {
+        var components = URLComponents()
+        components.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
+        let encoded = (components.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        return encoded.data(using: .utf8) ?? Data()
+    }
+
+    private func decodeVoidStatus(
+        data: Data,
+        response: URLResponse,
+        requestURL: URL?
+    ) async -> AppResult<Void> {
+        guard let http = response as? HTTPURLResponse else {
+            return .failure(.network(message: "非 HTTP 响应"))
+        }
+        if let requestURL {
+            await cookieStore.saveResponseCookies(headers: http.allHeaderFields, url: requestURL)
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            return parseHTTPError(statusCode: http.statusCode, data: data)
+        }
+        do {
             let status = try decoder.decode(ApiStatusEnvelope.self, from: data)
             return status.code == ApiEnvelope<Int>.successCode
                 ? .success(())
                 : .failure(.business(code: status.code, message: status.msg ?? "请求失败"))
         } catch {
-            return .failure(.network(message: error.localizedDescription))
+            return .failure(.serialization(message: error.localizedDescription))
         }
     }
 
-    /// 兼容 v1.client/event（成功返回 HTTP 204 空响应体）。
-    public func sendNoContent(path: String, formBody: Data) async -> AppResult<Void> {
-        guard var req = await buildRequest(path: path, method: "POST", query: [], body: formBody) else {
-            return .failure(.unknown(message: "无效请求路径: \(path)"))
+    private func parseHTTPError<T>(statusCode: Int, data: Data) -> AppResult<T> {
+        if statusCode != 401, statusCode != 429,
+           let envelope = try? decoder.decode(ApiStatusEnvelope.self, from: data),
+           let msg = envelope.msg, !msg.isEmpty {
+            return .failure(.business(code: envelope.code, message: msg))
         }
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        do {
-            let (_, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else {
-                return .failure(.network(message: "非 HTTP 响应"))
-            }
-            return (200..<300).contains(http.statusCode)
-                ? .success(())
-                : .failure(.http(statusCode: http.statusCode, message: "HTTP \(http.statusCode)"))
-        } catch {
-            return .failure(.network(message: error.localizedDescription))
-        }
+        return .failure(.http(statusCode: statusCode, message: "HTTP \(statusCode)"))
     }
 
     /// 从任意文本响应中嗅探首个可播放媒体地址。
@@ -149,6 +156,7 @@ public final class ApiClient: Sendable {
         var request = URLRequest(url: finalURL)
         request.httpMethod = method
         request.httpBody = body
+        request.timeoutInterval = Self.defaultTimeoutSeconds
         // 统一由 KeychainCookieStore 注入与回收 Cookie，禁止 URLSession.shared 偷偷缓存/回传旧会话 Cookie。
         request.httpShouldHandleCookies = false
         if let cookie = await cookieStore.cookieHeader(for: finalURL.host) {
@@ -169,12 +177,7 @@ public final class ApiClient: Sendable {
             await cookieStore.saveResponseCookies(headers: http.allHeaderFields, url: requestURL)
         }
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode != 401, http.statusCode != 429,
-               let envelope = try? decoder.decode(ApiStatusEnvelope.self, from: data),
-               let msg = envelope.msg, !msg.isEmpty {
-                return .failure(.business(code: envelope.code, message: msg))
-            }
-            return .failure(.http(statusCode: http.statusCode, message: "HTTP \(http.statusCode)"))
+            return parseHTTPError(statusCode: http.statusCode, data: data)
         }
         do {
             return try decoder.decode(ApiEnvelope<T>.self, from: data).toAppResult()

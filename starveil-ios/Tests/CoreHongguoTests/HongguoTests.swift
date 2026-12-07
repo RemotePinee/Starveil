@@ -44,4 +44,24 @@ final class HongguoTests: XCTestCase {
         XCTAssertEqual(hits.first?.fileOffset, 100)
         XCTAssertEqual(hits.last?.fileOffset, 150)
     }
+
+    func testMp4SampleTableSafelyHandlesMalformedOversizedCounts() {
+        // 构造带超大 sampleCount (0x7FFF_FFFF) 的畸形 stsz / stco 盒，验证不会触发越界或 OOM
+        var malformed: [UInt8] = []
+        // moov box (size = 64)
+        malformed += [0x00, 0x00, 0x00, 0x40] + Array("moov".utf8)
+        // trak box (size = 56)
+        malformed += [0x00, 0x00, 0x00, 0x38] + Array("trak".utf8)
+        // mdia -> minf -> stbl omitted, test direct malformed stsz inside stbl (size = 48)
+        malformed += [0x00, 0x00, 0x00, 0x30] + Array("stbl".utf8)
+        // stsz box (size = 40, sampleSize = 0, sampleCount = 0x7FFFFFFF)
+        malformed += [0x00, 0x00, 0x00, 0x28] + Array("stsz".utf8)
+        malformed += [0x00, 0x00, 0x00, 0x00] // version/flags
+        malformed += [0x00, 0x00, 0x00, 0x00] // default sample size = 0
+        malformed += [0x7F, 0xFF, 0xFF, 0xFF] // malicious huge count
+        malformed += Array(repeating: 0x00, count: 20)
+
+        let parsed = Mp4SampleTable.parse(malformed)
+        XCTAssertNil(parsed)
+    }
 }

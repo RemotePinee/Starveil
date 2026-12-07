@@ -145,6 +145,7 @@ public struct DetailScreen: View {
                     }
                     .padding(.bottom, DesignSpacingToken.xxl * 2)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .ignoresSafeArea(edges: .top)
                 .starveilHideTopScrollEdgeEffect()
                 .onAppear {
@@ -209,7 +210,9 @@ private extension DetailScreen {
             loginPrompt.show(.favorite) {
                 Task {
                     await viewModel.refreshUserState()
-                    _ = await viewModel.toggleFavorite()
+                    if !viewModel.isFavorited {
+                        _ = await viewModel.toggleFavorite()
+                    }
                 }
             }
         }

@@ -78,19 +78,19 @@ public final class ShortplayTheaterViewModel: ObservableObject {
     var activeSource: PlaySource?
     var loadGeneration = 0
     var isCardActive = false
-    var activeLoadTask: Task<Void, Never>?
-    var revealTask: Task<Void, Never>?
-    var readyHideTask: Task<Void, Never>?
-    var episodePrefetchTask: Task<Void, Never>?
-    var timeObserver: Any?
-    var statusObserver: NSKeyValueObservation?
-    var itemStatusObserver: NSKeyValueObservation?
-    var endObserver: NSObjectProtocol?
-    var failedEndObserver: NSObjectProtocol?
+    nonisolated(unsafe) var activeLoadTask: Task<Void, Never>?
+    nonisolated(unsafe) var revealTask: Task<Void, Never>?
+    nonisolated(unsafe) var readyHideTask: Task<Void, Never>?
+    nonisolated(unsafe) var episodePrefetchTask: Task<Void, Never>?
+    nonisolated(unsafe) var timeObserver: Any?
+    nonisolated(unsafe) var statusObserver: NSKeyValueObservation?
+    nonisolated(unsafe) var itemStatusObserver: NSKeyValueObservation?
+    nonisolated(unsafe) var endObserver: NSObjectProtocol?
+    nonisolated(unsafe) var failedEndObserver: NSObjectProtocol?
     var pendingSeekTarget: Double?
     var pendingSeekAt: Date?
     var pendingInitialSeek: Double?
-    var toastTask: Task<Void, Never>?
+    nonisolated(unsafe) var toastTask: Task<Void, Never>?
 
     private static let speeds: [Float] = [1.0, 1.25, 1.5, 2.0, 0.75]
 
@@ -104,11 +104,25 @@ public final class ShortplayTheaterViewModel: ObservableObject {
         self.playback = sharedPlayback ?? ShortplayFeedPlayback()
     }
 
+    deinit {
+        activeLoadTask?.cancel()
+        revealTask?.cancel()
+        readyHideTask?.cancel()
+        episodePrefetchTask?.cancel()
+        toastTask?.cancel()
+        statusObserver?.invalidate()
+        itemStatusObserver?.invalidate()
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let failedEndObserver { NotificationCenter.default.removeObserver(failedEndObserver) }
+        if let observer = timeObserver {
+            playback.engine.player.removeTimeObserver(observer)
+        }
+    }
+
     public var currentEpisode: EpisodeItem? {
         episodes.indices.contains(currentIndex) ? episodes[currentIndex] : nil
     }
 
-    public var canGoPrevious: Bool { currentIndex > 0 }
     public var canGoNext: Bool { currentIndex + 1 < episodes.count }
 
     /// 卡片进入活跃态：夺回共享播放器所有权，命中缓存详情则直接起播，否则拉取详情。
@@ -155,6 +169,8 @@ public final class ShortplayTheaterViewModel: ObservableObject {
         readyHideTask = nil
         episodePrefetchTask?.cancel()
         episodePrefetchTask = nil
+        toastTask?.cancel()
+        toastTask = nil
         pendingInitialSeek = nil
         detachObservers()
         Task { await persistProgressNow() }
@@ -285,14 +301,6 @@ public extension ShortplayTheaterViewModel {
         selectEpisode(at: currentIndex + 1)
     }
 
-    func playPrevious() {
-        guard canGoPrevious else {
-            showToast("已经是第 1 集了")
-            return
-        }
-        selectEpisode(at: currentIndex - 1)
-    }
-
     func shareText() -> String {
         let name = detail?.name ?? activeTarget?.title ?? "短剧"
         return "正在星幕追剧《\(name)》第 \(currentIndex + 1) 集"
@@ -319,7 +327,12 @@ public extension ShortplayTheaterViewModel {
 
     func seek(to seconds: Double) {
         guard !isPaywallBlocked, playback.owns(ownershipToken) else { return }
-        let clamped = max(0, min(seconds, max(durationSeconds, 1)))
+        let clamped = clampSeekForTrySee(max(0, min(seconds, max(durationSeconds, 1))))
+        if let gate = trySeeGate, gate.access != .free, gate.trySeeSeconds > 0,
+           seconds >= Double(gate.trySeeSeconds) {
+            blockByPaywall()
+            return
+        }
         pendingSeekTarget = clamped
         pendingSeekAt = Date()
         currentSeconds = clamped
@@ -328,6 +341,13 @@ public extension ShortplayTheaterViewModel {
             self.pendingSeekTarget = nil
             self.pendingSeekAt = nil
         }
+    }
+
+    func clampSeekForTrySee(_ seconds: Double) -> Double {
+        if let gate = trySeeGate, gate.access != .free, gate.trySeeSeconds > 0 {
+            return min(seconds, max(0, Double(gate.trySeeSeconds) - 2))
+        }
+        return seconds
     }
 
     func cycleSpeed() {

@@ -81,10 +81,12 @@ public struct ShortplayScreen: View {
     @State private var page = 1
     @State private var hasMore = true
     @State private var isLoading = true
+    @State private var isLoadingMore = false
     @State private var errorMessage: String?
     @State private var safeInsets = EdgeInsets()
     @State private var categoryCache: [Int: [VodSummary]] = [:]
     @State private var feedLoadTask: Task<Void, Never>?
+    @State private var prewarmTask: Task<Void, Never>?
 
     private let shortplayConfig: ShortplayConfig
     private let repository: VodDiscoveryRepository?
@@ -132,6 +134,10 @@ public struct ShortplayScreen: View {
         .starveilHiddenSystemNavBar()
         .task(id: shortplayConfig) {
             await syncConfigAndLoad()
+        }
+        .onDisappear {
+            feedLoadTask?.cancel()
+            prewarmTask?.cancel()
         }
     }
 
@@ -254,7 +260,7 @@ private extension ShortplayScreen {
             isSeriesExpanded = false
         }
         notifyPrefetch(from: settled)
-        if hasMore && settled >= items.count - 3 {
+        if hasMore && !isLoading && !isLoadingMore && settled >= items.count - 3 {
             Task { await loadFeed(reset: false) }
         }
     }
@@ -282,8 +288,12 @@ private extension ShortplayScreen {
         if reset {
             page = 1
             hasMore = true
+            isLoadingMore = false
             errorMessage = nil
             if items.isEmpty { isLoading = true }
+        } else {
+            guard !isLoading, !isLoadingMore, hasMore else { return }
+            isLoadingMore = true
         }
         let requestTypeId = selectedTypeId
         let targetPage = reset ? 1 : page + 1
@@ -291,11 +301,12 @@ private extension ShortplayScreen {
         let res = await repository.filter(query: query)
         guard !Task.isCancelled, requestTypeId == selectedTypeId else { return }
         isLoading = false
+        isLoadingMore = false
         switch res {
         case let .success(loaded):
             applyLoadedFeed(loaded.list, requestTypeId: requestTypeId, targetPage: targetPage, reset: reset)
         case let .failure(error):
-            if reset && items.isEmpty { errorMessage = "\(error)" }
+            if reset && items.isEmpty { errorMessage = error.userMessage }
         }
     }
 
@@ -323,6 +334,7 @@ private extension ShortplayScreen {
         feedLoadTask?.cancel()
         selectedTypeId = newId
         isSeriesExpanded = false
+        isLoadingMore = false
         activeIndex = 0
         page = 1
         hasMore = true
@@ -351,7 +363,8 @@ private extension ShortplayScreen {
         guard !isFeedPaused, let repository else { return }
         let pendingIds = topTabs.map(\.id).filter { $0 > 0 && $0 != selectedTypeId && categoryCache[$0] == nil }
         guard !pendingIds.isEmpty else { return }
-        Task.detached(priority: .utility) {
+        prewarmTask?.cancel()
+        prewarmTask = Task.detached(priority: .utility) {
             try? await Task.sleep(for: .milliseconds(900))
             for typeId in pendingIds {
                 if Task.isCancelled { return }

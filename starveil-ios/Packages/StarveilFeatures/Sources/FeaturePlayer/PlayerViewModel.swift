@@ -12,9 +12,6 @@ public enum PlayerActionOutcome: Sendable, Equatable {
     case failed(String)
 }
 
-/// 兼容旧名。
-public typealias DanmuSendOutcome = PlayerActionOutcome
-
 /// 起播上下文参数（包含完整线路列表，支持横屏播放器内无缝切源与选集）。
 public struct PlaybackTarget: Sendable, Equatable {
     public let vodId: Int
@@ -73,20 +70,36 @@ public final class PlayerViewModel: ObservableObject {
 
     public let engine = AVPlayerEngine()
     let repository: VodPlaybackRepository?
-    var timeObserver: Any?
+    nonisolated(unsafe) var timeObserver: Any?
+    nonisolated(unsafe) var statusObserver: NSKeyValueObservation?
+    nonisolated(unsafe) var itemStatusObserver: NSKeyValueObservation?
+    nonisolated(unsafe) var endObserver: NSObjectProtocol?
+    nonisolated(unsafe) var failedEndObserver: NSObjectProtocol?
     var lastReportedSecond = -1
     var pendingViewSeconds: Double = 0
     var lastWatchClock: Date?
-    var toastTask: Task<Void, Never>?
+    nonisolated(unsafe) var toastTask: Task<Void, Never>?
     private var pendingSeekTarget: Double?
     private var pendingSeekStartedAt: Date?
     private var seekGeneration = 0
+    private var loadGeneration = 0
 
     private static let speeds: [Float] = [0.5, 1.0, 1.25, 1.5, 2.0]
 
     public init(repository: VodPlaybackRepository? = nil) {
         self.repository = repository
-        attachTimeObserver()
+        attachObservers()
+    }
+
+    deinit {
+        toastTask?.cancel()
+        statusObserver?.invalidate()
+        itemStatusObserver?.invalidate()
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let failedEndObserver { NotificationCenter.default.removeObserver(failedEndObserver) }
+        if let observer = timeObserver {
+            engine.player.removeTimeObserver(observer)
+        }
     }
 
     public var trySeeRemainingSeconds: Int? {
@@ -102,24 +115,15 @@ public final class PlayerViewModel: ObservableObject {
         return target.episodeIndex + 1 < target.source.episodes.count
     }
 
-    public func activeDanmuItems(at seconds: Double) -> [DanmuRenderItem] {
-        guard danmuEnabled else { return [] }
-        let window = 6.0
-        return danmuList.enumerated().compactMap { idx, item in
-            let delta = seconds - item.timeSeconds
-            guard delta >= 0 && delta <= window else { return nil }
-            let lane = CGFloat(idx % 5) * 0.14 + 0.12
-            return DanmuRenderItem(
-                id: "\(item.id)_\(idx)",
-                text: item.text,
-                colorIndex: abs(item.colorHex.hashValue),
-                normalizedY: lane,
-                progress: CGFloat(delta / window)
-            )
-        }
+    public func retryCurrent() async {
+        guard let target = activeTarget else { return }
+        await load(target: target)
     }
 
     public func load(target: PlaybackTarget) async {
+        loadGeneration += 1
+        let gen = loadGeneration
+        attachObservers()
         activeTarget = target
         errorMessage = nil
         isPaywallBlocked = false
@@ -137,6 +141,7 @@ public final class PlayerViewModel: ObservableObject {
         ) ?? []
 
         if let gateResult = await gateRes, case let .success(gate) = gateResult {
+            guard gen == loadGeneration else { return }
             trySeeGate = gate
             if gate.access != .free && gate.trySeeSeconds <= 0 {
                 isPaywallBlocked = true
@@ -146,9 +151,12 @@ public final class PlayerViewModel: ObservableObject {
             }
         }
 
-        danmuList = await danmus
+        let fetchedDanmus = await danmus
+        guard gen == loadGeneration else { return }
+        danmuList = fetchedDanmus
         await repository?.reportPlay(vodId: target.vodId)
-        await startPlayback(target: target)
+        guard gen == loadGeneration else { return }
+        await startPlayback(target: target, generation: gen)
     }
 
     public func togglePlayPause() {
@@ -236,16 +244,14 @@ public final class PlayerViewModel: ObservableObject {
     }
 
     public func stop() {
+        loadGeneration += 1
         toastTask?.cancel()
         flushWatchClock()
         Task {
             await persistProgressNow()
             await flushViewSecondsNow()
         }
-        if let observer = timeObserver {
-            engine.player.removeTimeObserver(observer)
-            timeObserver = nil
-        }
+        detachObservers()
         engine.stop()
         isPlaying = false
     }
@@ -280,12 +286,32 @@ extension PlayerViewModel {
         flushWatchClock()
     }
 
+    func setPlaybackFailure(_ message: String) {
+        isBuffering = false
+        isPlaying = false
+        errorMessage = message
+    }
+
+    func updatePlaybackState(buffering: Bool, playing: Bool) {
+        isBuffering = buffering
+        isPlaying = playing
+    }
+
+    func handleItemFinished() async {
+        isPlaying = false
+        if hasNextEpisode { await playNextEpisode() }
+    }
+
+    func handlePeriodicTick(_ seconds: Double) {
+        handleTick(seconds: seconds)
+    }
+
     func applyRecheckedGate(_ gate: TrySeeGate, target: PlaybackTarget) async {
         trySeeGate = gate
         if gate.access == .free {
             isPaywallBlocked = false
             if engine.player.currentItem == nil {
-                await startPlayback(target: target)
+                await startPlayback(target: target, generation: loadGeneration)
             } else {
                 engine.play()
                 engine.player.rate = playbackSpeed
@@ -298,15 +324,18 @@ extension PlayerViewModel {
 }
 
 private extension PlayerViewModel {
-    func startPlayback(target: PlaybackTarget) async {
+    func startPlayback(target: PlaybackTarget, generation: Int) async {
         guard let streamURL = await resolveStreamURL(source: target.source, rawURL: target.episode.url) else {
+            guard generation == loadGeneration else { return }
             activeStreamURL = nil
             isBuffering = false
             errorMessage = "暂无可播放地址"
             return
         }
+        guard generation == loadGeneration else { return }
         activeStreamURL = streamURL
         engine.load(stream: PlayStream(videoURL: streamURL))
+        observeCurrentItem()
         if target.resumeSeconds > 3 {
             let maxSeek = (trySeeGate?.access != .free && (trySeeGate?.trySeeSeconds ?? 0) > 0)
                 ? max(0, (trySeeGate?.trySeeSeconds ?? 0) - 5)
@@ -319,7 +348,6 @@ private extension PlayerViewModel {
         lastTickDate = Date()
         lastWatchClock = Date()
         isPlaying = true
-        isBuffering = false
     }
 
     func triggerPaywallBlock() {
@@ -331,15 +359,6 @@ private extension PlayerViewModel {
 
     func resolveStreamURL(source: PlaySource, rawURL: String) async -> String? {
         await ShortplayStreamResolver.resolve(source: source, rawURL: rawURL)
-    }
-
-    func attachTimeObserver() {
-        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
-        timeObserver = engine.player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            Task { @MainActor [weak self] in
-                self?.handleTick(seconds: time.seconds)
-            }
-        }
     }
 
     func handleTick(seconds: Double) {

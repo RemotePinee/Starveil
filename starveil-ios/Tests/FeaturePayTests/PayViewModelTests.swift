@@ -28,6 +28,20 @@ private final class FakePayOrderRepository: PayOrderRepository, Sendable {
     }
 }
 
+private final class FailingStatusPayRepository: PayOrderRepository, Sendable {
+    func createOrder(planId: Int, price: String, payment: String) async -> AppResult<String> {
+        .success("SP20261204002")
+    }
+
+    func orderStatus(orderCode: String) async -> AppResult<OrderStatus> {
+        .failure(.network(message: "timeout"))
+    }
+
+    func buildCashierURL(orderCode: String) -> URL? {
+        URL(string: "https://api.example.com/api/v1.user/pay?order_code=\(orderCode)")
+    }
+}
+
 final class PayViewModelTests: XCTestCase {
     @MainActor
     func testSubmitOrderAndDeepLinkReturnSettlesOrder() async throws {
@@ -57,5 +71,13 @@ final class PayViewModelTests: XCTestCase {
         let event = AssistantSSEParser.parseLine(#"data: {"type":"delta","text":"推荐短剧"}"#)
         XCTAssertEqual(event?.type, "delta")
         XCTAssertEqual(event?.text, "推荐短剧")
+    }
+
+    @MainActor
+    func testSettleOrderFailureRetainsPendingOrderCodeForRetry() async {
+        let viewModel = PayViewModel(repository: FailingStatusPayRepository())
+        await viewModel.settleOrder(orderCode: "SP20261204002")
+        XCTAssertEqual(viewModel.state.pendingOrderCode, "SP20261204002")
+        XCTAssertNotNil(viewModel.state.noticeMessage)
     }
 }
