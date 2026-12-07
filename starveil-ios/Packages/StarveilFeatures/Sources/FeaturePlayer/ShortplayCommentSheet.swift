@@ -216,11 +216,17 @@ private extension ShortplayCommentSheet {
         }
     }
 
+    private static let commentTimeFormat: Date.VerbatimFormatStyle = {
+        let hour = Date.FormatStyle.Symbol.VerbatimHour.twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)
+        return Date.VerbatimFormatStyle(
+            format: "\(month: .twoDigits)-\(day: .twoDigits) \(hour: hour):\(minute: .twoDigits)",
+            timeZone: .current,
+            calendar: .current
+        )
+    }()
+
     func formatTimestamp(_ epoch: Int) -> String {
-        let date = Date(timeIntervalSince1970: TimeInterval(epoch))
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MM-dd HH:mm"
-        return formatter.string(from: date)
+        Date(timeIntervalSince1970: TimeInterval(epoch)).formatted(Self.commentTimeFormat)
     }
 
     func submitComment() async {

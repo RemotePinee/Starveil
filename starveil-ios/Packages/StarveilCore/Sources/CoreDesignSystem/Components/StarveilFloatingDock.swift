@@ -53,11 +53,12 @@ public struct StarveilFloatingDock: View {
             .offset(y: isHidden ? 28 : 0)
             .allowsHitTesting(!isHidden)
             .animation(.spring(response: 0.28, dampingFraction: 0.88), value: isHidden)
-            .animation(.spring(response: 0.32, dampingFraction: 0.86), value: isSearchActive)
+            .animation(.spring(response: 0.28, dampingFraction: 0.92), value: isSearchActive)
             .onChange(of: selectedTabId) { newTab in
                 if newTab == "__search" {
                     Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(60))
+                        // 等 0.28s 液态玻璃胶囊形变完整落定后再唤起键盘，彻底避免键盘抬升打断形变动画。
+                        try? await Task.sleep(for: .milliseconds(300))
                         if selectedTabId == "__search" {
                             isSearchFocused = true
                         }
@@ -106,6 +107,7 @@ private extension StarveilFloatingDock {
         }
         .padding(.horizontal, 4)
         .frame(height: barHeight)
+        .animation(.spring(response: 0.26, dampingFraction: 0.88), value: selectedTabId)
         .dockGlassCapsule()
         .dockMorphID("dock.primary", in: dockNamespace)
     }
@@ -113,9 +115,8 @@ private extension StarveilFloatingDock {
     func tabPillButton(id: String, title: String, icon: String) -> some View {
         let isSelected = selectedTabId == id
         return Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                selectedTabId = id
-            }
+            guard selectedTabId != id else { return }
+            selectedTabId = id
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon)
@@ -141,9 +142,7 @@ private extension StarveilFloatingDock {
 
     var searchTriggerCircle: some View {
         Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                selectedTabId = "__search"
-            }
+            selectedTabId = "__search"
         } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 18, weight: .semibold))
@@ -160,8 +159,7 @@ private extension StarveilFloatingDock {
     var searchBackCircle: some View {
         let icon = lastContentTabId == "shortplay" ? "film.stack" : "house.fill"
         return Button {
-            isSearchFocused = false
-            searchActions.onExit()
+            exitSearchSmoothly()
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 17, weight: .semibold))
@@ -209,8 +207,7 @@ private extension StarveilFloatingDock {
                 searchKeyword = ""
                 isSearchFocused = true
             } else {
-                isSearchFocused = false
-                searchActions.onExit()
+                exitSearchSmoothly()
             }
         } label: {
             Image(systemName: "xmark")
@@ -221,7 +218,24 @@ private extension StarveilFloatingDock {
                 .dockGlassCircle()
         }
         .buttonStyle(.plain)
+        .dockMorphID("dock.close", in: dockNamespace)
+        .transition(.scale(scale: 0.72).combined(with: .opacity))
         .accessibilityLabel(searchKeyword.isEmpty ? "关闭搜索" : "清空关键词")
+    }
+
+    func exitSearchSmoothly() {
+        let wasFocused = isSearchFocused
+        isSearchFocused = false
+        guard wasFocused else {
+            searchActions.onExit()
+            return
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(40))
+            if selectedTabId == "__search" {
+                searchActions.onExit()
+            }
+        }
     }
 }
 

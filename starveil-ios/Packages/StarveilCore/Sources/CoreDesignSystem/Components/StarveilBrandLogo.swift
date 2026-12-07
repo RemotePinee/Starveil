@@ -19,21 +19,36 @@ public struct StarveilBrandLogo: View {
     }
 
     public var body: some View {
-        if let image = loadBundleImage(name: asset.rawValue, ext: "png") {
+        if let image = BrandLogoCache.image(for: asset) {
             image
                 .resizable()
                 .scaledToFit()
         }
     }
+}
 
-    private func loadBundleImage(name: String, ext: String) -> Image? {
-        guard let url = Bundle.module.url(forResource: name, withExtension: ext, subdirectory: "Brand")
-                ?? Bundle.module.url(forResource: name, withExtension: ext),
+private enum BrandLogoCache {
+    private static let homeLogoImage = loadBundleImage(name: StarveilBrandLogo.Asset.homeLogo.rawValue)
+    private static let splashLockupImage = loadBundleImage(name: StarveilBrandLogo.Asset.splashLockup.rawValue)
+
+    static func image(for asset: StarveilBrandLogo.Asset) -> Image? {
+        switch asset {
+        case .homeLogo:
+            return homeLogoImage
+        case .splashLockup:
+            return splashLockupImage
+        }
+    }
+
+    private static func loadBundleImage(name: String) -> Image? {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Brand")
+                ?? Bundle.module.url(forResource: name, withExtension: "png"),
               let data = try? Data(contentsOf: url) else {
             return nil
         }
         #if canImport(UIKit)
-        return UIImage(data: data).map { Image(uiImage: $0) }
+        guard let raw = UIImage(data: data) else { return nil }
+        return Image(uiImage: raw.preparingForDisplay() ?? raw)
         #else
         return NSImage(data: data).map { Image(nsImage: $0) }
         #endif

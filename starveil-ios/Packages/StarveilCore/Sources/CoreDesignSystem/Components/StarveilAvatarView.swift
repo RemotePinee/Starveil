@@ -81,18 +81,22 @@ public struct StarveilAvatarView: View {
 
 private enum DefaultAvatarLoader {
     #if canImport(UIKit)
-    static func load() -> UIImage? {
+    private static let cached: UIImage? = {
         let url = Bundle.module.url(forResource: "default_avatar", withExtension: "webp", subdirectory: "Brand")
             ?? Bundle.module.url(forResource: "default_avatar", withExtension: "webp")
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
-    }
+        guard let url, let data = try? Data(contentsOf: url), let raw = UIImage(data: data) else { return nil }
+        return raw.preparingForDisplay() ?? raw
+    }()
+
+    static func load() -> UIImage? { cached }
     #else
-    static func load() -> NSImage? {
+    private static let cached: NSImage? = {
         let url = Bundle.module.url(forResource: "default_avatar", withExtension: "webp", subdirectory: "Brand")
             ?? Bundle.module.url(forResource: "default_avatar", withExtension: "webp")
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
         return NSImage(data: data)
-    }
+    }()
+
+    static func load() -> NSImage? { cached }
     #endif
 }

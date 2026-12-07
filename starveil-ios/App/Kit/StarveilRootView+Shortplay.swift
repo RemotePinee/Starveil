@@ -1,4 +1,3 @@
-import CoreDesignSystem
 import FeaturePlayer
 import FeatureShortplay
 import SwiftUI
@@ -9,7 +8,9 @@ extension StarveilRootView {
             ShortplayScreen(
                 shortplayConfig: config.shortplay,
                 repository: repositories?.discovery,
-                playbackState: ShortplayFeedPlaybackState(isPaused: !shortplayPath.isEmpty),
+                playbackState: ShortplayFeedPlaybackState(
+                    isPaused: selectedTabId != "shortplay" || !shortplayPath.isEmpty
+                ),
                 isSeriesExpanded: $isShortplayExpanded,
                 actions: ShortplayFeedActions(
                     onOpenFilter: { shortplayPath.append(.filter) },
@@ -59,8 +60,6 @@ extension StarveilRootView {
                 shortplayRouteDestination(route)
             }
         }
-        .onAppear { BackgroundMotion.shared.cover() }
-        .onDisappear { BackgroundMotion.shared.uncover() }
     }
 
     @ViewBuilder

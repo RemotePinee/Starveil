@@ -37,11 +37,7 @@ public struct FilterScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .brandPage()
-        .navigationTitle("片库筛选")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        #endif
+        .starveilPageHeader("片库筛选")
         .task { await viewModel.loadInitial() }
     }
 

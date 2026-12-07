@@ -166,12 +166,16 @@ enum LottieEvaluator {
     }
 
     private static func solveCubicBezier(x: Double, x1: Double, y1: Double, x2: Double, y2: Double) -> Double {
+        var lo = 0.0
+        var hi = 1.0
         var t = x
-        for _ in 0..<4 {
-            let bx = cubic(t, x1, x2) - x
-            let dbx = cubicDeriv(t, x1, x2)
-            if abs(dbx) < 1e-5 { break }
-            t = max(0, min(1, t - bx / dbx))
+        for _ in 0..<8 {
+            let err = cubic(t, x1, x2) - x
+            if abs(err) < 1e-6 { break }
+            if err < 0 { lo = t } else { hi = t }
+            let slope = cubicDeriv(t, x1, x2)
+            let newton = abs(slope) > 1e-5 ? t - err / slope : -1
+            t = (newton > lo && newton < hi) ? newton : (lo + hi) * 0.5
         }
         return cubic(t, y1, y2)
     }

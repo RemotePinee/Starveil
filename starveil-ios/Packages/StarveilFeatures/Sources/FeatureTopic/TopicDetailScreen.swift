@@ -36,10 +36,7 @@ public struct TopicDetailScreen: View {
         contentBody
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ambientPage()
-            #if os(iOS)
-            .toolbarBackground(.hidden, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .starveilFloatingBackHeader { EmptyView() }
             .onAppear { AmbientStore.shared.detailDidAppear() }
             .onDisappear {
                 AmbientStore.shared.pop(owner: ambientOwner)

@@ -25,17 +25,15 @@ public struct AssistantScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
-        .navigationTitle("星幕 AI")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
-        #endif
-        .toolbar {
+        .starveilPageHeader("星幕 AI") {
             if !viewModel.isEmptyState {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("新对话") { viewModel.reset() }
-                        .font(.subheadline.weight(.medium))
-                }
+                Button("新对话") { viewModel.reset() }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.onImage)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .starveilGlassCapsule()
+                    .buttonStyle(.plain)
             }
         }
     }

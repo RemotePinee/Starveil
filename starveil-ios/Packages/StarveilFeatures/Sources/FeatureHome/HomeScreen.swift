@@ -92,9 +92,7 @@ public struct HomeScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ambientPage()
-        #if os(iOS)
-        .toolbar(.hidden, for: .navigationBar)
-        #endif
+        .starveilHiddenSystemNavBar()
         .overlay(alignment: .top) {
             HomeTopBar(
                 props: HomeTopBarProps(

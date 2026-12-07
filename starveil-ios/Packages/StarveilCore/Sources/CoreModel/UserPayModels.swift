@@ -140,12 +140,16 @@ public struct UserDetail: Sendable, Equatable, Codable {
         self.viewCount = viewCount
     }
 
+    private static let endTimeFormat = Date.VerbatimFormatStyle(
+        format: "\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)",
+        timeZone: .current,
+        calendar: .current
+    )
+
     public var formattedEndTime: String {
         guard isVIP, endTime > 0 else { return "未开通会员" }
         let date = Date(timeIntervalSince1970: TimeInterval(endTime))
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return "有效期至 \(formatter.string(from: date))"
+        return "有效期至 \(date.formatted(Self.endTimeFormat))"
     }
 
     public var formattedViewDuration: String {

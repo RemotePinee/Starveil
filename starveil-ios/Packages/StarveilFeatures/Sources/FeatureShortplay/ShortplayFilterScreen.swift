@@ -57,10 +57,7 @@ public struct ShortplayFilterScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
-        .navigationTitle("短剧筛选")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
+        .starveilPageHeader("短剧筛选")
         .task { await loadPage(reset: true) }
     }
 

@@ -43,10 +43,7 @@ public struct SearchScreen: View {
     public var body: some View {
         contentArea
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .brandPage()
-            #if os(iOS)
-            .toolbar(.hidden, for: .navigationBar)
-            #endif
+            .background(BrandGlowBackground())
             .onChange(of: submitToken) { _ in
                 Task { await performSearch(reset: true) }
             }

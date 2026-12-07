@@ -35,7 +35,7 @@ struct UserFavoritesView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
-        .navigationTitle("我的收藏")
+        .starveilPageHeader("我的收藏")
         .task {
             if case let .success(list) = await repository.fetchFavorites(page: 1) {
                 items = list
@@ -112,7 +112,7 @@ struct UserHistoryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
-        .navigationTitle("观看记录")
+        .starveilPageHeader("观看记录")
     }
 }
 
@@ -145,7 +145,7 @@ struct UserTasksSignView: View {
             .padding(DesignSpacingToken.lg)
         }
         .brandPage()
-        .navigationTitle("签到与任务")
+        .starveilPageHeader("签到与任务")
         .task { await reload() }
     }
 
@@ -298,7 +298,7 @@ struct UserMessagesView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
-        .navigationTitle("站内消息")
+        .starveilPageHeader("站内消息")
         .task {
             if case let .success(list) = await repository.fetchMessages() {
                 messages = list
@@ -363,7 +363,7 @@ struct UserFeedbackView: View {
             .background(.regularMaterial)
         }
         .brandPage()
-        .navigationTitle("意见反馈")
+        .starveilPageHeader("意见反馈")
         .task {
             if case let .success(list) = await repository.fetchFeedbacks() {
                 feedbacks = list
