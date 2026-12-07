@@ -144,7 +144,7 @@ public struct StarveilCinemaCTAButton: View {
             .padding(.vertical, 14)
             .background(theme.ctaBackground, in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StarveilButtonPressStyle())
     }
 }
 

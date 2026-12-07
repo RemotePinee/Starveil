@@ -1,35 +1,7 @@
 import Foundation
 
-/// 排行榜时间维度（与后端 v1.vod/vodphb `order_by` 逐字对齐）。
-public enum RankOrder: String, Sendable, CaseIterable, Identifiable {
-    case day = "vod_hits_day desc"
-    case week = "vod_hits_week desc"
-    case month = "vod_hits_month desc"
-    case all = "vod_hits desc"
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .day: return "日榜"
-        case .week: return "周榜"
-        case .month: return "月榜"
-        case .all: return "总榜"
-        }
-    }
-
-    public var hint: String {
-        switch self {
-        case .day: return "今日全站播放热度"
-        case .week: return "本周全站播放热度"
-        case .month: return "本月全站播放热度"
-        case .all: return "全站累计播放总榜"
-        }
-    }
-}
-
 /// 专题摘要（v1.topic/topicList）。
-public struct TopicItem: Sendable, Equatable, Identifiable {
+public struct TopicItem: Sendable, Equatable, Codable, Identifiable {
     public let id: String
     public let name: String
     public let coverURL: String

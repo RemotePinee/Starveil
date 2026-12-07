@@ -220,7 +220,7 @@ private extension ShortplayFeedDramaPage {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
-            .padding(.bottom, safeInsets.bottom + 72)
+            .padding(.bottom, safeInsets.bottom + 14)
         }
     }
 

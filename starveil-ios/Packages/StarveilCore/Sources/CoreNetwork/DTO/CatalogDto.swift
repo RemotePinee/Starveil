@@ -1,11 +1,6 @@
 import CoreModel
 import Foundation
 
-/// 榜单列表 DTO（v1.vod/vodphb）。
-public struct RankBoardDto: Decodable, Sendable {
-    public let list: [VodSummaryDto]?
-}
-
 /// 专题列表 DTO（v1.topic/topicList）。
 public struct TopicListDto: Decodable, Sendable {
     public let list: [TopicDto]?

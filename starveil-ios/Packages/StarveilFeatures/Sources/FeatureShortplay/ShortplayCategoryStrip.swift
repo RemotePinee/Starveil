@@ -48,6 +48,7 @@ struct ShortplayCategoryStrip: View {
             }
         }
         .frame(height: 44)
+        .starveilSelectionHaptic(trigger: selectedId)
     }
 
     private func tabButton(_ item: ShortplayCategoryNode) -> some View {

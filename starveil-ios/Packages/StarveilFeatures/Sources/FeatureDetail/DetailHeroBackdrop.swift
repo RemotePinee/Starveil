@@ -100,7 +100,9 @@ struct DetailHeroBackdrop: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
-            let primaryMeta = [detail.typeName, detail.area].filter { !$0.isEmpty }.joined(separator: " · ")
+            let primaryMeta = [detail.year, detail.typeName, detail.area, detail.remarks]
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
             if !primaryMeta.isEmpty {
                 Text(primaryMeta)
                     .font(.subheadline.weight(.medium))
@@ -113,14 +115,6 @@ struct DetailHeroBackdrop: View {
             if !detail.blurb.isEmpty {
                 overviewSnippet
             }
-
-            let compactMeta = [detail.year, detail.remarks].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-            if !compactMeta.isEmpty {
-                Text(compactMeta)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(theme.onImageSubtle)
-                    .lineLimit(1)
-            }
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 16)
@@ -131,17 +125,19 @@ struct DetailHeroBackdrop: View {
             Button(action: onPlay) {
                 playButtonContent
             }
-            .buttonStyle(.plain)
+            .buttonStyle(StarveilButtonPressStyle())
 
             Button(action: onToggleFavorite) {
                 Image(systemName: isFavorited ? "heart.fill" : "heart")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(isFavorited ? theme.badge : theme.onImage)
+                    .starveilSymbolBounce(trigger: isFavorited)
                     .frame(width: 44, height: 44)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(theme.glassBorder, lineWidth: 0.5))
+                    .contentShape(Circle())
+                    .starveilGlassCircle()
             }
             .buttonStyle(.plain)
+            .starveilImpactHaptic(trigger: isFavorited)
         }
         .padding(.top, 2)
     }

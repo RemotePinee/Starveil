@@ -192,7 +192,7 @@ public struct ShortplayScreen: View {
                     alignment: .leading
                 )
                 .padding(.horizontal, 20)
-                .padding(.bottom, resolvedSafeInsets.bottom + 246)
+                .padding(.bottom, resolvedSafeInsets.bottom + 188)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorMessage, items.isEmpty {

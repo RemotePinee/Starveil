@@ -44,18 +44,34 @@ public final class FilterViewModel: ObservableObject {
     private let repository: VodDiscoveryRepository?
 
     public init(initialTypeId: Int = 0, repository: VodDiscoveryRepository?) {
-        self.query = VodFilterQuery(typeId: max(0, initialTypeId), page: 1)
+        let initialQuery = VodFilterQuery(typeId: max(0, initialTypeId), page: 1)
+        let cachedTypes = repository?.cachedTypesSync() ?? []
+        let cachedItems = repository?.cachedFilterSync(query: initialQuery) ?? []
+        self.query = initialQuery
         self.repository = repository
-        self.rows = Self.buildRows(types: [], query: query)
+        self.types = cachedTypes
+        self.items = cachedItems
+        self.isLoading = cachedItems.isEmpty
+        self.rows = Self.buildRows(types: cachedTypes, query: initialQuery)
     }
 
     public func loadInitial() async {
         guard let repository else { return }
         if types.isEmpty {
-            types = await repository.fetchTypes()
-            rows = Self.buildRows(types: types, query: query)
+            let diskTypes = await repository.cachedTypes()
+            if !diskTypes.isEmpty {
+                types = diskTypes
+                rows = Self.buildRows(types: types, query: query)
+            }
         }
-        await reload()
+        if items.isEmpty {
+            let diskItems = await repository.cachedFilter(query: query)
+            if !diskItems.isEmpty {
+                items = diskItems
+                isLoading = false
+            }
+        }
+        await refreshTypesAndPage(repository: repository)
     }
 
     public func select(kind: FilterKind, value: String) async {
@@ -79,24 +95,55 @@ public final class FilterViewModel: ObservableObject {
         next.page = 1
         query = next
         rows = Self.buildRows(types: types, query: query)
+        let cached = repository?.cachedFilterSync(query: next) ?? []
+        if !cached.isEmpty {
+            items = cached
+            isLoading = false
+        }
         await reload()
     }
 
     public func reload() async {
         guard let repository else { return }
-        isLoading = true
+        if items.isEmpty {
+            let disk = await repository.cachedFilter(query: query)
+            if !disk.isEmpty { items = disk }
+        }
+        isLoading = items.isEmpty
         errorMessage = nil
         query.page = 1
         hasMore = true
         let result = await repository.filter(query: query)
         isLoading = false
+        applyPageResult(result)
+    }
+
+    private func refreshTypesAndPage(repository: VodDiscoveryRepository) async {
+        let shouldFetchTypes = types.isEmpty
+        isLoading = items.isEmpty
+        errorMessage = nil
+        query.page = 1
+        hasMore = true
+        async let fetchedTypes: [VodTypeItem] = shouldFetchTypes ? repository.fetchTypes() : types
+        async let pageResult = repository.filter(query: query)
+        let (latestTypes, result) = await (fetchedTypes, pageResult)
+        if !latestTypes.isEmpty, latestTypes != types {
+            types = latestTypes
+            rows = Self.buildRows(types: types, query: query)
+        }
+        isLoading = false
+        applyPageResult(result)
+    }
+
+    private func applyPageResult(_ result: AppResult<VodPageResult>) {
         switch result {
         case let .success(page):
             items = page.list
             hasMore = page.list.count >= 18
         case let .failure(error):
-            items = []
-            errorMessage = "\(error)"
+            if items.isEmpty {
+                errorMessage = "\(error)"
+            }
         }
     }
 

@@ -56,7 +56,9 @@ public struct FilterScreen: View {
                         }
                     }
                     .padding(.horizontal, 16)
+                    .animation(.spring(response: 0.26, dampingFraction: 0.84), value: row.selected)
                 }
+                .starveilSelectionHaptic(trigger: row.selected)
             }
         }
         .padding(.vertical, 6)

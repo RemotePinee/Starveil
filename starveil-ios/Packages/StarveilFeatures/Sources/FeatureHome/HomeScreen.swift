@@ -15,7 +15,7 @@ public struct HomeProfileBadge: Sendable, Equatable {
     }
 }
 
-/// 首页导航动作集合（控制参数个数 <= 5）。
+/// 首页导航动作集合（控制 init 参数个数 <= 5）。
 @MainActor
 public struct HomeNavigationActions {
     public let onSelectVod: (Int) -> Void
@@ -23,6 +23,7 @@ public struct HomeNavigationActions {
     public let onOpenProfile: () -> Void
     public let onOpenFilter: (Int) -> Void
     public let onOpenAssistant: () -> Void
+    public var onSelectTopic: (String) -> Void = { _ in }
 
     public init(
         onSelectVod: @escaping (Int) -> Void = { _ in },
@@ -36,6 +37,12 @@ public struct HomeNavigationActions {
         self.onOpenProfile = onOpenProfile
         self.onOpenFilter = onOpenFilter
         self.onOpenAssistant = onOpenAssistant
+    }
+
+    public func withTopicSelection(_ handler: @escaping (String) -> Void) -> HomeNavigationActions {
+        var copy = self
+        copy.onSelectTopic = handler
+        return copy
     }
 }
 
@@ -166,7 +173,7 @@ public struct HomeScreen: View {
                     }
                 }
                 .padding(.top, 24)
-                .padding(.bottom, 84)
+                .padding(.bottom, 32)
             }
         }
         .ignoresSafeArea(edges: hasBanners ? .top : [])
@@ -182,16 +189,26 @@ public struct HomeScreen: View {
         }
     }
 
+    @ViewBuilder
     private func sectionView(_ section: HomeSection) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HomeSectionHeader(
-                title: section.title,
-                subtitle: section.subtitle,
-                onMore: section.kind == "guess" ? nil : {
-                    actions.onOpenFilter(viewModel.state.selectedTypeId)
+        if section.kind == "topic" {
+            if viewModel.state.selectedTypeId == 0 && !viewModel.state.topics.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    HomeSectionHeader(title: section.title, subtitle: section.subtitle, onMore: nil)
+                    HomeTopicRow(topics: viewModel.state.topics, onSelectTopic: actions.onSelectTopic)
                 }
-            )
-            sectionContent(section)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                HomeSectionHeader(
+                    title: section.title,
+                    subtitle: section.subtitle,
+                    onMore: section.kind == "guess" ? nil : {
+                        actions.onOpenFilter(viewModel.state.selectedTypeId)
+                    }
+                )
+                sectionContent(section)
+            }
         }
     }
 

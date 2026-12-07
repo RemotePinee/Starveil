@@ -36,6 +36,8 @@ struct HomeTopBar: View {
         .frame(minHeight: 46)
         .opacity(props.showOverlay ? 1 : 0)
         .offset(y: props.showOverlay ? 0 : -20)
+        .starveilSelectionHaptic(trigger: showCategoryDropdown)
+        .starveilSelectionHaptic(trigger: props.selectedTypeId)
     }
 
     private var categoryTrigger: some View {

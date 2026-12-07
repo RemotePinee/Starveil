@@ -41,7 +41,7 @@ struct AppRepositories {
         return AppRepositories(
             startup: LiveStartupRepository(apiClient: client, snapshotStore: store),
             vod: LiveVodFeedRepository(apiClient: client, snapshotStore: store),
-            discovery: LiveVodDiscoveryRepository(apiClient: client),
+            discovery: LiveVodDiscoveryRepository(apiClient: client, snapshotStore: store),
             assistant: LiveAssistantRepository(apiClient: client),
             playback: LiveVodPlaybackRepository(apiClient: client),
             comments: LiveCommentRepository(apiClient: client),
