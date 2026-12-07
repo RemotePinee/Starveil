@@ -63,9 +63,11 @@ struct UserTasksSignView: View {
     @State private var signStatus: SignStatus?
     @State private var tasks: [UserTaskItem] = []
     @State private var isLoading = true
+    @State private var isSubmitting = false
     @State private var requiresLogin = false
     @State private var errorMessage: String?
     @State private var notice: String?
+    @State private var noticeIsError = false
 
     var body: some View {
         Group {
@@ -104,9 +106,9 @@ struct UserTasksSignView: View {
                 signHeroCard
                 if let notice {
                     HStack(spacing: DesignSpacingToken.xs) {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: noticeIsError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(theme.brandGold)
+                            .foregroundStyle(noticeIsError ? theme.badge : theme.brandGold)
                         Text(notice)
                             .font(.footnote.weight(.medium))
                             .foregroundStyle(theme.onImage)
@@ -168,7 +170,7 @@ private extension UserTasksSignView {
                 }
             }
             .buttonStyle(StarveilButtonPressStyle())
-            .disabled(isSigned)
+            .disabled(isSigned || isSubmitting)
         }
         .padding(DesignSpacingToken.lg)
         .starveilLiquidGlassSurface(cornerRadius: AppShape.xl)
@@ -262,6 +264,7 @@ private extension UserTasksSignView {
             .frame(height: 30)
             .background(theme.ctaBackground, in: Capsule())
             .buttonStyle(StarveilButtonPressStyle())
+            .disabled(isSubmitting)
         } else {
             Text("进行中")
                 .font(.caption)
@@ -286,28 +289,38 @@ private extension UserTasksSignView {
     }
 
     func handleSign() async {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
         switch await repository.performSign() {
         case let .success(msg):
+            noticeIsError = false
             notice = msg
             await reload()
         case let .failure(error):
             if error.isUnauthorized {
                 loginPrompt.show(.general) { Task { await handleSign() } }
             } else {
+                noticeIsError = true
                 notice = error.userMessage
             }
         }
     }
 
     func handleClaim(key: String) async {
+        guard !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
         switch await repository.claimTask(key: key) {
         case let .success(msg):
+            noticeIsError = false
             notice = msg
             await reload()
         case let .failure(error):
             if error.isUnauthorized {
                 loginPrompt.show(.general) { Task { await handleClaim(key: key) } }
             } else {
+                noticeIsError = true
                 notice = error.userMessage
             }
         }

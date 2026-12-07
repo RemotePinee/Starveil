@@ -32,21 +32,14 @@ final class ContractFixturesTests: XCTestCase {
         let userFixture = try JSONDecoder().decode(UserContractWrapper.self, from: userData)
         XCTAssertEqual(userFixture.orderPost.orderCode, "SP202611160001")
         XCTAssertTrue(userFixture.orderGet.toDomain().isPaid)
-        XCTAssertEqual(userFixture.pay.status, 302)
         XCTAssertEqual(userFixture.checkVodTrySee.toDomain().access, .needVIP)
         XCTAssertFalse(userFixture.videoProgressList.list.isEmpty)
 
         let mainData = try Data(contentsOf: fixturesDir.appendingPathComponent("v1.main.json"))
         let mainFixture = try JSONDecoder().decode(MainContractWrapper.self, from: mainData)
         XCTAssertFalse(mainFixture.featured.vods.isEmpty)
-        XCTAssertEqual(mainFixture.startup.bottomTabs?.count, 2)
         XCTAssertEqual(mainFixture.startup.payments?.first?.payment, "alipay")
-        XCTAssertEqual(mainFixture.push.count, 3)
         XCTAssertFalse(mainFixture.links.list.isEmpty)
-
-        let authData = try Data(contentsOf: fixturesDir.appendingPathComponent("v1.auth.json"))
-        let authFixture = try JSONDecoder().decode(AuthContractWrapper.self, from: authData)
-        XCTAssertTrue(authFixture.login.toDomain().isVIP)
 
         let vodData = try Data(contentsOf: fixturesDir.appendingPathComponent("v1.vod.json"))
         let vodFixture = try JSONDecoder().decode(VodContractWrapper.self, from: vodData)
@@ -77,17 +70,12 @@ final class ContractFixturesTests: XCTestCase {
         let topicFixture = try JSONDecoder().decode(TopicContractWrapper.self, from: topicData)
         XCTAssertFalse((topicFixture.topicList.list ?? []).isEmpty)
         XCTAssertFalse(topicFixture.topicDetail.toDomain().vods.isEmpty)
-
-        let liveData = try Data(contentsOf: fixturesDir.appendingPathComponent("v1.zhibo.json"))
-        let liveFixture = try JSONDecoder().decode(LiveContractWrapper.self, from: liveData)
-        XCTAssertFalse(liveFixture.zhibo.toDomain().items.isEmpty)
     }
 
-    func testSignatureCookieAsciiAndSniffRules() {
-        let timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        let sig = ApiSignature(secret: "demo").at(epochSeconds: 1_763_318_400, timeZone: timeZone)
-        XCTAssertEqual(sig.apiKey.count, 32)
-        XCTAssertEqual(sig.keyTime, "1763318400")
+    func testFormEncodingCookieAsciiAndSniffRules() throws {
+        let data = ApiClient.encodeFormFields(["pwd": "a+b&c=d 1"])
+        let encoded = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertEqual(encoded, "pwd=a%2Bb%26c%3Dd%201")
         XCTAssertTrue(KeychainCookieStore.isASCII("abc_123"))
         XCTAssertFalse(KeychainCookieStore.isASCII("中文"))
         XCTAssertEqual(
@@ -95,19 +83,29 @@ final class ContractFixturesTests: XCTestCase {
             "https://cdn.example.com/live/1.m3u8?token=abc"
         )
     }
+
+    func testKeychainCookieStoreParsesCaseInsensitiveSetCookieHeader() async throws {
+        let store = KeychainCookieStore(service: "com.starveil.test.\(UUID().uuidString)", account: "unit")
+        let url = try XCTUnwrap(URL(string: "https://api.example.com/api/v1.auth/login"))
+        await store.saveResponseCookies(
+            headers: ["set-cookie": "PHPSESSID=abc123; Path=/; HttpOnly"],
+            url: url
+        )
+        let header = await store.cookieHeader(for: "api.example.com")
+        await store.clearAll()
+        XCTAssertEqual(header, "PHPSESSID=abc123")
+    }
 }
 
 private struct UserContractWrapper: Decodable {
     let orderPost: CreateOrderDto
     let orderGet: OrderStatusDto
-    let pay: PayRedirectDto
     let checkVodTrySee: TrySeeGateDto
     let videoProgressList: ContinueWatchingListDto
 
     private enum CodingKeys: String, CodingKey {
         case orderPost = "order.post"
         case orderGet = "order.get"
-        case pay
         case checkVodTrySee
         case videoProgressList
     }
@@ -116,12 +114,7 @@ private struct UserContractWrapper: Decodable {
 private struct MainContractWrapper: Decodable {
     let featured: FeaturedDto
     let startup: StartupDto
-    let push: PushCountDto
     let links: QuickLinkListDto
-}
-
-private struct AuthContractWrapper: Decodable {
-    let login: AuthUserDto
 }
 
 private struct VodContractWrapper: Decodable {
@@ -145,8 +138,4 @@ private struct DanmuContractWrapper: Decodable {
 private struct TopicContractWrapper: Decodable {
     let topicList: TopicListDto
     let topicDetail: TopicDetailDto
-}
-
-private struct LiveContractWrapper: Decodable {
-    let zhibo: LivePageDto
 }

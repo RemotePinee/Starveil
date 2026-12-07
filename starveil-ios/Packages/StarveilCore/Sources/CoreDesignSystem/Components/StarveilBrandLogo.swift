@@ -9,7 +9,6 @@ import AppKit
 public struct StarveilBrandLogo: View {
     public enum Asset: String, Sendable {
         case homeLogo = "feature_home_logo"
-        case splashLockup = "ic_splash_lockup"
     }
 
     private let asset: Asset
@@ -29,14 +28,11 @@ public struct StarveilBrandLogo: View {
 
 private enum BrandLogoCache {
     private static let homeLogoImage = loadBundleImage(name: StarveilBrandLogo.Asset.homeLogo.rawValue)
-    private static let splashLockupImage = loadBundleImage(name: StarveilBrandLogo.Asset.splashLockup.rawValue)
 
     static func image(for asset: StarveilBrandLogo.Asset) -> Image? {
         switch asset {
         case .homeLogo:
             return homeLogoImage
-        case .splashLockup:
-            return splashLockupImage
         }
     }
 

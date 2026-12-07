@@ -50,6 +50,7 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
         )
         switch res {
         case let .success(dto):
+            await snapshotStore.clearAll()
             await snapshotStore.write(key: "auth_user", value: dto.toAuthUser())
             return .success(dto.toDomain())
         case let .failure(error):
@@ -85,6 +86,7 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
         )
         switch res {
         case let .success(dto):
+            await snapshotStore.clearAll()
             _ = await fetchDetail()
             let issued = dto.token?.trimmingCharacters(in: .whitespacesAndNewlines)
             return .success((issued?.isEmpty == false ? issued : nil) ?? token)
@@ -94,10 +96,11 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
     }
 
     public func fetchDetail() async -> AppResult<UserDetail> {
+        let generation = await snapshotStore.currentGeneration()
         let res: AppResult<UserDetailDto> = await apiClient.request(path: ApiPaths.userDetail)
         switch res {
         case let .success(dto):
-            await snapshotStore.write(key: "auth_user", value: dto.toAuthUser())
+            await snapshotStore.write(key: "auth_user", value: dto.toAuthUser(), expectedGeneration: generation)
             return .success(dto.toDomain())
         case let .failure(error):
             return .failure(error)

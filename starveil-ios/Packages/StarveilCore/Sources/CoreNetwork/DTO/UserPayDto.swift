@@ -38,39 +38,6 @@ public struct OrderStatusDto: Decodable, Sendable {
     }
 }
 
-/// 易支付跳转响应 DTO。
-public struct PayRedirectDto: Decodable, Sendable {
-    public let status: Int
-    public let location: String
-}
-
-/// 登录用户 DTO。
-public struct AuthUserDto: Decodable, Sendable {
-    public let userId: Int
-    public let userName: String
-    public let userNickName: String?
-    public let isVip: Bool?
-    public let points: Int?
-
-    private enum CodingKeys: String, CodingKey {
-        case userId = "user_id"
-        case userName = "user_name"
-        case userNickName = "user_nick_name"
-        case isVip = "is_vip"
-        case points
-    }
-
-    public func toDomain() -> AuthUser {
-        AuthUser(
-            userId: userId,
-            userName: userName,
-            nickName: userNickName ?? userName,
-            isVIP: isVip ?? false,
-            points: points ?? 0
-        )
-    }
-}
-
 /// 会员组目录 DTO（GET v1.user/groups，list 为字典，固定读 "3"）。
 public struct MemberGroupCatalogDto: Decodable, Sendable {
     public let list: [String: MemberGroupDto]?

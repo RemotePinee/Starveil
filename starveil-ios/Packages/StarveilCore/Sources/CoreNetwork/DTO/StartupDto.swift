@@ -1,22 +1,6 @@
 import CoreModel
 import Foundation
 
-/// 底部栏配置项 DTO。
-public struct BottomTabDto: Decodable, Sendable {
-    public let id: String
-    public let label: String
-    public let icon: String?
-    public let visible: Bool?
-    public let order: Int?
-    public let mode: String?
-
-    public func toDomain() -> BottomTabSpec {
-        let resolvedMode = (mode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedIcon = (icon ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return BottomTabSpec(id: id, title: label, mode: resolvedMode, icon: resolvedIcon)
-    }
-}
-
 /// 支付方式配置 DTO。
 public struct PaymentOptionDto: Decodable, Sendable {
     public let payment: String
@@ -97,9 +81,7 @@ public struct ShortplayCategoryDto: Decodable, Sendable {
 
 /// 启动配置 DTO（v1.main/startup）。
 public struct StartupDto: Decodable, Sendable {
-    public let appThemeUi: String?
     public let memberEnabled: FlexibleInt?
-    public let bottomTabs: [BottomTabDto]?
     public let payments: [PaymentOptionDto]?
     public let homeModules: [String]?
     public let searchHot: [String]?
@@ -135,9 +117,7 @@ public struct StartupDto: Decodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case appThemeUi = "app_theme_ui"
         case memberEnabled = "member_enabled"
-        case bottomTabs = "bottom_tabs"
         case payments
         case homeModules = "home_modules"
         case searchHot = "search_hot"

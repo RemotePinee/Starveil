@@ -36,6 +36,7 @@ public struct AssistantScreen: View {
                     .buttonStyle(.plain)
             }
         }
+        .onDisappear { viewModel.stop() }
     }
 
     @ViewBuilder
@@ -50,69 +51,82 @@ public struct AssistantScreen: View {
                     }
                     .frame(minHeight: proxy.size.height)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
         } else {
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(viewModel.history) { turn in
-                        turnBlock(
-                            question: turn.question,
-                            answer: turn.answer,
-                            cards: turn.cards,
-                            error: turn.error
-                        )
+                        turnBlock(turn: turn, statusText: nil)
                     }
                     if !viewModel.question.isEmpty {
-                        turnBlock(
+                        let current = AssistantTurn(
+                            id: 0,
                             question: viewModel.question,
                             answer: viewModel.answer,
                             cards: viewModel.cards,
-                            error: viewModel.errorMessage
+                            error: viewModel.errorMessage,
+                            degradedReason: viewModel.degradedReason
                         )
+                        turnBlock(turn: current, statusText: viewModel.statusText)
                     }
                 }
                 .padding(DesignSpacingToken.md)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 
-    private func turnBlock(
-        question: String,
-        answer: String,
-        cards: [AssistantCard],
-        error: String?
-    ) -> some View {
+    private func turnBlock(turn: AssistantTurn, statusText: String?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Spacer()
-                Text(question)
+                Text(turn.question)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(theme.onPrimary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(theme.brandGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            if !answer.isEmpty {
-                Text(answer)
+            turnStatusSection(statusText: statusText, degradedReason: turn.degradedReason)
+            if !turn.answer.isEmpty {
+                Text(turn.answer)
                     .font(.subheadline)
                     .foregroundStyle(theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(DesignSpacingToken.md)
                     .starveilGlassCard(cornerRadius: 18)
             }
-            if !cards.isEmpty {
+            if !turn.cards.isEmpty {
                 AssistantCardsRail(
-                    cards: cards,
+                    cards: turn.cards,
                     wishlistHits: viewModel.wishlistHits,
                     onSelectVod: onSelectVod,
                     onRequestWishlist: { viewModel.requestWishlist($0) }
                 )
             }
-            if let error {
+            if let error = turn.error {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(theme.badge)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func turnStatusSection(statusText: String?, degradedReason: String?) -> some View {
+        if let statusText, !statusText.isEmpty {
+            HStack(spacing: DesignSpacingToken.xs) {
+                ProgressView().controlSize(.small).tint(theme.onImageSubtle)
+                Text(statusText)
+                    .font(.caption)
+                    .foregroundStyle(theme.onImageSubtle)
+            }
+        }
+        if let degraded = degradedReason, !degraded.isEmpty {
+            Text(degraded)
+                .font(.caption)
+                .foregroundStyle(theme.brandGold)
         }
     }
 

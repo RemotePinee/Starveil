@@ -164,7 +164,7 @@ public struct TopicDetailScreen: View {
         errorMessage = nil
         switch await repository.fetchTopicDetail(topicId: topicId) {
         case let .success(loaded): detail = loaded
-        case let .failure(error): errorMessage = "\(error)"
+        case let .failure(error): errorMessage = error.userMessage
         }
         isLoading = false
     }

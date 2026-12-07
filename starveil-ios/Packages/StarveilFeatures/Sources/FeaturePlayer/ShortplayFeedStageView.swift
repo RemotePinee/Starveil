@@ -179,7 +179,7 @@ public struct ShortplayFeedStageView: View {
             )
             .ignoresSafeArea()
 
-            if isExpanded && viewModel.isPaywallBlocked { paywallLayer }
+            if viewModel.isPaywallBlocked { paywallLayer }
             if showEpisodeSheet { episodeSheetOverlay }
             if showCommentSheet { commentSheetOverlay }
             if let toast = viewModel.toastMessage { toastBanner(toast) }

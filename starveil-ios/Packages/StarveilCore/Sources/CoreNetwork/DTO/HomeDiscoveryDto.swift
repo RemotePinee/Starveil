@@ -92,11 +92,6 @@ public struct QuickLinkDto: Decodable, Sendable {
     }
 }
 
-/// 未读消息红点 DTO（v1.main/push）。
-public struct PushCountDto: Decodable, Sendable {
-    public let count: Int?
-}
-
 /// 继续观看列表 DTO（v1.user/videoProgressList）。
 public struct ContinueWatchingListDto: Decodable, Sendable {
     public let list: [ContinueWatchingDto]

@@ -115,16 +115,3 @@ public struct VideoProgressDto: Decodable, Sendable {
         )
     }
 }
-
-/// 收藏列表 DTO（v1.user/favs）。
-public struct FavoriteListDto: Decodable, Sendable {
-    public let list: [FavoriteDto]?
-}
-
-public struct FavoriteDto: Decodable, Sendable {
-    public let ulogRid: Int?
-
-    private enum CodingKeys: String, CodingKey {
-        case ulogRid = "ulog_rid"
-    }
-}

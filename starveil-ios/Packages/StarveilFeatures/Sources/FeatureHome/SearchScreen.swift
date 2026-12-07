@@ -14,6 +14,8 @@ public struct SearchScreen: View {
     @State private var hasMore = false
     @State private var hasSearched = false
     @State private var isLoading = false
+    @State private var isLoadingMore = false
+    @State private var searchGeneration = 0
     @State private var errorMessage: String?
 
     private static let historyKey = "starveil.search_history"
@@ -53,8 +55,12 @@ public struct SearchScreen: View {
             }
             .onChange(of: keyword) { newValue in
                 if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    searchGeneration += 1
                     results = []
                     hasSearched = false
+                    isLoading = false
+                    isLoadingMore = false
+                    errorMessage = nil
                 }
             }
             .onAppear {
@@ -166,7 +172,7 @@ public struct SearchScreen: View {
                 ForEach(results) { vod in
                     HomePosterCard(vod: vod) { onSelectVod(vod.id) }
                         .onAppear {
-                            if hasMore && vod.id == results.last?.id {
+                            if hasMore && !isLoading && !isLoadingMore && vod.id == results.last?.id {
                                 Task { await performSearch(reset: false) }
                             }
                         }
@@ -178,31 +184,50 @@ public struct SearchScreen: View {
         }
         .scrollDismissesKeyboard(.interactively)
     }
+}
 
-    private func performSearch(reset: Bool) async {
+private extension SearchScreen {
+    func performSearch(reset: Bool) async {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let repository else { return }
         if reset {
+            searchGeneration += 1
             isLoading = true
+            isLoadingMore = false
             errorMessage = nil
             currentPage = 1
             saveHistory(trimmed)
+        } else {
+            guard !isLoading, !isLoadingMore, hasMore else { return }
+            isLoadingMore = true
         }
+        let generation = searchGeneration
         let targetPage = reset ? 1 : currentPage + 1
         let res = await repository.search(keyword: trimmed, page: targetPage)
+        guard generation == searchGeneration else { return }
         isLoading = false
+        isLoadingMore = false
         hasSearched = true
+        applySearchResult(res, targetPage: targetPage, reset: reset)
+    }
+
+    func applySearchResult(_ res: AppResult<VodPageResult>, targetPage: Int, reset: Bool) {
         switch res {
         case let .success(loaded):
             currentPage = targetPage
-            results = reset ? loaded.list : (results + loaded.list)
+            if reset {
+                results = loaded.list
+            } else {
+                let existing = Set(results.map(\.id))
+                results.append(contentsOf: loaded.list.filter { !existing.contains($0.id) })
+            }
             hasMore = loaded.list.count >= 20
         case let .failure(error):
-            if reset { errorMessage = "\(error)" }
+            if reset { errorMessage = error.userMessage }
         }
     }
 
-    private func saveHistory(_ word: String) {
+    func saveHistory(_ word: String) {
         var next = history.filter { $0 != word }
         next.insert(word, at: 0)
         history = Array(next.prefix(12))

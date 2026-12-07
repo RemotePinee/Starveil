@@ -49,7 +49,9 @@ public actor KeychainCookieStore {
             }
         }
         let parsed = HTTPCookie.cookies(withResponseHeaderFields: normalizedHeaders, for: url)
+        guard !parsed.isEmpty else { return }
         let now = Date().timeIntervalSince1970
+        var didChange = false
         for cookie in parsed where Self.isASCII(cookie.value) {
             let expiry = cookie.expiresDate?.timeIntervalSince1970 ?? (now + Self.defaultTTLSeconds)
             cookies[cookie.name] = StoredCookie(
@@ -58,8 +60,11 @@ public actor KeychainCookieStore {
                 domain: cookie.domain.isEmpty ? (url.host ?? "") : cookie.domain,
                 expiresAt: expiry
             )
+            didChange = true
         }
-        Self.saveToKeychain(cookies, service: service, account: account)
+        if didChange {
+            Self.saveToKeychain(cookies, service: service, account: account)
+        }
     }
 
     public func cookieHeader(for host: String?) -> String? {

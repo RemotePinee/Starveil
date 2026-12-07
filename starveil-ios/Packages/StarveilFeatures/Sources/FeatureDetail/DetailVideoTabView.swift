@@ -10,15 +10,25 @@ struct DetailVideoTabView: View {
     let onPlayEpisode: () -> Void
     let onSelectRecommend: (Int) -> Void
     @State private var showAllEpisodesSheet = false
+    @State private var pendingPlayAfterDismiss = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             sourceAndEpisodesSection
             recommendationsRail
         }
-        .sheet(isPresented: $showAllEpisodesSheet) {
-            allEpisodesSheet
-        }
+        .sheet(
+            isPresented: $showAllEpisodesSheet,
+            onDismiss: {
+                if pendingPlayAfterDismiss {
+                    pendingPlayAfterDismiss = false
+                    onPlayEpisode()
+                }
+            },
+            content: {
+                allEpisodesSheet
+            }
+        )
     }
 
     @ViewBuilder
@@ -142,8 +152,8 @@ struct DetailVideoTabView: View {
                         let active = index == viewModel.selectedEpisodeIndex
                         Button {
                             viewModel.selectEpisode(index: index)
+                            pendingPlayAfterDismiss = true
                             showAllEpisodesSheet = false
-                            onPlayEpisode()
                         } label: {
                             Text(episode.name)
                                 .font(.caption.weight(active ? .bold : .medium))

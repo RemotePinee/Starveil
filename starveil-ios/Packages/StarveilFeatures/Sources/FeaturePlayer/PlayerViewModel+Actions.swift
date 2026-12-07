@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreCommon
 import CoreModel
 import Foundation
@@ -118,6 +119,92 @@ public extension PlayerViewModel {
         guard let target = activeTarget, let repository else { return }
         if case let .success(gate) = await repository.checkTrySee(vodId: target.vodId, nid: target.episode.nid) {
             await applyRecheckedGate(gate, target: target)
+        }
+    }
+}
+
+extension PlayerViewModel {
+    func observeCurrentItem() {
+        itemStatusObserver?.invalidate()
+        guard let item = engine.player.currentItem else { return }
+        itemStatusObserver = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            Task { @MainActor [weak self] in
+                guard let self, observed === self.engine.player.currentItem else { return }
+                if observed.status == .failed {
+                    self.setPlaybackFailure("视频加载失败，请切换线路或重试")
+                } else if observed.status == .readyToPlay {
+                    self.updatePlaybackState(buffering: false, playing: self.isPlaying)
+                }
+            }
+        }
+    }
+
+    func attachObservers() {
+        if timeObserver == nil {
+            let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+            timeObserver = engine.player.addPeriodicTimeObserver(
+                forInterval: interval,
+                queue: .main
+            ) { [weak self] tm in
+                Task { @MainActor [weak self] in
+                    self?.handlePeriodicTick(tm.seconds)
+                }
+            }
+        }
+        if statusObserver == nil {
+            statusObserver = engine.player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+                Task { @MainActor [weak self] in
+                    self?.updatePlaybackState(
+                        buffering: player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
+                        playing: player.timeControlStatus == .playing
+                    )
+                }
+            }
+        }
+        attachEndObservers()
+    }
+
+    func attachEndObservers() {
+        if endObserver == nil {
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main
+            ) { [weak self] note in
+                let finishedItem = note.object as? AVPlayerItem
+                Task { @MainActor [weak self] in
+                    guard let self, finishedItem === self.engine.player.currentItem else { return }
+                    await self.handleItemFinished()
+                }
+            }
+        }
+        if failedEndObserver == nil {
+            failedEndObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main
+            ) { [weak self] note in
+                let failedItem = note.object as? AVPlayerItem
+                Task { @MainActor [weak self] in
+                    guard let self, failedItem === self.engine.player.currentItem else { return }
+                    self.setPlaybackFailure("播放中断，请稍后重试")
+                }
+            }
+        }
+    }
+
+    func detachObservers() {
+        if let observer = timeObserver {
+            engine.player.removeTimeObserver(observer)
+            timeObserver = nil
+        }
+        statusObserver?.invalidate()
+        statusObserver = nil
+        itemStatusObserver?.invalidate()
+        itemStatusObserver = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
+        }
+        if let failedEndObserver {
+            NotificationCenter.default.removeObserver(failedEndObserver)
+            self.failedEndObserver = nil
         }
     }
 }

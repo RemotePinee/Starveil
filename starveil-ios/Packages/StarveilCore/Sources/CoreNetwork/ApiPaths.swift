@@ -12,43 +12,31 @@ public enum ApiPaths {
     public static let featured = "v1.main/featured"
     public static let hot = "v1.main/hot"
     public static let guess = "v1.main/guess"
-    public static let push = "v1.main/push"
     public static let messages = "v1.main/messages"
     public static let messageRead = "v1.main/messageRead"
-    public static let version = "v1.main/version"
 
     // 影片与详情
     public static let vodList = "v1.vod"
     public static let vodTypes = "v1.vod/types"
     public static let vodDetail = "v1.vod/detail"
-    public static let vodRankAll = "v1.vod/vodPhbAll"
-    public static let vodRank = "v1.vod/vodphb"
     public static let vodProgress = "v1.vod/videoProgress"
     public static let vodPlay = "v1.vod/play"
 
-    // 专题与直播
+    // 专题
     public static let topicList = "v1.topic/topicList"
     public static let topicDetail = "v1.topic/topicDetail"
-    public static let liveList = "v1.zhibo"
 
     // 账号与登录
     public static let login = "v1.auth/login"
-    public static let qrConfirm = "v1.auth/qrConfirm"
     public static let register = "v1.auth/register"
-    public static let registerSMS = "v1.auth/registerSms"
     public static let deviceLogin = "v1.auth/deviceLogin"
-    public static let findPassSMS = "v1.auth/findpasssms"
-    public static let findPass = "v1.auth/findpass"
     public static let sign = "v1.user/sign"
     public static let userDetail = "v1.user/detail"
     public static let userProfile = "v1.user/index"
-    public static let userAvatar = "v1.upload/user"
-    public static let withdrawQRCode = "v1.upload/withdraw"
 
-    // AI 助手与埋点
+    // AI 助手
     public static let assistantChat = "v1.assistant/chat"
     public static let assistantWishlist = "v1.assistant/wishlist"
-    public static let clientEvent = "v1.client/event"
 
     // 会员、订单与支付
     public static let buyCard = "v1.user/buy"
@@ -59,10 +47,7 @@ public enum ApiPaths {
     public static let pay = "v1.user/pay"
     public static let payTip = "v1.user/payTip"
     public static let goldTip = "v1.user/goldTip"
-    public static let goldWithdraw = "v1.user/goldWithdrawApply"
     public static let taskList = "v1.user/task"
-    public static let shareScore = "v1.user/shareScore"
-    public static let shareInfo = "v1.user/shareInfo"
 
     // 观影记录、收藏、试看与社区弹幕
     public static let viewSeconds = "v1.user/viewSeconds"

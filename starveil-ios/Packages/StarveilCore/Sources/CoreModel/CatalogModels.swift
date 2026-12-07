@@ -43,50 +43,6 @@ public struct TopicDetail: Sendable, Equatable {
     }
 }
 
-/// 直播分组（v1.zhibo）。
-public struct LiveGroup: Sendable, Equatable, Identifiable {
-    public var id: String { name }
-    public let name: String
-    public let count: Int
-
-    public init(name: String, count: Int) {
-        self.name = name
-        self.count = count
-    }
-}
-
-/// 直播频道条目（v1.zhibo）。
-public struct LiveChannel: Sendable, Equatable, Identifiable {
-    public let id: Int
-    public let name: String
-    public let coverURL: String
-    public let streamURL: String
-    public let group: String
-
-    public init(id: Int, name: String, coverURL: String, streamURL: String, group: String) {
-        self.id = id
-        self.name = name
-        self.coverURL = coverURL
-        self.streamURL = streamURL
-        self.group = group
-    }
-}
-
-/// 直播分页结果。
-public struct LivePage: Sendable, Equatable {
-    public let total: Int
-    public let groups: [LiveGroup]
-    public let items: [LiveChannel]
-    public let hasMore: Bool
-
-    public init(total: Int = 0, groups: [LiveGroup] = [], items: [LiveChannel] = [], hasMore: Bool = false) {
-        self.total = total
-        self.groups = groups
-        self.items = items
-        self.hasMore = hasMore
-    }
-}
-
 /// 短剧分类树节点（对齐安卓 `ShortPlayType`：来自 `shortplay_tabs` / `shortplay_types` / `shortplay_categories`）。
 public struct ShortplayCategoryNode: Sendable, Equatable, Codable, Identifiable {
     public let id: Int

@@ -30,8 +30,12 @@ enum HongguoHeadFetcher {
             return cached
         }
         guard let materialStr = HongguoRelay.materialURL(relayURL),
-              let materialURL = URL(string: materialStr),
-              let (data, resp) = try? await URLSession.shared.data(from: materialURL),
+              let materialURL = URL(string: materialStr) else {
+            return nil
+        }
+        var request = URLRequest(url: materialURL)
+        request.timeoutInterval = 15
+        guard let (data, resp) = try? await URLSession.shared.data(for: request),
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
               let material = try? JSONDecoder().decode(HongguoMaterialResponse.self, from: data),
@@ -111,9 +115,10 @@ enum HongguoHeadFetcher {
         var req = URLRequest(url: mainURL)
         req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         req.timeoutInterval = 15
+        let expectedSize = max(0, end - start + 1)
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               let http = resp as? HTTPURLResponse,
-              (200...299).contains(http.statusCode) else {
+              http.statusCode == 206 || (http.statusCode == 200 && index == 0 && data.count <= expectedSize) else {
             return nil
         }
         return HeadPartChunk(index: index, data: data, totalLength: parseTotalLength(from: http))

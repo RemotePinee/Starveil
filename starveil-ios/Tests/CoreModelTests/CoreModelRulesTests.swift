@@ -11,6 +11,10 @@ final class CoreModelRulesTests: XCTestCase {
         XCTAssertFalse(ParseHostPolicy.permits("https://192.168.1.10/a"))
         XCTAssertFalse(ParseHostPolicy.permits("https://10.0.0.5/a"))
         XCTAssertFalse(ParseHostPolicy.permits("https://172.16.0.1/a"))
+        XCTAssertFalse(ParseHostPolicy.permits("https://127.0.0.1#evil"))
+        XCTAssertFalse(ParseHostPolicy.permits("https://[fe80::1]/a"))
+        XCTAssertFalse(ParseHostPolicy.permits("https://[fc00::1]/a"))
+        XCTAssertFalse(ParseHostPolicy.permits("https://[::ffff:127.0.0.1]/a"))
         XCTAssertTrue(ParseHostPolicy.permits("https://jiexi.example.com/?url=1"))
     }
 
@@ -31,17 +35,9 @@ final class CoreModelRulesTests: XCTestCase {
             "https://jx.example.com/api.json?url=123"
         )
         XCTAssertNil(ParseRules.normalizePlayURL("   "))
+        XCTAssertNil(ParseRules.normalizePlayURL("file:///etc/passwd"))
+        XCTAssertNil(ParseRules.normalizePlayURL("javascript:alert(1)"))
         XCTAssertEqual(ParseRules.normalizePlayURL("//cdn.example.com/a.m3u8"), "https://cdn.example.com/a.m3u8")
         XCTAssertTrue(ParseRules.isPlayableURL("https://example.com/stream", streamType: "dash"))
-    }
-
-    func testPlaybackMachineTransitionsToGatedWhenTrySeeExceeded() {
-        let stream = PlayStream(videoURL: "https://cdn.example.com/1.m3u8")
-        let gate = TrySeeGate(access: .needVIP, trySeeSeconds: 60)
-        var phase = PlaybackMachine.reduce(state: .idle, intent: .startResolve)
-        phase = PlaybackMachine.reduce(state: phase, intent: .resolved(stream))
-        phase = PlaybackMachine.reduce(state: phase, intent: .readyToPlay)
-        phase = PlaybackMachine.reduce(state: phase, intent: .progressUpdated(positionMs: 60_001, trySeeGate: gate))
-        XCTAssertEqual(phase, .gated(gate))
     }
 }

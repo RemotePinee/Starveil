@@ -3,10 +3,8 @@ import CoreModel
 import CoreNetwork
 import Foundation
 
-/// 后端启动配置快照模型（驱动底部 Dock 栏、皮肤、首页模块与短剧分类配置）。
+/// 后端启动配置快照模型（驱动首页模块、热搜词、支付方式与短剧分类配置）。
 public struct StartupConfig: Sendable, Equatable, Codable {
-    public let themeCode: String
-    public let bottomTabs: [BottomTabSpec]
     public let homeModules: [String]
     public let searchHot: [String]
     public let payments: [PaymentOption]
@@ -14,16 +12,12 @@ public struct StartupConfig: Sendable, Equatable, Codable {
     public let shortplay: ShortplayConfig
 
     public init(
-        themeCode: String,
-        bottomTabs: [BottomTabSpec],
         homeModules: [String],
         searchHot: [String] = [],
         payments: [PaymentOption] = [],
         memberEnabled: Bool,
         shortplay: ShortplayConfig = .empty
     ) {
-        self.themeCode = themeCode
-        self.bottomTabs = BottomTabSpec.clamped(bottomTabs)
         self.homeModules = homeModules
         self.searchHot = searchHot
         self.payments = payments
@@ -32,13 +26,6 @@ public struct StartupConfig: Sendable, Equatable, Codable {
     }
 
     public static let fallback = StartupConfig(
-        themeCode: "",
-        bottomTabs: [
-            BottomTabSpec(id: "home", title: "首页", mode: "home", icon: "home"),
-            BottomTabSpec(id: "shortplay", title: "短剧", mode: "shortplay", icon: "shortplay"),
-            BottomTabSpec(id: "rank", title: "榜单", mode: "rank", icon: "rank"),
-            BottomTabSpec(id: "mine", title: "我的", mode: "user", icon: "user")
-        ],
         homeModules: ["banner", "featured", "hot", "category"],
         memberEnabled: true
     )
@@ -69,13 +56,7 @@ public actor LiveStartupRepository: StartupRepository {
         let result: AppResult<StartupDto> = await apiClient.request(path: ApiPaths.startup)
         switch result {
         case let .success(dto):
-            let visibleTabs = (dto.bottomTabs ?? [])
-                .filter { $0.visible ?? true }
-                .sorted { ($0.order ?? 0) < ($1.order ?? 0) }
-                .map { $0.toDomain() }
             let config = StartupConfig(
-                themeCode: dto.appThemeUi ?? "",
-                bottomTabs: visibleTabs.isEmpty ? StartupConfig.fallback.bottomTabs : visibleTabs,
                 homeModules: dto.homeModules ?? StartupConfig.fallback.homeModules,
                 searchHot: dto.searchHot ?? [],
                 payments: (dto.payments ?? []).map { $0.toDomain() },

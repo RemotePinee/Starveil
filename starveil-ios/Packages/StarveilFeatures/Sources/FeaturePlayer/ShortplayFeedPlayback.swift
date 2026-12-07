@@ -78,11 +78,6 @@ public final class ShortplayFeedPlayback: ObservableObject {
         engine.stop()
         ownerToken = nil
     }
-
-    public func releaseAll() {
-        engine.stop()
-        ownerToken = nil
-    }
 }
 
 /// 高频播放进度时钟（独立 ObservableObject，仅由底部细线进度条观察，避免 4Hz 进度跳动触发整条短剧舞台与 3 张卡片重绘）。

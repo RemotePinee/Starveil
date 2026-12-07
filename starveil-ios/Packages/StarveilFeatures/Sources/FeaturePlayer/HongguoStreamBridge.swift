@@ -113,6 +113,7 @@ private final class UpstreamRelayJob: @unchecked Sendable {
 
     private let lock = NSLock()
     private let stream: PreparedHongguoStream
+    let startOffset: UInt64
     private let endOffset: UInt64
     private let connection: NWConnection
     private weak var task: URLSessionDataTask?
@@ -129,6 +130,7 @@ private final class UpstreamRelayJob: @unchecked Sendable {
         task: URLSessionDataTask
     ) {
         self.stream = stream
+        self.startOffset = startOffset
         self.cursor = startOffset
         self.endOffset = endOffset
         self.connection = connection
@@ -214,23 +216,23 @@ final class HongguoUpstreamPump: NSObject, URLSessionDataDelegate, @unchecked Se
     private let lock = NSLock()
     private var jobs: [Int: UpstreamRelayJob] = [:]
     private let delegateQueue: OperationQueue
-    private lazy var session: URLSession = {
+    private var session: URLSession?
+
+    override private init() {
+        let queue = OperationQueue()
+        queue.name = "com.starveil.hongguo.upstream"
+        queue.qualityOfService = .userInitiated
+        // URLSessionDataDelegate 必须串行回调以保证分片顺序与 EOF 不抢跑。
+        queue.maxConcurrentOperationCount = 1
+        self.delegateQueue = queue
+        super.init()
         let config = URLSessionConfiguration.ephemeral
         config.httpMaximumConnectionsPerHost = 12
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 120
         config.waitsForConnectivity = false
         config.urlCache = nil
-        return URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
-    }()
-
-    override private init() {
-        let queue = OperationQueue()
-        queue.name = "com.starveil.hongguo.upstream"
-        queue.qualityOfService = .userInitiated
-        queue.maxConcurrentOperationCount = 8
-        self.delegateQueue = queue
-        super.init()
+        self.session = URLSession(configuration: config, delegate: self, delegateQueue: queue)
     }
 
     func stream(
@@ -243,7 +245,10 @@ final class HongguoUpstreamPump: NSObject, URLSessionDataDelegate, @unchecked Se
         req.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
         req.timeoutInterval = 15
 
-        let task = session.dataTask(with: req)
+        guard let task = session?.dataTask(with: req) else {
+            connection.cancel()
+            return
+        }
         let job = UpstreamRelayJob(
             stream: stream,
             startOffset: start,
@@ -271,7 +276,10 @@ final class HongguoUpstreamPump: NSObject, URLSessionDataDelegate, @unchecked Se
         didReceive response: URLResponse,
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
-        if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+        let job = lookupJob(taskId: dataTask.taskIdentifier)
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let validStatus = statusCode == 206 || (statusCode == 200 && (job?.startOffset ?? 1) == 0)
+        if validStatus {
             completionHandler(.allow)
         } else {
             completionHandler(.cancel)

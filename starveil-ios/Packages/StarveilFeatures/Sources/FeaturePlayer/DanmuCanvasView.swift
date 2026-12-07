@@ -2,23 +2,6 @@ import CoreDesignSystem
 import CoreModel
 import SwiftUI
 
-/// 单条弹幕渲染模型（保留原有公开 API 供单测与外部使用）。
-public struct DanmuRenderItem: Identifiable, Sendable {
-    public let id: String
-    public let text: String
-    public let colorIndex: Int
-    public let normalizedY: CGFloat
-    public let progress: CGFloat
-
-    public init(id: String, text: String, colorIndex: Int, normalizedY: CGFloat, progress: CGFloat) {
-        self.id = id
-        self.text = text
-        self.colorIndex = colorIndex
-        self.normalizedY = normalizedY
-        self.progress = progress
-    }
-}
-
 /// 弹幕渲染显示配置快照（对齐安卓端 `DanmuLayer`：字号档、行数、显示区域、不透明度）。
 public struct DanmuDisplayConfig: Equatable, Sendable {
     public let fontScale: Double
@@ -49,18 +32,6 @@ public struct DanmuCanvasView: View {
     private let tickDate: Date
     private let playbackSpeed: Double
     private let displayConfig: DanmuDisplayConfig
-
-    public init(items: [DanmuRenderItem]) {
-        self.items = items.enumerated().map { idx, item in
-            DanmuItem(id: idx, timeSeconds: 0, type: 0, colorHex: "#FFFFFF", text: item.text)
-        }
-        self.enabled = !items.isEmpty
-        self.isPlaying = false
-        self.baseSeconds = 0
-        self.tickDate = Date()
-        self.playbackSpeed = 1.0
-        self.displayConfig = DanmuDisplayConfig()
-    }
 
     public init(
         items: [DanmuItem],

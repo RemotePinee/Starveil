@@ -12,8 +12,10 @@ struct UserFeedbackView: View {
 
     @State private var feedbacks: [FeedbackItem] = []
     @State private var isLoading = true
+    @State private var isSubmitting = false
     @State private var draft = ""
     @State private var notice: String?
+    @State private var noticeIsError = false
 
     var body: some View {
         feedbackBody
@@ -54,16 +56,17 @@ struct UserFeedbackView: View {
                 .padding(.horizontal, DesignSpacingToken.lg)
                 .padding(.vertical, DesignSpacingToken.md)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 
     private var composerBar: some View {
-        let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let canSend = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSubmitting
         return VStack(spacing: DesignSpacingToken.xs) {
             if let notice {
                 Text(notice)
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(theme.brandGold)
+                    .foregroundStyle(noticeIsError ? theme.badge : theme.brandGold)
             }
             HStack(spacing: DesignSpacingToken.xs) {
                 TextField("写下你的问题或建议…", text: $draft)
@@ -76,11 +79,17 @@ struct UserFeedbackView: View {
                 Button {
                     Task { await submit() }
                 } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(canSend ? theme.ctaForeground : theme.onImageFaint)
-                        .frame(width: 34, height: 34)
-                        .background(canSend ? theme.ctaBackground : theme.chipBackground, in: Circle())
+                    Group {
+                        if isSubmitting {
+                            ProgressView().controlSize(.mini).tint(theme.onImageFaint)
+                        } else {
+                            Image(systemName: "arrow.up")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(canSend ? theme.ctaForeground : theme.onImageFaint)
+                        }
+                    }
+                    .frame(width: 34, height: 34)
+                    .background(canSend ? theme.ctaBackground : theme.chipBackground, in: Circle())
                 }
                 .buttonStyle(StarveilButtonPressStyle())
                 .disabled(!canSend)
@@ -101,16 +110,20 @@ struct UserFeedbackView: View {
 
     private func submit() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
         switch await repository.submitFeedback(content: text) {
         case .success:
             draft = ""
+            noticeIsError = false
             notice = "反馈已提交，感谢你的建议"
             await loadFeedbacks()
         case let .failure(error):
             if error.isUnauthorized {
                 loginPrompt.show(.general) { Task { await submit() } }
             } else {
+                noticeIsError = true
                 notice = error.userMessage
             }
         }

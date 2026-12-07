@@ -74,6 +74,7 @@ public struct UserAuthSheet: View {
                 .padding(.top, DesignSpacingToken.md)
                 .padding(.bottom, DesignSpacingToken.xxl)
             }
+            .scrollDismissesKeyboard(.interactively)
         }
         .preferredColorScheme(.dark)
         .modifier(AuthSheetChromeModifier())
@@ -316,16 +317,16 @@ private extension UserAuthSheet {
         switch await repository.deviceLogin(token: token, deviceName: deviceName, recovery: recovery) {
         case let .success(returnedToken):
             DeviceCredentialStore.saveToken(returnedToken)
-            if case let .success(detail) = await repository.fetchDetail() {
+            switch await repository.fetchDetail() {
+            case let .success(detail):
                 activeAction = nil
                 successCount += 1
                 onSignedIn(detail)
                 dismiss()
-                return
+            case let .failure(err):
+                activeAction = nil
+                triggerError("账号信息同步失败：\(err.userMessage)")
             }
-            activeAction = nil
-            successCount += 1
-            dismiss()
         case let .failure(err):
             activeAction = nil
             triggerError("设备登录失败：\(err.userMessage)")

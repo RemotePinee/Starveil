@@ -21,9 +21,7 @@ public enum ParseHostPolicy {
             return ""
         }
         let afterScheme = url[schemeRange.upperBound...]
-        let authority = afterScheme
-            .split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first?
-            .split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+        let authority = afterScheme.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
         let withoutUserInfo = authority.split(separator: "@").last ?? ""
         if withoutUserInfo.hasPrefix("[") {
             return String(withoutUserInfo.dropFirst().prefix { $0 != "]" })
@@ -32,6 +30,27 @@ public enum ParseHostPolicy {
     }
 
     private static func isPrivateAddress(_ host: String) -> Bool {
+        if isPrivateIPv6(host) {
+            return true
+        }
+        return isPrivateIPv4(host)
+    }
+
+    private static func isPrivateIPv6(_ host: String) -> Bool {
+        guard host.contains(":") else { return false }
+        let lower = host.lowercased()
+        if lower == "::" || lower == "::1" || lower.hasPrefix("fc") || lower.hasPrefix("fd")
+            || lower.hasPrefix("fe8") || lower.hasPrefix("fe9") || lower.hasPrefix("fea") || lower.hasPrefix("feb") {
+            return true
+        }
+        if lower.hasPrefix("::ffff:") {
+            let mapped = String(lower.dropFirst("::ffff:".count))
+            return isPrivateIPv4(mapped)
+        }
+        return false
+    }
+
+    private static func isPrivateIPv4(_ host: String) -> Bool {
         let parts = host.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 4 else {
             return false

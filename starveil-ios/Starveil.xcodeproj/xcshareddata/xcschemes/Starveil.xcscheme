@@ -49,13 +49,6 @@
             ReferencedContainer = "container:Starveil.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <EnvironmentVariables>
-         <EnvironmentVariable
-            key = "STARVEIL_API_HOST"
-            value = "https://apii.webui.asia"
-            isEnabled = "YES">
-         </EnvironmentVariable>
-      </EnvironmentVariables>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
