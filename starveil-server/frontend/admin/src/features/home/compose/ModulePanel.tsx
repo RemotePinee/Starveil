@@ -5,16 +5,19 @@
  * 和中间的预览、右边的片库放在同一个文件里会把 ComposePage 撑到 700 行。
  */
 import { useState } from 'react';
+import { Info } from '@phosphor-icons/react';
 import { Select } from '@/components/ui/Select';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { MODULE_LABELS } from '../preview-labels';
 import { TAB_ICON_LABELS, TabIcon } from '../TabIcon';
 import {
+  DOCK_HINT,
   ICONS,
   MODE_LABELS,
   MODES,
+  MODULE_HINTS,
   TAB_IDS,
   TAB_ID_LABELS,
-  WEB_ONLY_MODULES,
   type DockTab,
   type Module,
 } from './model';
@@ -116,12 +119,37 @@ export function ModulePanel({
               ⠿
             </span>
             <span className="w-3.5 font-mono text-kicker text-fg3">{String(i + 1).padStart(2, '0')}</span>
-            <button type="button" onClick={() => onPick(m.key)} className="min-w-0 flex-1 text-left">
-              <span className="truncate text-mini font-semibold text-fg">{MODULE_LABELS[m.key]}</span>
-              {WEB_ONLY_MODULES.has(m.key) ? (
-                <span className="shrink-0 rounded-pill bg-tile px-1 text-kicker text-fg3">仅 Web</span>
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onPick(m.key)}
+                className={`min-w-0 truncate text-left text-mini font-semibold text-fg ${
+                  MODULE_HINTS[m.key] ? '' : 'flex-1'
+                }`}
+              >
+                {MODULE_LABELS[m.key]}
+              </button>
+              {MODULE_HINTS[m.key] ? (
+                <>
+                  <Tooltip text={MODULE_HINTS[m.key] ?? ''}>
+                    <button
+                      type="button"
+                      aria-label={`${MODULE_LABELS[m.key]}说明`}
+                      className="grid size-4 shrink-0 place-items-center rounded-full text-fg3 transition-colors hover:text-fg"
+                    >
+                      <Info className="size-3.5" aria-hidden />
+                    </button>
+                  </Tooltip>
+                  <button
+                    type="button"
+                    aria-label={`选择${MODULE_LABELS[m.key]}`}
+                    tabIndex={-1}
+                    onClick={() => onPick(m.key)}
+                    className="h-4 min-w-0 flex-1"
+                  />
+                </>
               ) : null}
-            </button>
+            </div>
             <button
               type="button"
               aria-label={m.on ? '隐藏该模块' : '显示该模块'}
@@ -156,9 +184,18 @@ export function ModulePanel({
         </button>
       </div>
 
-      {/* 栏位标题行：左边说明，右边计数 + 一个安静的「+」，不再单独占一行按钮 */}
-      <div className="flex items-center gap-2 px-2 pb-1">
+      {/* 栏位标题行：左边说明 + 生效范围提示，右边计数 + 一个安静的「+」 */}
+      <div className="flex items-center gap-1.5 px-2 pb-1">
         <span className="font-mono text-kicker uppercase tracking-[0.18em] text-fg3">Dock</span>
+        <Tooltip text={DOCK_HINT}>
+          <button
+            type="button"
+            aria-label="Dock 生效说明"
+            className="grid size-4 shrink-0 place-items-center rounded-full text-fg3 transition-colors hover:text-fg"
+          >
+            <Info className="size-3.5" aria-hidden />
+          </button>
+        </Tooltip>
         <span className="ml-auto font-mono text-kicker text-fg3">{visibleDock.length}/5</span>
         <button
           type="button"

@@ -16,6 +16,7 @@ import { AuthError, api } from '@/lib/api';
 import { errorText } from '@/lib/errors';
 import { useAuthGuard } from '@/lib/auth-guard';
 import { useSaveQueue } from '@/lib/use-save-queue';
+import { IosPreview } from './IosPreview';
 import { PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
 import { WebPreview } from './WebPreview';
 import type { PreviewTrailerConfig } from './WebTrailerPreview';
@@ -25,6 +26,7 @@ import { fetchCompose, type ComposeRows } from './compose/fetchCompose';
 import { usePreviewVods } from './compose/usePreviewVods';
 import {
   DEFAULT_DOCK,
+  DEFAULT_MODULES,
   applyDockRules,
   buildItems,
   type ComposeConfig,
@@ -33,23 +35,6 @@ import {
 } from './compose/model';
 
 export function ComposePage() {
-  const [authed, setAuthed] = useState(true);
-  const [config, setConfig] = useState<ComposeConfig>({ modules: [], dock: DEFAULT_DOCK, icons: true });
-  // 会员体系关掉后：底栏会员行整行锁定（图标/去向/名称钉住），预览里也不再出现
-  const [memberOff, setMemberOff] = useState(false);
-  const [rows, setRows] = useState<ComposeRows>({ banners: [], blocks: [], links: [] });
-  const [topics, setTopics] = useState<PreviewVod[]>([]);
-  const [lives, setLives] = useState<PreviewVod[]>([]);
-  const [trailer, setTrailer] = useState<PreviewTrailerConfig>({ mode: 'plain', items: [] });
-  const [current, setCurrent] = useState('hot');
-  const [surface, setSurface] = useState<'app' | 'web'>('app');
-  const [keyword, setKeyword] = useState('');
-  const [results, setResults] = useState<PreviewVod[]>([]);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-  // 上一轮提交是否挤掉了底栏（决定保存成功后显示哪句提示）
-  const droppedNotice = useRef(false);
-
   const query = useQuery({
     queryKey: ['compose'],
     queryFn: fetchCompose,
@@ -58,6 +43,26 @@ export function ComposePage() {
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
   });
+
+  const cached = query.data;
+  const [authed, setAuthed] = useState(true);
+  const [config, setConfig] = useState<ComposeConfig>(
+    () => cached?.config ?? { modules: DEFAULT_MODULES, dock: DEFAULT_DOCK, icons: true },
+  );
+  // 会员体系关掉后：底栏会员行整行锁定（图标/去向/名称钉住），预览里也不再出现
+  const [memberOff, setMemberOff] = useState(() => cached?.memberOff ?? false);
+  const [rows, setRows] = useState<ComposeRows>(() => cached?.rows ?? { banners: [], blocks: [], links: [] });
+  const [topics, setTopics] = useState<PreviewVod[]>(() => cached?.topics ?? []);
+  const [lives, setLives] = useState<PreviewVod[]>(() => cached?.lives ?? []);
+  const [trailer, setTrailer] = useState<PreviewTrailerConfig>(() => cached?.trailer ?? { mode: 'plain', items: [] });
+  const [current, setCurrent] = useState('hot');
+  const [surface, setSurface] = useState<'android' | 'ios' | 'web'>('android');
+  const [keyword, setKeyword] = useState('');
+  const [results, setResults] = useState<PreviewVod[]>([]);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  // 上一轮提交是否挤掉了底栏（决定保存成功后显示哪句提示）
+  const droppedNotice = useRef(false);
 
   const { submit, markSaved, saving } = useSaveQueue<ComposeConfig>({
     persist: async (next) => {
@@ -75,19 +80,28 @@ export function ComposePage() {
     },
   });
 
-  // 首次拿到数据时初始化本地配置，之后保留未同步的拖拽顺序不被查询覆盖。
-  const initialized = useRef(false);
+  // 首次拿到数据时初始化本地配置（命中缓存时首帧已同步写入），之后保留未同步的拖拽顺序不被查询覆盖。
+  const initialized = useRef(Boolean(cached));
+  const savedSeeded = useRef(false);
   const rowsDirty = useRef(false);
   useEffect(() => {
-    if (!query.data || initialized.current) return;
-    initialized.current = true;
-    setConfig(query.data.config);
-    setRows(query.data.rows);
-    setTopics(query.data.topics);
-    setLives(query.data.lives);
-    setMemberOff(query.data.memberOff);
-    setTrailer(query.data.trailer);
-    markSaved(query.data.config);
+    if (!query.data) return;
+    if (!initialized.current) {
+      initialized.current = true;
+      savedSeeded.current = true;
+      setConfig(query.data.config);
+      setRows(query.data.rows);
+      setTopics(query.data.topics);
+      setLives(query.data.lives);
+      setMemberOff(query.data.memberOff);
+      setTrailer(query.data.trailer);
+      markSaved(query.data.config);
+      return;
+    }
+    if (!savedSeeded.current) {
+      savedSeeded.current = true;
+      markSaved(query.data.config);
+    }
   }, [query.data, markSaved]);
 
   /** 重新进页面时用最新 rows 与预告/专题/直播刷新（本地有未同步编辑时不覆盖 rows）。 */
@@ -179,6 +193,17 @@ export function ComposePage() {
 
   const currentBlock = blocksOf(current === 'blocks' ? 'home' : current)[0];
   const enabledModules = config.modules.filter((m) => m.on).map((m) => m.key);
+  const homeBlocks = blocksOf('home').map((b) => ({
+    id: Number(b.id),
+    title: String(b.title ?? ''),
+    subtitle: String(b.subtitle ?? ''),
+    layout: String(b.layout ?? 'row'),
+    vods: preview([b]),
+  }));
+  const featuredGroup = group('featured', '编辑精选');
+  const hotGroup = group('hot', '热度榜');
+  const guessGroup = group('guess', '猜你喜欢');
+  const continueVods = preview(blocksOf('continue'));
 
   const toggleModule = (key: string) =>
     commit({
@@ -306,7 +331,7 @@ export function ComposePage() {
         dockIcons={config.icons}
         current={current}
         memberOff={memberOff}
-        saving={saving}
+        saving={saving || (!query.data && query.isPending)}
         onPick={setCurrent}
         onToggleModule={toggleModule}
         onReorder={reorder}
@@ -319,8 +344,9 @@ export function ComposePage() {
         <div className="flex w-full flex-wrap items-center justify-center gap-2">
           <div className="flex items-center gap-0.5 rounded-pill bg-tile p-1" role="tablist" aria-label="预览端">
             {([
-              ['app', 'APP'],
-              ['web', 'WEB'],
+              ['android', 'Android'],
+              ['ios', 'iOS'],
+              ['web', 'Web'],
             ] as const).map(([value, label]) => (
               <button
                 key={value}
@@ -337,14 +363,16 @@ export function ComposePage() {
             ))}
           </div>
           <p className="text-kicker text-fg3">
-            {surface === 'app'
-              ? 'APP：推荐位按顶部分类 Tab 切片；轮播按分类配置'
-              : 'WEB：无分类 Tab，热度榜/猜你喜欢按全库切片；轮播取首页轮播'}
+            {surface === 'android'
+              ? 'Android：推荐位按顶部分类 Tab 切片；轮播按分类配置'
+              : surface === 'ios'
+                ? 'iOS：全出血影院轮播，原生液态玻璃底栏固定不吃 Dock；不含直播'
+                : 'Web：无分类 Tab，热度榜/猜你喜欢按全库切片；轮播取首页轮播'}
           </p>
         </div>
 
         <div className="min-h-0 w-full flex-1">
-          {surface === 'app' ? (
+          {surface === 'android' ? (
             <PhonePreview
               dockIcons={config.icons}
               dockTabs={
@@ -356,35 +384,35 @@ export function ComposePage() {
               modules={enabledModules}
               banners={previewBanners}
               links={previewLinks}
-              featured={group('featured', '编辑精选')}
-              blocks={blocksOf('home').map((b) => ({
-                id: Number(b.id),
-                title: String(b.title ?? ''),
-                subtitle: String(b.subtitle ?? ''),
-                layout: String(b.layout ?? 'row'),
-                vods: preview([b]),
-              }))}
-              hot={group('hot', '热度榜')}
-              guess={group('guess', '猜你喜欢')}
-              continueWatching={preview(blocksOf('continue'))}
+              featured={featuredGroup}
+              blocks={homeBlocks}
+              hot={hotGroup}
+              guess={guessGroup}
+              continueWatching={continueVods}
               topics={topics}
               lives={lives}
+            />
+          ) : surface === 'ios' ? (
+            <IosPreview
+              modules={enabledModules}
+              banners={previewBanners}
+              links={previewLinks}
+              featured={featuredGroup}
+              blocks={homeBlocks}
+              hot={hotGroup}
+              guess={guessGroup}
+              continueWatching={continueVods}
+              topics={topics}
             />
           ) : (
             <WebPreview
               modules={enabledModules}
               banners={previewBanners}
               links={previewLinks}
-              featured={group('featured', '编辑精选')}
-              blocks={blocksOf('home').map((b) => ({
-                id: Number(b.id),
-                title: String(b.title ?? ''),
-                subtitle: String(b.subtitle ?? ''),
-                layout: String(b.layout ?? 'row'),
-                vods: preview([b]),
-              }))}
-              hot={group('hot', '热度榜')}
-              guess={group('guess', '猜你喜欢')}
+              featured={featuredGroup}
+              blocks={homeBlocks}
+              hot={hotGroup}
+              guess={guessGroup}
               topics={topics}
               lives={lives}
               trailer={trailer}

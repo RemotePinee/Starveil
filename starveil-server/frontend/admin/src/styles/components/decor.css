@@ -76,3 +76,76 @@
     color: var(--sf-fg);
   }
 }
+
+/* ---------- iOS 26 极简影院风与液态玻璃预览 ---------- */
+.ios-cinema-bg {
+  background-color: var(--sf-ios-canvas);
+  background-image: var(--sf-ios-ambient);
+}
+
+.ios-glass-circle {
+  background: var(--sf-ios-glass);
+  border: 1px solid var(--sf-ios-glass-border);
+  box-shadow: var(--sf-ios-glass-highlight);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+.ios-glass-pill {
+  background: var(--sf-ios-glass);
+  border: 1px solid var(--sf-ios-glass-border);
+  box-shadow: var(--sf-ios-glass-highlight);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+.ios-hero-blur {
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  mask-image: linear-gradient(to bottom, transparent 48%, var(--sf-on-image) 78%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 48%, var(--sf-on-image) 78%);
+}
+
+.ios-hero-scrim {
+  background: var(--sf-ios-hero-scrim);
+}
+
+.ios-poster-scrim {
+  background: var(--sf-ios-poster-scrim);
+}
+
+.ios-continue-strip {
+  background: var(--sf-ios-continue-strip);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.ios-liquid-tabbar {
+  background: var(--sf-ios-tabbar);
+  border: 1px solid var(--sf-ios-tabbar-border);
+  box-shadow: var(--sf-ios-tabbar-shadow);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+}
+
+.ios-tabbar-fade {
+  background: var(--sf-ios-tabbar-fade);
+}
+
+/* ---------- Android 预览轮播与精选横卡渐隐 ---------- */
+.android-banner-top-mask {
+  mask-image: linear-gradient(to bottom, transparent 0%, var(--sf-on-image) 30%, var(--sf-on-image) 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, var(--sf-on-image) 30%, var(--sf-on-image) 100%);
+}
+
+.android-banner-bottom-fade {
+  background: linear-gradient(to bottom, transparent 45%, var(--sf-canvas) 100%);
+}
+
+.android-backdrop-tail {
+  background: linear-gradient(to bottom, transparent 0%, transparent 78%, var(--sf-canvas) 100%);
+}
+
+.android-editorial-scrim {
+  background: linear-gradient(to bottom, transparent 42%, var(--sf-scrim) 100%);
+}

@@ -16,14 +16,25 @@ export type ComposeConfig = { modules: Module[]; dock: DockTab[]; icons: boolean
 
 export const ALL_MODULES = Object.keys(MODULE_LABELS);
 
+/** 首屏冷加载占位模块顺序：让左栏「首页模块」第一帧就占满真实高度，避免 Dock 顶到上方再跳下来。 */
+export const DEFAULT_MODULES: Module[] = ALL_MODULES.map((key) => ({ key, on: false }));
+
 /**
  * 只对 Web 生效的模块。
  *
- * 「新片预告」客户端没有对应组件：`home_modules` 里的 trailer 会在 Android 的
- * HomeModule 映射层被丢弃，不是「还没做」，是产品上不给 App 这个入口。
- * 编排页据此标「仅 Web」，手机预览也跳过它——画出来等于告诉运营「App 有」。
+ * 「新片预告」客户端没有对应组件：`home_modules` 里的 trailer 会在 Android / iOS 的
+ * 映射层被丢弃，不是「还没做」，是产品上不给 App 这个入口。
  */
 export const WEB_ONLY_MODULES: ReadonlySet<string> = new Set(['trailer']);
+
+/** 各端差异说明：挂在左栏模块名旁的信息图标 Tooltip 上，统一口径。 */
+export const MODULE_HINTS: Record<string, string> = {
+  trailer: '仅 Web 端生效；Android 与 iOS 端不含新片预告模块。',
+  live: 'iOS 端暂未实现直播模块，目前仅 Android 与 Web 端生效。',
+};
+
+/** Dock 生效范围说明：挂在左栏 Dock 标题旁的信息图标 Tooltip 上。 */
+export const DOCK_HINT = '当前仅 Android 端生效；iOS 使用原生液态玻璃底栏（固定首页 / 短剧 / 搜索），Web 端无底栏。';
 
 /** 卡片形态：横卡吃横图，竖卡吃竖图。 */
 export type CardShape = 'landscape' | 'portrait';
