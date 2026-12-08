@@ -1,28 +1,30 @@
 #!/bin/sh
-# 本地开发的数据服务：在 WSL2 的 docker 里起 MySQL 与 Redis。
+# 本地开发的数据服务：在 docker 里起 MySQL 与 Redis（macOS 用 OrbStack / Colima，Windows 用 WSL2，命令一样）。
 #
-# 为什么不用默认端口：本机已有别的 compose 栈占着 3306 / 6379，
+# 为什么不用默认端口：本机可能已有别的 compose 栈占着 3306 / 6379，
 # 换端口比停别人的容器安全。端口改了要同步 .env 的 DB_DSN 与 REDIS_ADDR。
+# 端口可以用环境变量覆盖，避免各机器默认值不一致时来回改脚本：
+#   MYSQL_PORT=13307 REDIS_PORT=16379 sh scripts/dev-db.sh start
 #
 # 用法：
-#   wsl -e bash scripts/dev-db.sh start     # 起容器（幂等）
-#   wsl -e bash scripts/dev-db.sh stop      # 停（保留数据）
-#   wsl -e bash scripts/dev-db.sh reset     # 删容器与数据卷，重建
-#   wsl -e bash scripts/dev-db.sh status
+#   sh scripts/dev-db.sh start     # 起容器（幂等）
+#   sh scripts/dev-db.sh stop      # 停（保留数据）
+#   sh scripts/dev-db.sh reset     # 删容器与数据卷，重建
+#   sh scripts/dev-db.sh status
 #
-# Windows 侧通过 WSL2 的 localhost 转发访问 127.0.0.1:13306 / 16379。
+# Windows 走 `wsl -e bash scripts/dev-db.sh start`，WSL2 会把端口转发到 127.0.0.1。
 
 set -eu
 
 MYSQL_CONTAINER=starveil-dev-mysql
 REDIS_CONTAINER=starveil-dev-redis
 NETWORK=starveil-net
-MYSQL_PORT=13306
-REDIS_PORT=16379
-MYSQL_ROOT_PASSWORD=starveil_dev
-MYSQL_DATABASE=starveil
-MYSQL_IMAGE=mysql:8.4
-REDIS_IMAGE=redis:7-alpine
+MYSQL_PORT=${MYSQL_PORT:-13306}
+REDIS_PORT=${REDIS_PORT:-16379}
+MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-starveil_dev}
+MYSQL_DATABASE=${MYSQL_DATABASE:-starveil}
+MYSQL_IMAGE=${MYSQL_IMAGE:-mysql:8.4}
+REDIS_IMAGE=${REDIS_IMAGE:-redis:7-alpine}
 
 wait_mysql() {
 	i=0
