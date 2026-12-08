@@ -84,6 +84,21 @@ final class ClientEventRepositoryTests: XCTestCase {
         XCTAssertEqual(repo.pendingCount(), 50, "队列上限 50，超了丢最旧")
     }
 
+    func testClearDropsPendingQueueAndItsPersistence() async {
+        let suite = makeSuite()
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let transport = FakeTransport(outcomes: Array(repeating: .retry, count: 10))
+        let repo = LiveClientEventRepository(transport: transport, suiteName: suite)
+
+        repo.reportVodCardClick(vodId: 952, target: .detail, positionIndex: 1)
+        XCTAssertEqual(repo.pendingCount(), 1)
+
+        repo.clear()
+        XCTAssertEqual(repo.pendingCount(), 0)
+        // 落盘的那份也要清掉，否则登出后重装/重启又把上一条事件捡回来。
+        let reopened = LiveClientEventRepository(transport: transport, suiteName: suite)
+        XCTAssertEqual(reopened.pendingCount(), 0)
+    }
     func testIgnoresInvalidInputWithoutQueueing() async {
         let transport = FakeTransport(outcomes: [.delivered])
         let repo = LiveClientEventRepository(transport: transport, suiteName: makeSuite())
