@@ -1,4 +1,4 @@
-/* ---- 顶栏移动端下载浮层：沿用全站无边框纯明度层次 ---- */
+/* ---- 顶栏移动端下载浮层：双端滑动胶囊 + 3D 透视翻转二维码卡片 ---- */
 .header-app {
   position: relative;
   display: flex;
@@ -19,13 +19,15 @@
   top: calc(100% + 12px);
   right: 0;
   z-index: 1300;
-  width: 232px;
-  padding: 20px 20px 14px;
+  width: 256px;
+  padding: 16px 18px 18px;
   border-radius: var(--radius-panel);
-  background: color-mix(in srgb, var(--color-cinema-soft) 95%, transparent);
-  box-shadow: var(--sf-shadow-soft);
-  backdrop-filter: blur(20px) saturate(135%);
-  -webkit-backdrop-filter: blur(20px) saturate(135%);
+  background: color-mix(in srgb, var(--color-cinema-soft) 94%, transparent);
+  box-shadow:
+    var(--sf-shadow-soft),
+    inset 0 1px 0 color-mix(in srgb, var(--color-onimage) 10%, transparent);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
   color: var(--color-primary);
   animation: header-app-in 0.22s var(--ease-out-quint) both;
 }
@@ -41,27 +43,115 @@
 }
 
 :root[data-theme='light'] .header-app-panel {
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 96%, transparent);
+  box-shadow:
+    var(--sf-shadow-soft),
+    inset 0 1px 0 color-mix(in srgb, var(--color-primary) 6%, transparent);
 }
 
-.header-app-stage {
-  display: flex;
-  flex-direction: column;
+/* 顶部 Android / iOS 滑动胶囊切换器 */
+.header-app-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-raised) 86%, transparent);
+}
+
+.header-app-tab-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-onimage) 14%, var(--color-raised));
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-cinema) 28%, transparent);
+  transition: transform 0.36s var(--ease-out-quint);
+  pointer-events: none;
+}
+
+:root[data-theme='light'] .header-app-tab-thumb {
+  background: var(--color-surface);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+
+.header-app-tabs[data-active='ios'] .header-app-tab-thumb {
+  transform: translateX(100%);
+}
+
+.header-app-tab {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
   align-items: center;
-  text-align: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-secondary);
+  font-size: var(--text-kicker);
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--duration-fast) ease;
+}
+
+.header-app-tab:hover,
+.header-app-tab.is-active {
+  color: var(--color-primary);
+}
+
+/* 3D 透视翻转二维码舞台 */
+.header-app-flip-stage {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+  perspective: 960px;
+}
+
+.header-app-flip-card {
+  position: relative;
+  width: 168px;
+  height: 168px;
+  transform-style: preserve-3d;
+  transition: transform 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.header-app-flip-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.header-app-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.header-app-face-back {
+  transform: rotateY(180deg);
 }
 
 .header-app-qr-frame,
 .header-app-empty-frame {
-  width: 156px;
-  height: 156px;
+  position: relative;
+  width: 168px;
+  height: 168px;
   border-radius: var(--radius-panel);
 }
 
 .header-app-qr-frame {
-  padding: 8px;
+  padding: 10px;
   background: var(--color-onimage);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-cinema) 16%, transparent);
+  box-shadow:
+    0 12px 30px color-mix(in srgb, var(--color-cinema) 26%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-onimage) 12%, transparent);
 }
 
 :root[data-theme='light'] .header-app-qr-frame {
@@ -76,13 +166,30 @@
   background: var(--color-onimage);
 }
 
+/* 二维码中心精巧平台徽章（纠错等级 M 允许中心小标遮挡，扫码无损） */
+.header-app-qr-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  background: var(--color-cinema);
+  color: var(--color-onimage);
+  box-shadow: 0 0 0 3px var(--color-onimage);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 .header-app-qr-placeholder,
 .header-app-empty-frame {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   background: var(--color-raised);
   color: var(--color-tertiary);
   font-size: var(--text-kicker);
@@ -94,58 +201,50 @@
   border-radius: var(--radius-control);
 }
 
-.header-app-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 14px 0 0;
-  color: var(--color-primary);
-  font-size: var(--text-kicker);
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.header-app-sub,
-.header-app-link {
-  margin: 4px 0 0;
-  color: var(--color-secondary);
-  font-size: var(--text-kicker);
-  line-height: 1.4;
-}
-
-.header-app-link {
-  transition: color var(--duration-fast) ease;
-}
-
-.header-app-link:hover {
-  color: var(--color-accent);
-}
-
-.header-app-divider {
-  height: 1px;
-  margin: 14px 0 12px;
-  background: var(--color-divider);
-}
-
-.header-app-ios {
+/* 底部文案与行动胶囊 */
+.header-app-meta {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  margin-top: 14px;
+  text-align: center;
 }
 
-.header-app-ios-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-secondary);
-  font-size: var(--text-kicker);
-  font-weight: 500;
+.header-app-title {
+  margin: 0;
+  color: var(--color-primary);
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.35;
 }
 
-.header-app-ios-state {
+.header-app-sub {
+  margin: 4px 0 0;
   color: var(--color-tertiary);
   font-size: var(--text-kicker);
+  line-height: 1.4;
+}
+
+.header-app-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 34px;
+  margin-top: 12px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+  font-size: var(--text-kicker);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background var(--duration-fast) ease, color var(--duration-fast) ease;
+}
+
+.header-app-cta:hover {
+  background: var(--color-accent);
+  color: var(--color-onimage);
 }
 
 @keyframes header-app-in {
@@ -162,6 +261,10 @@
 @media (prefers-reduced-motion: reduce) {
   .header-app-panel {
     animation: none;
+  }
+  .header-app-tab-thumb,
+  .header-app-flip-card {
+    transition: none;
   }
 }
 

@@ -15,6 +15,7 @@ type SiteResp struct {
 	Keywords              string `json:"keywords"`
 	Description           string `json:"description"`
 	AppDownloadAndroidURL string `json:"app_download_android_url"`
+	AppDownloadIosURL     string `json:"app_download_ios_url"`
 }
 
 // StartupResp —— GET /api/v1.main/startup

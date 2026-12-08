@@ -19,13 +19,13 @@ const (
 	bplistHeaderLen      = 8
 	bplistTrailerLen     = 32
 	bplistMaxObjectCount = 100_000
+	bplistMagicHeader    = "bplist00"
 )
 
 var (
 	errNoInfoPlist     = errors.New("安装包缺少 AndroidManifest.xml 或 Payload/*.app/Info.plist")
-	errInvalidPlist    = errors.New("Info.plist 格式不合法")
+	errInvalidPlist    = errors.New("ipa 描述文件 Info.plist 格式不合法")
 	errNoBundleVersion = errors.New("未能从 IPA 解析出有效的 CFBundleVersion（需为正整数）")
-	bplistMagicHeader  = []byte("bplist00")
 )
 
 func isIPAInfoPlistPath(name string) bool {
@@ -47,7 +47,7 @@ func readIPAInfoPlistFile(f *zip.File) (Info, error) {
 		return Info{}, fmt.Errorf("解压 Info.plist 失败: %w", err)
 	}
 	if len(raw) > maxPlistBytes {
-		return Info{}, fmt.Errorf("Info.plist 体积异常，已拒绝解析")
+		return Info{}, fmt.Errorf("ipa 描述文件 Info.plist 体积异常，已拒绝解析")
 	}
 	return ParseIPAInfoPlist(raw)
 }
@@ -56,7 +56,7 @@ func readIPAInfoPlistFile(f *zip.File) (Info, error) {
 func ParseIPAInfoPlist(data []byte) (Info, error) {
 	var fields map[string]string
 	var err error
-	if bytes.HasPrefix(data, bplistMagicHeader) {
+	if len(data) >= len(bplistMagicHeader) && string(data[:len(bplistMagicHeader)]) == bplistMagicHeader {
 		fields, err = parseBinaryPlistRootStrings(data)
 	} else {
 		fields, err = parseXMLPlistRootStrings(data)
