@@ -30,12 +30,20 @@ const checker = program.getTypeChecker();
 const entrySf = program.getSourceFile(entry);
 if (!entrySf) throw new Error(`读不到 schema：${entry}`);
 
-/** 把 Identifier 还原成它对应的对象字面量（只跟一层本地声明，够 schema 用）。 */
+/**
+ * 把 Identifier 还原成它对应的对象字面量。
+ *
+ * 分组可以是本地声明的字面量（`const GROUP = {...}`），也可以是从 `schema/*.ts`
+ * import 进来的（`ASSISTANT_GROUP`）。import 拿到的是别名符号，要先
+ * `getAliasedSymbol` 才能跳到真正的声明，否则整组设置会被静默漏掉——
+ * 生成物写着「全部后台设置项」，实际少了「AI 助手」一组。
+ */
 function resolveObject(node) {
   if (!node) return null;
   if (ts.isObjectLiteralExpression(node)) return node;
   if (ts.isIdentifier(node)) {
-    const sym = checker.getSymbolAtLocation(node);
+    let sym = checker.getSymbolAtLocation(node);
+    if (sym && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = checker.getAliasedSymbol(sym);
     const decl = sym?.declarations?.find(ts.isVariableDeclaration);
     if (decl?.initializer) return resolveObject(decl.initializer);
   }

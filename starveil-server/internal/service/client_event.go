@@ -34,7 +34,7 @@ func validEventPosition(s string) bool {
 // ReportClientEvent 校验并落一条埋点。
 //
 // 未知事件按 204 丢弃（避免探测白名单）；不存 IP / 账号等 PII；
-// position 只接受 `assistant:<1-4位序号>`；平台只认 web/android。
+// position 只接受 `assistant:<1-4位序号>`；平台只认 web/android/ios（iOS 与 Android 同为原生端）。
 func (s *AccountService) ReportClientEvent(ctx context.Context, accountID int64, ip, event, target, position, platform string, vodID int) error {
 	event = strings.TrimSpace(event)
 	if !clientEventAllowed(event) {
@@ -45,7 +45,7 @@ func (s *AccountService) ReportClientEvent(ctx context.Context, accountID int64,
 		return ErrWeakInput
 	}
 	platform = strings.ToLower(strings.TrimSpace(platform))
-	if platform != "" && platform != "web" && platform != "android" {
+	if platform != "" && platform != "web" && platform != "android" && platform != "ios" {
 		return ErrWeakInput
 	}
 	position = strings.TrimSpace(position)

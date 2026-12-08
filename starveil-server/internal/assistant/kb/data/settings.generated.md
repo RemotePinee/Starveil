@@ -9,6 +9,54 @@ description: 全部后台设置项的字段语义（自动生成）；查某个�
 > 由 `frontend/admin/src/features/settings/schema.ts` 生成，**不要手改**。
 > 改完 schema 跑 `node scripts/gen-kb-settings.mjs`，`gate:tokens` 之外的 `gate:kb` 会校验它是否过期。
 
+## AI 助手
+
+额度按用户消息计，超限降级为关键词搜索不报错；后台助手不限次但单独计成本。
+
+### C 端额度
+
+- 未登录 · 每 IP 每日次数（`assistant.quota.guest.ip_daily`）：未登录按单轮关键词搜索；耗尽后提示
+- 登录非会员 · 每账号每日次数（`assistant.quota.user.account_daily`）：与 IP 额度取更严
+- 登录非会员 · 每 IP 每日次数（`assistant.quota.user.ip_daily`）：与账号额度取更严
+- 会员 · 每账号每日次数（`assistant.quota.member.account_daily`）：默认继承登录非会员，可单独调高
+- 会员 · 每 IP 每日次数（`assistant.quota.member.ip_daily`）：与账号额度取更严
+- 额度窗口（小时）（`assistant.quota.window_hours`）：默认 24；滑动窗口，不用固定窗口
+
+### 会话与超时
+
+- 单会话保留轮数（`assistant.session.turns`）：默认 20 轮，超出丢最旧
+- 单次响应超时（毫秒）（`assistant.response_timeout_ms`）：默认 15000；超时降级关键词搜索
+
+### 相似推荐
+
+- 相似推荐重排（`assistant.rerank.enabled`）：默认关；开启后模型只对候选 ≤N 条打分排序，不生成结果集
+- 重排候选上限（`assistant.rerank.max_candidates`）：默认 8；只给片名+分类+简介前 80 字
+
+### 选片策略
+
+- 单轮最多推荐影片数（`assistant.max_cards`）：默认 6；影响 C 端单次回答返回的片卡上限
+- 片库未收录时允许大模型推荐（`assistant.allow_unlisted`）：开启后片库搜不到时会输出真实作品推荐与「求片收录」卡片，并沉淀求片榜单
+- Web 端默认过滤短剧结果（`assistant.web_shortplay_filter`）：严格按「设置 → 基础 → 短剧分类 id（shortplay_type_id）」判定短剧（请先确保已配好该项）；关：保留并标「仅限 App 观看」；开：Web 端直接过滤短剧。只影响 Web 端，Android 与 iOS 原生端照常可播短剧
+
+### 后台
+
+- 后台助手调用模型（`assistant.admin.model_enabled`）：关掉退化为本地知识库检索；开启后可在 Agent 诊断与知识库模式间切换
+
+### 模型接入
+
+- 模型接口地址（`assistant.llm.base_url`）：必须 https；服务端会拒绝内网、环回与 169.254 地址
+- 模型名（`assistant.llm.model`）：供应商侧的模型标识
+
+### 联网搜索
+
+- 启用联网搜索（`assistant.web_search.enabled`）：关闭或未配置时保持纯站内检索；开启后 C 端选片 Agent 可联网查豆瓣高分与新片口碑并自动对比站内收录
+- 搜索引擎（`assistant.web_search.provider`）：博查/Tavily/Serper 需配置下方 API Key；自建 SearXNG 需填写下方接口地址
+- 搜索接口地址（可选）（`assistant.web_search.base_url`）：SearXNG 必填；其他引擎留空使用官方地址。必须 https，服务端拒绝内网与环回地址
+
+### 埋点
+
+- C 端域名白名单（`assistant.event.origins`）：每行一个；Origin 为空的请求（原生客户端）直接放行
+
 ## 站点信息（Web）
 
 只影响 C 端 Web；App 不读这一组。

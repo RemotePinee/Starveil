@@ -118,7 +118,7 @@ func (s *Service) Acquire(ip string) (func(), bool) {
 }
 
 // Chat 执行一次 C 端问答：未降级且支持 Streamer + CatalogAgentSearcher 时走真 Agent Loop，
-// 否则走语义/关键词兜底路径，并按平台（web/android）规范化卡片可用性与短剧提示。
+// 否则走语义/关键词兜底路径，并按平台（web / android / ios）规范化卡片可用性与短剧提示。
 func (s *Service) Chat(ctx context.Context, in ChatInput, emit func(Event)) error {
 	msg := strings.TrimSpace(in.Message)
 	if msg == "" || len([]rune(msg)) > maxMessageRunes {
@@ -199,10 +199,14 @@ func (s *Service) tryCAgent(ctx context.Context, in ChatInput, tier, msg string,
 	return true, true
 }
 
+// normalizePlatform 归一客户端平台。iOS 与 Android 同属原生端：短剧可播、卡片可带播放入口，
+// 因此不能并进 web——web 侧才有短剧过滤与「仅限 App 观看」。
 func normalizePlatform(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "android", "app":
 		return "android"
+	case "ios", "iphone", "ipad":
+		return "ios"
 	default:
 		return "web"
 	}

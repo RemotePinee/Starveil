@@ -85,7 +85,7 @@ type ChatInput struct {
 	AccountID int64
 	Member    bool
 	IP        string
-	Platform  string // "web" | "android"
+	Platform  string // "web" | "android" | "ios"
 	Message   string
 	SessionID string
 	RequestID string

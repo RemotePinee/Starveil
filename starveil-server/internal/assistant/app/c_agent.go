@@ -205,9 +205,11 @@ func (s *Service) finishCAgent(
 func buildCAgentInstructions(platform string, allowUnlisted, webEnabled bool, maxCards int) string {
 	var b strings.Builder
 	b.WriteString(cAgentPrompt)
-	fmt.Fprintf(&b, "\n\n当前客户端：%s；单轮最多推荐 %d 部。", platform, maxCards)
+	fmt.Fprintf(&b, "\n\n当前客户端：%s；单轮最多推荐 %d 部。", platformLabel(platform), maxCards)
 	if platform == "web" {
 		b.WriteString("（web 端无法播放短剧，普通找片请传 content_kind=\"long\"）")
+	} else {
+		b.WriteString("（原生端短剧可正常播放，命中短剧照常给播放入口）")
 	}
 	if webEnabled {
 		b.WriteString("\n联网搜索：已启用。遇到豆瓣高分榜、实时新片口碑或模糊剧情线索时，先调 web_search 查真实片名，再调 search_vod / recommend_cards 与站内片库对比，并在回复中清晰说明哪些「站内已收录可直接看」、哪些「暂未收录可求片」。")
@@ -218,6 +220,18 @@ func buildCAgentInstructions(platform string, allowUnlisted, webEnabled bool, ma
 		b.WriteString("\n片库未收录模式：已关闭（只推荐站内查到的影片）。")
 	}
 	return b.String()
+}
+
+// platformLabel 给模型看的端名。内部值保持 web/android/ios 三态，别把 iOS 说成 web。
+func platformLabel(platform string) string {
+	switch platform {
+	case "android":
+		return "Android App"
+	case "ios":
+		return "iOS App"
+	default:
+		return "web"
+	}
 }
 
 func toolStatusLabel(name string) string {

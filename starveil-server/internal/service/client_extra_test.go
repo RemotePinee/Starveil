@@ -218,7 +218,7 @@ func TestReportClientEventValidatesFields(t *testing.T) {
 		vod                               int
 	}{
 		{"vod_card_click", "other", "assistant:1", "web", 1},
-		{"vod_card_click", "play", "assistant:1", "ios", 1},
+		{"vod_card_click", "play", "assistant:1", "windows", 1},
 		{"vod_card_click", "play", "assistant:abc", "web", 1},
 		{"vod_card_click", "play", "assistant:", "web", 1},
 		{"vod_card_click", "play", "assistant:1", "web", 0},
@@ -239,8 +239,12 @@ func TestReportClientEventWritesWithLimiter(t *testing.T) {
 	if err := svc.ReportClientEvent(context.Background(), 7, "1.2.3.4", "vod_card_click", "play", "assistant:2", "android", 952); err != nil {
 		t.Fatalf("合法埋点应通过: %v", err)
 	}
-	if repo.calls != 1 {
-		t.Fatalf("应写 1 次，实际 %d", repo.calls)
+	// iOS 与 Android 同为原生端：白名单必须放行，否则 iOS 端卡片点击的埋点会被整批丢掉。
+	if err := svc.ReportClientEvent(context.Background(), 7, "1.2.3.4", "vod_card_click", "play", "assistant:2", "ios", 952); err != nil {
+		t.Fatalf("iOS 埋点应通过: %v", err)
+	}
+	if repo.calls != 2 {
+		t.Fatalf("应写 2 次，实际 %d", repo.calls)
 	}
 }
 

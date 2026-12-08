@@ -47,7 +47,7 @@ func adminSettingSpecs() []adminSettingSpec {
 const adminHelp = `帮助：
 - C 端额度按窗口小时数统计；guest/user/member 各有账号与 IP 上限，超限降级为关键词搜索。
 - allow_unlisted 开启时，片库搜不到的作品允许给出未收录推荐并记录求片需求。
-- web_shortplay_filter 控制 Web 端搜到短剧时是标注「仅限 App 观看」还是默认过滤。
+- web_shortplay_filter 控制 Web 端搜到短剧时是标注「仅限 App 观看」还是默认过滤（Android 与 iOS 原生端不受影响）。
 - admin.model_enabled 控制后台 Agent 模式；关闭或切换为知识库模式时只查本地操作手册。`
 
 func (s *Service) adminSystemPrompt() string {
