@@ -11,7 +11,8 @@
 |---|---|
 | 采集中转（参考实现） | `E:/Kinova/tools/hema-collector`（`api/relay.py`、`platforms/hongguo/*`） |
 | 片库 API（本仓库） | `starveil-server`（`internal/transport/handlers/dto.go`、`internal/repo/mysql/`） |
-| 客户端解密（本仓库） | `core/hongguo`（6 个文件）、`feature/player`（`HongguoPlaying.kt` 等） |
+| Android 客户端解密（本仓库） | `core/hongguo`（6 个文件）、`feature/player`（`HongguoPlaying.kt` 等） |
+| iOS 客户端解密（本仓库） | `starveil-ios/Packages/StarveilCore/Sources/CoreHongguo/`（`SpadeKey` / `Mp4SampleTable` / `CencSampleDecryptor`）+ `FeaturePlayer`（`HongguoLoopbackProxy` 本地回环 Range 解密代理，原理与分片解密算法同构） |
 
 > 说明：后端自带通用采集模块（`starveil-server/internal/collect/`），负责普通源站的
 > 配置、队列、解析与入库；本文的「采集端」特指红果材料中转，是另一条链路，不在该模块里。

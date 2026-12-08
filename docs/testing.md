@@ -55,8 +55,9 @@
 ## 6. 运行
 
 ```bash
-./gradlew check                 # 提交前唯一闸门
-./gradlew :core:network:test    # 单模块快速反馈
+./gradlew check                 # Android 提交前唯一闸门
+./gradlew :core:network:test    # Android 单模块快速反馈
+./starveil-ios/scripts/gate.sh  # iOS 提交前唯一闸门（含 8 个 SwiftPM 测试 target + 11 份跨端契约校验）
 ```
 
-`check` 聚合：编译、单元测试、Android Lint、四个规范闸门、detekt。
+Android `check` 聚合：编译、单元测试、Android Lint、四个规范闸门、detekt；iOS `gate.sh` 聚合：SwiftLint 严格检查、`StarveilGate`、SwiftPM 零警告并发编译与单测、`xcodebuild` 模拟器构建。

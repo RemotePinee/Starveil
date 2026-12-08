@@ -6,7 +6,7 @@
 
 令牌目录：`core/designsystem/src/main/kotlin/com/starveil/core/designsystem/token/`
 
-> 说明：本文档规范 Android 端（`:core:designsystem`）；Web 端与 Admin 后台的黑白极简设计令牌与圆角规范（`rounded-md` / `rounded-xl` / `rounded-2xl` + Google Material 3 大圆角 + 药丸 `rounded-full`）分别定义在 `starveil-server/frontend/src/index.css` 与 `starveil-server/frontend/admin/src/index.css`，见 [web-architecture.md](web-architecture.md) 第 7 节。
+> 说明：本文档规范 Android 端（`:core:designsystem`）；iOS 端设计令牌集中在 `starveil-ios/Packages/StarveilCore/Sources/CoreDesignSystem/Token/`（固定极简影院深色主题 + iOS 26 原生液态玻璃，同样由 SwiftLint + `StarveilGate` 禁止业务层硬编码颜色与裸尺寸）；Web 端与 Admin 后台的黑白极简设计令牌与圆角规范（`rounded-md` / `rounded-xl` / `rounded-2xl` + Google Material 3 大圆角 + 药丸 `rounded-full`）分别定义在 `starveil-server/frontend/src/shared/styles/tokens.css` 与 `starveil-server/frontend/admin/src/styles/tokens.css`，见 [web-architecture.md](web-architecture.md) 第 7 节。
 
 ## 1. 两层颜色模型
 
