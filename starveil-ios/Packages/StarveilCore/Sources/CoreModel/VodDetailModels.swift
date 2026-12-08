@@ -122,7 +122,9 @@ public struct VodDetail: Sendable, Equatable, Codable {
     public let area: String
     public let score: String
     public let blurb: String
+    public let typeId: Int
     public let typeName: String
+    public let typeParentName: String
     public let sources: [PlaySource]
 
     public init(
@@ -135,7 +137,9 @@ public struct VodDetail: Sendable, Equatable, Codable {
         score: String,
         blurb: String,
         typeName: String,
-        sources: [PlaySource]
+        sources: [PlaySource],
+        typeId: Int = 0,
+        typeParentName: String = ""
     ) {
         self.id = id
         self.name = name
@@ -145,7 +149,9 @@ public struct VodDetail: Sendable, Equatable, Codable {
         self.area = area
         self.score = score
         self.blurb = blurb
+        self.typeId = typeId
         self.typeName = typeName
+        self.typeParentName = typeParentName
         self.sources = sources
     }
 

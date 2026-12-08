@@ -65,7 +65,9 @@ public struct VodDetailDto: Decodable, Sendable {
     public let vodArea: String?
     public let vodScore: String?
     public let vodBlurb: String?
+    public let typeId: FlexibleInt?
     public let typeName: String?
+    public let typeParentName: String?
     public let vodPlayList: [PlaySourceDto]?
 
     private enum CodingKeys: String, CodingKey {
@@ -77,7 +79,9 @@ public struct VodDetailDto: Decodable, Sendable {
         case vodArea = "vod_area"
         case vodScore = "vod_score"
         case vodBlurb = "vod_blurb"
+        case typeId = "type_id"
         case typeName = "type_name"
+        case typeParentName = "type_parent_name"
         case vodPlayList = "vod_play_list"
     }
 
@@ -92,7 +96,9 @@ public struct VodDetailDto: Decodable, Sendable {
             score: vodScore ?? "",
             blurb: vodBlurb ?? "",
             typeName: typeName ?? "",
-            sources: (vodPlayList ?? []).map { $0.toDomain() }
+            sources: (vodPlayList ?? []).map { $0.toDomain() },
+            typeId: max(0, typeId?.value ?? 0),
+            typeParentName: typeParentName ?? ""
         )
     }
 }

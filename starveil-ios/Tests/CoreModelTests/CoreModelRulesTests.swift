@@ -96,4 +96,45 @@ final class CoreModelRulesTests: XCTestCase {
         FileManager.default.createFile(atPath: tmpContainer.appendingPathComponent("_TrollStore").path, contents: nil)
         XCTAssertTrue(AppVersion.isInstalledViaTrollStore(bundleURL: fakeApp))
     }
+
+    func testShortplayConfigMatchingAndHistoryProgress() {
+        let config = ShortplayConfig(
+            typeId: 10,
+            searchTypeId: 0,
+            types: [ShortplayCategoryNode(id: 11, name: "红果漫剧")],
+            tabs: [ShortplayCategoryNode(id: 12, name: "红果AI剧")],
+            categories: [
+                ShortplayCategoryNode(
+                    id: 11,
+                    name: "红果漫剧",
+                    children: [ShortplayCategoryNode(id: 95, name: "剧情")]
+                )
+            ]
+        )
+
+        XCTAssertEqual(config.allTypeIds, Set([10, 11, 12, 95]))
+        XCTAssertTrue(config.isShortplay(typeId: 95, typeName: "剧情"))
+        XCTAssertTrue(config.isShortplay(typeParentName: "河马短剧"))
+        // 正剧同名子分类（如「剧情」但 type_id 不在短剧配置中）绝不能被误判为短剧
+        XCTAssertFalse(config.isShortplay(typeId: 6, typeName: "剧情", typeParentName: "连续剧"))
+        XCTAssertFalse(config.isShortplay(typeId: 0, typeName: "剧情"))
+        XCTAssertFalse(ShortplayConfig.empty.isShortplay(typeId: 2, typeName: "电影"))
+        XCTAssertTrue(ShortplayConfig.empty.isShortplay(typeName: "精选短剧"))
+
+        let continueItem = ContinueWatchingItem(
+            vodId: 3, vodName: "C", coverURL: "portrait.jpg", episodeIndex: 0, progressSeconds: 10
+        )
+        XCTAssertEqual(continueItem.landscapeCoverURL, "portrait.jpg")
+
+        let zero = UserHistoryItem(
+            vodId: 1, vodName: "A", vodPic: "", typeName: "",
+            sourceIndex: 0, episodeIndex: 0, progressSec: 0, updatedAt: 0
+        )
+        let mid = UserHistoryItem(
+            vodId: 2, vodName: "B", vodPic: "", typeName: "",
+            sourceIndex: 0, episodeIndex: 2, progressSec: 750, updatedAt: 0
+        )
+        XCTAssertEqual(zero.estimatedProgressRatio, 0)
+        XCTAssertEqual(mid.estimatedProgressRatio, 0.5, accuracy: 0.001)
+    }
 }

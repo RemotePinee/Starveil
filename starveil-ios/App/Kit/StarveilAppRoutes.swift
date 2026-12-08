@@ -13,6 +13,12 @@ final class HomeNavStore: ObservableObject {
     func push(_ route: HomeNavRoute) {
         path.append(route)
     }
+
+    func pop() {
+        if !path.isEmpty {
+            path.removeLast()
+        }
+    }
 }
 
 /// 零重绘路由容器：让 StarveilRootView 持有稳定引用而自身不订阅 path 变更。
@@ -50,6 +56,7 @@ enum HomeNavRoute: Hashable {
     case topicDetail(topicId: String)
     case profile
     case pay(orderCode: String? = nil)
+    case shortplayTheater(ShortplayTheaterTarget)
 }
 
 /// 短剧导航栈路由枚举。

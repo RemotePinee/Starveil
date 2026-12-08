@@ -4,7 +4,7 @@ import CoreModel
 import StarveilData
 import SwiftUI
 
-/// JellyGo 风格 AI 选片助手：品牌极光底 + 原生透明顶栏 + 毛玻璃对话卡与输入胶囊。
+/// iOS 26 原生液态玻璃 AI 选片助手：极光影院底 + 无边界滚动顶栏 + 液态玻璃对话流与一体化悬浮输入胶囊。
 public struct AssistantScreen: View {
     @Environment(\.starveilTheme) private var theme
     @StateObject private var viewModel: AssistantViewModel
@@ -21,19 +21,27 @@ public struct AssistantScreen: View {
     public var body: some View {
         VStack(spacing: 0) {
             conversationArea
-            inputBar
+            composerBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .brandPage()
         .starveilPageHeader("星幕 AI") {
             if !viewModel.isEmptyState {
-                Button("新对话") { viewModel.reset() }
-                    .font(.subheadline.weight(.semibold))
+                Button {
+                    viewModel.reset()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.caption.weight(.semibold))
+                        Text("新对话")
+                            .font(.caption.weight(.semibold))
+                    }
                     .foregroundStyle(theme.onImage)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .frame(height: 36)
                     .starveilGlassCapsule()
-                    .buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
             }
         }
         .onDisappear { viewModel.stop() }
@@ -43,19 +51,20 @@ public struct AssistantScreen: View {
     private var conversationArea: some View {
         if viewModel.isEmptyState {
             GeometryReader { proxy in
-                ScrollView {
+                ScrollView(showsIndicators: false) {
                     VStack {
-                        Spacer(minLength: 16)
+                        Spacer(minLength: 12)
                         AssistantEmptyState { viewModel.ask($0) }
-                        Spacer(minLength: 16)
+                        Spacer(minLength: 20)
                     }
                     .frame(minHeight: proxy.size.height)
                 }
+                .starveilHeaderScrollTracking()
                 .scrollDismissesKeyboard(.interactively)
             }
         } else {
             ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(viewModel.history) { turn in
                         turnBlock(turn: turn, statusText: nil)
                     }
@@ -71,31 +80,30 @@ public struct AssistantScreen: View {
                         turnBlock(turn: current, statusText: viewModel.statusText)
                     }
                 }
-                .padding(DesignSpacingToken.md)
+                .padding(.horizontal, DesignSpacingToken.lg)
+                .padding(.top, DesignSpacingToken.sm)
+                .padding(.bottom, DesignSpacingToken.lg)
             }
+            .starveilHeaderScrollTracking()
             .scrollDismissesKeyboard(.interactively)
         }
     }
 
     private func turnBlock(turn: AssistantTurn, statusText: String?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Spacer()
-                Text(turn.question)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(theme.onPrimary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(theme.brandGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        VStack(alignment: .leading, spacing: DesignSpacingToken.sm) {
+            userBubble(turn.question)
+            aiAttributionRow(statusText: statusText)
+            if let degraded = turn.degradedReason, !degraded.isEmpty {
+                noticePill(degraded, color: theme.brandGold)
             }
-            turnStatusSection(statusText: statusText, degradedReason: turn.degradedReason)
             if !turn.answer.isEmpty {
                 Text(turn.answer)
                     .font(.subheadline)
-                    .foregroundStyle(theme.textPrimary)
+                    .lineSpacing(4)
+                    .foregroundStyle(theme.onImage)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(DesignSpacingToken.md)
-                    .starveilGlassCard(cornerRadius: 18)
+                    .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: false)
             }
             if !turn.cards.isEmpty {
                 AssistantCardsRail(
@@ -106,38 +114,67 @@ public struct AssistantScreen: View {
                 )
             }
             if let error = turn.error {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(theme.badge)
+                noticePill(error, color: theme.badge)
             }
         }
     }
 
-    @ViewBuilder
-    private func turnStatusSection(statusText: String?, degradedReason: String?) -> some View {
-        if let statusText, !statusText.isEmpty {
-            HStack(spacing: DesignSpacingToken.xs) {
-                ProgressView().controlSize(.small).tint(theme.onImageSubtle)
-                Text(statusText)
-                    .font(.caption)
-                    .foregroundStyle(theme.onImageSubtle)
-            }
+    private func userBubble(_ text: String) -> some View {
+        HStack {
+            Spacer(minLength: 48)
+            Text(text)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(theme.onImage)
+                .padding(.horizontal, DesignSpacingToken.md)
+                .padding(.vertical, 11)
+                .starveilLiquidGlassSurface(
+                    cornerRadius: 20,
+                    tint: theme.primary.opacity(0.28),
+                    interactive: false
+                )
         }
-        if let degraded = degradedReason, !degraded.isEmpty {
-            Text(degraded)
-                .font(.caption)
+    }
+
+    private func noticePill(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(color)
+            .padding(.horizontal, DesignSpacingToken.sm)
+            .padding(.vertical, 6)
+            .background(color.opacity(0.14), in: Capsule())
+    }
+
+    private func aiAttributionRow(statusText: String?) -> some View {
+        HStack(spacing: DesignSpacingToken.xs) {
+            Image(systemName: "sparkles")
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(theme.brandGold)
+            Text("星幕 AI")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.onImageFaint)
+            if let statusText, !statusText.isEmpty {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.mini).tint(theme.onImageSubtle)
+                    Text(statusText)
+                        .font(.caption2)
+                        .foregroundStyle(theme.onImageSubtle)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(theme.chipBackground, in: Capsule())
+            }
         }
     }
 
-    private var inputBar: some View {
-        HStack(spacing: 10) {
+    private var composerBar: some View {
+        let canSend = !viewModel.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(spacing: DesignSpacingToken.xs) {
             TextField("描述剧情、演员或想看的风格…", text: $viewModel.input)
                 .textFieldStyle(.plain)
-                .padding(.horizontal, 16)
+                .font(.subheadline)
+                .foregroundStyle(theme.onImage)
+                .padding(.leading, DesignSpacingToken.md)
                 .padding(.vertical, 12)
-                .starveilGlassCapsule()
-                .foregroundStyle(theme.textPrimary)
                 .onSubmit { viewModel.send() }
 
             Button {
@@ -148,14 +185,23 @@ public struct AssistantScreen: View {
                 }
             } label: {
                 Image(systemName: viewModel.isLoading ? "stop.fill" : "arrow.up")
-                    .font(.subheadline.weight(.bold))
-                    .foregroundStyle(theme.onPrimary)
-                    .frame(width: 42, height: 42)
-                    .background(theme.brandGradient, in: Circle())
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(viewModel.isLoading || canSend ? theme.ctaForeground : theme.onImageFaint)
+                    .frame(width: 36, height: 36)
+                    .background(composerButtonFill(canSend: canSend), in: Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(StarveilButtonPressStyle())
+            .disabled(!viewModel.isLoading && !canSend)
+            .padding(.trailing, 5)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .starveilLiquidGlassCapsule(interactive: false)
+        .padding(.horizontal, DesignSpacingToken.lg)
+        .padding(.top, DesignSpacingToken.xs)
+        .padding(.bottom, DesignSpacingToken.sm)
+    }
+
+    private func composerButtonFill(canSend: Bool) -> Color {
+        if viewModel.isLoading { return theme.badge }
+        return canSend ? theme.ctaBackground : theme.chipBackground
     }
 }

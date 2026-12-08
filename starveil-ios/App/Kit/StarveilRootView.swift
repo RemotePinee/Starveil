@@ -19,13 +19,14 @@ public struct StarveilRootView: View {
     @State var config = StartupConfig.fallback
     @State var selectedTabId = "home"
     @State private var isHomeCoveredByTab = false
-    @StateObject private var navContainer = RootNavContainer()
+    @StateObject var navContainer = RootNavContainer()
     @State var shortplayPath: [ShortplayNavRoute] = []
     @State var isShortplayExpanded = false
+    @State var isResolvingHistoryRoute = false
     @StateObject var shortplayFeedPlayback = ShortplayFeedPlayback()
     @StateObject private var homeViewModel: HomeViewModel
     @StateObject private var updateCoordinator = StarveilUpdateCoordinator()
-    @State private var profileBadge = HomeProfileBadge()
+    @State var profileBadge = HomeProfileBadge()
     @State private var directPlayToken: DirectPlayToken?
     @State private var loginPromptReason: StarveilLoginReason?
     @State private var pendingAfterLogin: StarveilLoginPrompt.Completion?
@@ -158,19 +159,11 @@ public struct StarveilRootView: View {
         }
     }
 
-    private func refreshProfileAvatar() async {
-        if let cached = await repositories?.session.cachedUser() {
-            profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: cached.avatarURL)
-        } else {
-            profileBadge = HomeProfileBadge()
-        }
-    }
-
     func openHomePay() {
         navContainer.homeNav.push(.pay())
     }
 
-    private func openVodDetail(_ vodId: Int) {
+    func openVodDetail(_ vodId: Int) {
         selectedTabId = "home"
         navContainer.homeNav.push(.detail(vodId: vodId))
     }
@@ -190,7 +183,9 @@ public struct StarveilRootView: View {
                         onOpenProfile: { navContainer.homeNav.push(.profile) },
                         onOpenFilter: { navContainer.homeNav.push(.filter(typeId: $0)) },
                         onOpenAssistant: { navContainer.homeNav.push(.assistant) }
-                    ).withTopicSelection { navContainer.homeNav.push(.topicDetail(topicId: $0)) }
+                    )
+                    .withTopicSelection { navContainer.homeNav.push(.topicDetail(topicId: $0)) }
+                    .withContinueSelection { openContinueItem($0) }
                 )
             },
             destination: { route in
@@ -220,6 +215,8 @@ public struct StarveilRootView: View {
             profileDestination
         case let .pay(orderCode):
             payDestination(orderCode: orderCode)
+        case let .shortplayTheater(target):
+            homeShortplayTheaterDestination(target)
         }
     }
 }
@@ -396,40 +393,5 @@ private extension StarveilRootView {
                 await ShortplayPrefetcher.shared.cancelPending()
             }
         }
-    }
-
-    var searchTabDestination: some View {
-        NavigationStack {
-            SearchScreen(
-                hotKeywords: config.searchHot,
-                repository: repositories?.discovery,
-                isTab: true
-            ) { vodId in
-                openVodDetail(vodId)
-            }
-        }
-    }
-
-    func payDestination(orderCode: String? = nil) -> some View {
-        PayScreen(
-            viewModel: repositories.map {
-                PayViewModel(
-                    repository: $0.pay,
-                    userRepository: $0.user,
-                    payments: config.payments,
-                    initialOrderCode: orderCode
-                )
-            }
-        )
-    }
-
-    var profileDestination: some View {
-        UserScreen(
-            repository: repositories?.user,
-            sessionRepository: repositories?.session,
-            memberEnabled: config.memberEnabled,
-            onOpenPay: { navContainer.homeNav.push(.pay()) },
-            onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) }
-        )
     }
 }

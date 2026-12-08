@@ -70,13 +70,36 @@ public struct ContinueWatchingItem: Sendable, Equatable, Codable, Identifiable {
     public let coverURL: String
     public let episodeIndex: Int
     public let progressSeconds: Int
+    public let typeId: Int
+    public let typeName: String
+    public let sourceIndex: Int
+    public let backdropURL: String
 
-    public init(vodId: Int, vodName: String, coverURL: String, episodeIndex: Int, progressSeconds: Int) {
+    /// 横卡封面：优先横版海报（`vod_pic_slide`），没有时退回竖图。
+    public var landscapeCoverURL: String {
+        backdropURL.isEmpty ? coverURL : backdropURL
+    }
+
+    public init(
+        vodId: Int,
+        vodName: String,
+        coverURL: String,
+        episodeIndex: Int,
+        progressSeconds: Int,
+        typeId: Int = 0,
+        typeName: String = "",
+        sourceIndex: Int = 0,
+        backdropURL: String = ""
+    ) {
         self.vodId = vodId
         self.vodName = vodName
         self.coverURL = coverURL
         self.episodeIndex = episodeIndex
         self.progressSeconds = progressSeconds
+        self.typeId = typeId
+        self.typeName = typeName
+        self.sourceIndex = sourceIndex
+        self.backdropURL = backdropURL
     }
 }
 

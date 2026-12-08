@@ -124,6 +124,7 @@ struct UserTasksSignView: View {
             .padding(.top, DesignSpacingToken.sm)
             .padding(.bottom, DesignSpacingToken.xxl)
         }
+        .starveilHeaderScrollTracking()
         .refreshable { await reload() }
     }
 }

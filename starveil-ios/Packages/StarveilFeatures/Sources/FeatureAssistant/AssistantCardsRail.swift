@@ -2,7 +2,7 @@ import CoreDesignSystem
 import CoreModel
 import SwiftUI
 
-/// AI 助手推荐片卡轨（可播横滑海报卡 + 未收录求片卡片）。
+/// iOS 26 影院质感 AI 推荐片卡轨（2:3 竖版海报 + 液态玻璃播放圆钮 + 液态玻璃求片卡）。
 struct AssistantCardsRail: View {
     @Environment(\.starveilTheme) private var theme
     let cards: [AssistantCard]
@@ -11,91 +11,133 @@ struct AssistantCardsRail: View {
     let onRequestWishlist: (AssistantCard) -> Void
 
     var body: some View {
-        let playable = cards.filter { $0.availability == .playable }
+        let playable = cards.filter { $0.availability != .unlisted }
         let unlisted = cards.filter { $0.availability == .unlisted }
-        VStack(alignment: .leading, spacing: DesignSpacingToken.sm) {
+        VStack(alignment: .leading, spacing: DesignSpacingToken.md) {
             if !playable.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: DesignSpacingToken.sm) {
-                        ForEach(playable) { card in
-                            playableCard(card)
+                VStack(alignment: .leading, spacing: DesignSpacingToken.xs) {
+                    groupHeader(
+                        icon: "checkmark.circle.fill",
+                        title: "站内已收录 · \(playable.count) 部可播",
+                        tint: theme.primary
+                    )
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 12) {
+                            ForEach(playable) { card in
+                                playableCard(card)
+                            }
                         }
                     }
                 }
             }
-            ForEach(unlisted) { card in
-                unlistedCard(card)
+            if !unlisted.isEmpty {
+                VStack(alignment: .leading, spacing: DesignSpacingToken.xs) {
+                    groupHeader(
+                        icon: "bookmark.circle.fill",
+                        title: "暂未收录 · \(unlisted.count) 部可求片",
+                        tint: theme.brandGold
+                    )
+                    ForEach(unlisted) { card in
+                        unlistedCard(card)
+                    }
+                }
             }
+        }
+    }
+
+    private func groupHeader(icon: String, title: String, tint: Color) -> some View {
+        HStack(spacing: DesignSpacingToken.xxs) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(tint)
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.onImageSubtle)
         }
     }
 
     private func playableCard(_ card: AssistantCard) -> some View {
         Button { onSelectVod(card.vodId) } label: {
-            VStack(alignment: .leading, spacing: DesignSpacingToken.xs) {
+            VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
-                    StarveilPosterImage(urlString: card.poster, cornerRadius: AppShape.sm)
-                        .frame(width: IconSize.xxl * 2.5, height: IconSize.xxl * 3.75)
-                    Label("播放", systemImage: "play.fill")
-                        .font(.caption2.bold())
-                        .foregroundStyle(theme.onPrimary)
-                        .padding(.horizontal, DesignSpacingToken.xs)
-                        .padding(.vertical, DesignSpacingToken.xxs)
-                        .background(theme.primary, in: Capsule())
+                    StarveilPosterImage(urlString: card.poster, cornerRadius: AppShape.md)
+                        .frame(width: 112, height: 162)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: AppShape.md, style: .continuous)
+                                .strokeBorder(theme.divider, lineWidth: 0.5)
+                        }
+                        .shadow(color: theme.posterShadow, radius: 6, y: 3)
+
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(theme.onImage)
+                        .frame(width: 28, height: 28)
+                        .starveilGlassCircle()
                         .padding(DesignSpacingToken.xs)
                 }
+
                 Text(card.name)
-                    .font(.caption.bold())
-                    .foregroundStyle(theme.textPrimary)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(theme.onImage)
                     .lineLimit(1)
                 if !card.reason.isEmpty {
                     Text(card.reason)
                         .font(.caption2)
-                        .foregroundStyle(theme.textMuted)
+                        .foregroundStyle(theme.onImageFaint)
                         .lineLimit(2)
                 }
             }
-            .frame(width: IconSize.xxl * 2.5, alignment: .leading)
+            .frame(width: 112, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StarveilCardPressStyle())
     }
 
     private func unlistedCard(_ card: AssistantCard) -> some View {
         let hits = wishlistHits[card.name.trimmingCharacters(in: .whitespacesAndNewlines)]
         return VStack(alignment: .leading, spacing: DesignSpacingToken.xs) {
-            HStack(spacing: DesignSpacingToken.xs) {
-                Image(systemName: "film")
-                    .foregroundStyle(theme.textMuted)
+            HStack(spacing: 6) {
+                Image(systemName: "film.stack")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(theme.brandGold)
                 Text("片库暂未收录")
-                    .font(.caption)
-                    .foregroundStyle(theme.textMuted)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(theme.onImageFaint)
             }
             Text(card.name)
-                .font(.subheadline.bold())
-                .foregroundStyle(theme.textPrimary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(theme.onImage)
             if !card.reason.isEmpty {
                 Text(card.reason)
                     .font(.caption)
-                    .foregroundStyle(theme.textMuted)
+                    .foregroundStyle(theme.onImageFaint)
                     .lineLimit(3)
             }
-            Button {
-                onRequestWishlist(card)
-            } label: {
-                Label(
-                    hits == nil ? "求片收录" : "已登记 · \(hits ?? 1) 人求片",
-                    systemImage: hits == nil ? "bookmark" : "checkmark"
-                )
-                .font(.caption.bold())
-                .foregroundStyle(hits == nil ? theme.onPrimary : theme.primary)
-                .padding(.horizontal, DesignSpacingToken.md)
-                .padding(.vertical, DesignSpacingToken.xs)
-                .background(hits == nil ? theme.primary : theme.chipBackground, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(hits != nil)
+            wishlistButton(card: card, hits: hits)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DesignSpacingToken.md)
-        .background(theme.surfaceCard, in: RoundedRectangle(cornerRadius: AppShape.md))
+        .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: false)
+    }
+
+    private func wishlistButton(card: AssistantCard, hits: Int?) -> some View {
+        Button {
+            onRequestWishlist(card)
+        } label: {
+            Label(
+                hits == nil ? "求片收录" : "已登记 · \(hits ?? 1) 人求片",
+                systemImage: hits == nil ? "bookmark" : "checkmark"
+            )
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(hits == nil ? theme.ctaForeground : theme.brandGold)
+            .padding(.horizontal, DesignSpacingToken.md)
+            .padding(.vertical, 7)
+            .background(
+                hits == nil ? theme.ctaBackground : theme.brandGold.opacity(0.16),
+                in: Capsule()
+            )
+        }
+        .buttonStyle(StarveilButtonPressStyle())
+        .disabled(hits != nil)
+        .padding(.top, 2)
     }
 }

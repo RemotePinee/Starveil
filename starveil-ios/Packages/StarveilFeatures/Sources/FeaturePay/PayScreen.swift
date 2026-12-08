@@ -51,6 +51,7 @@ public struct PayScreen: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
+        .starveilHeaderScrollTracking()
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomFooter }
         .background(theme.background.ignoresSafeArea())

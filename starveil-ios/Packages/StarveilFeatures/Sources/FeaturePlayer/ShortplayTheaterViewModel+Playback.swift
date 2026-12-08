@@ -99,6 +99,12 @@ extension ShortplayTheaterViewModel {
         saved: VideoProgressSnapshot?,
         count: Int
     ) -> (index: Int, seconds: Double) {
+        if let idx = target.initialEpisodeIndex, (0..<count).contains(idx) {
+            if let saved, saved.episodeIndex == idx, Double(saved.progressSeconds) > target.initialSeconds {
+                return (idx, Double(saved.progressSeconds))
+            }
+            return (idx, max(0, target.initialSeconds))
+        }
         if target.initialSeconds > 2 {
             return (0, target.initialSeconds)
         }
