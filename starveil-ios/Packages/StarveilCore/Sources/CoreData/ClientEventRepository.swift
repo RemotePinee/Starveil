@@ -51,6 +51,9 @@ public protocol ClientEventRepository: Sendable {
     func reportVodCardClick(vodId: Int, target: ClientEventTarget, positionIndex: Int)
     /// 主动冲刷队列（冷启动与测试用）；平时由上报触发。
     func flush() async
+    /// 清空待发队列。登出时调用：队列里的点击属于上一个账号，
+    /// 留到下一个账号登录后再发，会被服务端记到新账号头上。
+    func clear()
 }
 
 /// 本地队列实现：队列落在 `UserDefaults` 里，弱网或进程被杀也不会丢光；
@@ -111,6 +114,10 @@ public final class LiveClientEventRepository: ClientEventRepository, @unchecked 
     /// 当前待发条数（诊断与测试用）。
     public func pendingCount() -> Int {
         store.count()
+    }
+
+    public func clear() {
+        store.clear()
     }
 }
 
@@ -173,6 +180,13 @@ private final class EventQueueStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return loadLocked().count
+    }
+
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        cache = []
+        defaults.removeObject(forKey: Self.queueKey)
     }
 
     private func loadLocked() -> [PendingEvent] {

@@ -23,7 +23,12 @@ struct AppRepositories {
         let cookieStore = KeychainCookieStore()
         let client = ApiClient(baseURL: appConfig.apiBaseURL, cookieStore: cookieStore)
         let store = SnapshotStore()
-        let sessionRepo = LiveUserSessionRepository(cookieStore: cookieStore, snapshotStore: store)
+        let clientEvents = LiveClientEventRepository(transport: ApiClientEventTransport(apiClient: client))
+        let sessionRepo = LiveUserSessionRepository(
+            cookieStore: cookieStore,
+            snapshotStore: store,
+            clientEvents: clientEvents
+        )
         return AppRepositories(
             startup: LiveStartupRepository(apiClient: client, snapshotStore: store),
             vod: LiveVodFeedRepository(apiClient: client, snapshotStore: store),
@@ -40,7 +45,7 @@ struct AppRepositories {
                 snapshotStore: store
             ),
             update: LiveUpdateRepository(baseURL: appConfig.apiBaseURL, apiClient: client),
-            clientEvents: LiveClientEventRepository(transport: ApiClientEventTransport(apiClient: client))
+            clientEvents: clientEvents
         )
     }
 }

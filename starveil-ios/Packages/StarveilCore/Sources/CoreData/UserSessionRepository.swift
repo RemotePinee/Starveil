@@ -25,10 +25,18 @@ public actor LiveUserSessionRepository: UserSessionRepository {
 
     private let cookieStore: KeychainCookieStore
     private let snapshotStore: SnapshotStore
+    /// `clientEvents` 非空时，登出顺手清空埋点队列：队列里的点击是上一个账号的行为，
+    /// 留到下一个账号登录后再发会被服务端记到新账号头上（安卓共用会话 DataStore，等价行为）。
+    private let clientEvents: ClientEventRepository?
 
-    public init(cookieStore: KeychainCookieStore, snapshotStore: SnapshotStore) {
+    public init(
+        cookieStore: KeychainCookieStore,
+        snapshotStore: SnapshotStore,
+        clientEvents: ClientEventRepository? = nil
+    ) {
         self.cookieStore = cookieStore
         self.snapshotStore = snapshotStore
+        self.clientEvents = clientEvents
     }
 
     public func cachedUser() async -> AuthUser? {
@@ -40,6 +48,7 @@ public actor LiveUserSessionRepository: UserSessionRepository {
     }
 
     public func logout() async {
+        clientEvents?.clear()
         await cookieStore.clearAll()
         await snapshotStore.clearAll()
     }
