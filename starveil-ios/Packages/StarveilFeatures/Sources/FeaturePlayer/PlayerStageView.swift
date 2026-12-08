@@ -20,18 +20,22 @@ public struct PlayerStageView: View {
     @State private var isSpeedBoosting = false
     @State private var savedRateBeforeBoost: Float = 1.0
     @State private var isClosing = false
+    @State private var pauseAdDismissed = false
 
     private let target: PlaybackTarget
+    private let pauseAd: DirectAdSlot?
     private let onBack: @MainActor @Sendable () -> Void
     private let onOpenVip: @MainActor @Sendable () -> Void
 
     public init(
         target: PlaybackTarget,
         repository: VodPlaybackRepository? = nil,
+        pauseAd: DirectAdSlot? = nil,
         onBack: @escaping @MainActor @Sendable () -> Void = {},
         onOpenVip: @escaping @MainActor @Sendable () -> Void = {}
     ) {
         self.target = target
+        self.pauseAd = pauseAd
         self.onBack = onBack
         self.onOpenVip = onOpenVip
         _viewModel = StateObject(wrappedValue: PlayerViewModel(repository: repository))
@@ -93,6 +97,9 @@ public struct PlayerStageView: View {
             seekFeedbackTask?.cancel()
             BackgroundMotion.shared.uncover()
             viewModel.stop()
+        }
+        .onChange(of: viewModel.isPlaying) { playing in
+            if playing { pauseAdDismissed = false }
         }
         .task(id: target) { await viewModel.load(target: target) }
     }
@@ -156,6 +163,16 @@ private extension PlayerStageView {
 
     @ViewBuilder
     var paywallAndAdModals: some View {
+        if let pauseAd, pauseAd.isDrawable,
+           !viewModel.isPlaying, !viewModel.isBuffering,
+           !viewModel.isPaywallBlocked, viewModel.activeAdSession == nil,
+           viewModel.errorMessage == nil, !pauseAdDismissed,
+           viewModel.durationSeconds > 0 {
+            StarveilPauseAdOverlay(slot: pauseAd.creative) {
+                pauseAdDismissed = true
+            }
+            .zIndex(14)
+        }
         if viewModel.isPaywallBlocked {
             PlayerPaywallOverlay(
                 gate: viewModel.trySeeGate,

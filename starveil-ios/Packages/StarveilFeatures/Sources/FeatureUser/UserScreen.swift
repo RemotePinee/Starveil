@@ -12,21 +12,41 @@ enum UserRoute: Hashable {
     case feedback
 }
 
+/// 个人中心后台策略配置（控制 `UserScreen.init` 参数个数 <= 5）。
+public struct UserFeatureConfig: Sendable, Equatable {
+    public let memberEnabled: Bool
+    public let shortplay: ShortplayConfig
+    public let authPolicy: AuthPolicyConfig
+
+    public init(
+        memberEnabled: Bool = true,
+        shortplay: ShortplayConfig = .empty,
+        authPolicy: AuthPolicyConfig = .default
+    ) {
+        self.memberEnabled = memberEnabled
+        self.shortplay = shortplay
+        self.authPolicy = authPolicy
+    }
+}
+
 /// 个人中心导航动作集合（控制 `UserScreen.init` 参数个数 <= 5）。
 @MainActor
 public struct UserNavigationActions {
     public let onOpenPay: () -> Void
     public let onSelectVod: (Int) -> Void
     public let onSelectHistory: (UserHistoryItem) -> Void
+    public let onSignedOut: () -> Void
 
     public init(
         onOpenPay: @escaping () -> Void = {},
         onSelectVod: @escaping (Int) -> Void = { _ in },
-        onSelectHistory: ((UserHistoryItem) -> Void)? = nil
+        onSelectHistory: ((UserHistoryItem) -> Void)? = nil,
+        onSignedOut: @escaping () -> Void = {}
     ) {
         self.onOpenPay = onOpenPay
         self.onSelectVod = onSelectVod
         self.onSelectHistory = onSelectHistory ?? { onSelectVod($0.vodId) }
+        self.onSignedOut = onSignedOut
     }
 }
 
@@ -47,21 +67,18 @@ public struct UserScreen: View {
 
     private let repository: UserCenterRepository?
     private let sessionRepository: UserSessionRepository?
-    private let memberEnabled: Bool
-    private let shortplayConfig: ShortplayConfig
+    private let featureConfig: UserFeatureConfig
     private let actions: UserNavigationActions
 
     public init(
         repository: UserCenterRepository? = nil,
         sessionRepository: UserSessionRepository? = nil,
-        memberEnabled: Bool = true,
-        shortplayConfig: ShortplayConfig = .empty,
+        featureConfig: UserFeatureConfig = UserFeatureConfig(),
         actions: UserNavigationActions = UserNavigationActions()
     ) {
         self.repository = repository
         self.sessionRepository = sessionRepository
-        self.memberEnabled = memberEnabled
-        self.shortplayConfig = shortplayConfig
+        self.featureConfig = featureConfig
         self.actions = actions
     }
 
@@ -72,7 +89,10 @@ public struct UserScreen: View {
             .navigationDestination(for: UserRoute.self) { routeDestination($0) }
             .sheet(isPresented: $showAuthSheet) {
                 if let repository {
-                    UserAuthSheet(repository: repository) { signedIn in
+                    UserAuthSheet(
+                        repository: repository,
+                        authPolicy: featureConfig.authPolicy
+                    ) { signedIn in
                         detail = signedIn
                         Task { await loadHistory() }
                     }
@@ -123,7 +143,7 @@ public struct UserScreen: View {
                         showRenameAlert = true
                     }
                 )
-                if memberEnabled {
+                if featureConfig.memberEnabled {
                     UserProBanner(detail: detail, onOpenPay: actions.onOpenPay)
                 }
                 UserPrimaryTilesGrid(
@@ -134,6 +154,8 @@ public struct UserScreen: View {
                     viewDuration: detail?.formattedViewDuration ?? "0分钟",
                     versionLabel: currentVersionLabel,
                     isCheckingUpdate: isCheckingUpdate,
+                    agreementURL: featureConfig.authPolicy.safeAgreementURL,
+                    privacyURL: featureConfig.authPolicy.safePrivacyURL,
                     onCheckUpdate: { Task { await triggerUpdateCheck() } }
                 )
                 if detail != nil {
@@ -158,7 +180,7 @@ public struct UserScreen: View {
                 UserHistoryView(
                     repository: repository,
                     initialItems: history,
-                    shortplayConfig: shortplayConfig,
+                    shortplayConfig: featureConfig.shortplay,
                     onSelectHistory: actions.onSelectHistory
                 )
             case .tasks:
@@ -197,6 +219,7 @@ private extension UserScreen {
             await sessionRepository?.logout()
             detail = nil
             history = []
+            actions.onSignedOut()
         default:
             break
         }
@@ -237,9 +260,11 @@ private extension UserScreen {
     }
 
     func performLogout() async {
+        DeviceCredentialStore.suppressSilentSignIn()
         await repository?.logout()
         await sessionRepository?.logout()
         detail = nil
         history = []
+        actions.onSignedOut()
     }
 }

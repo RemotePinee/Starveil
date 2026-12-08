@@ -5,11 +5,14 @@ import SwiftUI
 
 extension StarveilRootView {
     func refreshProfileAvatar() async {
-        guard let cached = await repositories?.session.cachedUser() else {
+        // 登录态以 cookie 为准（对齐安卓）：快照只是头像与资料的缓存，丢了不代表退出登录。
+        guard let sessionRepository = repositories?.session,
+              await sessionRepository.hasActiveSession() else {
             profileBadge = HomeProfileBadge()
             return
         }
-        profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: cached.avatarURL)
+        let cached = await sessionRepository.cachedUser()
+        profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: cached?.avatarURL ?? "")
         switch await repositories?.user.fetchDetail() {
         case let .success(live):
             profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: live.avatarURL)
@@ -50,12 +53,16 @@ extension StarveilRootView {
         UserScreen(
             repository: repositories?.user,
             sessionRepository: repositories?.session,
-            memberEnabled: config.memberEnabled,
-            shortplayConfig: config.shortplay,
+            featureConfig: UserFeatureConfig(
+                memberEnabled: config.memberEnabled,
+                shortplay: config.shortplay,
+                authPolicy: config.authPolicy
+            ),
             actions: UserNavigationActions(
                 onOpenPay: { navContainer.homeNav.push(.pay()) },
                 onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) },
-                onSelectHistory: { openHistoryItem($0) }
+                onSelectHistory: { openHistoryItem($0) },
+                onSignedOut: { profileBadge = HomeProfileBadge() }
             )
         )
     }

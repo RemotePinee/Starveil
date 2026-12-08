@@ -33,6 +33,16 @@ public struct DetailHeroContext: Sendable {
     }
 }
 
+/// 详情页模块显隐配置（来自后端 `v1.main/startup` 的 `detail_sections`）。
+/// iOS 的详情页与播放器是分离的两层，进入详情不自动起播，因此不接后端 `app_detail_autoplay`。
+public struct DetailPresentationConfig: Sendable, Equatable {
+    public let sections: DetailSectionsConfig
+
+    public init(sections: DetailSectionsConfig = .allEnabled) {
+        self.sections = sections
+    }
+}
+
 /// JellyGo `ItemDetailView` 1:1 复刻：80% 镜像延展海报 Hero + 氛围 MeshGradient + 进度内嵌白胶囊 + 简介弹层。
 public struct DetailScreen: View {
     @Environment(\.starveilTheme) private var theme
@@ -47,12 +57,14 @@ public struct DetailScreen: View {
     @Namespace private var sectionNamespace
 
     private let vodId: Int
+    private let presentation: DetailPresentationConfig
     private let onSelectRecommend: (Int) -> Void
     private let heroBuilder: ((DetailHeroContext) -> AnyView)?
 
     public init(
         vodId: Int,
         repos: DetailRepositories? = nil,
+        presentation: DetailPresentationConfig = DetailPresentationConfig(),
         onSelectRecommend: @escaping (Int) -> Void = { _ in },
         heroBuilder: ((DetailHeroContext) -> AnyView)? = nil
     ) {
@@ -60,6 +72,7 @@ public struct DetailScreen: View {
         let resolved = repos ?? DetailRepositories(vod: EmptyDetailRepository())
         _viewModel = StateObject(wrappedValue: DetailViewModel(vodId: vodId, repos: resolved))
         _zoomSourceId = State(initialValue: StarveilZoomContext.consumeSourceId(for: vodId))
+        self.presentation = presentation
         self.onSelectRecommend = onSelectRecommend
         self.heroBuilder = heroBuilder
     }
@@ -78,7 +91,11 @@ public struct DetailScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ambientPage()
         .starveilZoomDestination(zoomSourceId)
-        .starveilFloatingBackHeader { detailSectionToggle }
+        .starveilFloatingBackHeader {
+            if presentation.sections.comment {
+                detailSectionToggle
+            }
+        }
         .starveilLandscapeCover(isPresented: $showPlayer) { playerSheet }
         .onAppear { AmbientStore.shared.detailDidAppear() }
         .onDisappear {
@@ -123,6 +140,7 @@ public struct DetailScreen: View {
                             resumeSeconds: viewModel.resumeSeconds,
                             episodeName: viewModel.activeEpisode?.name ?? "",
                             isFavorited: viewModel.isFavorited,
+                            showScore: presentation.sections.score,
                             onPlay: { showPlayer = true },
                             onToggleFavorite: { Task { await handleFavoriteTap() } },
                             onOpenOverview: {
@@ -131,11 +149,14 @@ public struct DetailScreen: View {
                                 }
                             }
                         )
-                        sectionSwitcher
-                        if selectedSection == 0 {
+                        if presentation.sections.comment {
+                            sectionSwitcher
+                        }
+                        if !presentation.sections.comment || selectedSection == 0 {
                             DetailVideoTabView(
                                 viewModel: viewModel,
                                 detail: detail,
+                                showRecommend: presentation.sections.recommend,
                                 onPlayEpisode: { showPlayer = true },
                                 onSelectRecommend: onSelectRecommend
                             )

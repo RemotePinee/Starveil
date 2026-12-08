@@ -81,6 +81,19 @@ public actor KeychainCookieStore {
             .joined(separator: "; ")
     }
 
+    /// 登录判定：后端不发 token，会话就是 `user_id` cookie（对齐安卓 `Session.isLoggedIn`）。
+    /// 只认未过期的 cookie；过期即游客，交给冷启动的静默设备登录重新建会话。
+    /// 后端会给同名 cookie 加后缀，这里按前缀取最长匹配，和安卓一致。
+    public func loginUserID() -> String? {
+        ensureLoaded()
+        let now = Date().timeIntervalSince1970
+        let matched = cookies.values
+            .filter { $0.name.hasPrefix("user_id") && $0.expiresAt > now }
+            .max { $0.name.count < $1.name.count }
+        let value = matched?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? nil : value
+    }
+
     public func clearAll() {
         isLoaded = true
         cookies.removeAll()

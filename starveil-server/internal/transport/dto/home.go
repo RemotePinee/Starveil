@@ -27,6 +27,8 @@ type SiteResp struct {
 // 其中 trailer_type_id 是 Web 专用：客户端不实现「新片预告」模块，
 // home_modules 里的 trailer 会在 Kotlin 的 HomeModule 映射层被丢弃。
 // 字段仍然下发，是为了让 Web 与后台共用同一个 startup 响应。
+//
+// app_detail_autoplay 只对 Web 与 Android 生效：iOS 详情页与播放器分离，进入详情不自动播放。
 type StartupResp struct {
 	// Name 是后台「站点信息（Web）」里的站点名。App 不读，Web 与分享页用它做标题。
 	Name                  string                  `json:"name"`

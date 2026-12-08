@@ -1,4 +1,5 @@
 import CoreDesignSystem
+import CoreModel
 import SwiftUI
 
 enum AuthMode: String, CaseIterable, Equatable {
@@ -51,6 +52,7 @@ struct AuthBrandHeader: View {
     @Environment(\.starveilTheme) private var theme
     let mode: AuthMode
     let loginSubtitle: String
+    var showsClose: Bool = true
     let onDismiss: () -> Void
 
     private var subtitleText: String {
@@ -61,8 +63,12 @@ struct AuthBrandHeader: View {
         VStack(spacing: DesignSpacingToken.md) {
             HStack {
                 Spacer()
-                StarveilGlassCircleButton(systemName: "xmark", size: 36, action: onDismiss)
-                    .accessibilityLabel("关闭")
+                if showsClose {
+                    StarveilGlassCircleButton(systemName: "xmark", size: 36, action: onDismiss)
+                        .accessibilityLabel("关闭")
+                } else {
+                    Color.clear.frame(width: 36, height: 36)
+                }
             }
 
             brandEmblem
@@ -275,9 +281,11 @@ struct AuthErrorBanner: View {
 /// 底部操作区：纯白主按钮 + 分隔线 + 液态玻璃本机一键免密登录。
 struct AuthActionFooter: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.openURL) private var openURL
     let mode: AuthMode
     let canSubmit: Bool
     let activeAction: AuthActiveAction?
+    let authPolicy: AuthPolicyConfig
     let onSubmitCredentials: () -> Void
     let onDeviceLogin: () -> Void
 
@@ -285,14 +293,47 @@ struct AuthActionFooter: View {
 
     var body: some View {
         VStack(spacing: DesignSpacingToken.md) {
-            primaryButton
-            dividerRow
-            deviceLoginButton
-            Text("本机免密登录将自动绑定当前设备并同步观看进度")
-                .font(.caption2)
-                .foregroundStyle(theme.onImageFaint)
-                .multilineTextAlignment(.center)
-                .padding(.top, DesignSpacingToken.xxs)
+            if authPolicy.supportsPasswordLogin {
+                primaryButton
+            }
+            if authPolicy.supportsPasswordLogin && authPolicy.supportsDeviceLogin {
+                dividerRow
+            }
+            if authPolicy.supportsDeviceLogin {
+                deviceLoginButton
+                Text("本机免密登录将自动绑定当前设备并同步观看进度")
+                    .font(.caption2)
+                    .foregroundStyle(theme.onImageFaint)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, DesignSpacingToken.xxs)
+            }
+            legalLinksRow
+        }
+    }
+
+    @ViewBuilder
+    private var legalLinksRow: some View {
+        let agreement = authPolicy.safeAgreementURL
+        let privacy = authPolicy.safePrivacyURL
+        if agreement != nil || privacy != nil {
+            HStack(spacing: DesignSpacingToken.sm) {
+                if let agreement {
+                    Button("用户协议") { openURL(agreement) }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(theme.onImageSubtle)
+                        .buttonStyle(.plain)
+                }
+                if agreement != nil && privacy != nil {
+                    Text("·").font(.caption2).foregroundStyle(theme.onImageFaint)
+                }
+                if let privacy {
+                    Button("隐私政策") { openURL(privacy) }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(theme.onImageSubtle)
+                        .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, DesignSpacingToken.xxs)
         }
     }
 
@@ -359,51 +400,5 @@ struct AuthActionFooter: View {
         }
         .buttonStyle(StarveilButtonPressStyle())
         .disabled(isBusy)
-    }
-}
-
-/// 轻微水平抖动动效（认证或输入校验失败时提供清晰视觉反馈）。
-struct AuthShakeEffect: GeometryEffect {
-    var travel: CGFloat = 7
-    var shakesPerUnit: CGFloat = 3
-    var animatableData: CGFloat
-
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let offset = travel * sin(animatableData * .pi * shakesPerUnit)
-        return ProjectionTransform(CGAffineTransform(translationX: offset, y: 0))
-    }
-}
-
-/// 表单分隔细线（左侧缩进对齐输入文本，贴合 iOS 原生分组表单美学）。
-struct AuthFieldDivider: View {
-    @Environment(\.starveilTheme) private var theme
-
-    var body: some View {
-        Rectangle()
-            .fill(theme.divider)
-            .frame(height: 0.5)
-            .padding(.leading, 50)
-    }
-}
-
-/// 认证弹窗原生容器外观修饰（拖动指示条 + 大圆角 + 交互式收起键盘）。
-struct AuthSheetChromeModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(32)
-                .scrollDismissesKeyboard(.interactively)
-        } else {
-            content
-                .presentationDragIndicator(.visible)
-                .scrollDismissesKeyboard(.interactively)
-        }
-        #else
-        content
-            .presentationDragIndicator(.visible)
-            .scrollDismissesKeyboard(.interactively)
-        #endif
     }
 }

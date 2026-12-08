@@ -17,6 +17,8 @@ struct DirectPlayModalView: View {
     @Environment(\.starveilDismissLandscape) private var dismissLandscape
     let vodId: Int
     let repositories: AppRepositories?
+    let pauseAd: DirectAdSlot?
+    let authPolicy: AuthPolicyConfig
     let onClose: @MainActor @Sendable () -> Void
     let onOpenDetail: @MainActor @Sendable () -> Void
     let onOpenVip: @MainActor @Sendable () -> Void
@@ -28,6 +30,7 @@ struct DirectPlayModalView: View {
     var body: some View {
         StarveilModalLoginHost(
             userRepository: repositories?.user,
+            authPolicy: authPolicy,
             onSignedIn: onSignedIn
         ) {
             ZStack {
@@ -36,6 +39,7 @@ struct DirectPlayModalView: View {
                     PlayerStageView(
                         target: target,
                         repository: repositories?.playback,
+                        pauseAd: pauseAd,
                         onBack: onClose,
                         onOpenVip: onOpenVip
                     )
@@ -46,27 +50,28 @@ struct DirectPlayModalView: View {
                         retryTitle: "查看详情",
                         onRetry: openDetailModal
                     )
-                    .overlay(alignment: .topLeading) {
-                        StarveilGlassCircleButton(systemName: "xmark", size: 44, action: closeModal)
-                            .padding(DesignSpacingToken.lg)
-                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .topLeading) { closeButton }
                 } else {
-                    VStack(spacing: 14) {
+                    VStack(spacing: DesignSpacingToken.md) {
                         ProgressView().controlSize(.large).tint(theme.onImage)
                         Text("正在解析播放线路…")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(theme.onImageSubtle)
                     }
-                    .overlay(alignment: .topLeading) {
-                        StarveilGlassCircleButton(systemName: "xmark", size: 44, action: closeModal)
-                            .padding(DesignSpacingToken.lg)
-                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // 先撑满整屏再叠关闭键：叠在内容上时 overlay 只有内容那么大，
+                    // 关闭键会正好压在加载指示与文案上（topLeading 落到了居中的内容框里）。
+                    .overlay(alignment: .topLeading) { closeButton }
                 }
             }
         }
         .task(id: vodId) { await resolveTarget() }
+    }
+
+    private var closeButton: some View {
+        StarveilGlassCircleButton(systemName: "xmark", size: 44, action: closeModal)
+            .padding(DesignSpacingToken.lg)
     }
 
     private func closeModal() {
@@ -119,6 +124,7 @@ struct DirectPlayModalView: View {
 /// 挂在全屏 Cover（如全屏播放器）上的独立登录弹层宿主，确保全屏态下触发 401 也能直接弹出登录框。
 struct StarveilModalLoginHost<Content: View>: View {
     let userRepository: UserCenterRepository?
+    var authPolicy: AuthPolicyConfig = .default
     let onSignedIn: (UserDetail) -> Void
     @ViewBuilder let content: () -> Content
 
@@ -136,7 +142,11 @@ struct StarveilModalLoginHost<Content: View>: View {
                 onDismiss: { pendingAction = nil },
                 content: { reason in
                     if let userRepository {
-                        UserAuthSheet(repository: userRepository, subtitle: reason.subtitle) { detail in
+                        UserAuthSheet(
+                            repository: userRepository,
+                            subtitle: reason.subtitle,
+                            authPolicy: authPolicy
+                        ) { detail in
                             onSignedIn(detail)
                             let resume = pendingAction
                             pendingAction = nil

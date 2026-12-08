@@ -6,6 +6,8 @@ struct StarveilSplashOverlay: View {
     @Environment(\.starveilTheme) private var theme
     @Binding var isVisible: Bool
     @Binding var isContentReady: Bool
+    /// 首页首帧数据是否已铺好（由根视图维护，开屏据此决定何时揭幕）。
+    @Binding var isHomeReady: Bool
     @State private var isLottieReady = false
     @State private var opacity = 1.0
     @State private var didCoverMotion = false
@@ -52,6 +54,7 @@ struct StarveilSplashOverlay: View {
         try? await Task.sleep(for: .milliseconds(1140))
         // Logo 定格静止期间静默挂载首页并铺好缓存首帧，视觉零掉帧。
         isContentReady = true
+        await waitForHomeFirstFrame()
         try? await Task.sleep(for: .milliseconds(220))
         releaseMotionCoverIfNeeded()
         withAnimation(.easeOut(duration: 0.24)) {
@@ -65,5 +68,13 @@ struct StarveilSplashOverlay: View {
         guard didCoverMotion else { return }
         didCoverMotion = false
         BackgroundMotion.shared.uncover()
+    }
+
+    /// 数据在路上时多等一会儿再揭幕（最多 1.2s）：开屏之后直接是一屏首页，而不是先闪一下菊花。
+    private func waitForHomeFirstFrame() async {
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(1200))
+        while !isHomeReady, ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(40))
+        }
     }
 }

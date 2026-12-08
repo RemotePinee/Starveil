@@ -10,6 +10,7 @@ struct DetailHeroBackdrop: View {
     let resumeSeconds: Int
     let episodeName: String
     let isFavorited: Bool
+    let showScore: Bool
     let onPlay: () -> Void
     let onToggleFavorite: () -> Void
     let onOpenOverview: () -> Void
@@ -100,7 +101,11 @@ struct DetailHeroBackdrop: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
-            let primaryMeta = [detail.year, detail.typeName, detail.area, detail.remarks]
+            let scoreText = showScore && !detail.score.isEmpty
+                && detail.score != "0" && detail.score != "0.0"
+                ? "★ \(detail.score)"
+                : ""
+            let primaryMeta = [scoreText, detail.year, detail.typeName, detail.area, detail.remarks]
                 .filter { !$0.isEmpty }
                 .joined(separator: " · ")
             if !primaryMeta.isEmpty {

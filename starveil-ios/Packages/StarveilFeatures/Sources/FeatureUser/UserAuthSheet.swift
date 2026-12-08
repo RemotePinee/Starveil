@@ -14,6 +14,8 @@ public struct UserAuthSheet: View {
 
     private let repository: UserCenterRepository
     private let subtitle: String
+    private let authPolicy: AuthPolicyConfig
+    private let isForced: Bool
     private let onSignedIn: (UserDetail) -> Void
 
     @State private var mode: AuthMode = .login
@@ -28,13 +30,18 @@ public struct UserAuthSheet: View {
     @State private var successCount = 0
     @FocusState private var focusedField: AuthFocusField?
 
+    /// - Parameter isForced: 后台开启 `force_login` 的锁屏模式：无关闭键、禁止下滑/点空白收起。
     public init(
         repository: UserCenterRepository,
         subtitle: String = StarveilLoginReason.general.subtitle,
+        authPolicy: AuthPolicyConfig = .default,
+        isForced: Bool = false,
         onSignedIn: @escaping (UserDetail) -> Void
     ) {
         self.repository = repository
         self.subtitle = subtitle
+        self.authPolicy = authPolicy
+        self.isForced = isForced
         self.onSignedIn = onSignedIn
     }
 
@@ -57,15 +64,22 @@ public struct UserAuthSheet: View {
             BrandGlowBackground()
             ScrollView(showsIndicators: false) {
                 VStack(spacing: DesignSpacingToken.xl) {
-                    AuthBrandHeader(mode: mode, loginSubtitle: subtitle) { dismiss() }
+                    AuthBrandHeader(mode: mode, loginSubtitle: subtitle, showsClose: !isForced) { dismiss() }
                         .contentShape(Rectangle())
                         .onTapGesture { focusedField = nil }
-                    AuthModePicker(mode: $mode) { clearError() }
-                    formSection
+                    if authPolicy.supportsPasswordLogin && authPolicy.supportsRegister {
+                        AuthModePicker(mode: $mode) { clearError() }
+                    }
+                    if authPolicy.supportsPasswordLogin {
+                        formSection
+                    } else if let errorMessage {
+                        AuthErrorBanner(message: errorMessage)
+                    }
                     AuthActionFooter(
                         mode: mode,
                         canSubmit: canSubmitCredentials,
                         activeAction: activeAction,
+                        authPolicy: authPolicy,
                         onSubmitCredentials: { Task { await submitAuth() } },
                         onDeviceLogin: { Task { await performDeviceLogin() } }
                     )
@@ -78,6 +92,7 @@ public struct UserAuthSheet: View {
         }
         .preferredColorScheme(.dark)
         .modifier(AuthSheetChromeModifier())
+        .interactiveDismissDisabled(isForced)
         .starveilErrorHaptic(trigger: errorShakeCount)
         .starveilSuccessHaptic(trigger: successCount)
     }
@@ -293,8 +308,9 @@ private extension UserAuthSheet {
         switch loginRes {
         case let .success(detail):
             successCount += 1
+            DeviceCredentialStore.clearSilentSignInSuppression()
             onSignedIn(detail)
-            dismiss()
+            if !isForced { dismiss() }
         case let .failure(err):
             triggerError("登录失败：\(err.userMessage)")
         }
@@ -304,31 +320,19 @@ private extension UserAuthSheet {
         focusedField = nil
         activeAction = .device
         clearError()
-        let token = DeviceCredentialStore.loadOrCreateToken()
-        #if canImport(UIKit)
-        let deviceName = UIDevice.current.name
-        let recovery = DeviceCredentialStore.recoveryAnchor(
-            vendorId: UIDevice.current.identifierForVendor?.uuidString
+        let outcome = await UserDeviceSignIn.signIn(
+            repository: repository,
+            includeRecovery: authPolicy.deviceRecovery
         )
-        #else
-        let deviceName = "iPhone"
-        let recovery = DeviceCredentialStore.recoveryAnchor(vendorId: nil)
-        #endif
-        switch await repository.deviceLogin(token: token, deviceName: deviceName, recovery: recovery) {
-        case let .success(returnedToken):
-            DeviceCredentialStore.saveToken(returnedToken)
-            switch await repository.fetchDetail() {
-            case let .success(detail):
-                activeAction = nil
-                successCount += 1
-                onSignedIn(detail)
-                dismiss()
-            case let .failure(err):
-                activeAction = nil
-                triggerError("账号信息同步失败：\(err.userMessage)")
-            }
-        case let .failure(err):
-            activeAction = nil
+        activeAction = nil
+        switch outcome {
+        case let .success(detail):
+            successCount += 1
+            onSignedIn(detail)
+            if !isForced { dismiss() }
+        case let .syncFailed(err):
+            triggerError("账号信息同步失败：\(err.userMessage)")
+        case let .loginFailed(err):
             triggerError("设备登录失败：\(err.userMessage)")
         }
     }
