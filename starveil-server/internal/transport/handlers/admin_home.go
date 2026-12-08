@@ -10,6 +10,7 @@ import (
 
 	assistantapp "github.com/RemotePinee/starveil-server/internal/assistant/app"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llmconfig"
+	"github.com/RemotePinee/starveil-server/internal/assistant/websearch"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/domain/home"
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
@@ -24,6 +25,7 @@ type AdminHome struct {
 	svc       *service.AdminHomeService
 	assistant *assistantapp.Service
 	llm       *llmconfig.Resolver
+	webSearch *websearch.Resolver
 	wishlist  AdminWishlistStore
 	audit     func(context.Context, admin.AuditEntry) error
 }
@@ -36,6 +38,9 @@ func (h *AdminHome) SetAssistant(svc *assistantapp.Service) { h.assistant = svc 
 
 // SetAssistantLLM 注入模型配置解析器：设置列表脱敏、保存加密与生效都靠它。
 func (h *AdminHome) SetAssistantLLM(r *llmconfig.Resolver) { h.llm = r }
+
+// SetAssistantWebSearch 注入联网搜索解析器：保存设置/密钥后立即失效缓存。
+func (h *AdminHome) SetAssistantWebSearch(r *websearch.Resolver) { h.webSearch = r }
 
 // SetAudit 注入审计写入口；记录键名，不含值。
 func (h *AdminHome) SetAudit(fn func(context.Context, admin.AuditEntry) error) { h.audit = fn }
@@ -200,7 +205,7 @@ func (h *AdminHome) ListSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]mysql.SettingPair, 0, len(pairs))
 	for _, p := range pairs {
-		if p.Key == llmconfig.KeyAPIKey {
+		if p.Key == llmconfig.KeyAPIKey || p.Key == websearch.KeyAPIKey {
 			continue
 		}
 		out = append(out, p)
@@ -220,9 +225,25 @@ func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "模型密钥请使用 /admin/api/assistant/llm-key")
 		return
 	}
+	if _, ok := in.Items[websearch.KeyAPIKey]; ok {
+		transport.FailMsg(w, apierr.ParamInvalid, "联网搜索密钥请使用 /admin/api/assistant/web-search-key")
+		return
+	}
 	if base := strings.TrimSpace(in.Items[llmconfig.KeyBaseURL]); base != "" {
 		if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" {
 			transport.FailMsg(w, apierr.ParamInvalid, "模型地址必须是公网 HTTPS")
+			return
+		}
+	}
+	if base := strings.TrimSpace(in.Items[websearch.KeyBaseURL]); base != "" {
+		if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" {
+			transport.FailMsg(w, apierr.ParamInvalid, "联网搜索接口地址必须是公网 HTTPS")
+			return
+		}
+	}
+	if prov := strings.TrimSpace(in.Items[websearch.KeyProvider]); prov != "" {
+		if websearch.NormalizeProvider(prov) == "" {
+			transport.FailMsg(w, apierr.ParamInvalid, "不支持的联网搜索引擎")
 			return
 		}
 	}
@@ -232,6 +253,9 @@ func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.llm != nil {
 		h.llm.Invalidate()
+	}
+	if h.webSearch != nil {
+		h.webSearch.Invalidate()
 	}
 	h.auditSettingKeys(r, in.Items)
 	transport.OKMsg(w, "已保存", map[string]int{"updated": len(in.Items)})
@@ -312,14 +336,19 @@ func (h *AdminHome) GetLLMModels(w http.ResponseWriter, r *http.Request) {
 	transport.OK(w, map[string]any{"models": models})
 }
 
-// llmKeyCipher 读当前 api_key 密文；键不存在返回空串。
+// llmKeyCipher 读当前模型 api_key 密文；键不存在返回空串。
 func (h *AdminHome) llmKeyCipher(ctx context.Context) (string, error) {
+	return h.settingCipher(ctx, llmconfig.KeyAPIKey)
+}
+
+// settingCipher 读指定加密设置键的密文；键不存在返回空串。
+func (h *AdminHome) settingCipher(ctx context.Context, key string) (string, error) {
 	pairs, err := h.svc.Settings(ctx)
 	if err != nil {
 		return "", err
 	}
 	for _, p := range pairs {
-		if p.Key == llmconfig.KeyAPIKey {
+		if p.Key == key {
 			return p.Value, nil
 		}
 	}

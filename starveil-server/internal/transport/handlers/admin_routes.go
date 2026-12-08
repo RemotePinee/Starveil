@@ -148,6 +148,7 @@ func buildAssistantTable(r *AdminRouter) map[string]map[string]AdminHandler {
 	return map[string]map[string]AdminHandler{
 		"assistant/chat":            {http.MethodPost: r.home.AssistantChat},
 		"assistant/llm-key":         {http.MethodGet: r.home.GetLLMKey, http.MethodPut: r.home.SaveLLMKey},
+		"assistant/web-search-key":  {http.MethodGet: r.home.GetWebSearchKey, http.MethodPut: r.home.SaveWebSearchKey},
 		"assistant/llm-models":      {http.MethodGet: r.home.GetLLMModels},
 		"assistant/wishlist":        {http.MethodGet: r.home.ListWishlist},
 		"assistant/wishlist/status": {http.MethodPost: r.home.SetWishlistStatus},

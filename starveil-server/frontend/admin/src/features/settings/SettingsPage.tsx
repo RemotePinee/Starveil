@@ -13,7 +13,7 @@ import { ImageField } from './ImageField';
 import { JsonArrayEditor, MultiPicker, PlayerInfoEditor } from './JsonEditors';
 import { SETTING_GROUPS, type SettingField } from './schema';
 import { ModelCombobox } from './ModelCombobox';
-import { LlmApiKeyField } from './LlmApiKeyField';
+import { AssistantSecretSlot } from './LlmApiKeyField';
 import { useLlmApiKey } from './useLlmApiKey';
 
 /**
@@ -248,11 +248,7 @@ export function SettingsPage() {
                           />
                         ))}
                       </div>
-                      {group.title === 'AI 助手' && section === '模型接入' ? (
-                        <div className="mt-2">
-                          <LlmApiKeyField state={apiKey} onSave={saveApiKey} onClear={clearApiKey} />
-                        </div>
-                      ) : null}
+                      <AssistantSecretSlot groupTitle={group.title} section={section} apiKey={apiKey} onSave={saveApiKey} onClear={clearApiKey} />
                     </div>
                   ))}
                 </div>

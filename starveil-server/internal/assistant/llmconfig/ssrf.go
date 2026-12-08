@@ -132,3 +132,14 @@ func safeTransport(allowHosts []string, lookup lookupIPs) *http.Transport {
 		},
 	}
 }
+
+// NewSafeHTTPClient 返回内置 SSRF 防护与 DNS rebinding 校验的 HTTP 客户端，供联网搜索等外部调用复用。
+func NewSafeHTTPClient(allowHosts []string, timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: safeTransport(allowHosts, nil),
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
