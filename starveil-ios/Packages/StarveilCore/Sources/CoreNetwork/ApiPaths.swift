@@ -39,6 +39,8 @@ public enum ApiPaths {
     // AI 助手
     public static let assistantChat = "v1.assistant/chat"
     public static let assistantWishlist = "v1.assistant/wishlist"
+    /// 客户端埋点（成功回 204 空 body，不套 `{code,msg,data}` 壳）。
+    public static let clientEvent = "v1.client/event"
 
     // 会员、订单与支付
     public static let buyCard = "v1.user/buy"

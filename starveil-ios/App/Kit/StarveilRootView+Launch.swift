@@ -44,6 +44,9 @@ extension StarveilRootView {
         await refreshProfileAvatar()
         await silentDeviceSignInIfNeeded()
         hasResolvedSession = true
+
+        // 上次进程被杀时留在队列里的埋点，冷启动顺手补发一次；失败留在队列里，不影响启动。
+        Task { await repositories?.clientEvents.flush() }
     }
 
     /// 冷启动静默设备登录（对齐安卓 `afterStartupLoaded`）：强制登录时不做，否则锁屏永远不出现；

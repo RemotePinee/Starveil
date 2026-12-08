@@ -7,7 +7,7 @@ struct AssistantCardsRail: View {
     @Environment(\.starveilTheme) private var theme
     let cards: [AssistantCard]
     let wishlistHits: [String: Int]
-    let onSelectVod: (Int) -> Void
+    let onSelectVod: (Int, Int) -> Void
     let onRequestWishlist: (AssistantCard) -> Void
 
     var body: some View {
@@ -23,8 +23,8 @@ struct AssistantCardsRail: View {
                     )
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 12) {
-                            ForEach(playable) { card in
-                                playableCard(card)
+                            ForEach(Array(playable.enumerated()), id: \.element.id) { index, card in
+                                playableCard(card, position: index + 1)
                             }
                         }
                     }
@@ -56,8 +56,8 @@ struct AssistantCardsRail: View {
         }
     }
 
-    private func playableCard(_ card: AssistantCard) -> some View {
-        Button { onSelectVod(card.vodId) } label: {
+    private func playableCard(_ card: AssistantCard, position: Int) -> some View {
+        Button { onSelectVod(card.vodId, position) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
                     StarveilPosterImage(urlString: card.poster, cornerRadius: AppShape.md)
