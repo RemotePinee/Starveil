@@ -10,17 +10,17 @@ import type { ApiKeyState } from './LlmApiKeyField';
 
 type LLMKeyInfo = { configured: boolean; masked: string };
 
-export function useLlmApiKey() {
+export function useLlmApiKey(endpoint = 'assistant/llm-key') {
   const [apiKey, setApiKey] = useState<ApiKeyState>({ configured: false, masked: '' });
 
   const load = useCallback(async () => {
     try {
-      const info = await api.get<LLMKeyInfo>('assistant/llm-key', undefined, { silent: true });
+      const info = await api.get<LLMKeyInfo>(endpoint, undefined, { silent: true });
       setApiKey({ configured: info.configured, masked: info.masked });
     } catch {
       // 读失败保持「未配置」态即可；设置页不该为这个弹全局错误
     }
-  }, []);
+  }, [endpoint]);
 
   useEffect(() => {
     void load();
@@ -28,16 +28,16 @@ export function useLlmApiKey() {
 
   const save = useCallback(
     async (key: string) => {
-      await api.put('assistant/llm-key', { api_key: key });
+      await api.put(endpoint, { api_key: key });
       await load();
     },
-    [load],
+    [endpoint, load],
   );
 
   const clear = useCallback(async () => {
-    await api.put('assistant/llm-key', { clear: true });
+    await api.put(endpoint, { clear: true });
     await load();
-  }, [load]);
+  }, [endpoint, load]);
 
   return { apiKey, saveApiKey: save, clearApiKey: clear };
 }

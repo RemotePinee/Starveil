@@ -8,15 +8,69 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/agent"
 	"github.com/RemotePinee/starveil-server/internal/assistant/intent"
+	"github.com/RemotePinee/starveil-server/internal/assistant/websearch"
 )
 
-func buildCAgentTools(c *cAgentCollector) []agent.Tool {
-	return []agent.Tool{
+func buildCAgentTools(c *cAgentCollector, webSearchEnabled bool) []agent.Tool {
+	tools := []agent.Tool{
 		cListCategoriesTool{c: c},
 		cSearchVodTool{c: c},
 		cSearchSimilarTool{c: c},
-		cRecommendCardsTool{c: c},
 	}
+	if webSearchEnabled && c.webSearch != nil {
+		tools = append(tools, cWebSearchTool{c: c})
+	}
+	tools = append(tools, cRecommendCardsTool{c: c})
+	return tools
+}
+
+type cWebSearchTool struct{ c *cAgentCollector }
+
+func (t cWebSearchTool) Name() string { return "web_search" }
+func (t cWebSearchTool) Schema() map[string]any {
+	return fnSchema(
+		"web_search",
+		"联网检索外部影视信息（如豆瓣高分片单、新片口碑、模糊剧情线索对应的片名）。拿到片名后必须再调 search_vod 或 recommend_cards 与站内片库核对是否收录。",
+		map[string]any{
+			"query": map[string]any{"type": "string", "description": "简洁精准的搜索词，如 豆瓣8.5以上 治愈电影"},
+			"limit": map[string]any{"type": "integer", "description": "返回条数，1-6，默认 5"},
+		},
+		[]string{"query"},
+	)
+}
+func (t cWebSearchTool) Invoke(ctx context.Context, raw string) (string, error) {
+	if t.c.webSearch == nil {
+		return "联网搜索当前未启用，请直接用 search_vod 检索站内片库。", nil
+	}
+	args := agent.DecodeArgs(raw)
+	query := strArg(args, "query")
+	if query == "" {
+		return "", &agent.ToolError{Msg: "query 不能为空"}
+	}
+	limit := intArg(args, "limit")
+	if limit <= 0 || limit > 6 {
+		limit = 5
+	}
+	results, err := t.c.webSearch.Search(ctx, query, limit)
+	if err != nil {
+		return "联网搜索暂时不可用，请退回使用 search_vod 检索站内片库。", nil
+	}
+	if len(results) == 0 {
+		return "未搜到相关网页结果，可换个更简短的关键词或直接查站内片库。", nil
+	}
+	return formatWebResultsForModel(results), nil
+}
+
+func formatWebResultsForModel(results []websearch.Result) string {
+	var b strings.Builder
+	for i, r := range results {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, r.Title)
+		if r.Snippet != "" {
+			fmt.Fprintf(&b, "   摘要：%s\n", r.Snippet)
+		}
+	}
+	b.WriteString("请从上述结果提炼真实片名，并立刻通过 search_vod / recommend_cards 核对站内是否已收录。")
+	return strings.TrimSpace(b.String())
 }
 
 type cListCategoriesTool struct{ c *cAgentCollector }
@@ -171,6 +225,7 @@ func (t cRecommendCardsTool) Invoke(ctx context.Context, raw string) (string, er
 	if t.c.allowUnlisted {
 		out = t.appendUnlistedCards(ctx, out, in.Unlisted, seenID)
 	}
+	out = sortPlayableFirst(out)
 
 	t.c.mu.Lock()
 	t.c.committed = out
@@ -284,6 +339,19 @@ func formatCardsForModel(cards []Card) string {
 			c.VodID, c.VodName, c.VodYear, c.VodArea, c.TypeName, tag, c.VodScore, truncRunes(c.VodBlurb, 45))
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func sortPlayableFirst(cards []Card) []Card {
+	playable := make([]Card, 0, len(cards))
+	unlisted := make([]Card, 0, len(cards))
+	for _, c := range cards {
+		if c.Availability == AvailabilityUnlisted {
+			unlisted = append(unlisted, c)
+		} else {
+			playable = append(playable, c)
+		}
+	}
+	return append(playable, unlisted...)
 }
 
 func sameApproxYear(want, got string) bool {

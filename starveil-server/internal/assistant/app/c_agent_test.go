@@ -7,6 +7,7 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/intent"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
+	"github.com/RemotePinee/starveil-server/internal/assistant/websearch"
 )
 
 type fakeAgentStreamer struct {
@@ -238,5 +239,87 @@ func TestActorSearchDoesNotMatchTitleSubstringAndSingleCopy(t *testing.T) {
 	}
 	if !sameApproxYear("1989", "1989") || !sameApproxYear("", "1989") {
 		t.Fatal("matching or empty year should be allowed")
+	}
+}
+
+type fakeWebSearcher struct {
+	available bool
+	results   []websearch.Result
+	queries   []string
+}
+
+func (f *fakeWebSearcher) Available(context.Context) bool { return f.available }
+func (f *fakeWebSearcher) Search(_ context.Context, query string, _ int) ([]websearch.Result, error) {
+	f.queries = append(f.queries, query)
+	return f.results, nil
+}
+
+func TestCAgentWebSearchToolAndPlayableFirstSorting(t *testing.T) {
+	se := &fakeCatalogSearcher{
+		exact: map[string]Card{
+			"海街日记": {VodID: 99, VodName: "海街日记", VodYear: "2015", HasPlay: true, Availability: AvailabilityPlayable},
+		},
+	}
+	ws := &fakeWebSearcher{
+		available: true,
+		results: []websearch.Result{
+			{Title: "豆瓣高分治愈电影推荐", Snippet: "海街日记 8.8、小森林 9.0"},
+		},
+	}
+	model := &fakeAgentStreamer{
+		results: []llm.Result{
+			{
+				FinishReason: llm.FinishToolCalls,
+				ToolCalls:    []llm.ToolCall{{ID: "w1", Name: "web_search", Arguments: `{"query":"豆瓣8.5以上治愈电影"}`}},
+			},
+			{
+				FinishReason: llm.FinishToolCalls,
+				ToolCalls: []llm.ToolCall{{
+					ID:   "w2",
+					Name: "recommend_cards",
+					Arguments: `{"unlisted":[` +
+						`{"title":"小森林","year":"2014","type_name":"剧情","reason":"豆瓣 9.0 治愈系经典"},` +
+						`{"title":"海街日记","year":"2015","type_name":"剧情","reason":"豆瓣 8.8 温暖家庭片"}` +
+						`]}`,
+				}},
+			},
+			{Text: "站内已收录《海街日记》，《小森林》暂未收录可一键求片。"},
+		},
+	}
+	svc := newSvc(Model{Client: model, Provider: "openai", Model: "test"},
+		&fakeQuota{available: true, allow: true},
+		fakeSettings{"assistant.allow_unlisted": 1, "assistant.max_cards": 6}, se, &fakeUsage{}, &fakeSessions{}).
+		SetWebSearch(ws)
+
+	evs, err := collect(t, svc, ChatInput{AccountID: 8, IP: "1.2.3.4", Platform: "ios", Message: "豆瓣8.5以上治愈电影"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ws.queries) != 1 {
+		t.Fatalf("expected web_search called once, got %v", ws.queries)
+	}
+	var cards []Card
+	for _, ev := range evs {
+		if ev.Type == "cards" {
+			cards = ev.Cards
+		}
+	}
+	if len(cards) != 2 {
+		t.Fatalf("want 2 cards, got %+v", cards)
+	}
+	// 站内已收录（海街日记）必须排在未收录（小森林）之前
+	if cards[0].VodName != "海街日记" || cards[0].Availability != AvailabilityPlayable {
+		t.Fatalf("expected playable card first, got %+v", cards[0])
+	}
+	if cards[1].VodName != "小森林" || cards[1].Availability != AvailabilityUnlisted {
+		t.Fatalf("expected unlisted card second, got %+v", cards[1])
+	}
+
+	// 关闭时绝不暴露 web_search 工具
+	offTools := buildCAgentTools(&cAgentCollector{webSearch: &fakeWebSearcher{available: false}}, false)
+	for _, tool := range offTools {
+		if tool.Name() == "web_search" {
+			t.Fatal("web_search tool must not be registered when disabled")
+		}
 	}
 }

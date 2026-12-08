@@ -14,6 +14,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/assistant/kb"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
 	"github.com/RemotePinee/starveil-server/internal/assistant/skill"
+	"github.com/RemotePinee/starveil-server/internal/assistant/websearch"
 )
 
 // ErrInvalidInput 是用户输入本身不合法；handler 回 error 事件。
@@ -37,7 +38,9 @@ type Service struct {
 	KB *kb.KB
 	// Skills 是后台助手可调用的运维技能注册表；wiring 层注入只读 OpsData 后激活全部技能。
 	Skills *skill.Registry
-	Now    func() time.Time
+	// WebSearch 是可选的联网搜索能力；未配置或后台关闭时自动隐藏工具，退回纯站内检索。
+	WebSearch websearch.Searcher
+	Now       func() time.Time
 
 	streamMu sync.Mutex
 	streams  map[string]int // ip -> 当前并发流

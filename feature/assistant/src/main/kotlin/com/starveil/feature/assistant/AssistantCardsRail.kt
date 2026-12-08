@@ -40,7 +40,7 @@ internal const val POSTER_ASPECT = 2f / 3f
 internal const val REASON_MAX_LINES = 2
 
 /**
- * 自适应片单容器：
+ * 自适应片单容器：清晰区分「站内已收录」与「暂未收录（可求片）」两组：
  * - 单部结果：横版聚焦卡；
  * - ≥2 部结果：横向吸顶海报滑轨（一屏横扫 2.5 部，告别竖排拉长对话框）。
  */
@@ -52,42 +52,47 @@ internal fun AssistantCardsRail(
     onWishlistClick: (AssistantCard) -> Unit,
 ) {
     if (cards.isEmpty()) return
-    if (cards.size == 1) {
-        SingleCardSpotlight(
-            card = cards.first(),
-            wishlistHits = wishlistHits,
-            onCardClick = { onCardClick(cards.first(), 1) },
-            onWishlistClick = { onWishlistClick(cards.first()) },
-        )
-        return
+    val (unlisted, playable) = cards.partition { it.availability == AssistantCardAvailability.UNLISTED }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        if (playable.isNotEmpty()) {
+            PlayableCardsGroup(cards = playable, onCardClick = onCardClick)
+        }
+        if (unlisted.isNotEmpty()) {
+            UnlistedCardsGroup(cards = unlisted, wishlistHits = wishlistHits, onWishlistClick = onWishlistClick)
+        }
     }
-    val listState = rememberLazyListState()
+}
+
+@Composable
+private fun PlayableCardsGroup(
+    cards: List<AssistantCard>,
+    onCardClick: (AssistantCard, Int) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Text(
-            text = "左右滑动查看 · 共 ${cards.size} 部",
+            text = "站内已收录 · ${cards.size} 部可看",
             style = MaterialTheme.typography.labelSmall,
-            color = starveilExtraColors.textFaint,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
         )
-        LazyRow(
-            state = listState,
-            flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
-            contentPadding = PaddingValues(end = Spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            itemsIndexed(
-                items = cards,
-                key = { idx, c -> if (c.vodId > 0) "vod-${c.vodId}" else "u-${c.name}-$idx" },
-            ) { index, card ->
-                val cardWidth = Spacing.assistantPosterWidth + Spacing.xxl * 2
-                if (card.availability == AssistantCardAvailability.UNLISTED) {
-                    UnlistedVodCard(
-                        card = card,
-                        hits = wishlistHits[card.name.trim()],
-                        onWishlistClick = { onWishlistClick(card) },
-                        modifier = Modifier.width(cardWidth),
-                    )
-                } else {
+        if (cards.size == 1) {
+            AssistantVodCard(
+                card = cards.first(),
+                reason = cards.first().reason,
+                rank = 1,
+                onClick = { onCardClick(cards.first(), 1) },
+            )
+        } else {
+            val listState = rememberLazyListState()
+            val cardWidth = Spacing.assistantPosterWidth + Spacing.xxl * 2
+            LazyRow(
+                state = listState,
+                flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
+                contentPadding = PaddingValues(end = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                itemsIndexed(items = cards, key = { idx, c -> "vod-${c.vodId}-$idx" }) { index, card ->
                     PosterSlideCard(
                         card = card,
                         rank = index + 1,
@@ -101,25 +106,45 @@ internal fun AssistantCardsRail(
 }
 
 @Composable
-private fun SingleCardSpotlight(
-    card: AssistantCard,
+private fun UnlistedCardsGroup(
+    cards: List<AssistantCard>,
     wishlistHits: Map<String, Int>,
-    onCardClick: () -> Unit,
-    onWishlistClick: () -> Unit,
+    onWishlistClick: (AssistantCard) -> Unit,
 ) {
-    if (card.availability == AssistantCardAvailability.UNLISTED) {
-        UnlistedVodCard(
-            card = card,
-            hits = wishlistHits[card.name.trim()],
-            onWishlistClick = onWishlistClick,
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(
+            text = "暂未收录 · ${cards.size} 部可求片",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = starveilExtraColors.textMuted,
         )
-    } else {
-        AssistantVodCard(
-            card = card,
-            reason = card.reason,
-            rank = 1,
-            onClick = onCardClick,
-        )
+        if (cards.size == 1) {
+            val first = cards.first()
+            UnlistedVodCard(
+                card = first,
+                hits = wishlistHits[first.name.trim()],
+                onWishlistClick = { onWishlistClick(first) },
+            )
+        } else {
+            val listState = rememberLazyListState()
+            val cardWidth = Spacing.assistantPosterWidth + Spacing.xxl * 2
+            LazyRow(
+                state = listState,
+                flingBehavior = rememberSnapFlingBehavior(lazyListState = listState),
+                contentPadding = PaddingValues(end = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                itemsIndexed(items = cards, key = { idx, c -> "u-${c.name}-$idx" }) { _, card ->
+                    UnlistedVodCard(
+                        card = card,
+                        hits = wishlistHits[card.name.trim()],
+                        onWishlistClick = { onWishlistClick(card) },
+                        modifier = Modifier.width(cardWidth),
+                    )
+                }
+            }
+        }
     }
 }
 

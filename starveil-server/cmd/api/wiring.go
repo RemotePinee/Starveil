@@ -17,6 +17,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llmconfig"
 	"github.com/RemotePinee/starveil-server/internal/assistant/quota"
+	"github.com/RemotePinee/starveil-server/internal/assistant/websearch"
 	"github.com/RemotePinee/starveil-server/internal/platform/redisx"
 
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
@@ -249,6 +250,7 @@ func adminDeps(a *app, opsRepo *mysql.AdminOpsRepo, authStore *mysql.AdminAuthSt
 	})
 	adminHome.SetAssistant(adminAssistant)
 	adminHome.SetAssistantLLM(adminLLM)
+	adminHome.SetAssistantWebSearch(newWebSearchResolver(a.db, adminLLM.Secret()))
 	adminHome.SetWishlistStore(mysql.NewAssistantRepo(a.db))
 	adminHome.SetAudit(auth.Audit)
 	return handlers.AdminDeps{
@@ -308,11 +310,36 @@ func newAssistantService(rds *redisx.Client, db *mysql.DB, resolver *llmconfig.R
 		model.Model = env.Model
 	}
 	settingsRepo := mysql.NewAdminHomeRepo(db)
-	return assistantapp.New(model, q,
+	svc := assistantapp.New(model, q,
 		assistantapp.MySQLSettings{Repo: settingsRepo},
 		assistantapp.MySQLSearch{Vod: mysql.NewVodRepo(db), Settings: settingsRepo},
 		assistantapp.MySQLUsage{Repo: mysql.NewAssistantRepo(db)},
 		sessions)
+	if resolver != nil {
+		svc.SetWebSearch(newWebSearchResolver(db, resolver.Secret()))
+	}
+	return svc
+}
+
+func newWebSearchResolver(db *mysql.DB, secret *llmconfig.Secret) *websearch.Resolver {
+	settings := func(ctx context.Context) (map[string]string, error) {
+		pairs, err := mysql.NewAdminHomeRepo(db).ListSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string]string, len(pairs))
+		for _, p := range pairs {
+			out[p.Key] = p.Value
+		}
+		return out, nil
+	}
+	var hosts []string
+	for _, h := range strings.Split(os.Getenv("ASSISTANT_WEB_SEARCH_ALLOWED_HOSTS"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			hosts = append(hosts, h)
+		}
+	}
+	return websearch.NewResolver(settings, secret, hosts, nil)
 }
 
 // dynamicLLM 把配置解析推迟到每次请求，后台改设置 30s 内生效。

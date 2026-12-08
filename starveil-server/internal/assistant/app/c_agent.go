@@ -9,6 +9,7 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/assistant/agent"
 	"github.com/RemotePinee/starveil-server/internal/assistant/llm"
+	"github.com/RemotePinee/starveil-server/internal/assistant/websearch"
 )
 
 const cAgentPrompt = `你是 Starveil 影视站的 AI 选片顾问，负责帮用户从片库找片，并在片库未收录时提供真实的影库推荐。
@@ -22,6 +23,7 @@ const cAgentPrompt = `你是 Starveil 影视站的 AI 选片顾问，负责帮�
 type cAgentCollector struct {
 	mu            sync.Mutex
 	searcher      CatalogAgentSearcher
+	webSearch     websearch.Searcher
 	platform      string
 	allowUnlisted bool
 	webFilter     bool
@@ -65,6 +67,12 @@ func (c *cAgentCollector) result() []Card {
 	return normalizeCardsForPlatform(out, c.platform, c.webFilter, c.maxCards)
 }
 
+// SetWebSearch 挂载联网搜索解析器；未开启或未配置时静默退回纯站内工具。
+func (s *Service) SetWebSearch(ws websearch.Searcher) *Service {
+	s.WebSearch = ws
+	return s
+}
+
 func (s *Service) runCAgent(
 	ctx context.Context, in ChatInput, tier string, history []Turn, streamer llm.Streamer, emit func(Event),
 ) (string, []Card, bool) {
@@ -72,11 +80,12 @@ func (s *Service) runCAgent(
 	if !ok {
 		return "", nil, false
 	}
+	webEnabled := collector.webSearch != nil && collector.webSearch.Available(ctx)
 	ag := agent.Agent{
-		Instructions: buildCAgentInstructions(collector.platform, collector.allowUnlisted, collector.maxCards),
-		Tools:        buildCAgentTools(collector),
+		Instructions: buildCAgentInstructions(collector.platform, collector.allowUnlisted, webEnabled, collector.maxCards),
+		Tools:        buildCAgentTools(collector, webEnabled),
 	}
-	runner := newCAgentRunner(streamer, emit)
+	runner := newCAgentRunner(streamer, webEnabled, emit)
 	emit(Event{Type: "status", Step: "understanding", Text: "正在理解你的观影需求…"})
 
 	start := s.Now()
@@ -102,6 +111,7 @@ func (s *Service) newCAgentCollector(in ChatInput) (*cAgentCollector, bool) {
 	}
 	return &cAgentCollector{
 		searcher:      cs,
+		webSearch:     s.WebSearch,
 		platform:      normalizePlatform(in.Platform),
 		allowUnlisted: s.settingInt("assistant.allow_unlisted", 1, 0, 1) == 1,
 		webFilter:     s.settingInt("assistant.web_shortplay_filter", 0, 0, 1) == 1,
@@ -110,10 +120,14 @@ func (s *Service) newCAgentCollector(in ChatInput) (*cAgentCollector, bool) {
 	}, true
 }
 
-func newCAgentRunner(streamer llm.Streamer, emit func(Event)) *agent.Runner {
+func newCAgentRunner(streamer llm.Streamer, webEnabled bool, emit func(Event)) *agent.Runner {
+	turns := 4
+	if webEnabled {
+		turns = 5
+	}
 	return &agent.Runner{
 		Model:       streamer,
-		MaxTurns:    4,
+		MaxTurns:    turns,
 		Temperature: 0.3,
 		MaxTokens:   600,
 		OnToolCall: func(name, _ string) {
@@ -188,12 +202,15 @@ func (s *Service) finishCAgent(
 	return finalText, cards, true
 }
 
-func buildCAgentInstructions(platform string, allowUnlisted bool, maxCards int) string {
+func buildCAgentInstructions(platform string, allowUnlisted, webEnabled bool, maxCards int) string {
 	var b strings.Builder
 	b.WriteString(cAgentPrompt)
 	fmt.Fprintf(&b, "\n\n当前客户端：%s；单轮最多推荐 %d 部。", platform, maxCards)
 	if platform == "web" {
 		b.WriteString("（web 端无法播放短剧，普通找片请传 content_kind=\"long\"）")
+	}
+	if webEnabled {
+		b.WriteString("\n联网搜索：已启用。遇到豆瓣高分榜、实时新片口碑或模糊剧情线索时，先调 web_search 查真实片名，再调 search_vod / recommend_cards 与站内片库对比，并在回复中清晰说明哪些「站内已收录可直接看」、哪些「暂未收录可求片」。")
 	}
 	if allowUnlisted {
 		b.WriteString("\n片库未收录模式：已开启（查不到时可通过 recommend_cards.unlisted 补充真实影片推荐）。")
@@ -207,12 +224,14 @@ func toolStatusLabel(name string) string {
 	switch name {
 	case "list_categories":
 		return "正在核对站点分类…"
+	case "web_search":
+		return "正在联网检索口碑与片单…"
 	case "search_vod":
-		return "正在检索片库…"
+		return "正在检索站内片库并对比收录…"
 	case "search_similar":
 		return "正在匹配同风格佳作…"
 	case "recommend_cards":
-		return "正在整理片单与播放状态…"
+		return "正在整理已收录与未收录片单…"
 	default:
 		return ""
 	}

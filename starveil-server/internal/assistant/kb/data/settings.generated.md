@@ -24,7 +24,8 @@ description: 全部后台设置项的字段语义（自动生成）；查某个�
 
 ### App 下载（Web 扫码）
 
-- Android 下载链接（可选覆盖）（`app_download_android_url`）：留空时 Web 顶栏二维码自动使用「系统 → 版本下发」最新已发布 Android 下载地址；仅当 Web 扫码需指向独立落地页或外部地址时填写（需 https:// 或 http:// 开头）。iOS 在 Web 端固定显示「计划中」
+- Android 下载链接（可选覆盖）（`app_download_android_url`）：留空时 Web 顶栏二维码自动使用「系统 → 版本下发」最新已发布 Android 下载地址；仅当 Web 扫码需指向独立落地页或外部地址时填写（需 https:// 或 http:// 开头）
+- iOS 下载链接（可选覆盖）（`app_download_ios_url`）：留空时 Web 顶栏二维码自动使用「系统 → 版本下发」最新已发布 iOS 下载地址（支持 IPA / OTA / App Store / TestFlight）；仅当 Web 扫码需指向独立落地页或外部地址时填写
 
 ## 基础
 
