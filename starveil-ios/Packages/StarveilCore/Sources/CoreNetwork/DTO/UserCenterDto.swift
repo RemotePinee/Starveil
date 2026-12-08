@@ -173,6 +173,8 @@ public struct UserVideoProgressDto: Decodable, Sendable {
     public let vodId: Int
     public let vodName: String?
     public let vodPic: String?
+    public let vodPicSlide: String?
+    public let typeId: FlexibleInt?
     public let typeName: String?
     public let sourceIndex: Int?
     public let episodeIndex: Int?
@@ -183,6 +185,8 @@ public struct UserVideoProgressDto: Decodable, Sendable {
         case vodId = "vod_id"
         case vodName = "vod_name"
         case vodPic = "vod_pic"
+        case vodPicSlide = "vod_pic_slide"
+        case typeId = "type_id"
         case typeName = "type_name"
         case sourceIndex = "source_index"
         case episodeIndex = "episode_index"
@@ -199,7 +203,9 @@ public struct UserVideoProgressDto: Decodable, Sendable {
             sourceIndex: sourceIndex ?? 0,
             episodeIndex: episodeIndex ?? 0,
             progressSec: progressSec ?? 0,
-            updatedAt: updatedAt ?? 0
+            updatedAt: updatedAt ?? 0,
+            vodPicSlide: vodPicSlide ?? "",
+            typeId: max(0, typeId?.value ?? 0)
         )
     }
 }

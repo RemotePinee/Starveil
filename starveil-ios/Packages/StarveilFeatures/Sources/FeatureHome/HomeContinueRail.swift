@@ -2,25 +2,25 @@ import CoreDesignSystem
 import CoreModel
 import SwiftUI
 
-/// JellyGo `BackdropCardView` 1:1 复刻：280×157.5 宽图 + 底部 44pt `VariableBlurView` 渐进模糊条（播放标 + 32×4 微进度条 + 时长）。
+/// 首页「继续观看」紧凑横卡：176×99（16:9）横版海报 + 贴底 3pt 进度条，片名与集数时长放在海报下方，不压画面。
 struct HomeContinueRail: View {
     @Environment(\.starveilTheme) private var theme
     let items: [ContinueWatchingItem]
-    let onSelectVod: (Int) -> Void
+    let onSelectItem: (ContinueWatchingItem) -> Void
 
-    private let cardWidth: CGFloat = 280
-    private let cardHeight: CGFloat = 157.5
+    private let cardWidth: CGFloat = 176
+    private let cardHeight: CGFloat = 99
 
     var body: some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text("继续观看")
                     .font(.title3.bold())
                     .foregroundStyle(theme.textPrimary)
                     .padding(.horizontal, 20)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 14) {
+                    LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(items) { item in
                             continueCard(item)
                         }
@@ -34,29 +34,25 @@ struct HomeContinueRail: View {
     }
 
     private func continueCard(_ item: ContinueWatchingItem) -> some View {
-        let ratio = min(max(Double(item.progressSeconds) / 1800.0, 0.08), 1.0)
-        return Button {
+        Button {
             StarveilZoomContext.announce(vodId: item.vodId, sourceId: "continue-\(item.vodId)")
-            onSelectVod(item.vodId)
+            onSelectItem(item)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .bottom) {
-                    StarveilPosterImage(urlString: item.coverURL, cornerRadius: 12)
-                        .frame(width: cardWidth, height: cardHeight)
-                        .starveilZoomSource("continue-\(item.vodId)")
-                        .shadow(color: theme.posterShadow, radius: 6, y: 3)
-
-                    playBlurStrip(ratio: ratio, progressSeconds: item.progressSeconds)
-                }
-                .frame(width: cardWidth, height: cardHeight)
+                StarveilPosterImage(urlString: item.landscapeCoverURL, cornerRadius: AppShape.md)
+                    .frame(width: cardWidth, height: cardHeight)
+                    .overlay(alignment: .bottom) { progressLine(item) }
+                    .clipShape(RoundedRectangle(cornerRadius: AppShape.md, style: .continuous))
+                    .starveilZoomSource("continue-\(item.vodId)")
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.vodName)
-                        .font(.caption.weight(.medium))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
-                    Text("第\(max(1, item.episodeIndex + 1))集 · 已看 \(formatTime(item.progressSeconds))")
+                    Text("第\(max(1, item.episodeIndex + 1))集 · \(formatTime(item.progressSeconds))")
                         .font(.caption2)
+                        .monospacedDigit()
                         .foregroundStyle(theme.textMuted)
                         .lineLimit(1)
                 }
@@ -66,42 +62,15 @@ struct HomeContinueRail: View {
         .buttonStyle(StarveilCardPressStyle())
     }
 
-    private func playBlurStrip(ratio: Double, progressSeconds: Int) -> some View {
-        VariableBlurView(startPoint: 0, endPoint: 0.5)
-            .frame(width: cardWidth, height: 44)
-            .clipShape(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 0,
-                    bottomLeadingRadius: 12,
-                    bottomTrailingRadius: 12,
-                    topTrailingRadius: 0,
-                    style: .continuous
-                )
-            )
-            .overlay(alignment: .bottom) {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill")
-                        .font(.caption)
-                        .foregroundStyle(theme.onImage)
-
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(theme.onImage.opacity(0.3))
-                        Capsule()
-                            .fill(theme.onImage)
-                            .frame(width: 32 * ratio)
-                    }
-                    .frame(width: 32, height: 4)
-
-                    Text(formatTime(progressSeconds))
-                        .font(.caption2)
-                        .foregroundStyle(theme.onImageSubtle)
-                        .fixedSize()
-
-                    Spacer()
-                }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 6)
-            }
+    private func progressLine(_ item: ContinueWatchingItem) -> some View {
+        let ratio = min(max(Double(item.progressSeconds) / 1500.0, 0.06), 1.0)
+        return ZStack(alignment: .leading) {
+            Rectangle().fill(theme.onImageSurface.opacity(0.45))
+            Rectangle()
+                .fill(theme.primary)
+                .frame(width: cardWidth * ratio)
+        }
+        .frame(height: 3)
     }
 
     private func formatTime(_ seconds: Int) -> String {

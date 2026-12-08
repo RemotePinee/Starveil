@@ -80,6 +80,31 @@ public struct ShortplayConfig: Sendable, Equatable, Codable {
 
     public static let empty = ShortplayConfig()
 
+    /// 后台配置的全部短剧分类 ID 集合（1:1 对齐安卓 `StartupConfig.shortplayTypeIds`：
+    /// 收集 `shortplay_type_id` / `shortplay_types` / `shortplay_tabs` 及递归 `shortplay_categories` 的 ID）。
+    public var allTypeIds: Set<Int> {
+        var ids = Set<Int>()
+        if typeId > 0 { ids.insert(typeId) }
+        collectIds(from: types, into: &ids)
+        collectIds(from: tabs, into: &ids)
+        collectIds(from: categories, into: &ids)
+        return ids
+    }
+
+    /// 1:1 对齐安卓短剧判定（`AppDestinations.openVod` + `Vod.isShortPlay`）：
+    /// 只认后台配置的短剧分类 ID（`typeId in allTypeIds`）或分类名/父分类名明确含「短剧」，
+    /// 绝不拿子分类名（如「剧情」「动作」「喜剧」）做字符串匹配，避免误伤同名正剧分类。
+    public func isShortplay(
+        typeId: Int = 0,
+        typeName: String = "",
+        typeParentName: String = ""
+    ) -> Bool {
+        if typeId > 0 && allTypeIds.contains(typeId) {
+            return true
+        }
+        return typeName.contains("短剧") || typeParentName.contains("短剧")
+    }
+
     /// 顶部横滑分类条数据源：优先后台配置的 `shortplay_tabs`，其次 `shortplay_types`；均未配置时只展示一个「推荐」。
     public var resolvedTopTabs: [ShortplayCategoryNode] {
         let configured = tabs.isEmpty ? types : tabs
@@ -95,5 +120,14 @@ public struct ShortplayConfig: Sendable, Equatable, Codable {
             }
         }
         return [ShortplayCategoryNode(id: max(0, typeId), name: "推荐")]
+    }
+
+    private func collectIds(from nodes: [ShortplayCategoryNode], into ids: inout Set<Int>) {
+        for node in nodes {
+            if node.id > 0 { ids.insert(node.id) }
+            if !node.children.isEmpty {
+                collectIds(from: node.children, into: &ids)
+            }
+        }
     }
 }

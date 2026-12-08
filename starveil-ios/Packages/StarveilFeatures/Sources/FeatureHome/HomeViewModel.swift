@@ -143,7 +143,7 @@ public final class HomeViewModel: ObservableObject {
 
     private func fetchForTypeSwitch(typeId: Int, fallbackPayload: HomeFeedPayload) async {
         async let feedRes = repository.fetchHomeFeed(modules: modules, typeId: typeId)
-        async let linksRes = discoveryRepository?.fetchQuickLinks(typeId: typeId) ?? []
+        async let linksRes = loadQuickLinksIfEnabled(typeId: typeId)
 
         let (result, links) = await (feedRes, linksRes)
         guard !Task.isCancelled, typeId == state.selectedTypeId else { return }
@@ -161,8 +161,8 @@ public final class HomeViewModel: ObservableObject {
     private func fetchFull(typeId: Int, fallbackPayload: HomeFeedPayload) async {
         async let feedRes = repository.fetchHomeFeed(modules: modules, typeId: typeId)
         async let typesRes = loadPrimaryTypesIfNeeded()
-        async let linksRes = discoveryRepository?.fetchQuickLinks(typeId: typeId) ?? []
-        async let continueItems = discoveryRepository?.fetchContinueWatching() ?? []
+        async let linksRes = loadQuickLinksIfEnabled(typeId: typeId)
+        async let continueItems = loadContinueIfEnabled()
         async let topicsRes = loadHomeTopicsIfNeeded(typeId: typeId)
 
         let (result, primaryTypes, links, progress, topics) = await (
@@ -215,6 +215,18 @@ public final class HomeViewModel: ObservableObject {
 }
 
 private extension HomeViewModel {
+    /// 仅当后台 `home_modules` 含 `links` 时请求金刚区（对齐安卓 `HomeLoaders`）。
+    func loadQuickLinksIfEnabled(typeId: Int) async -> [QuickLinkItem] {
+        guard HomeModuleOrder.resolve(modules).contains("links") else { return [] }
+        return await discoveryRepository?.fetchQuickLinks(typeId: typeId) ?? []
+    }
+
+    /// 仅当后台 `home_modules` 含 `continue` 时请求继续观看（对齐安卓 `HomeLoaders`）。
+    func loadContinueIfEnabled() async -> [ContinueWatchingItem] {
+        guard HomeModuleOrder.resolve(modules).contains("continue") else { return [] }
+        return await discoveryRepository?.fetchContinueWatching() ?? []
+    }
+
     func loadPrimaryTypesIfNeeded() async -> [VodTypeItem] {
         if !state.types.isEmpty { return state.types }
         let allTypes = await discoveryRepository?.fetchTypes() ?? []

@@ -55,6 +55,7 @@ struct UserFavoritesView: View {
                     }
                     .padding(DesignSpacingToken.lg)
                 }
+                .starveilHeaderScrollTracking()
                 .refreshable { await load() }
             }
         }
@@ -105,13 +106,14 @@ struct UserFavoritesView: View {
     }
 }
 
-/// JellyGo 风格观看记录页：主动拉取后端最新进度并支持未登录引导与下拉刷新。
+/// iOS 26 液态玻璃观看记录页：主动拉取后端最新进度并支持短剧/正剧分流续播、未登录引导与下拉刷新。
 struct UserHistoryView: View {
     @Environment(\.starveilTheme) private var theme
     @Environment(\.starveilLoginPrompt) private var loginPrompt
     let repository: UserCenterRepository
     let initialItems: [UserHistoryItem]
-    let onSelectVod: (Int) -> Void
+    let shortplayConfig: ShortplayConfig
+    let onSelectHistory: (UserHistoryItem) -> Void
 
     @State private var items: [UserHistoryItem]
     @State private var isLoading = false
@@ -121,11 +123,13 @@ struct UserHistoryView: View {
     init(
         repository: UserCenterRepository,
         initialItems: [UserHistoryItem],
-        onSelectVod: @escaping (Int) -> Void
+        shortplayConfig: ShortplayConfig = .empty,
+        onSelectHistory: @escaping (UserHistoryItem) -> Void
     ) {
         self.repository = repository
         self.initialItems = initialItems
-        self.onSelectVod = onSelectVod
+        self.shortplayConfig = shortplayConfig
+        self.onSelectHistory = onSelectHistory
         self._items = State(initialValue: initialItems)
     }
 
@@ -170,34 +174,26 @@ struct UserHistoryView: View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: DesignSpacingToken.sm) {
                 ForEach(items) { item in
-                    Button { onSelectVod(item.vodId) } label: {
-                        HStack(spacing: 14) {
-                            StarveilPosterImage(urlString: item.vodPic, cornerRadius: 10)
-                                .frame(width: 112, height: 64)
-                            VStack(alignment: .leading, spacing: DesignSpacingToken.xxs) {
-                                Text(item.vodName)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(theme.onImage)
-                                    .lineLimit(1)
-                                Text(item.progressLabel)
-                                    .font(.caption)
-                                    .foregroundStyle(theme.onImageSubtle)
-                            }
-                            Spacer()
-                            Image(systemName: "play.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(theme.onImageSubtle)
-                        }
-                        .padding(DesignSpacingToken.sm)
-                        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .starveilLiquidGlassSurface(cornerRadius: 20, interactive: true)
-                    }
-                    .buttonStyle(.plain)
+                    historyRow(item)
                 }
             }
             .padding(DesignSpacingToken.lg)
         }
+        .starveilHeaderScrollTracking()
         .refreshable { await load() }
+    }
+
+    private func historyRow(_ item: UserHistoryItem) -> some View {
+        Button { onSelectHistory(item) } label: {
+            UserHistoryRowContent(
+                item: item,
+                isShortplay: shortplayConfig.isShortplay(typeId: item.typeId, typeName: item.typeName)
+            )
+            .padding(DesignSpacingToken.sm)
+            .contentShape(RoundedRectangle(cornerRadius: AppShape.xl, style: .continuous))
+            .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: true)
+        }
+        .buttonStyle(StarveilCardPressStyle())
     }
 
     private func load() async {
@@ -297,6 +293,7 @@ struct UserMessagesView: View {
             }
             .padding(DesignSpacingToken.lg)
         }
+        .starveilHeaderScrollTracking()
         .refreshable { await load() }
     }
 

@@ -56,6 +56,7 @@ struct UserFeedbackView: View {
                 .padding(.horizontal, DesignSpacingToken.lg)
                 .padding(.vertical, DesignSpacingToken.md)
             }
+            .starveilHeaderScrollTracking()
             .scrollDismissesKeyboard(.interactively)
         }
     }

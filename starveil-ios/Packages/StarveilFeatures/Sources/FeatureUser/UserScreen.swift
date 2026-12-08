@@ -12,6 +12,24 @@ enum UserRoute: Hashable {
     case feedback
 }
 
+/// 个人中心导航动作集合（控制 `UserScreen.init` 参数个数 <= 5）。
+@MainActor
+public struct UserNavigationActions {
+    public let onOpenPay: () -> Void
+    public let onSelectVod: (Int) -> Void
+    public let onSelectHistory: (UserHistoryItem) -> Void
+
+    public init(
+        onOpenPay: @escaping () -> Void = {},
+        onSelectVod: @escaping (Int) -> Void = { _ in },
+        onSelectHistory: ((UserHistoryItem) -> Void)? = nil
+    ) {
+        self.onOpenPay = onOpenPay
+        self.onSelectVod = onSelectVod
+        self.onSelectHistory = onSelectHistory ?? { onSelectVod($0.vodId) }
+    }
+}
+
 /// JellyGo `SettingsView` 1:1 复刻：品牌极光背景 + 64pt 渐变头像顶栏 + 26pt 金边 Pro 横幅 + 2×2 玻璃磁贴 + 56pt 缩进分组行。
 public struct UserScreen: View {
     @Environment(\.starveilTheme) private var theme
@@ -30,24 +48,70 @@ public struct UserScreen: View {
     private let repository: UserCenterRepository?
     private let sessionRepository: UserSessionRepository?
     private let memberEnabled: Bool
-    private let onOpenPay: () -> Void
-    private let onSelectVod: (Int) -> Void
+    private let shortplayConfig: ShortplayConfig
+    private let actions: UserNavigationActions
 
     public init(
         repository: UserCenterRepository? = nil,
         sessionRepository: UserSessionRepository? = nil,
         memberEnabled: Bool = true,
-        onOpenPay: @escaping () -> Void = {},
-        onSelectVod: @escaping (Int) -> Void = { _ in }
+        shortplayConfig: ShortplayConfig = .empty,
+        actions: UserNavigationActions = UserNavigationActions()
     ) {
         self.repository = repository
         self.sessionRepository = sessionRepository
         self.memberEnabled = memberEnabled
-        self.onOpenPay = onOpenPay
-        self.onSelectVod = onSelectVod
+        self.shortplayConfig = shortplayConfig
+        self.actions = actions
     }
 
     public var body: some View {
+        dashboardScrollContent
+            .brandPage()
+            .starveilPageHeader("个人中心", revealsTitleOnScroll: true)
+            .navigationDestination(for: UserRoute.self) { routeDestination($0) }
+            .sheet(isPresented: $showAuthSheet) {
+                if let repository {
+                    UserAuthSheet(repository: repository) { signedIn in
+                        detail = signedIn
+                        Task { await loadHistory() }
+                    }
+                }
+            }
+            .alert("修改昵称", isPresented: $showRenameAlert) {
+                TextField("新昵称", text: $nickDraft)
+                Button("保存") { Task { await saveNickName() } }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+                Button("退出登录", role: .destructive) { Task { await performLogout() } }
+                Button("取消", role: .cancel) {}
+            }
+            .alert("修改昵称失败", isPresented: Binding(
+                get: { renameError != nil },
+                set: { if !$0 { renameError = nil } }
+            )) {
+                Button("好", role: .cancel) { renameError = nil }
+            } message: {
+                Text(renameError ?? "")
+            }
+            .alert("版本更新", isPresented: Binding(
+                get: { updateNotice != nil },
+                set: { if !$0 { updateNotice = nil } }
+            )) {
+                Button("好", role: .cancel) { updateNotice = nil }
+            } message: {
+                Text(updateNotice ?? "")
+            }
+            .task { await loadInitial() }
+            .onAppear {
+                guard hasLoadedInitial else { return }
+                Task { await refreshLiveDetail() }
+            }
+            .refreshable { await refreshLiveDetail() }
+    }
+
+    private var dashboardScrollContent: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: DesignSpacingToken.md) {
                 UserProfileHero(
@@ -60,15 +124,12 @@ public struct UserScreen: View {
                     }
                 )
                 if memberEnabled {
-                    UserProBanner(detail: detail, onOpenPay: onOpenPay)
+                    UserProBanner(detail: detail, onOpenPay: actions.onOpenPay)
                 }
                 UserPrimaryTilesGrid(
                     points: detail?.points ?? 0,
                     historyCount: history.count
                 )
-                if !history.isEmpty {
-                    UserHistoryRailView(history: history, onSelectVod: onSelectVod)
-                }
                 UserGroupedRowsCard(
                     viewDuration: detail?.formattedViewDuration ?? "0分钟",
                     versionLabel: currentVersionLabel,
@@ -82,50 +143,9 @@ public struct UserScreen: View {
             }
             .padding(.horizontal, DesignSpacingToken.lg)
             .padding(.top, DesignSpacingToken.xs)
-            .padding(.bottom, 104)
+            .padding(.bottom, DesignSpacingToken.xl)
         }
-        .brandPage()
-        .starveilPageHeader("个人中心")
-        .navigationDestination(for: UserRoute.self) { routeDestination($0) }
-        .sheet(isPresented: $showAuthSheet) {
-            if let repository {
-                UserAuthSheet(repository: repository) { signedIn in
-                    detail = signedIn
-                    Task { await loadHistory() }
-                }
-            }
-        }
-        .alert("修改昵称", isPresented: $showRenameAlert) {
-            TextField("新昵称", text: $nickDraft)
-            Button("保存") { Task { await saveNickName() } }
-            Button("取消", role: .cancel) {}
-        }
-        .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("退出登录", role: .destructive) { Task { await performLogout() } }
-            Button("取消", role: .cancel) {}
-        }
-        .alert("修改昵称失败", isPresented: Binding(
-            get: { renameError != nil },
-            set: { if !$0 { renameError = nil } }
-        )) {
-            Button("好", role: .cancel) { renameError = nil }
-        } message: {
-            Text(renameError ?? "")
-        }
-        .alert("版本更新", isPresented: Binding(
-            get: { updateNotice != nil },
-            set: { if !$0 { updateNotice = nil } }
-        )) {
-            Button("好", role: .cancel) { updateNotice = nil }
-        } message: {
-            Text(updateNotice ?? "")
-        }
-        .task { await loadInitial() }
-        .onAppear {
-            guard hasLoadedInitial else { return }
-            Task { await refreshLiveDetail() }
-        }
-        .refreshable { await refreshLiveDetail() }
+        .starveilHeaderScrollTracking()
     }
 
     @ViewBuilder
@@ -133,9 +153,14 @@ public struct UserScreen: View {
         if let repository {
             switch route {
             case .favorites:
-                UserFavoritesView(repository: repository, onSelectVod: onSelectVod)
+                UserFavoritesView(repository: repository, onSelectVod: actions.onSelectVod)
             case .history:
-                UserHistoryView(repository: repository, initialItems: history, onSelectVod: onSelectVod)
+                UserHistoryView(
+                    repository: repository,
+                    initialItems: history,
+                    shortplayConfig: shortplayConfig,
+                    onSelectHistory: actions.onSelectHistory
+                )
             case .tasks:
                 UserTasksSignView(repository: repository)
             case .messages:
@@ -145,8 +170,10 @@ public struct UserScreen: View {
             }
         }
     }
+}
 
-    private func loadInitial() async {
+private extension UserScreen {
+    func loadInitial() async {
         hasLoadedInitial = true
         if let cached = await sessionRepository?.cachedUser() {
             detail = UserDetail(
@@ -161,12 +188,13 @@ public struct UserScreen: View {
         await refreshLiveDetail()
     }
 
-    private func refreshLiveDetail() async {
+    func refreshLiveDetail() async {
         switch await repository?.fetchDetail() {
         case let .success(loaded):
             detail = loaded
             await loadHistory()
         case let .failure(error) where error.isUnauthorized:
+            await sessionRepository?.logout()
             detail = nil
             history = []
         default:
@@ -174,13 +202,13 @@ public struct UserScreen: View {
         }
     }
 
-    private func loadHistory() async {
+    func loadHistory() async {
         if case let .success(list) = await repository?.fetchWatchHistory() {
             history = list
         }
     }
 
-    private func saveNickName() async {
+    func saveNickName() async {
         let trimmed = nickDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let repository else { return }
         switch await repository.updateNickName(trimmed) {
@@ -193,12 +221,12 @@ public struct UserScreen: View {
         }
     }
 
-    private var currentVersionLabel: String {
+    var currentVersionLabel: String {
         let info = AppVersion.currentBundleVersion()
         return "v\(info.name) (\(info.code))"
     }
 
-    private func triggerUpdateCheck() async {
+    func triggerUpdateCheck() async {
         guard !isCheckingUpdate else { return }
         isCheckingUpdate = true
         let message = await checkUpdate.check()
@@ -208,7 +236,7 @@ public struct UserScreen: View {
         }
     }
 
-    private func performLogout() async {
+    func performLogout() async {
         await repository?.logout()
         await sessionRepository?.logout()
         detail = nil

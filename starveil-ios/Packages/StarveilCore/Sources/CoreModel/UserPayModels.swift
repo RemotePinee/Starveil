@@ -226,6 +226,8 @@ public struct UserHistoryItem: Sendable, Equatable, Identifiable {
     public let vodId: Int
     public let vodName: String
     public let vodPic: String
+    public let vodPicSlide: String
+    public let typeId: Int
     public let typeName: String
     public let sourceIndex: Int
     public let episodeIndex: Int
@@ -238,6 +240,12 @@ public struct UserHistoryItem: Sendable, Equatable, Identifiable {
         return String(format: "第%d集 · %02d:%02d", max(1, episodeIndex + 1), min, sec)
     }
 
+    /// 展示用进度估算比例（与安卓 25 分钟名义单集口径一致，仅用于视觉进度条）。
+    public var estimatedProgressRatio: Double {
+        guard progressSec > 0 else { return 0 }
+        return min(max(Double(progressSec) / 1500.0, 0.06), 1.0)
+    }
+
     public init(
         vodId: Int,
         vodName: String,
@@ -246,11 +254,15 @@ public struct UserHistoryItem: Sendable, Equatable, Identifiable {
         sourceIndex: Int,
         episodeIndex: Int,
         progressSec: Int,
-        updatedAt: Int64
+        updatedAt: Int64,
+        vodPicSlide: String = "",
+        typeId: Int = 0
     ) {
         self.vodId = vodId
         self.vodName = vodName
         self.vodPic = vodPic
+        self.vodPicSlide = vodPicSlide
+        self.typeId = typeId
         self.typeName = typeName
         self.sourceIndex = sourceIndex
         self.episodeIndex = episodeIndex

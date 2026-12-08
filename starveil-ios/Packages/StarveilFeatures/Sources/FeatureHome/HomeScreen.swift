@@ -24,6 +24,7 @@ public struct HomeNavigationActions {
     public let onOpenFilter: (Int) -> Void
     public let onOpenAssistant: () -> Void
     public var onSelectTopic: (String) -> Void = { _ in }
+    public var onSelectContinue: ((ContinueWatchingItem) -> Void)?
 
     public init(
         onSelectVod: @escaping (Int) -> Void = { _ in },
@@ -42,6 +43,14 @@ public struct HomeNavigationActions {
     public func withTopicSelection(_ handler: @escaping (String) -> Void) -> HomeNavigationActions {
         var copy = self
         copy.onSelectTopic = handler
+        return copy
+    }
+
+    public func withContinueSelection(
+        _ handler: @escaping (ContinueWatchingItem) -> Void
+    ) -> HomeNavigationActions {
+        var copy = self
+        copy.onSelectContinue = handler
         return copy
     }
 }
@@ -137,7 +146,8 @@ public struct HomeScreen: View {
     }
 
     private var feedScrollView: some View {
-        let hasBanners = !viewModel.state.payload.banners.isEmpty
+        let resolved = HomeModuleOrder.resolve(modules)
+        let hasBanners = resolved.contains("banner") && !viewModel.state.payload.banners.isEmpty
         return ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if hasBanners {
@@ -158,16 +168,8 @@ public struct HomeScreen: View {
                 }
 
                 VStack(alignment: .leading, spacing: 32) {
-                    HomeLinksRow(links: viewModel.state.quickLinks) { link in
-                        handleQuickLink(link)
-                    }
-
-                    HomeContinueRail(items: viewModel.state.continueWatching) { vodId in
-                        actions.onPlayVod(vodId)
-                    }
-
-                    ForEach(viewModel.state.payload.sections) { section in
-                        sectionView(section)
+                    ForEach(HomeModuleOrder.feedKeys(resolved), id: \.self) { key in
+                        moduleSection(key)
                     }
                 }
                 .padding(.top, 24)
@@ -189,6 +191,33 @@ public struct HomeScreen: View {
 }
 
 private extension HomeScreen {
+    /// 按后台 `home_modules` 顺序渲染单个模块；无数据的模块整块不出现。
+    @ViewBuilder
+    func moduleSection(_ key: String) -> some View {
+        switch key {
+        case "links":
+            if !viewModel.state.quickLinks.isEmpty {
+                HomeLinksRow(links: viewModel.state.quickLinks) { link in
+                    handleQuickLink(link)
+                }
+            }
+        case "continue":
+            if !viewModel.state.continueWatching.isEmpty {
+                HomeContinueRail(items: viewModel.state.continueWatching) { item in
+                    if let onSelectContinue = actions.onSelectContinue {
+                        onSelectContinue(item)
+                    } else {
+                        actions.onSelectVod(item.vodId)
+                    }
+                }
+            }
+        default:
+            ForEach(HomeModuleOrder.sections(for: key, in: viewModel.state.payload.sections)) { section in
+                sectionView(section)
+            }
+        }
+    }
+
     @ViewBuilder
     func sectionView(_ section: HomeSection) -> some View {
         if section.kind == "topic" {

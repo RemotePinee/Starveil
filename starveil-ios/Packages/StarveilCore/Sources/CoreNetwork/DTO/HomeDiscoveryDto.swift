@@ -101,6 +101,10 @@ public struct ContinueWatchingDto: Decodable, Sendable {
     public let vodId: Int
     public let vodName: String?
     public let vodPic: String?
+    public let vodPicSlide: String?
+    public let typeId: FlexibleInt?
+    public let typeName: String?
+    public let sourceIndex: Int?
     public let episodeIndex: Int?
     public let progressSec: Int?
 
@@ -108,6 +112,10 @@ public struct ContinueWatchingDto: Decodable, Sendable {
         case vodId = "vod_id"
         case vodName = "vod_name"
         case vodPic = "vod_pic"
+        case vodPicSlide = "vod_pic_slide"
+        case typeId = "type_id"
+        case typeName = "type_name"
+        case sourceIndex = "source_index"
         case episodeIndex = "episode_index"
         case progressSec = "progress_sec"
     }
@@ -118,7 +126,11 @@ public struct ContinueWatchingDto: Decodable, Sendable {
             vodName: vodName ?? "",
             coverURL: vodPic ?? "",
             episodeIndex: episodeIndex ?? 0,
-            progressSeconds: progressSec ?? 0
+            progressSeconds: progressSec ?? 0,
+            typeId: max(0, typeId?.value ?? 0),
+            typeName: typeName ?? "",
+            sourceIndex: sourceIndex ?? 0,
+            backdropURL: vodPicSlide ?? ""
         )
     }
 }

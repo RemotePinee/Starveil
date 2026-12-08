@@ -11,6 +11,7 @@ public struct ShortplayTheaterTarget: Identifiable, Sendable, Equatable, Hashabl
     public let coverURL: String
     public let remarks: String
     public let blurb: String
+    public let initialEpisodeIndex: Int?
     public let initialSeconds: Double
 
     public init(
@@ -19,6 +20,7 @@ public struct ShortplayTheaterTarget: Identifiable, Sendable, Equatable, Hashabl
         coverURL: String,
         remarks: String = "",
         blurb: String = "",
+        initialEpisodeIndex: Int? = nil,
         initialSeconds: Double = 0
     ) {
         self.id = vodId
@@ -26,6 +28,7 @@ public struct ShortplayTheaterTarget: Identifiable, Sendable, Equatable, Hashabl
         self.coverURL = coverURL
         self.remarks = remarks
         self.blurb = blurb
+        self.initialEpisodeIndex = initialEpisodeIndex
         self.initialSeconds = initialSeconds
     }
 }
