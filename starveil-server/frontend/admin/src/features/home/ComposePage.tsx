@@ -18,6 +18,8 @@ import { useAuthGuard } from '@/lib/auth-guard';
 import { useSaveQueue } from '@/lib/use-save-queue';
 import { IosPreview } from './IosPreview';
 import { PhonePreview, type PreviewDock, type PreviewVod } from './PhonePreview';
+import type { PreviewSurface } from './PlatformSwitcher';
+import { PreviewHeader } from './compose/PreviewHeader';
 import { WebPreview } from './WebPreview';
 import type { PreviewTrailerConfig } from './WebTrailerPreview';
 import { LibraryPanel } from './compose/LibraryPanel';
@@ -56,7 +58,16 @@ export function ComposePage() {
   const [lives, setLives] = useState<PreviewVod[]>(() => cached?.lives ?? []);
   const [trailer, setTrailer] = useState<PreviewTrailerConfig>(() => cached?.trailer ?? { mode: 'plain', items: [] });
   const [current, setCurrent] = useState('hot');
-  const [surface, setSurface] = useState<'android' | 'ios' | 'web'>('android');
+  const [surface, setSurface] = useState<PreviewSurface>('android');
+  // 三种预览只挂载一次：首次切到某端时挂上，之后靠 hidden 显隐，不再重新拉图重排。
+  const [seenSurfaces, setSeenSurfaces] = useState<PreviewSurface[]>(['android']);
+  const pickSurface = useCallback((next: PreviewSurface) => {
+    setSurface(next);
+    setSeenSurfaces((prev) => (prev.includes(next) ? prev : [...prev, next]));
+  }, []);
+  // 面板叠放：未选中的只降透明度，不 display:none——否则 IosPreview 量到 0 宽会先按兜底缩放画一遍。
+  const panelClass = (key: PreviewSurface) =>
+    `absolute inset-0 transition-opacity duration-150 ${surface === key ? '' : 'pointer-events-none opacity-0'}`;
   const [keyword, setKeyword] = useState('');
   const [results, setResults] = useState<PreviewVod[]>([]);
   const [notice, setNotice] = useState('');
@@ -340,83 +351,68 @@ export function ComposePage() {
       />
 
       {/* 中：客户端预览。直接坐在页面底上，靠投影分层，不要再套一大块背板 */}
-      <section className="hidden min-h-0 flex-col items-center justify-center gap-3 py-2 lg:flex">
-        <div className="flex w-full flex-wrap items-center justify-center gap-2">
-          <div className="flex items-center gap-0.5 rounded-pill bg-tile p-1" role="tablist" aria-label="预览端">
-            {([
-              ['android', 'Android'],
-              ['ios', 'iOS'],
-              ['web', 'Web'],
-            ] as const).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={surface === value}
-                onClick={() => setSurface(value)}
-                className={`rounded-pill px-3 py-1 text-kicker font-semibold transition ${
-                  surface === value ? 'bg-lime text-ink' : 'text-fg3 hover:text-fg'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <p className="text-kicker text-fg3">
-            {surface === 'android'
-              ? 'Android：推荐位按顶部分类 Tab 切片；轮播按分类配置'
-              : surface === 'ios'
-                ? 'iOS：全出血影院轮播，原生液态玻璃底栏固定不吃 Dock；不含直播'
-                : 'Web：无分类 Tab，热度榜/猜你喜欢按全库切片；轮播取首页轮播'}
-          </p>
-        </div>
+      <section className="hidden min-h-0 flex-col items-center justify-start gap-1.5 py-1 lg:flex">
+        <PreviewHeader surface={surface} onChange={pickSurface} />
 
-        <div className="min-h-0 w-full flex-1">
-          {surface === 'android' ? (
-            <PhonePreview
-              dockIcons={config.icons}
-              dockTabs={
-                config.dock
-                  // 会员体系关闭时，客户端不画会员入口，预览也不该画（不然对不上真机）
-                  .filter((t) => !(memberOff && t.id === 'member'))
-                  .map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]
-              }
-              modules={enabledModules}
-              banners={previewBanners}
-              links={previewLinks}
-              featured={featuredGroup}
-              blocks={homeBlocks}
-              hot={hotGroup}
-              guess={guessGroup}
-              continueWatching={continueVods}
-              topics={topics}
-              lives={lives}
-            />
-          ) : surface === 'ios' ? (
-            <IosPreview
-              modules={enabledModules}
-              banners={previewBanners}
-              links={previewLinks}
-              featured={featuredGroup}
-              blocks={homeBlocks}
-              hot={hotGroup}
-              guess={guessGroup}
-              continueWatching={continueVods}
-              topics={topics}
-            />
-          ) : (
-            <WebPreview
-              modules={enabledModules}
-              banners={previewBanners}
-              links={previewLinks}
-              featured={featuredGroup}
-              blocks={homeBlocks}
-              hot={hotGroup}
-              guess={guessGroup}
-              topics={topics}
-              lives={lives}
-              trailer={trailer}
-            />
+        {/* 三种预览只挂载一次，之后靠 hidden 切换：否则每次切端都重新挂载组件树、
+            重新拉图，图片到位前后高度变化，看起来就是"预览在抖"。 */}
+        {/* 三块面板都保留真实尺寸（绝对定位叠放），只切透明度：
+            用 display:none 会让 IosPreview 量到的 clientWidth 是 0、回落到 0.72 的兜底缩放，
+            揭幕那一下再按真实宽度重算，整屏内容就会明显跳一下。 */}
+        <div className="relative min-h-0 w-full flex-1">
+          {seenSurfaces.includes('android') && (
+            <div className={panelClass('android')} aria-hidden={surface !== 'android'}>
+              <PhonePreview
+                dockIcons={config.icons}
+                dockTabs={
+                  config.dock
+                    // 会员体系关闭时，客户端不画会员入口，预览也不该画（不然对不上真机）
+                    .filter((t) => !(memberOff && t.id === 'member'))
+                    .map((t) => ({ label: t.label, icon: t.icon, visible: t.visible })) as PreviewDock[]
+                }
+                modules={enabledModules}
+                banners={previewBanners}
+                links={previewLinks}
+                featured={featuredGroup}
+                blocks={homeBlocks}
+                hot={hotGroup}
+                guess={guessGroup}
+                continueWatching={continueVods}
+                topics={topics}
+                lives={lives}
+              />
+            </div>
+          )}
+          {seenSurfaces.includes('ios') && (
+            <div className={panelClass('ios')} aria-hidden={surface !== 'ios'}>
+              <IosPreview
+                modules={enabledModules}
+                banners={previewBanners}
+                links={previewLinks}
+                featured={featuredGroup}
+                blocks={homeBlocks}
+                hot={hotGroup}
+                guess={guessGroup}
+                continueWatching={continueVods}
+                topics={topics}
+              />
+            </div>
+          )}
+          {seenSurfaces.includes('web') && (
+            <div className={panelClass('web')} aria-hidden={surface !== 'web'}>
+              <WebPreview
+                modules={enabledModules}
+                banners={previewBanners}
+                links={previewLinks}
+                featured={featuredGroup}
+                blocks={homeBlocks}
+                hot={hotGroup}
+                guess={guessGroup}
+                topics={topics}
+                lives={lives}
+                trailer={trailer}
+              />
+            </div>
           )}
         </div>
       </section>

@@ -146,6 +146,9 @@ export function DashboardPage() {
       : [{ label: "—", value: 0 }];
   const vodToday = stats?.vod_today ?? 0;
   const pending = stats?.pending_review ?? 0;
+  // 图表只画最近 7 天，所以"有没有数据"也按这 7 天算：前 7 天有、后 7 天全零时，
+  // 图表仍是一条贴底的平线，不能只看 14 天合计。
+  const inboundWeekTotal = inboundPoints.slice(-7).reduce((sum, point) => sum + point.value, 0);
   const episodes = stats?.episode_total ?? 0;
   const orderToday = stats?.order_today ?? 0;
   const vodTotal = stats?.vod_total ?? 0;
@@ -235,9 +238,18 @@ export function DashboardPage() {
            * 只做横向出血（贴卡片左右边），**不贴卡片底边**：曲线与卡片下沿之间留出
            * 卡片自身的 py-3，零基线不会贴着卡片边缘。
            */}
-          <div className="-mx-4 mt-4 min-h-0 flex-1">
-            <InboundBars points={inboundPoints} />
-          </div>
+          {inboundWeekTotal === 0 ? (
+            // 没有入库数据时 recharts 会画一条贯穿卡片的零基线，很难看；换成卡片内垂直居中的说明。
+            // 有数据时仍走原来的图表分支，图表本身一行不动。
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 text-center">
+              <span className="font-sans text-sm font-semibold text-ink/70">近 7 天还没有入库</span>
+              <span className="font-mono text-kicker tracking-widest text-ink/50">入库成功后这里会显示每日趋势</span>
+            </div>
+          ) : (
+            <div className="-mx-4 mt-4 min-h-0 flex-1">
+              <InboundBars points={inboundPoints} />
+            </div>
+          )}
         </div>
       </Tile>
 

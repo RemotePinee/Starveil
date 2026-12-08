@@ -154,7 +154,6 @@ export function ModulePanel({
               type="button"
               aria-label={m.on ? '隐藏该模块' : '显示该模块'}
               aria-pressed={m.on}
-              disabled={saving}
               onClick={() => onToggleModule(m.key)}
               className={`h-3 w-3 shrink-0 rounded-pill disabled:opacity-50 ${m.on ? 'bg-lime' : 'bg-soft'}`}
             />
@@ -172,7 +171,6 @@ export function ModulePanel({
           role="switch"
           aria-checked={dockIcons}
           aria-label="底栏是否显示图标"
-          disabled={saving}
           onClick={onToggleIcons}
           className={`h-3.5 w-6 shrink-0 rounded-pill disabled:opacity-50 ${dockIcons ? 'bg-lime' : 'bg-tile2'}`}
         >
@@ -200,7 +198,7 @@ export function ModulePanel({
         <button
           type="button"
           aria-label="增加栏位"
-          disabled={saving || visibleDock.length >= 5}
+          disabled={visibleDock.length >= 5}
           onClick={() => {
             const unused = TAB_IDS.find((id) => !dock.some((t) => t.id === id));
             if (!unused) return;
@@ -290,7 +288,7 @@ export function ModulePanel({
                   type="button"
                   aria-label={t.visible ? '隐藏该栏' : '显示该栏'}
                   aria-pressed={t.visible && !locked}
-                  disabled={locked || saving}
+                  disabled={locked}
                   onClick={() => patchDock(i, { visible: !t.visible })}
                   className={`h-2.5 w-2.5 shrink-0 rounded-pill disabled:opacity-50 ${
                     t.visible && !locked ? 'bg-lime' : 'bg-soft'
@@ -299,7 +297,7 @@ export function ModulePanel({
                 <button
                   type="button"
                   aria-label={`删除 ${t.label}`}
-                  disabled={locked || saving || dock.length <= 1}
+                  disabled={locked || dock.length <= 1}
                   onClick={() => onDockChange(dock.filter((_, idx) => idx !== i))}
                   className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-tile2 text-mini text-fg3 hover:bg-tile3 hover:text-tomato disabled:opacity-30"
                 >
@@ -313,8 +311,7 @@ export function ModulePanel({
                     名称
                     <input
                       value={t.label}
-                      disabled={saving}
-                      onChange={(e) => patchDock(i, { label: e.target.value })}
+                              onChange={(e) => patchDock(i, { label: e.target.value })}
                       className="ctl h-6 flex-1 text-mini"
                       aria-label="按钮名称" id={`dock-label-${t.id}`}
                     />
