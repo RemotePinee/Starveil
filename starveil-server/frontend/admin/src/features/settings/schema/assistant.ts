@@ -107,7 +107,7 @@ export const ASSISTANT_GROUP: SettingGroup = {
       label: 'Web 端默认过滤短剧结果',
       type: SWITCH,
       section: '选片策略',
-      hint: '严格按「设置 → 基础 → 短剧分类 id（shortplay_type_id）」判定短剧（请先确保已配好该项）；关：保留并标「仅限 App 观看」；开：Web 端直接过滤短剧',
+      hint: '严格按「设置 → 基础 → 短剧分类 id（shortplay_type_id）」判定短剧（请先确保已配好该项）；关：保留并标「仅限 App 观看」；开：Web 端直接过滤短剧。只影响 Web 端，Android 与 iOS 原生端照常可播短剧',
     },
     {
       key: 'assistant.admin.model_enabled',
