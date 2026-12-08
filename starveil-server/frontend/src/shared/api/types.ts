@@ -13,6 +13,7 @@ export type Site = {
   keywords: string;
   description: string;
   app_download_android_url?: string;
+  app_download_ios_url?: string;
 };
 
 export type ShortPlayType = { type_id: number; type_name: string };

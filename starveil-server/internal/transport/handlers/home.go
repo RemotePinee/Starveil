@@ -139,11 +139,20 @@ func (h *Home) site(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := toSiteDTO(cfg.Settings)
-	// 站点设置留空时，默认回落到「版本下发」最新已发布 Android 版本的下载地址，
+	// 站点设置留空时，默认回落到「版本下发」最新已发布 Android / iOS 版本的下载地址，
 	// 避免运营每次发版都要在两个页面同时改同一条链接。
 	if out.AppDownloadAndroidURL == "" && h.versions != nil {
 		if v, verr := h.versions.Version(r.Context(), "android"); verr == nil {
 			out.AppDownloadAndroidURL = strings.TrimSpace(anyString(v["url"]))
+		}
+	}
+	if out.AppDownloadIosURL == "" && h.versions != nil {
+		if v, verr := h.versions.Version(r.Context(), "ios"); verr == nil {
+			raw := strings.TrimSpace(anyString(v["url"]))
+			if raw == "" {
+				raw = strings.TrimSpace(anyString(v["source_url"]))
+			}
+			out.AppDownloadIosURL = raw
 		}
 	}
 	transport.OK(w, out)
@@ -159,6 +168,7 @@ func toSiteDTO(settings map[string]string) dto.SiteResp {
 		Keywords:              settings["site_keywords"],
 		Description:           settings["site_description"],
 		AppDownloadAndroidURL: strings.TrimSpace(settings["app_download_android_url"]),
+		AppDownloadIosURL:     strings.TrimSpace(settings["app_download_ios_url"]),
 	}
 }
 

@@ -24,6 +24,13 @@ describe('resolveAppDownloadUrl', () => {
     expect(resolveAppDownloadUrl('/uploads/starveil.apk', '')).toBe('');
   });
 
+  it('支持合法的 iOS OTA 安装协议并拒绝非 https manifest', () => {
+    const validOta = 'itms-services://?action=download-manifest&url=https://api.example.com/api/v1.main/iosManifest.plist';
+    expect(resolveAppDownloadUrl(validOta)).toBe(validOta);
+    expect(resolveAppDownloadUrl('itms-services://?action=download-manifest&url=http://evil.com/a.plist')).toBe('');
+    expect(resolveAppDownloadUrl('itms-services://?action=bad&url=https://api.example.com/a.plist')).toBe('');
+  });
+
   it('拒绝 javascript 等不安全或非 http 协议', () => {
     expect(resolveAppDownloadUrl('javascript:alert(1)')).toBe('');
     expect(resolveAppDownloadUrl('data:text/html,hi')).toBe('');
