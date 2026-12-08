@@ -118,13 +118,13 @@
 | POST | `v1.ad/complete` | `token` | `AdCompleteDto`（`unlocked=1` 才算解锁） | 未看完返回“广告未看完” |
 | GET/POST | `v1.ad/ssv` | 广告平台服务端回调 | 纯文本 `ok` |
 
-## 7. 运营内容（11）
+## 7. 运营内容与版本分发（13）
 
 | 方法 | 路径 | 参数 | 响应 | 备注 |
 |---|---|---|---|---|
 | GET | `v1.topic/topicList` | – | `PageDto<TopicDto>` | |
 | GET | `v1.topic/topicDetail` | `topic_id` | `TopicDetailDto` | |
-| GET | `v1.zhibo` | `page`,`limit`,`group` | `LivePageDto` | `limit` 上限 60 |
+| GET | `v1.zhibo` | `page`,`limit`,`group` | `LivePageDto` | `limit` 上限 60（iOS 端暂未接入） |
 | GET | `v1.zhibo/group` | – | `LiveGroupListDto` | 直播分组 |
 | GET | `v1.comment` | `vod_id`,`page`,`limit` | `CommentListDto` | `limit` 夹 1..60；含 `up_count`/`down_count`/`my_vote`/回复引用 |
 | POST | `v1.comment` | `vod_id`,`content`,`reply_to?` | `Unit` | 未登录 401；支持回复评论 |
@@ -132,7 +132,9 @@
 | POST | `v1.gbook` | `content` | `String` | ≤300 字，60 秒冷却 |
 | GET | `v1.main/messages` | `limit` | `{list,total,unread}` | 公告/推送靠 `kind`；`unread` 直接给铃铛 |
 | POST | `v1.main/messageRead` | JSON `{ids}` 或表单 `ids` / `message_id` | `Unit` | 批量已读，三种输入都认 |
-| GET | `v1.main/version` | `platform` | `VersionDto` | `platform=ios`，其它按 android；`code=0` 表示未配置 |
+| GET | `v1.main/version` | `platform` | `VersionDto` | `platform=ios` 取 iOS 最新版（含 `install_mode`、`source_url`，`ota` 模式自动包装为 `itms-services://`），其它按 android；`code=0` 表示未配置 |
+| GET | `v1.main/iosSource.json` | – | 裸 JSON（AltStore/SideStore/Feather/轻松签软件源 v2） | 不走 `{code,msg,data}` 壳；仅输出 `ipa_source` 模式的已发布 iOS 版本 |
+| GET | `v1.main/iosManifest.plist` | `id`（可选） | 裸 XML（Apple OTA `manifest.plist`） | 不走 `{code,msg,data}` 壳；用于企业签 / 超级签 / Ad-Hoc 签名 IPA 一键覆盖安装 |
 
 ## 8. 弹幕（2，v1 家族）
 
@@ -163,7 +165,7 @@
 6. `findpass` 用 GET 传密码 —— 新后端必须原样接受（改 POST 需要发版）。
 7. 收藏删除的 `ids` 是影片 id 串，不是 `ulog_id`。
 8. `viewSeconds` 是增量秒数；旧数据里有双倍虚增，迁移时按历史值原样保留，不做回溯修正。
-9. `v1.assistant/chat` 返回 SSE 流、`v1.client/event` 返回 HTTP `204` 空响应体，这两条接口不走 `{code,msg,data}` 统一响应壳。
+9. `v1.assistant/chat` 返回 SSE 流、`v1.client/event` 返回 HTTP `204` 空响应体、`v1.main/iosSource.json` 返回软件源裸 JSON、`v1.main/iosManifest.plist` 返回 Apple OTA XML plist，这四条接口不走 `{code,msg,data}` 统一响应壳。
 10. 所有 `type_id=0` 表示"全部/全局"，不是"未分类"。首页运营位（banner/category/links/featured/hot/guess）的 0 只取 `category_id=0` 的首页配置；分类 N 额外叠加 N 自己的配置，不会把其它分类串进来。
 
 ---

@@ -3,6 +3,7 @@
 ## 影响范围
 
 - [ ] Android 客户端
+- [ ] iOS 客户端（`starveil-ios/`）
 - [ ] 服务端（`starveil-server/`）
 - [ ] Web 与后台（`starveil-server/frontend/`）
 - [ ] 文档
@@ -14,9 +15,13 @@
 
 ## 自检
 
-改了客户端：
+改了 Android 客户端：
 
 - [ ] `./gradlew check` 全绿（编译 + 单测 + Lint + detekt + 四道闸门）
+
+改了 iOS 客户端：
+
+- [ ] `./starveil-ios/scripts/gate.sh` 全绿（SwiftLint + `StarveilGate` + `swift test` + `xcodebuild`）
 
 改了服务端：
 

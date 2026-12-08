@@ -209,7 +209,8 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 
 | 规则 | 检查方式 |
 |---|---|
-| 明文流量、`TrustAll`、`addJavascriptInterface`、`System.exit`、WebView 放开、硬编码密钥、明文 URL、权限白名单 | `verifySecurityBaseline`（构建失败） |
+| 明文流量、`TrustAll`、`addJavascriptInterface`、`System.exit`、WebView 放开、硬编码密钥、明文 URL、权限白名单 | `verifySecurityBaseline`（Android 构建失败） |
+| iOS 端安全基线（ATS 禁明文、Keychain 持久化 Cookie/设备凭据、非持久化受限 `WKWebView`、`Info.plist` 权限白名单、`ASWebAuthenticationSession` 支付弹窗、`PrivacyInfo.xcprivacy` 隐私清单） | `StarveilGate` + SwiftLint（`./starveil-ios/scripts/gate.sh`） |
 | 日志脱敏、SDK 延迟初始化、混淆开关 | `verifySecurityBaseline` + 人工评审 |
 | 签名从环境读取、Release 不得用 debug 签名 | Gradle 构建脚本逻辑 |
 | 后端职责 | 服务端代码与 `starveil-server/tools/gate` |

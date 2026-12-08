@@ -4,7 +4,7 @@
 
 <h1><b>星幕 Starveil</b></h1>
 
-Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS**，内容、用户、订单、采集与后台全部自持。
+Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS**，内容、用户、订单、采集与后台全部自持。
 
 > **迁移公告（2026-11-21）**
 >
@@ -21,13 +21,14 @@ Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS*
 
 ## 它是什么
 
-三个可以独立部署、通过固定契约通信的部分：
+四个可以独立部署、通过固定契约通信的部分：
 
 | 部分 | 技术栈 | 位置 | 规模 |
 |---|---|---|---|
 | Android 客户端 | Kotlin / Compose / Media3 / Retrofit | `app/` `core/` `feature/` | 18 个 Gradle 模块（10 个业务 feature + 6 个 core + `:app` + `:tools:detekt-rules`），含 AI 找片助手与求片、评论互动 |
-| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 99 个 action 注册、后台 110 个 action（141 个方法）、100 个前向迁移 |
-| Web 与后台 | React / Vite / Tailwind | `starveil-server/frontend/` | C 端页面（黑白极简 + Material 3 圆角 + AI 找片/求片/评论互动/今日任务）+ `/admin/` 运营后台（含运营助手），一次构建两个入口 |
+| iOS 客户端 | Swift 6 / SwiftUI / AVFoundation / URLSession | `starveil-ios/` | 15 个 SwiftPM target（8 个业务 Feature + 6 个 Core + `StarveilAppKit`）+ Xcode App 壳 + `StarveilGate` 闸门，支持 iOS 16+ / iOS 26 液态玻璃、红果 CENC 回环解密、AI 找片与多模式在线更新 |
+| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 101 个 action 注册、后台 110 个 action（141 个方法）、101 个前向迁移（`0001`..`0102`） |
+| Web 与后台 | React / Vite / Tailwind | `starveil-server/frontend/` | C 端页面（黑白极简 + Material 3 圆角 + AI 找片/求片/评论互动/今日任务）+ `/admin/` 运营后台（含 Android/iOS/Web 三端首页预览、双端版本下发与运营助手），一次构建两个入口 |
 
 客户端按 `{code,msg,data}` 响应壳调用 `/api/v1.*`，后台走 `/admin/api/`；两条链路都在同一个 Go 进程里。
 
@@ -85,11 +86,11 @@ Android 客户端 + 独立 Go 后端 + Web/运营后台。**不依赖苹果 CMS*
 
 ## 快速开始
 
-### 客户端
+### Android 客户端
 
 需要 JDK 17、Android Studio 最新稳定版。
 
-**本项目不发布预编译 APK。** 站点地址在编译期注入，每个人的后端不一样，所以必须自己打包——release workflow 也是因此不做。打包方法见下。
+**本项目不发布预编译 APK / IPA。** 站点地址在编译期注入，每个人的后端不一样，所以必须自己打包——release workflow 也是因此不做。打包方法见下。
 
 ```bash
 git clone <repo>
@@ -104,6 +105,18 @@ cd starveil-android
 ```
 
 它聚合编译、单元测试、Android Lint、detekt 和四道规范闸门（文件行数、颜色令牌、依赖方向、安全基线）。Windows 上内存吃紧可加 `--max-workers=1`。
+
+### iOS 客户端
+
+需要 macOS 与 Xcode 26（Deployment Target 为 iOS 16.0+，iOS 26 真机/模拟器自动启用原生液态玻璃视觉）。
+
+构建前在 `starveil-ios/App/Config/Local.xcconfig`（不入库）或构建环境注入 `STARVEIL_API_HOST`（`https://你的域名`），随后用 Xcode 打开 `starveil-ios/Starveil.xcodeproj` 运行或归档。提交前跑闸门：
+
+```bash
+./starveil-ios/scripts/gate.sh
+```
+
+它聚合 SwiftLint 严格检查、`StarveilGate`（文件行数、模块依赖图、安全基线、`View.body` 长度与豁免审计）、SwiftPM 严格并发编译与单元测试（零警告），以及 `xcodebuild` iOS 模拟器构建校验。
 
 ### 服务端
 
@@ -143,7 +156,8 @@ npm run gate       # typecheck + lint + 令牌/行数/边界/语料 + 单测
 
 这些是真实的未完成项，不要以为克隆下来就能上线：
 
-- **站点地址靠 `local.properties` 的 `starveil.apiHost` 注入**（`app/build.gradle.kts` 的 `resValue`）。没配这个键时用占位地址 `https://api.example.com`，构建能过但连不上任何后端——**第一次构建前先填自己的域名**。
+- **站点地址在编译期注入**：Android 靠 `local.properties` 的 `starveil.apiHost`（没配时用占位地址 `https://api.example.com`）；iOS 靠 `starveil-ios/App/Config/Local.xcconfig` 或构建环境变量 `STARVEIL_API_HOST`（未配时启动 fail-fast）——**第一次构建前先填自己的 `https://` 域名**。
+- **iOS 端已知边界**：不走 App Store 上架链路（支持软件源未签名 IPA / UDID 证书站分发页 / 企业或 Ad-Hoc OTA 三种在线更新模式）；固定极简影院深色主题与 iOS 26 原生悬浮底栏（固定首页 / 短剧 / 搜索，不消费后台 `bottom_tabs` 与 `app_theme_ui` 配置）；首页暂未实现直播模块。
 - **`apikey` 未在服务端校验**，见上文特殊性第 2 条。
 - **支付只实测了易支付（Epay）**，微信/支付宝原生参数未接。
 - **默认按单机部署**：调度器已有 MySQL leader 锁，但上传落本机 `data/uploads`；多主机扩容要先接共享存储/对象存储。

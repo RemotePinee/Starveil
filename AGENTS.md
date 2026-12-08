@@ -9,11 +9,12 @@
 ## 0. 提交前唯一闸门
 
 ```bash
-./gradlew check
+./gradlew check                 # Android 客户端
+./starveil-ios/scripts/gate.sh  # iOS 客户端（SwiftLint + StarveilGate + swift test + xcodebuild）
 ```
 
-必须全绿。它聚合：编译、单元测试、Android Lint、detekt，以及三个 Gradle 规范闸门
-（文件行数、依赖方向、安全基线），共五道。任何一项红，视为未完成。
+改哪个端，对应闸门必须全绿。Android `./gradlew check` 聚合：编译、单元测试、Android Lint、detekt，以及三个 Gradle 规范闸门
+（文件行数、依赖方向、安全基线），共五道；iOS `./starveil-ios/scripts/gate.sh` 执行同构约束（Swift 6 零警告严格并发、400/450 行数、SwiftPM 模块依赖图、安全基线、`View.body <= 80` 机器拦截与豁免审计）。任何一项红，视为未完成。
 
 五道闸门的实现：
 
@@ -109,7 +110,7 @@
 - `reviewBy` 过期 → 失败（重新判断）。
 - 测试源码不计入；`@Suppress`、注释忽略、改扩展名都不算豁免。
 
-同一套阈值与豁免文件适用于 `.kt` 主源码、`.go`、`.ts/.tsx`。detekt 的类/函数/复杂度阈值仍是硬门槛，不受本机制影响。
+同一套阈值与豁免文件适用于 `.kt` 主源码、`.swift` 主源码、`.go`、`.ts/.tsx`。detekt / SwiftLint 的类/函数/复杂度阈值仍是硬门槛，不受本机制影响。
 
 ## 3. 颜色与视觉令牌（机器校验）
 

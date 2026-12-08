@@ -13,7 +13,7 @@
 
 ## 1. 服务端接口（客户端实际调用）
 
-路径写法由 `core/network/.../ApiPaths.kt` 集中定义，共 66 个 HTTP 方法分布在 14 个接口类（61 个 `ApiPaths` 常量）。
+路径写法在 Android 侧由 `core/network/.../ApiPaths.kt` 集中定义（66 个 HTTP 方法 / 61 个路径常量），iOS 侧由 `starveil-ios/Packages/StarveilCore/Sources/CoreNetwork/ApiPaths.swift` 共享同一 `/api/v1.*` 契约（iOS 当前不调用 `v1.zhibo` 与仅 Web 用的 `v1.main/trailer`）。
 
 ### 1.1 启动、首页内容
 
@@ -31,7 +31,9 @@
 | `v1.main/push` | GET | `HomeContentApi` | 未读条数（按用户），只回 `{count}`，用于红点 |
 | `v1.main/messages` | GET | `MessageApi` | 消息中心 `{list,total,unread}` |
 | `v1.main/messageRead` | POST | `MessageApi` | 批量标记已读 `{"ids":[...]}`，需登录 |
-| `v1.main/version` | GET | `MessageApi` | 在线更新 `{code,name,url,sha256,force,changelog}`；`code=0` 跳过 |
+| `v1.main/version` | GET | `MessageApi` / iOS `UpdateRepository` | 在线更新 `{code,name,url,sha256,force,changelog,install_mode,source_url}`；`platform=android\|ios`，`code=0` 跳过 |
+| `v1.main/iosSource.json` | GET | — | iOS 开源软件源裸 JSON（AltStore/SideStore/Feather/轻松签订阅用，不走 `{code,msg,data}` 壳） |
+| `v1.main/iosManifest.plist` | GET | — | iOS OTA 安装 XML 清单（供 `itms-services://` 一键安装企业/超级签/Ad-Hoc IPA） |
 
 ### 1.2 影片
 

@@ -149,6 +149,7 @@ Go 侧的接口契约测试在 `starveil-server/internal/transport/dto`，前端
 | 模块 | 闸门 |
 |---|---|
 | Android | `verifyFileLength`（根 `build.gradle.kts`） |
+| iOS | `StarveilGate`（`starveil-ios/Tools/StarveilGate`，由 `./starveil-ios/scripts/gate.sh` 执行） |
 | Go | `starveil-server/tools/gate` |
 | C 端 / 后台 | `frontend/scripts/check-file-length.mjs`（后台由 `npm run gate:length` 一并跑） |
 

@@ -19,7 +19,10 @@ description: 设置入口与保存规则、管理员账号与两步验证、版�
 
 入口：系统 → 版本。
 
-版本记录用于 App 更新提示：版本号、下载地址、更新说明、是否强制。发布后客户端在启动接口里拿到并比对。
+支持 **Android** 与 **iOS** 双平台在线更新配置（版本号、版本名、下载地址、更新说明、是否强制，支持填写 `.apk` / `.ipa` 直链自动识别版本号与 SHA-256）。客户端通过 `GET /api/v1.main/version?platform=android|ios` 拉取各自平台最新已发布版本并比对本地版本号：
+
+- **Android**：要求公网 HTTPS `.apk` 直链与 64 位小写 SHA-256。
+- **iOS**：支持三种分发模式——**开源软件源 / 未签名 IPA**（自动生成 `/api/v1.main/iosSource.json`，适配 TrollStore / Feather / SideStore / AltStore / 轻松签）、**证书站分发页**（如 UDID 证书站页面，Safari 打开）、**企业签 / 超级签 / Ad-Hoc OTA**（填 HTTPS `.ipa` 自动生成 `/api/v1.main/iosManifest.plist` 并输出 `itms-services://`，或直接填 `itms-services://`）。
 
 ## 上传
 
