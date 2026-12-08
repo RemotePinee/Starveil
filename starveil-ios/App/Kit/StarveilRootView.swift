@@ -25,13 +25,18 @@ public struct StarveilRootView: View {
     @State var isResolvingHistoryRoute = false
     @StateObject var shortplayFeedPlayback = ShortplayFeedPlayback()
     @StateObject private var homeViewModel: HomeViewModel
-    @StateObject private var updateCoordinator = StarveilUpdateCoordinator()
+    @StateObject var updateCoordinator = StarveilUpdateCoordinator()
     @State var profileBadge = HomeProfileBadge()
-    @State private var directPlayToken: DirectPlayToken?
-    @State private var loginPromptReason: StarveilLoginReason?
-    @State private var pendingAfterLogin: StarveilLoginPrompt.Completion?
+    @State var directPlayToken: DirectPlayToken?
+    @State var loginPromptReason: StarveilLoginReason?
+    @State var pendingAfterLogin: StarveilLoginPrompt.Completion?
     @State private var showSplash = true
     @State private var isContentReady = false
+    @State private var isHomeReady = false
+    @State var activeSplashAd: DirectAdSlot?
+    @State var hasShownSplashAd = false
+    @State var hasResolvedSession = false
+    @State var hasStoredConfig = false
     let repositories: AppRepositories?
     private let onDeepLink: ((StarveilDeepLink) -> Void)?
 
@@ -73,7 +78,7 @@ public struct StarveilRootView: View {
     }
 
     /// iOS 固定使用方案 1 极简影院风主题（不跟随后台 app_theme_ui）。
-    private var activeTheme: StarveilTheme { .cinema }
+    var activeTheme: StarveilTheme { .cinema }
 
     private var globalLoginPrompt: StarveilLoginPrompt {
         StarveilLoginPrompt { reason, completion in
@@ -95,24 +100,29 @@ public struct StarveilRootView: View {
                     .starveilZoomScope()
             }
 
-            StarveilSplashOverlay(isVisible: $showSplash, isContentReady: $isContentReady)
+            forceLoginLockLayer
+
+            StarveilSplashOverlay(
+                isVisible: $showSplash,
+                isContentReady: $isContentReady,
+                isHomeReady: $isHomeReady
+            )
                 .environment(\.starveilTheme, activeTheme)
+
+            if let activeSplashAd {
+                StarveilDirectSplashAdOverlay(slot: activeSplashAd.creative) {
+                    self.activeSplashAd = nil
+                }
+                .environment(\.starveilTheme, activeTheme)
+                .transition(.opacity)
+                .zIndex(50)
+            }
         }
         .preferredColorScheme(.dark)
         .sheet(
             item: $loginPromptReason,
             onDismiss: { pendingAfterLogin = nil },
-            content: { reason in
-                if let userRepo = repositories?.user {
-                    UserAuthSheet(repository: userRepo, subtitle: reason.subtitle) { detail in
-                        profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
-                        let resume = pendingAfterLogin
-                        pendingAfterLogin = nil
-                        resume?()
-                    }
-                    .environment(\.starveilTheme, activeTheme)
-                }
-            }
+            content: { reason in globalAuthSheet(reason: reason) }
         )
         .sheet(item: $updateCoordinator.activeOffer) { offer in
             StarveilUpdateSheet(
@@ -126,39 +136,23 @@ public struct StarveilRootView: View {
             directPlayCover(vodId: token.id)
         }
         .onChange(of: showSplash) { visible in
-            if !visible {
-                Task { await updateCoordinator.checkOnLaunch(repository: repositories?.update) }
-            }
+            if !visible { handleSplashFinished() }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 Task { await updateCoordinator.recheckIfForced(repository: repositories?.update) }
             }
         }
-        .task {
-            #if os(iOS)
-            if directPlayToken == nil, StarveilOrientationController.shared.isCurrentlyLandscape {
-                StarveilOrientationController.shared.lockPortrait()
-            }
-            #endif
-            await loadStartupConfig()
-            await refreshProfileAvatar()
-        }
+        .task { await bootstrap() }
         .onOpenURL { url in
             if let route = StarveilDeepLink.parse(url) {
                 handleDeepLink(route)
             }
         }
     }
+}
 
-    private func loadStartupConfig() async {
-        guard let startupRepository = repositories?.startup else { return }
-        config = await startupRepository.cachedConfig()
-        if case let .success(latest) = await startupRepository.fetchConfig() {
-            config = latest
-        }
-    }
-
+extension StarveilRootView {
     func openHomePay() {
         navContainer.homeNav.push(.pay())
     }
@@ -175,7 +169,11 @@ public struct StarveilRootView: View {
             root: {
                 HomeScreen(
                     viewModel: homeViewModel,
-                    modules: config.homeModules,
+                    presentation: HomePresentationConfig(
+                        modules: config.homeModules,
+                        columns: config.homeColumns,
+                        directAds: config.directAds
+                    ),
                     profile: profileBadge,
                     actions: HomeNavigationActions(
                         onSelectVod: { navContainer.homeNav.push(.detail(vodId: $0)) },
@@ -185,7 +183,8 @@ public struct StarveilRootView: View {
                         onOpenAssistant: { navContainer.homeNav.push(.assistant) }
                     )
                     .withTopicSelection { navContainer.homeNav.push(.topicDetail(topicId: $0)) }
-                    .withContinueSelection { openContinueItem($0) }
+                    .withContinueSelection { openContinueItem($0) },
+                    onFirstFrameReady: { isHomeReady = true }
                 )
             },
             destination: { route in
@@ -268,6 +267,8 @@ private extension StarveilRootView {
         DirectPlayModalView(
             vodId: vodId,
             repositories: repositories,
+            pauseAd: config.directAds.pause,
+            authPolicy: config.authPolicy,
             onClose: { directPlayToken = nil },
             onOpenDetail: {
                 directPlayToken = nil
@@ -296,6 +297,7 @@ private extension StarveilRootView {
         return DetailScreen(
             vodId: vodId,
             repos: detailRepos,
+            presentation: DetailPresentationConfig(sections: config.detailSections),
             onSelectRecommend: { recId in navContainer.homeNav.push(.detail(vodId: recId)) },
             heroBuilder: { ctx in makeDetailPlayerView(ctx: ctx) }
         )
@@ -316,6 +318,7 @@ private extension StarveilRootView {
         return AnyView(
             StarveilModalLoginHost(
                 userRepository: repositories?.user,
+                authPolicy: config.authPolicy,
                 onSignedIn: { detail in
                     profileBadge = HomeProfileBadge(isLoggedIn: true, avatarURL: detail.avatarURL)
                 },
@@ -323,6 +326,7 @@ private extension StarveilRootView {
                     PlayerStageView(
                         target: target,
                         repository: repositories?.playback,
+                        pauseAd: config.directAds.pause,
                         onBack: ctx.onClose,
                         onOpenVip: { navContainer.homeNav.push(.pay()) }
                     )

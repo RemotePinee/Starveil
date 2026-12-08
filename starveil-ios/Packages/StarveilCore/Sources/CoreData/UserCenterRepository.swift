@@ -86,8 +86,9 @@ public final class LiveUserCenterRepository: UserCenterRepository, Sendable {
         )
         switch res {
         case let .success(dto):
+            // 只清理旧账号快照，资料由调用方（`UserDeviceSignIn`）登录取一次，
+            // 避免同一次登录打两遍 `/user/detail`（对齐安卓 `createDeviceSession`）。
             await snapshotStore.clearAll()
-            _ = await fetchDetail()
             let issued = dto.token?.trimmingCharacters(in: .whitespacesAndNewlines)
             return .success((issued?.isEmpty == false ? issued : nil) ?? token)
         case let .failure(error):

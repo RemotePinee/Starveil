@@ -108,15 +108,15 @@ export const SETTING_GROUPS: SettingGroup[] = [
         key: 'app_theme_ui',
         label: '皮肤（1-5）',
         type: 'number',
-        hint: '仅 App 端生效（1-5 切换客户端皮肤）；Web 端（含分享页）已固定黑白极简（浅色纯黑、深色纯白），不再跟随后台主题色',
+        hint: '仅 Android 端生效（1-5 切换客户端皮肤）；iOS 固定极简影院风，Web 端（含分享页）固定黑白极简，均不跟随后台皮肤',
       },
-      { key: 'ui_home_data', label: '首页列数（2 或 3）', type: 'number', hint: '仅 App；Web 使用响应式栅格' },
+      { key: 'ui_home_data', label: '首页「猜你喜欢」列数（2 或 3）', type: 'number', hint: '仅 App（Android / iOS），只控制首页「猜你喜欢」网格；首页编排里的自定义区块按各自的布局（grid2 两列 / grid3 三列 / row 横滑）显示，精选与热度榜为横滑不受影响；Web 使用响应式栅格' },
       { key: 'app_force_login', label: '强制登录', type: SWITCH, hint: '仅 App；Web 只在账户页要求登录' },
       {
         key: 'app_detail_autoplay',
         label: '进播放页自动播放',
         type: SWITCH,
-        hint: 'App 内嵌详情页与 Web 播放页共用；关闭后进入先展示待播状态，点击播放再起播',
+        hint: '仅 Web 播放页与 Android 详情页生效；iOS 详情页与播放器分离，进入详情不自动播放。关闭后进页先展示待播状态，点播放再起播',
       },
     ],
   },
@@ -320,17 +320,17 @@ export const SETTING_GROUPS: SettingGroup[] = [
      * 拆成七个卡片会把一页拉得很长，也不好对照。
      */
     title: '广告（App + Web）',
-    note: 'App 用广告位 id 与平台 SDK；Web 只用图片/标题/跳转/秒数直投，激励视频由服务端会话校验进度。',
+    note: 'Android 支持自建直投与 TradPlus SDK；iOS 与 Web 当前均使用自建素材直投（开屏 / 信息流 / 暂停贴片 / 激励视频 / 横幅），激励视频由服务端会话校验进度。',
     fields: [
-      { key: 'ad_enabled', label: '广告总开关', type: 'switch', section: '投放设置', hint: '关闭后 App 与 Web 的所有广告位都不展示' },
+      { key: 'ad_enabled', label: '广告总开关', type: 'switch', section: '投放设置', hint: '关闭后 Android、iOS 与 Web 的所有广告位都不展示' },
       {
         key: 'ad_platform',
         label: '广告平台',
         type: 'select',
         section: '投放设置',
         options: [
-          { value: 'noop', label: 'noop（自建素材，不接 SDK）' },
-          { value: 'tradplus', label: 'TradPlus（仅 App）' },
+          { value: 'noop', label: 'noop（自建素材直投，Android / iOS / Web 通用）' },
+          { value: 'tradplus', label: 'TradPlus（仅 Android，iOS 暂只支持自建直投）' },
         ],
       },
       { key: 'ad_consent_text', label: '广告同意文案', type: 'textarea', section: '投放设置', hint: '仅 App 首启隐私弹窗；Web 不展示' },
@@ -370,8 +370,8 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ],
   },
   {
-    title: '广告平台（TradPlus，仅 App）',
-    note: '仅 App 聚合 SDK；Web 不加载 TradPlus。',
+    title: '广告平台（TradPlus，仅 Android）',
+    note: '仅 Android 聚合 SDK；iOS 与 Web 不加载 TradPlus（iOS 广告请使用上方「广告（App + Web）」自建直投素材）。',
     fields: [
       { key: 'tradplus_app_id', label: 'App ID' },
       { key: 'tradplus_splash', label: '开屏位 id' },

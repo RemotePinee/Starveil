@@ -7,7 +7,22 @@ public enum DeviceCredentialStore {
     private static let tokenAccount = "device_token"
     private static let recoveryAccount = "recovery_anchor"
     private static let legacyDefaultsKey = "starveil_device_token"
+    private static let silentSuppressedKey = "starveil_device_silent_suppressed"
     private static let tokenByteCount = 32
+
+    /// 用户主动退出登录后置位：冷启动不再静默设备登录（对齐安卓 `DeviceCredentialStore.isSuppressed`）。
+    public static var isSilentSignInSuppressed: Bool {
+        UserDefaults.standard.bool(forKey: silentSuppressedKey)
+    }
+
+    public static func suppressSilentSignIn() {
+        UserDefaults.standard.set(true, forKey: silentSuppressedKey)
+    }
+
+    /// 任意方式手动登录成功后解除压制。
+    public static func clearSilentSignInSuppression() {
+        UserDefaults.standard.removeObject(forKey: silentSuppressedKey)
+    }
 
     private enum KeychainReadResult {
         case found(String)

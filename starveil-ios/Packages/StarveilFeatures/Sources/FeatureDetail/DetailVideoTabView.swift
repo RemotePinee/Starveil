@@ -7,6 +7,7 @@ struct DetailVideoTabView: View {
     @Environment(\.starveilTheme) private var theme
     @ObservedObject var viewModel: DetailViewModel
     let detail: VodDetail
+    let showRecommend: Bool
     let onPlayEpisode: () -> Void
     let onSelectRecommend: (Int) -> Void
     @State private var showAllEpisodesSheet = false
@@ -15,7 +16,9 @@ struct DetailVideoTabView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             sourceAndEpisodesSection
-            recommendationsRail
+            if showRecommend {
+                recommendationsRail
+            }
         }
         .sheet(
             isPresented: $showAllEpisodesSheet,

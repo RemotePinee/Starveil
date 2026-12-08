@@ -15,6 +15,23 @@ public struct HomeProfileBadge: Sendable, Equatable {
     }
 }
 
+/// 首页展示配置（聚合模块顺序、列数与直投广告，控制 `HomeScreen.init` 参数个数 <= 5）。
+public struct HomePresentationConfig: Sendable, Equatable {
+    public let modules: [String]
+    public let columns: Int
+    public let directAds: DirectAdsConfig
+
+    public init(
+        modules: [String] = [],
+        columns: Int = 3,
+        directAds: DirectAdsConfig = .empty
+    ) {
+        self.modules = modules
+        self.columns = columns == 2 ? 2 : 3
+        self.directAds = directAds
+    }
+}
+
 /// 首页导航动作集合（控制 init 参数个数 <= 5）。
 @MainActor
 public struct HomeNavigationActions {
@@ -66,26 +83,35 @@ public struct HomeScreen: View {
     @State private var showOverlay = true
     @State private var showCategoryDropdown = false
 
-    private let modules: [String]
+    private let presentation: HomePresentationConfig
     private let profile: HomeProfileBadge
     private let actions: HomeNavigationActions
+    /// 首帧数据铺好时回调一次：根视图据此把开屏收掉，避免开屏之后先闪一下菊花。
+    private let onFirstFrameReady: () -> Void
 
-    private let threeColumns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12)
-    ]
+    /// 对齐安卓：`guess` 跟随后台 `ui_home_data`；编排区块按自身 `layout`（grid2 两列，其余三列）。
+    private func gridColumns(for section: HomeSection) -> [GridItem] {
+        let count: Int
+        if section.kind == "block" {
+            count = section.layout == "grid2" ? 2 : 3
+        } else {
+            count = presentation.columns
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 12), count: count)
+    }
 
     public init(
         viewModel: HomeViewModel,
-        modules: [String] = [],
+        presentation: HomePresentationConfig = HomePresentationConfig(),
         profile: HomeProfileBadge = HomeProfileBadge(),
-        actions: HomeNavigationActions = HomeNavigationActions()
+        actions: HomeNavigationActions = HomeNavigationActions(),
+        onFirstFrameReady: @escaping () -> Void = {}
     ) {
         self.viewModel = viewModel
-        self.modules = modules
+        self.presentation = presentation
         self.profile = profile
         self.actions = actions
+        self.onFirstFrameReady = onFirstFrameReady
     }
 
     public var body: some View {
@@ -122,14 +148,19 @@ public struct HomeScreen: View {
                 onOpenProfile: actions.onOpenProfile
             )
         }
-        .task(id: modules) { await viewModel.load(modules: modules) }
+        .task(id: presentation.modules) {
+            await viewModel.load(modules: presentation.modules)
+            if !viewModel.state.payload.isEmpty { onFirstFrameReady() }
+        }
+        .onChange(of: viewModel.state.payload.isEmpty) { empty in
+            if !empty { onFirstFrameReady() }
+        }
     }
 
     @ViewBuilder
     private var contentBody: some View {
         if viewModel.state.isLoading && viewModel.state.payload.isEmpty {
-            ProgressView().tint(theme.onImage)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HomeFirstFrameSkeleton()
         } else if let error = viewModel.state.errorMessage, viewModel.state.payload.isEmpty {
             StarveilStatusView(title: "加载失败", message: error, retryTitle: "重试") {
                 Task { await viewModel.refresh() }
@@ -146,7 +177,8 @@ public struct HomeScreen: View {
     }
 
     private var feedScrollView: some View {
-        let resolved = HomeModuleOrder.resolve(modules)
+        let resolved = HomeModuleOrder.resolve(presentation.modules)
+        let feedKeys = HomeModuleOrder.feedKeys(resolved)
         let hasBanners = resolved.contains("banner") && !viewModel.state.payload.banners.isEmpty
         return ScrollView(showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -168,8 +200,18 @@ public struct HomeScreen: View {
                 }
 
                 VStack(alignment: .leading, spacing: 32) {
-                    ForEach(HomeModuleOrder.feedKeys(resolved), id: \.self) { key in
+                    ForEach(Array(feedKeys.enumerated()), id: \.element) { idx, key in
                         moduleSection(key)
+                        if let feedAd = presentation.directAds.feed,
+                           feedAd.interval > 0,
+                           (idx + 1) % feedAd.interval == 0 {
+                            StarveilDirectAdCard(slot: feedAd.homeCreative)
+                                .padding(.horizontal, 20)
+                        }
+                    }
+                    if let bannerAd = presentation.directAds.banner {
+                        StarveilDirectAdCard(slot: bannerAd.homeCreative)
+                            .padding(.horizontal, 20)
                     }
                 }
                 .padding(.top, 24)
@@ -251,7 +293,7 @@ private extension HomeScreen {
         case "block" where section.layout == "row":
             horizontalPosterRow(section.vods)
         default:
-            LazyVGrid(columns: threeColumns, spacing: 16) {
+            LazyVGrid(columns: gridColumns(for: section), spacing: 16) {
                 ForEach(section.vods) { vod in
                     HomePosterCard(vod: vod) { actions.onSelectVod(vod.id) }
                 }

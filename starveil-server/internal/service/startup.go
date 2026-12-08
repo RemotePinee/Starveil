@@ -208,6 +208,7 @@ func startupScalars(get func(string, string) string, num func(string, int) int) 
 }
 
 // startupFlags 组装标量开关与文案；键名与客户端 StartupDto 一一对应，改名等于改协议。
+// app_detail_autoplay 只对 Web 与 Android 生效；iOS 详情页与播放器分离，进入详情不自动播放。
 func startupFlags(get func(string, string) string, num func(string, int) int) map[string]any {
 	return map[string]any{
 		// 站点名：App 不读，Web/分享页用（与 v1.main/site 同源）。

@@ -228,9 +228,12 @@ struct UserPrimaryTilesGrid: View {
 /// iOS 原生分组工具卡：细线 SF Symbol 图标 + 52pt 舒展行高 + 缩进细分割线。
 struct UserGroupedRowsCard: View {
     @Environment(\.starveilTheme) private var theme
+    @Environment(\.openURL) private var openURL
     let viewDuration: String
     let versionLabel: String
     let isCheckingUpdate: Bool
+    let agreementURL: URL?
+    let privacyURL: URL?
     let onCheckUpdate: () -> Void
 
     var body: some View {
@@ -261,6 +264,22 @@ struct UserGroupedRowsCard: View {
             }
             .buttonStyle(.plain)
             .disabled(isCheckingUpdate)
+
+            if let agreementURL {
+                rowDivider
+                Button { openURL(agreementURL) } label: {
+                    rowContent(icon: "doc.text", title: "用户协议", trailing: nil, showChevron: true)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let privacyURL {
+                rowDivider
+                Button { openURL(privacyURL) } label: {
+                    rowContent(icon: "hand.raised", title: "隐私政策", trailing: nil, showChevron: true)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .starveilLiquidGlassSurface(cornerRadius: AppShape.xl, interactive: false)
     }

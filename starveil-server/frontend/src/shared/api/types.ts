@@ -56,7 +56,7 @@ export type Startup = {
   force_login: string;
   /** 后台「皮肤（1-5）」；空/未知走默认青。 */
   app_theme_ui?: string;
-  /** 后台「进详情/播放页自动播放」："1" 开启 / "0" 关闭；缺省按开启。 */
+  /** 后台「进详情/播放页自动播放」："1" 开启 / "0" 关闭；缺省按开启。仅 Web 与 Android 生效；iOS 详情页与播放器分离，进入详情不自动播放。 */
   app_detail_autoplay?: string;
   login_modes?: string[];
   register_modes?: string[];
