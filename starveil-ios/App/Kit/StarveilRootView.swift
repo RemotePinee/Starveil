@@ -61,7 +61,8 @@ public struct StarveilRootView: View {
                 pay: defaults.pay,
                 session: defaults.session,
                 user: defaults.user,
-                update: defaults.update
+                update: defaults.update,
+                clientEvents: defaults.clientEvents
             )
         } else {
             resolvedRepos = nil
@@ -203,7 +204,13 @@ extension StarveilRootView {
                 navContainer.homeNav.push(.detail(vodId: vodId))
             }
         case .assistant:
-            AssistantScreen(repository: repositories?.assistant) { vodId in
+            AssistantScreen(repository: repositories?.assistant) { vodId, position in
+                // 埋点先记、导航不等它：入队即返回，弱网也不卡跳转（对齐安卓 onCardClick）。
+                repositories?.clientEvents.reportVodCardClick(
+                    vodId: vodId,
+                    target: .detail,
+                    positionIndex: position
+                )
                 navContainer.homeNav.push(.detail(vodId: vodId))
             }
         case let .topicDetail(topicId):

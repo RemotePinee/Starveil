@@ -81,6 +81,32 @@ public final class ApiClient: Sendable {
         return await decodeVoidStatus(data: data, response: response, requestURL: req.url)
     }
 
+    /// 无响应体的表单上报（`204 No Content` 这类 fire-and-forget 接口）：只回 HTTP 状态码。
+    /// 埋点接口成功时 body 为空，走 `sendVoid` 会按 `{code,msg,data}` 解析失败。
+    public func sendFormStatus(path: String, fields: [String: String]) async -> AppResult<Int> {
+        guard var req = await buildRequest(
+            path: path,
+            method: "POST",
+            query: [],
+            body: Self.encodeFormFields(fields)
+        ) else {
+            return .failure(.unknown(message: "无效请求路径: \(path)"))
+        }
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        do {
+            let (_, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(.network(message: "非 HTTP 响应"))
+            }
+            if let url = req.url {
+                await cookieStore.saveResponseCookies(headers: http.allHeaderFields, url: url)
+            }
+            return .success(http.statusCode)
+        } catch {
+            return .failure(.network(message: error.localizedDescription))
+        }
+    }
+
     /// 按 `application/x-www-form-urlencoded` 严格编码，额外转义 `+` 避免服务端把 `+` 还原为空格。
     public static func encodeFormFields(_ fields: [String: String]) -> Data {
         var components = URLComponents()

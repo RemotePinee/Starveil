@@ -8,11 +8,12 @@ import SwiftUI
 public struct AssistantScreen: View {
     @Environment(\.starveilTheme) private var theme
     @StateObject private var viewModel: AssistantViewModel
-    private let onSelectVod: (Int) -> Void
+    /// 点卡片回调：`vodId` 与它在结果列表里的 1 起序号（埋点用，跳转不等上报）。
+    private let onSelectVod: (Int, Int) -> Void
 
     public init(
         repository: AssistantRepository? = nil,
-        onSelectVod: @escaping (Int) -> Void = { _ in }
+        onSelectVod: @escaping (Int, Int) -> Void = { _, _ in }
     ) {
         _viewModel = StateObject(wrappedValue: AssistantViewModel(repository: repository))
         self.onSelectVod = onSelectVod
