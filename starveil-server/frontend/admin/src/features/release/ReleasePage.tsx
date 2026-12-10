@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -188,12 +189,13 @@ export function ReleasePage() {
         <div className="pane-body">
           <DataTable
             idKey="id"
+            actionsWidth="24%"
             rows={rows as unknown as Record<string, unknown>[]}
             columns={[
               {
                 key: 'platform',
                 label: '平台 / 模式',
-                width: 'w-32',
+                width: '12%',
                 render: (row) => {
                   const plat = row.platform === 'ios' ? 'ios' : 'android';
                   return (
@@ -206,28 +208,30 @@ export function ReleasePage() {
                   );
                 },
               },
-              { key: 'code', label: '版本号', numeric: true, width: 'w-20' },
-              { key: 'name', label: '版本名', strong: true, width: 'w-24' },
+              { key: 'code', label: '版本号', numeric: true, width: '6%' },
+              { key: 'name', label: '版本名', strong: true, width: '8%' },
               {
                 key: 'url',
                 label: '下载地址',
+                width: '27%',
                 render: (row) => {
-                  const full = String(row.url);
+                  const full = String(row.url).trim();
+                  if (!full) return <span className="text-fg3">—</span>;
                   return (
-                    <span className="text-fg2" title={full}>
-                      {shortURL(full)}
-                    </span>
+                    <Tooltip text={full}>
+                      <span className="block truncate text-fg2">{shortURL(full)}</span>
+                    </Tooltip>
                   );
                 },
               },
               {
                 key: 'force',
                 label: '强制更新',
-                width: 'w-20',
+                width: '8%',
                 render: (row) =>
                   row.force ? <span className="badge badge-warn">强制</span> : <span className="badge">可选</span>,
               },
-              { key: 'created_at', label: '创建时间', width: 'w-40' },
+              { key: 'created_at', label: '创建时间', width: '15%' },
             ]}
             actions={(row) => {
               const v = row as unknown as VersionRow;
