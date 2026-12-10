@@ -199,8 +199,6 @@ func (s *Service) tryCAgent(ctx context.Context, in ChatInput, tier, msg string,
 	return true, true
 }
 
-// normalizePlatform 归一客户端平台。iOS 与 Android 同属原生端：短剧可播、卡片可带播放入口，
-// 因此不能并进 web——web 侧才有短剧过滤与「仅限 App 观看」。
 func normalizePlatform(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "android", "app":
