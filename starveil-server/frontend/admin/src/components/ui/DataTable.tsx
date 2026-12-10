@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 /**
  * 通用数据表格：表头固定、表体独立滚动、行高统一、列宽稳定。
@@ -23,6 +24,8 @@ export type Column<T> = {
   /** 列头是否可点排序；默认 true，明确不该排的列写 false */
   sortable?: boolean;
   render?: (row: T) => React.ReactNode;
+  /** 单元格被截断时，气泡里显示的完整文本；缺省用该列的原始值 */
+  tooltip?: (row: T) => string;
   /**
    * 自定义列头节点（只对不可排序的列生效）。
    *
@@ -80,6 +83,32 @@ function defaultWidth(key: string): number | undefined {
 }
 
 const ACTIONS_WIDTH = 240;
+
+/**
+ * Cell 让「被省略的单元格」自动带悬浮提示。
+ *
+ * 只在真的溢出时挂 Tooltip：没截断的格子不该弹气泡，否则鼠标划过整张表都在闪。
+ * 溢出判定用 scrollWidth/clientWidth，并用 ResizeObserver 跟随面板拖宽拖窄。
+ */
+function Cell({ text, children }: { text: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setOverflowing(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+  const body = (
+    <span ref={ref} className="block truncate">
+      {children}
+    </span>
+  );
+  return overflowing && text ? <Tooltip text={text}>{body}</Tooltip> : body;
+}
 /** 选择列宽：checkbox 14 + 表头 padding 28，落在列里不挤 */
 const SELECT_WIDTH = 44;
 
@@ -146,6 +175,8 @@ export function DataTable<T extends Record<string, unknown>>({
   actions?: (row: T) => React.ReactNode;
   /** 表格标题，只给读屏（caption 用 sr-only 藏起来） */
   caption?: string;
+  /** 单元格被截断时，气泡里显示的完整文本；缺省用该列的原始值 */
+  tooltip?: (row: T) => string;
   /** 配置后首列出现 checkbox，表头是全选当前页；选择状态由父组件持有 */
   selectable?: DataTableSelection;
   /** 操作列宽度；按钮少的表可以收窄，把空间让给内容列 */
@@ -308,7 +339,9 @@ export function DataTable<T extends Record<string, unknown>>({
                       key={c.key}
                       className={c.numeric ? 'num' : c.strong ? 'strong' : undefined}
                     >
-                      {c.render ? c.render(row) : format(row[c.key])}
+                      <Cell text={c.tooltip ? c.tooltip(row) : plainText(row[c.key])}>
+                        {c.render ? c.render(row) : format(row[c.key])}
+                      </Cell>
                     </td>
                   ))}
                   {actions ? <td className="actions">{actions(row)}</td> : null}
@@ -326,6 +359,12 @@ export function DataTable<T extends Record<string, unknown>>({
 function sortRows<T extends Record<string, unknown>>(rows: T[], sort: NonNullable<Sort>): T[] {
   const factor = sort.dir === 'asc' ? 1 : -1;
   return rows.slice().sort((a, b) => factor * compareValues(a[sort.key], b[sort.key]));
+}
+
+/** plainText 把单元格原值转成气泡文案；null/undefined 不弹。 */
+function plainText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value);
 }
 
 function compareValues(a: unknown, b: unknown): number {
