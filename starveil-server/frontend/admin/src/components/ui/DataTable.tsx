@@ -53,6 +53,12 @@ const WIDTH_PX: Record<string, number> = {
   'w-80': 320,
 };
 
+/** 列宽：'27%' 这类百分比直接透传（随容器等比缩放），其余按 Tailwind 宽度类换算成 px。 */
+function widthOf(cls?: string, key?: string): string | number | undefined {
+  if (cls && cls.trim().endsWith('%')) return cls.trim();
+  return pxOf(cls) ?? (key ? defaultWidth(key) : undefined);
+}
+
 function pxOf(cls?: string): number | undefined {
   if (!cls) return undefined;
   for (const key of cls.split(/\s+/)) {
@@ -130,6 +136,7 @@ export function DataTable<T extends Record<string, unknown>>({
   loading,
   caption,
   selectable,
+  actionsWidth = ACTIONS_WIDTH,
 }: {
   columns: Column<T>[];
   rows: T[];
@@ -141,10 +148,12 @@ export function DataTable<T extends Record<string, unknown>>({
   caption?: string;
   /** 配置后首列出现 checkbox，表头是全选当前页；选择状态由父组件持有 */
   selectable?: DataTableSelection;
+  /** 操作列宽度；按钮少的表可以收窄，把空间让给内容列 */
+  actionsWidth?: number | string;
 }) {
   const colCount = columns.length + (actions ? 1 : 0) + (selectable ? 1 : 0);
 
-  const widths = columns.map((c) => pxOf(c.width) ?? defaultWidth(c.key));
+  const widths = columns.map((c) => widthOf(c.width, c.key));
   const [sort, setSort] = useState<Sort>(null);
 
   // rows 是 react-query 的缓存数组，排序前先复制，别把其它页的顺序排乱
@@ -221,7 +230,7 @@ export function DataTable<T extends Record<string, unknown>>({
       {widths.map((w, i) => (
         <col key={i} style={w ? { width: w } : undefined} />
       ))}
-      {actions ? <col style={{ width: ACTIONS_WIDTH }} /> : null}
+      {actions ? <col style={{ width: actionsWidth }} /> : null}
     </colgroup>
   );
 
