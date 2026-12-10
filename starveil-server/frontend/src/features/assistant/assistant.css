@@ -224,11 +224,25 @@
   aspect-ratio: 2 / 3;
 }
 
-/* 桌面面板宽度/高度 */
+/* 桌面面板宽度/高度：宽度跟视口走，窄屏不再固定 460px 把内容挤扁 */
 .assistant-panel-pop {
-  height: min(640px, 84vh);
-  width: min(460px, calc(100vw - 3rem));
+  height: min(660px, 84dvh);
+  width: clamp(340px, 32vw, 560px);
   animation: assistant-panel-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* 视口在 640–1024 之间时 32vw 只有 200–330px，用下限兜住并留出页面边距 */
+@media (max-width: 1024px) {
+  .assistant-panel-pop {
+    width: min(440px, calc(100vw - 2rem));
+  }
+}
+
+/* 预设卡片按面板自身宽度排版：面板窄时自动落成一列，不再靠视口断点 */
+.assistant-presets {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
 }
 
 .assistant-panel-pop.is-closing {
