@@ -214,7 +214,7 @@ export function ReleasePage() {
               {
                 key: 'name',
                 label: '版本',
-                width: '17%',
+                width: '20%',
                 tooltip: (row) => `${String(row.name ?? '')} (${String(row.code ?? '')})${row.force ? ' · 强制更新' : ''}`,
                 render: (row) => (
                   <span className="inline-flex items-center gap-1.5">
@@ -227,20 +227,20 @@ export function ReleasePage() {
                 ),
               },
               {
-                key: 'url',
-                label: '下载地址',
-                width: '26%',
-                tooltip: (row) => String(row.url ?? '').trim(),
+                key: 'status',
+                label: '状态',
+                width: '14%',
                 render: (row) => {
-                  const full = String(row.url).trim();
-                  if (!full) return <span className="text-fg3">—</span>;
-                  return <span className="text-fg2">{shortURL(full)}</span>;
+                  const st = String(row.status ?? 'published');
+                  if (st === 'draft') return <span className="badge badge-warn">草稿</span>;
+                  if (st === 'offline') return <span className="badge">已下线</span>;
+                  return <span className="badge badge-ok">已发布</span>;
                 },
               },
               {
                 key: 'created_at',
                 label: '创建时间',
-                width: '17%',
+                width: '18%',
                 tooltip: (row) => String(row.created_at ?? ''),
                 render: (row) => <span className="tabular text-mini text-fg2">{shortTime(String(row.created_at ?? ''))}</span>,
               },
@@ -297,35 +297,6 @@ export function ReleasePage() {
       />
     </div>
   );
-}
-
-/**
- * shortURL 只留「域名 + 末段」：整条直链（尤其是网盘解析地址）很长，
- * 平铺会把版本名和创建时间挤没；完整地址走全局 Tooltip。
- *
- * 形如 `.../parser?url=https://xxx.lanzou.com/inmbM4ja1ate` 的解析链接，
- * 末段是 `parser` 本身没有信息量，改为取内层地址的域名与末段。
- */
-function shortURL(url: string): string {
-  const text = url.trim();
-  if (text === '') return '—';
-  const inner = safeURL(text);
-  const wrapped = inner ? inner.searchParams.get('url') : null;
-  const target = wrapped ? safeURL(wrapped) ?? inner : inner;
-  if (target) {
-    const tail = target.pathname.split('/').filter(Boolean).pop() ?? '';
-    const keep = tail.length > 16 ? `…${tail.slice(-16)}` : tail;
-    return `${target.host}${keep ? `/…/${keep}` : ''}`;
-  }
-  return text.length > 36 ? `…${text.slice(-34)}` : text;
-}
-
-function safeURL(raw: string): URL | null {
-  try {
-    return new URL(raw);
-  } catch {
-    return null;
-  }
 }
 
 /** shortTime 只保留「月-日 时:分」：年份在同一列表里没有区分度，省下的宽度留给地址。 */

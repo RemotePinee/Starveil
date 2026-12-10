@@ -96,7 +96,8 @@ func (r *AdminOpsRepo) ListVersions(ctx context.Context) ([]VersionRow, error) {
 func (r *AdminOpsRepo) ListVersionsLimit(ctx context.Context, limit int) ([]VersionRow, error) {
 	rows, err := r.db.db.QueryContext(ctx,
 		"SELECT id, platform, COALESCE(install_mode,''), build, version, url, COALESCE(sha256,''), "+
-			"`force`, COALESCE(changelog,''), COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
+			"`force`, COALESCE(changelog,''), COALESCE(status,'published'), "+
+			"COALESCE(DATE_FORMAT(created_at,'%Y-%m-%d %H:%i'),'') "+
 			"FROM app_version ORDER BY build DESC, id DESC LIMIT ?", adminListLimit(limit))
 	if err != nil {
 		return nil, fmt.Errorf("mysql: 查询版本失败: %w", err)
@@ -107,7 +108,7 @@ func (r *AdminOpsRepo) ListVersionsLimit(ctx context.Context, limit int) ([]Vers
 	for rows.Next() {
 		var v VersionRow
 		if err := rows.Scan(&v.ID, &v.Platform, &v.InstallMode, &v.Code, &v.Name, &v.URL, &v.SHA256,
-			&v.Force, &v.Changelog, &v.CreatedAt); err != nil {
+			&v.Force, &v.Changelog, &v.Status, &v.CreatedAt); err != nil {
 			return nil, fmt.Errorf("mysql: 扫描版本失败: %w", err)
 		}
 		out = append(out, v)

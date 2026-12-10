@@ -86,6 +86,7 @@ type VersionRow struct {
 	SHA256      string `json:"sha256"`
 	Force       bool   `json:"force"`
 	Changelog   string `json:"changelog"`
+	Status      string `json:"status"` // draft / published / offline
 	CreatedAt   string `json:"created_at"`
 }
 
