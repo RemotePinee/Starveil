@@ -193,7 +193,7 @@ export function ReleasePage() {
               {
                 key: 'platform',
                 label: '平台 / 模式',
-                width: 'w-36',
+                width: 'w-32',
                 render: (row) => {
                   const plat = row.platform === 'ios' ? 'ios' : 'android';
                   return (
@@ -207,11 +207,18 @@ export function ReleasePage() {
                 },
               },
               { key: 'code', label: '版本号', numeric: true, width: 'w-20' },
-              { key: 'name', label: '版本名', strong: true },
+              { key: 'name', label: '版本名', strong: true, width: 'w-24' },
               {
                 key: 'url',
                 label: '下载地址',
-                render: (row) => <span className="text-fg2">{shortURL(String(row.url))}</span>,
+                render: (row) => {
+                  const full = String(row.url);
+                  return (
+                    <span className="text-fg2" title={full}>
+                      {shortURL(full)}
+                    </span>
+                  );
+                },
               },
               {
                 key: 'force',
@@ -220,7 +227,7 @@ export function ReleasePage() {
                 render: (row) =>
                   row.force ? <span className="badge badge-warn">强制</span> : <span className="badge">可选</span>,
               },
-              { key: 'created_at', label: '创建时间' },
+              { key: 'created_at', label: '创建时间', width: 'w-40' },
             ]}
             actions={(row) => {
               const v = row as unknown as VersionRow;
@@ -276,9 +283,20 @@ export function ReleasePage() {
   );
 }
 
-/** shortURL 只留域名与结尾：整条直链很长，铺在表里会把版本名挤没。 */
+/**
+ * shortURL 只留「域名 + 末尾片段」：整条直链（尤其是网盘解析地址）很长，
+ * 平铺会把版本名和创建时间挤没；完整地址走 title 悬停查看。
+ */
 function shortURL(url: string): string {
   const text = url.trim();
   if (text === '') return '—';
-  return text.length > 44 ? `…${text.slice(-42)}` : text;
+  if (text.length <= 40) return text;
+  try {
+    const u = new URL(text);
+    const tail = u.pathname.split('/').filter(Boolean).pop() ?? '';
+    const keep = tail.length > 18 ? `…${tail.slice(-18)}` : tail;
+    return `${u.host}/…${keep ? `/${keep}` : ''}`;
+  } catch {
+    return `…${text.slice(-38)}`;
+  }
 }
