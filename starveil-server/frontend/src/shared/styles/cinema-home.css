@@ -329,10 +329,11 @@
 .sf-hero-arrow {
   position: absolute;
   /*
-   * 常规桌面尺寸保持 50% 垂直居中；仅在窗口窄矮（Hero < 632px）时温和上避，
-   * 防止压到「精选推荐」标签，同时留出 96px 顶部下限避开 76px 顶栏。
+   * 平时保持垂直居中；只有当 Hero 矮到 50% 会压住底部文案块（约 320px）时才往上收。
+   * min(50%, 100% - 320px)：正常高度取 50%，矮屏取「文案块上沿再往上 20px」。
+   * 56px 是下限，避免极矮时箭头顶出画面。
    */
-  top: clamp(96px, 50%, calc(100% - 316px));
+  top: max(56px, min(50%, calc(100% - 320px)));
   z-index: 10;
   display: flex;
   width: 30px;
@@ -342,11 +343,30 @@
   border-radius: 50%;
   background: color-mix(in srgb, var(--color-onimage) 15%, transparent);
   color: color-mix(in srgb, var(--color-onimage) 60%, transparent);
+  /* 平时不显示：鼠标进到 Hero 区域才浮现，避免常驻在画面上抢视线 */
+  opacity: 0;
+  pointer-events: none;
   transform: translateY(-50%);
   transition:
+    opacity 0.18s ease,
     background-color 0.2s ease,
     color 0.2s ease,
     transform 0.2s ease;
+}
+
+/* 悬浮到 Hero（含左右按钮所在的整块区域）时出现；键盘聚焦时也要能看到 */
+.sf-hero:hover .sf-hero-arrow,
+.sf-hero:focus-within .sf-hero-arrow {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 触屏设备没有 hover，直接常显，否则永远点不到 */
+@media (hover: none) {
+  .sf-hero-arrow {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .sf-hero-arrow:hover {
