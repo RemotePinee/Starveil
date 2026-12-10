@@ -11,6 +11,7 @@ export type VersionRow = {
   sha256: string;
   force: boolean;
   changelog: string;
+  status: string;
   created_at: string;
 };
 
