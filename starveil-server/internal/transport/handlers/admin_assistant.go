@@ -231,39 +231,9 @@ func (h *AdminHome) GetWebSearchKey(w http.ResponseWriter, r *http.Request) {
 
 // SaveWebSearchKey 写联网搜索密钥：api_key 空/省略=不改，clear=true 清除；落库前 AES-GCM 加密。
 func (h *AdminHome) SaveWebSearchKey(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		APIKey string `json:"api_key"`
-		Clear  bool   `json:"clear"`
-	}
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	updates := map[string]string{}
-	switch {
-	case in.Clear:
-		updates[websearch.KeyAPIKey] = ""
-	case strings.TrimSpace(in.APIKey) != "":
-		if h.llm == nil || h.llm.Secret() == nil {
-			transport.FailMsg(w, apierr.ParamInvalid, "未配置 ASSISTANT_SECRET_KEY，无法保存联网搜索密钥")
-			return
+	h.saveEncryptedKey(w, r, websearch.KeyAPIKey, "联网搜索密钥", func() {
+		if h.webSearch != nil {
+			h.webSearch.Invalidate()
 		}
-		enc, err := h.llm.Secret().Encrypt(in.APIKey)
-		if err != nil {
-			failInternal(w, r, "联网搜索密钥加密失败", err)
-			return
-		}
-		updates[websearch.KeyAPIKey] = enc
-	default:
-		transport.OKMsg(w, "未修改", map[string]int{"updated": 0})
-		return
-	}
-	if err := h.svc.SaveSettings(r.Context(), updates); err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
-		return
-	}
-	if h.webSearch != nil {
-		h.webSearch.Invalidate()
-	}
-	h.auditSettingKeys(r, updates)
-	transport.OKMsg(w, "已保存", map[string]int{"updated": 1})
+	})
 }
