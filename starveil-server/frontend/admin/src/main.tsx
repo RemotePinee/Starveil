@@ -8,6 +8,18 @@ import { ToastHost } from '@/components/ui/Toast';
 import { applyTheme, resolveInitialTheme } from '@/lib/theme';
 import '@/styles/global.css';
 
+/*
+ * 发版后旧 chunk 会 404：页面还停在旧 index.html，预加载下一屏时才失败。
+ * Vite 在预加载失败时抛 vite:preloadError，这里拦下来刷新一次拿新 index；
+ * sessionStorage 记一次，避免真断网时无限刷新。
+ */
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  if (sessionStorage.getItem('starveil-admin-chunk-reload') === '1') return;
+  sessionStorage.setItem('starveil-admin-chunk-reload', '1');
+  window.location.reload();
+});
+
 // 首屏先应用主题，避免深色用户在加载瞬间看到白屏闪烁。
 applyTheme(resolveInitialTheme());
 
