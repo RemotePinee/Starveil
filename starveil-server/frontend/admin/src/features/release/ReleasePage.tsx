@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/ui/DataTable';
 import { SplitHandle } from '@/components/ui/SplitHandle';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/components/ui/Toast';
 import { AuthError, api } from '@/lib/api';
 import { useAuthGuard } from '@/lib/auth-guard';
@@ -189,49 +188,62 @@ export function ReleasePage() {
         <div className="pane-body">
           <DataTable
             idKey="id"
-            actionsWidth="24%"
+            actionsWidth="18%"
             rows={rows as unknown as Record<string, unknown>[]}
             columns={[
               {
                 key: 'platform',
                 label: '平台 / 模式',
-                width: '12%',
+                width: '22%',
+                tooltip: (row) => {
+                  const plat = row.platform === 'ios' ? 'iOS' : 'Android';
+                  return `${plat} · ${installModeLabel(String(row.platform), String(row.install_mode ?? ''))}`;
+                },
                 render: (row) => {
                   const plat = row.platform === 'ios' ? 'ios' : 'android';
                   return (
                     <span className="inline-flex items-center gap-1">
                       <span className="badge">{plat === 'ios' ? 'iOS' : 'Android'}</span>
                       <span className="text-micro text-fg3">
-                        {installModeLabel(plat, String(row.install_mode ?? ''))}
+                        {plat === 'ios' ? installModeLabel(plat, String(row.install_mode ?? '')) : 'APK'}
                       </span>
                     </span>
                   );
                 },
               },
-              { key: 'code', label: '版本号', numeric: true, width: '6%' },
-              { key: 'name', label: '版本名', strong: true, width: '8%' },
+              {
+                key: 'name',
+                label: '版本',
+                width: '17%',
+                tooltip: (row) => `${String(row.name ?? '')} (${String(row.code ?? '')})${row.force ? ' · 强制更新' : ''}`,
+                render: (row) => (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="font-mono text-mini text-fg">
+                      {String(row.name ?? '')}
+                      <span className="text-fg3"> ({String(row.code ?? '')})</span>
+                    </span>
+                    {row.force ? <span className="badge badge-warn">强制</span> : null}
+                  </span>
+                ),
+              },
               {
                 key: 'url',
                 label: '下载地址',
-                width: '27%',
+                width: '26%',
+                tooltip: (row) => String(row.url ?? '').trim(),
                 render: (row) => {
                   const full = String(row.url).trim();
                   if (!full) return <span className="text-fg3">—</span>;
-                  return (
-                    <Tooltip text={full}>
-                      <span className="block truncate text-fg2">{shortURL(full)}</span>
-                    </Tooltip>
-                  );
+                  return <span className="text-fg2">{shortURL(full)}</span>;
                 },
               },
               {
-                key: 'force',
-                label: '强制更新',
-                width: '8%',
-                render: (row) =>
-                  row.force ? <span className="badge badge-warn">强制</span> : <span className="badge">可选</span>,
+                key: 'created_at',
+                label: '创建时间',
+                width: '17%',
+                tooltip: (row) => String(row.created_at ?? ''),
+                render: (row) => <span className="tabular text-mini text-fg2">{shortTime(String(row.created_at ?? ''))}</span>,
               },
-              { key: 'created_at', label: '创建时间', width: '15%' },
             ]}
             actions={(row) => {
               const v = row as unknown as VersionRow;
@@ -288,19 +300,37 @@ export function ReleasePage() {
 }
 
 /**
- * shortURL 只留「域名 + 末尾片段」：整条直链（尤其是网盘解析地址）很长，
- * 平铺会把版本名和创建时间挤没；完整地址走 title 悬停查看。
+ * shortURL 只留「域名 + 末段」：整条直链（尤其是网盘解析地址）很长，
+ * 平铺会把版本名和创建时间挤没；完整地址走全局 Tooltip。
+ *
+ * 形如 `.../parser?url=https://xxx.lanzou.com/inmbM4ja1ate` 的解析链接，
+ * 末段是 `parser` 本身没有信息量，改为取内层地址的域名与末段。
  */
 function shortURL(url: string): string {
   const text = url.trim();
   if (text === '') return '—';
-  if (text.length <= 40) return text;
-  try {
-    const u = new URL(text);
-    const tail = u.pathname.split('/').filter(Boolean).pop() ?? '';
-    const keep = tail.length > 18 ? `…${tail.slice(-18)}` : tail;
-    return `${u.host}/…${keep ? `/${keep}` : ''}`;
-  } catch {
-    return `…${text.slice(-38)}`;
+  const inner = safeURL(text);
+  const wrapped = inner ? inner.searchParams.get('url') : null;
+  const target = wrapped ? safeURL(wrapped) ?? inner : inner;
+  if (target) {
+    const tail = target.pathname.split('/').filter(Boolean).pop() ?? '';
+    const keep = tail.length > 16 ? `…${tail.slice(-16)}` : tail;
+    return `${target.host}${keep ? `/…/${keep}` : ''}`;
   }
+  return text.length > 36 ? `…${text.slice(-34)}` : text;
+}
+
+function safeURL(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** shortTime 只保留「月-日 时:分」：年份在同一列表里没有区分度，省下的宽度留给地址。 */
+function shortTime(raw: string): string {
+  const text = raw.trim();
+  if (text.length < 16) return text;
+  return text.slice(5, 16);
 }
