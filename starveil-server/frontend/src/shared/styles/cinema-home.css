@@ -328,7 +328,12 @@
 
 .sf-hero-arrow {
   position: absolute;
-  top: 50%;
+  /*
+   * 底部文案块（标签/标题/简介/按钮）约 300px 高；箭头放在「文案块以上那块区域」的正中，
+   * 而不是整块 Hero 的 50%：窗口变矮、Hero 被压扁时，50% 会正好落在「精选推荐」上。
+   * 56px 是下限，保证极矮时箭头也不会顶出画面。
+   */
+  top: max(56px, calc((100% - 300px) / 2));
   z-index: 10;
   display: flex;
   width: 30px;

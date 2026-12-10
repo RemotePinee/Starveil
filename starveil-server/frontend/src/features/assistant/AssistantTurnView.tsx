@@ -91,7 +91,7 @@ export function AssistantEmptyState({
         <p className="px-1 text-micro font-medium uppercase tracking-wider text-tertiary">
           试试这样问
         </p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="assistant-presets">
           {PRESETS.map((item, index) => (
             <button
               key={item.prompt}
