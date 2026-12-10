@@ -29,6 +29,21 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      # runner 默认 Xcode 会随镜像滚动（macos-15 当前默认还是 16.4），
+      # 钉死与本地一致的版本，否则同一份代码会因为工具链不同忽红忽绿：
+      # 16.4 的 macOS 15 SDK 里 NSImage 还没有 Sendable 标注，Swift 6 严格并发会直接报错。
+      # 镜像里没有这个版本时明确失败并列出可用版本，避免静默退回默认工具链。
+      - name: Pin Xcode
+        run: |
+          XCODE_APP="/Applications/Xcode_26.3.app"
+          if [ ! -d "$XCODE_APP" ]; then
+            echo "runner 上没有 $XCODE_APP，镜像里现有版本：" >&2
+            ls -d /Applications/Xcode*.app >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
       - name: Ensure SwiftLint
         run: |
           if ! command -v swiftlint >/dev/null 2>&1; then
