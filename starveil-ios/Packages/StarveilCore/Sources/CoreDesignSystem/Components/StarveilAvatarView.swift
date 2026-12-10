@@ -79,6 +79,7 @@ public struct StarveilAvatarView: View {
     }
 }
 
+@MainActor
 private enum DefaultAvatarLoader {
     #if canImport(UIKit)
     private static let cached: UIImage? = {

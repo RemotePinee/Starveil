@@ -41,7 +41,7 @@ public struct StarveilPosterImage: View {
                 }
                 let fetched = await PosterImageLoader.shared.load(urlString: urlString)
                 withAnimation(.easeOut(duration: 0.18)) {
-                    loadedImage = fetched
+                    loadedImage = fetched?.value
                 }
             }
     }
@@ -83,7 +83,7 @@ public struct StarveilBlurredBackdrop: View {
                     if blurredImage !== hit { blurredImage = hit }
                     return
                 }
-                blurredImage = await PosterImageLoader.shared.loadBlurred(urlString: urlString)
+                blurredImage = await PosterImageLoader.shared.loadBlurred(urlString: urlString)?.value
             }
     }
 
@@ -102,13 +102,21 @@ private typealias PlatformImage = UIImage
 private typealias PlatformImage = NSImage
 #endif
 
+/// 解码结果跨隔离传递的载体。
+/// `NSImage` 不是 `Sendable`，而解码在 `PosterImageLoader` actor 里完成、只在主线程渲染，
+/// 用一个显式盒子把所有权转移讲清楚（否则新工具链会把这条路径判成数据竞争）。
+private struct LoadedImage: @unchecked Sendable {
+    let value: PlatformImage
+}
+
 /// 从已缓存的海报图提取四象限氛围色板（零重复网络请求）。
 public enum StarveilArtworkAmbient {
     public static func palette(for urlString: String) async -> AmbientPalette? {
         #if canImport(UIKit)
-        guard let image = await PosterImageLoader.shared.load(urlString: urlString) else {
+        guard let loaded = await PosterImageLoader.shared.load(urlString: urlString) else {
             return nil
         }
+        let image = loaded.value
         return await Task.detached(priority: .utility) {
             image.extractAmbientPalette()
         }.value
@@ -163,14 +171,14 @@ private actor PosterImageLoader {
         self.session = URLSession(configuration: config)
     }
 
-    func load(urlString: String) async -> PlatformImage? {
+    func load(urlString: String) async -> LoadedImage? {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         if let cached = PosterImageMemoryCache.shared.image(for: trimmed) {
-            return cached
+            return LoadedImage(value: cached)
         }
         if let existing = inFlight[trimmed] {
             await existing.value
-            return PosterImageMemoryCache.shared.image(for: trimmed)
+            return PosterImageMemoryCache.shared.image(for: trimmed).map(LoadedImage.init(value:))
         }
         guard let url = URL(string: trimmed), url.scheme?.lowercased() == "https" else {
             return nil
@@ -194,25 +202,25 @@ private actor PosterImageLoader {
         inFlight[trimmed] = task
         await task.value
         inFlight[trimmed] = nil
-        return PosterImageMemoryCache.shared.image(for: trimmed)
+        return PosterImageMemoryCache.shared.image(for: trimmed).map(LoadedImage.init(value:))
     }
 
-    func loadBlurred(urlString: String) async -> PlatformImage? {
+    func loadBlurred(urlString: String) async -> LoadedImage? {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         if let cached = PosterImageMemoryCache.shared.blurred(for: trimmed) {
-            return cached
+            return LoadedImage(value: cached)
         }
         guard let raw = await load(urlString: trimmed) else { return nil }
         #if canImport(UIKit) && canImport(CoreImage)
         let blurred = await Task.detached(priority: .userInitiated) {
-            Self.makeBlurredThumbnail(from: raw)
+            Self.makeBlurredThumbnail(from: raw.value)
         }.value
         if let blurred {
             PosterImageMemoryCache.shared.storeBlurred(blurred, for: trimmed)
         }
-        return blurred ?? raw
+        return LoadedImage(value: blurred ?? raw.value)
         #else
-        PosterImageMemoryCache.shared.storeBlurred(raw, for: trimmed)
+        PosterImageMemoryCache.shared.storeBlurred(raw.value, for: trimmed)
         return raw
         #endif
     }

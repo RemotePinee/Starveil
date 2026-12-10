@@ -53,10 +53,10 @@ final class ContractFixturesTests: XCTestCase {
     }
 
     func testCommunityAndCatalogContractFixturesDecodeCleanly() throws {
-        let fixturesDir = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("ContractFixtures")
+        guard let fixturesDir = Bundle.module.url(forResource: "ContractFixtures", withExtension: nil) else {
+            XCTFail("Missing ContractFixtures bundle directory")
+            return
+        }
 
         let commentData = try Data(contentsOf: fixturesDir.appendingPathComponent("v1.comment.json"))
         let commentFixture = try JSONDecoder().decode(CommentContractWrapper.self, from: commentData)

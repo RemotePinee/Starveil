@@ -103,7 +103,7 @@ let package = Package(
             name: "CoreNetworkTests",
             dependencies: ["CoreNetwork", "CoreModel"],
             path: "Tests/CoreNetworkTests",
-            resources: [.copy("../ContractFixtures")]
+            resources: [.copy("ContractFixtures")]
         ),
         .testTarget(
             name: "CoreDataTests",
