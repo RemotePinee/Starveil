@@ -229,23 +229,9 @@ func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, "联网搜索密钥请使用 /admin/api/assistant/web-search-key")
 		return
 	}
-	if base := strings.TrimSpace(in.Items[llmconfig.KeyBaseURL]); base != "" {
-		if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" {
-			transport.FailMsg(w, apierr.ParamInvalid, "模型地址必须是公网 HTTPS")
-			return
-		}
-	}
-	if base := strings.TrimSpace(in.Items[websearch.KeyBaseURL]); base != "" {
-		if u, err := url.Parse(base); err != nil || u.Scheme != "https" || u.Host == "" {
-			transport.FailMsg(w, apierr.ParamInvalid, "联网搜索接口地址必须是公网 HTTPS")
-			return
-		}
-	}
-	if prov := strings.TrimSpace(in.Items[websearch.KeyProvider]); prov != "" {
-		if websearch.NormalizeProvider(prov) == "" {
-			transport.FailMsg(w, apierr.ParamInvalid, "不支持的联网搜索引擎")
-			return
-		}
+	if msg := validateAssistantItems(in.Items); msg != "" {
+		transport.FailMsg(w, apierr.ParamInvalid, msg)
+		return
 	}
 	if err := h.svc.SaveSettings(r.Context(), in.Items); err != nil {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
@@ -259,6 +245,29 @@ func (h *AdminHome) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auditSettingKeys(r, in.Items)
 	transport.OKMsg(w, "已保存", map[string]int{"updated": len(in.Items)})
+}
+
+// validateAssistantItems 校验助手相关设置项：两个 base URL 必须是公网 HTTPS，
+// 搜索引擎必须是已知值。返回空串表示通过。
+func validateAssistantItems(items map[string]string) string {
+	checks := []struct{ key, message string }{
+		{llmconfig.KeyBaseURL, "模型地址必须是公网 HTTPS"},
+		{websearch.KeyBaseURL, "联网搜索接口地址必须是公网 HTTPS"},
+	}
+	for _, c := range checks {
+		base := strings.TrimSpace(items[c.key])
+		if base == "" {
+			continue
+		}
+		u, err := url.Parse(base)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return c.message
+		}
+	}
+	if prov := strings.TrimSpace(items[websearch.KeyProvider]); prov != "" && websearch.NormalizeProvider(prov) == "" {
+		return "不支持的联网搜索引擎"
+	}
+	return ""
 }
 
 // GetLLMKey 只回配置状态与掩码，绝不回明文/密文。
@@ -284,41 +293,11 @@ func (h *AdminHome) GetLLMKey(w http.ResponseWriter, r *http.Request) {
 
 // SaveLLMKey 写密钥：api_key 空/省略=不改，clear=true 清除；落库前 AES-GCM 加密。
 func (h *AdminHome) SaveLLMKey(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		APIKey string `json:"api_key"`
-		Clear  bool   `json:"clear"`
-	}
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	updates := map[string]string{}
-	switch {
-	case in.Clear:
-		updates[llmconfig.KeyAPIKey] = ""
-	case strings.TrimSpace(in.APIKey) != "":
-		if h.llm == nil || h.llm.Secret() == nil {
-			transport.FailMsg(w, apierr.ParamInvalid, "未配置 ASSISTANT_SECRET_KEY，无法保存模型密钥")
-			return
+	h.saveEncryptedKey(w, r, llmconfig.KeyAPIKey, "模型密钥", func() {
+		if h.llm != nil {
+			h.llm.Invalidate()
 		}
-		enc, err := h.llm.Secret().Encrypt(in.APIKey)
-		if err != nil {
-			failInternal(w, r, "模型密钥加密失败", err)
-			return
-		}
-		updates[llmconfig.KeyAPIKey] = enc
-	default:
-		transport.OKMsg(w, "未修改", map[string]int{"updated": 0})
-		return
-	}
-	if err := h.svc.SaveSettings(r.Context(), updates); err != nil {
-		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
-		return
-	}
-	if h.llm != nil {
-		h.llm.Invalidate()
-	}
-	h.auditSettingKeys(r, updates)
-	transport.OKMsg(w, "已保存", map[string]int{"updated": 1})
+	})
 }
 
 // GetLLMModels 拉取 OpenAI 兼容端点的模型列表，供设置页选择模型名。
