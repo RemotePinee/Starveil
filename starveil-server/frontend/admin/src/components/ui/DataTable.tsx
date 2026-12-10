@@ -43,6 +43,14 @@ const WIDTH_PX: Record<string, number> = {
   'w-24': 96,
   'w-28': 112,
   'w-32': 128,
+  'w-36': 144,
+  'w-40': 160,
+  'w-44': 176,
+  'w-48': 192,
+  'w-56': 224,
+  'w-64': 256,
+  'w-72': 288,
+  'w-80': 320,
 };
 
 function pxOf(cls?: string): number | undefined {
