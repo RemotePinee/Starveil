@@ -24,7 +24,10 @@ export function TopProgress() {
    * 只数"用户发起的"请求：轮询类 query 带 meta.silent，不参与。
    * 否则概览页空闲时 20 秒一次、页脚 60 秒一次，条自己闪个不停。
    */
-  const querying = useIsFetching({ predicate: (q) => q.meta?.silent !== true });
+  const querying = useIsFetching({
+    type: 'active',
+    predicate: (q) => q.meta?.silent !== true,
+  });
   const inflight = useSyncExternalStore(subscribeInFlight, getInFlight, () => 0);
   /*
    * 路由切换也走这条条，不再另画一套加载态：

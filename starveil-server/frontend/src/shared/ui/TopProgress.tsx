@@ -16,7 +16,10 @@ export function TopProgress() {
   const navigating = useRouterState({
     select: (state) => state.isLoading || state.status === 'pending',
   });
+  // 只统计当前已挂载页面真正在等的活跃请求（type: 'active'）：
+  // 路由悬停/滚动扫过卡片触发的 prefetchQuery 没有 observer，不应在后台预取时亮起顶部进度条。
   const fetching = useIsFetching({
+    type: 'active',
     predicate: (query) => query.meta?.silent !== true && query.state.status !== 'success',
   });
   const mutating = useIsMutating();
