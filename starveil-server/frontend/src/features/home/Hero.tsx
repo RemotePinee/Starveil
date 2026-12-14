@@ -15,6 +15,7 @@ function targetOf(banner: Banner): string {
 function HeroSlide({
   banner,
   active,
+  primary,
   onBreak,
   favorited,
   favoriteBusy,
@@ -23,6 +24,7 @@ function HeroSlide({
 }: {
   banner: Banner;
   active: boolean;
+  primary: boolean;
   onBreak: () => void;
   favorited: boolean;
   favoriteBusy: boolean;
@@ -62,7 +64,8 @@ function HeroSlide({
               <span className="sf-hero-tag">精选推荐</span>
               {kind ? <span className="sf-hero-kind">{kind}</span> : null}
             </div>
-            {active ? (
+            {/* 标签类型必须随 slide 固定，不能按 active 切 h1/h2：切换标签会让 React 卸载重建节点，直接吃掉 CSS transition */}
+            {primary ? (
               <h1 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h1>
             ) : (
               <h2 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h2>
@@ -291,6 +294,7 @@ export function Hero({ banners }: Props) {
             <HeroSlide
               key={`${banner.id}-${index}`}
               banner={banner}
+              primary={total > 1 ? index === 1 : index === 0}
               active={index === position}
               onBreak={() => setBrokenIds((ids) => (ids.includes(banner.id) ? ids : [...ids, banner.id]))}
               favorited={favoriteIds.has(banner.vod_id)}
