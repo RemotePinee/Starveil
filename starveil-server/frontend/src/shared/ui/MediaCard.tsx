@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { VodItem } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { useCardTilt } from '@/shared/lib/useCardTilt';
 import { useCardPress } from '@/shared/lib/useCardPress';
-import { useCoverImage } from '@/shared/lib/useCoverImage';
+import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { CoverFallback } from './CoverFallback';
 
 type Props = {
@@ -20,7 +20,7 @@ type Props = {
  * 参考站影片卡：16:9 画框 + 底部状态 + 右侧评分 + 卡下标题。
  * 3D 阻尼倾斜与光斑由 useCardTilt 驱动，触屏不启用。
  */
-export function MediaCard({ vod, className, priority = false, hideOnError = false, onImageError }: Props) {
+export const MediaCard = memo(function MediaCard({ vod, className, priority = false, hideOnError = false, onImageError }: Props) {
   const [hidden, setHidden] = useState(false);
   const { innerRef, tiltProps } = useCardTilt();
   const { cardRef, pressProps } = useCardPress();
@@ -38,6 +38,12 @@ export function MediaCard({ vod, className, priority = false, hideOnError = fals
       <Link
         to="/detail/$vodId"
         params={{ vodId: String(vod.vod_id) }}
+        state={{
+          poster: cover || vod.vod_pic,
+          name: vod.vod_name,
+          meta: [vod.vod_year, vod.vod_area, vod.type_name, vod.vod_remarks].filter(Boolean),
+          blurb: vod.vod_blurb,
+        }}
         className="sf-card-link"
         aria-label={vod.vod_name}
         title={vod.vod_name}
@@ -55,7 +61,7 @@ export function MediaCard({ vod, className, priority = false, hideOnError = fals
                 decoding="async"
                 onLoad={onLoad}
                 onError={onError}
-                className="sf-card-img"
+                className={`sf-card-img ${IMG_FADE_CLASS}`}
               />
             ) : (
               <CoverFallback />
@@ -69,4 +75,4 @@ export function MediaCard({ vod, className, priority = false, hideOnError = fals
       </Link>
     </div>
   );
-}
+});

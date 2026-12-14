@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+export const IMG_FADE_CLASS = 'sf-img-fade';
 
 /**
- * 统一的图片容错与主图/兜底图切换状态：
- * - 先尝试 primary（通常是横图 vod_pic_slide），失败或 0 宽加载再降级到 secondary（竖图 vod_pic）；
- * - 若全部候选均为空或加载失败，通知调用方一次（首页可据此整张隐藏卡片，杜绝占位灰块露出）。
+ * 统一的图片容错与零重渲染渐显：
+ * - 先尝试 primary（横图 vod_pic_slide），失败或 0 宽加载再降级到 secondary（竖图 vod_pic）；
+ * - 显影切换（`is-loaded` / `is-instant`）直接操作 DOM `classList`，不触发 React state 重渲染，
+ *   彻底避免列表页 42~140 张海报在 `useLayoutEffect` 中二次同步重渲染拖慢切页；
+ * - 命中浏览器缓存的图片同步加 `is-instant is-loaded` 零闪烁立显，未缓存图片加载后平滑淡入。
  */
 export function useCoverImage(primary?: string, secondary?: string, onExhausted?: () => void) {
   const [fallbackActive, setFallbackActive] = useState(false);
@@ -38,22 +42,34 @@ export function useCoverImage(primary?: string, secondary?: string, onExhausted?
   }, [fallbackActive, notifyOnce, primary, secondary]);
 
   const handleLoad = useCallback(
-    (naturalWidth: number) => {
-      if (naturalWidth === 0) handleError();
+    (el: HTMLImageElement) => {
+      if (el.naturalWidth === 0) {
+        handleError();
+        return;
+      }
+      el.classList.remove('is-instant');
+      el.classList.add('is-loaded');
     },
     [handleError],
   );
 
-  // 无可用图片地址或浏览器从缓存里瞬间读出坏图（complete && naturalWidth === 0）时同步标记。
-  useEffect(() => {
+  // 首帧绘制前同步写 DOM class：缓存命中零过渡立显，未命中静待 onLoad 平滑淡入（零 React 重渲染）。
+  useLayoutEffect(() => {
     if (!cover) {
       notifyOnce();
       return;
     }
     const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth === 0) {
+    if (!el) return;
+    if (el.complete) {
+      if (el.naturalWidth > 0) {
+        el.classList.add('is-instant', 'is-loaded');
+        return;
+      }
       handleError();
+      return;
     }
+    el.classList.remove('is-instant', 'is-loaded');
   }, [cover, handleError, notifyOnce]);
 
   return {
@@ -61,6 +77,6 @@ export function useCoverImage(primary?: string, secondary?: string, onExhausted?
     cover,
     showImage,
     onError: handleError,
-    onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => handleLoad(event.currentTarget.naturalWidth),
+    onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => handleLoad(event.currentTarget),
   };
 }

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from '@tanstack/react-router';
-import { ArrowClockwise, FilmSlate, ImageBroken, Play } from '@phosphor-icons/react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from '@tanstack/react-router';
+import { ArrowClockwise, FilmSlate, Heart, ImageBroken, Play } from '@phosphor-icons/react';
+import { useSession } from '@/shared/api/auth';
 import { useSiteName } from '@/shared/api/config';
+import { useFavoriteIds, useFavoriteToggle } from '@/shared/api/favorites';
 import type { VodDetail } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { buildDetailHeroCandidates, resolveDetailHeroMedia } from './detailHeroModel';
@@ -11,6 +13,9 @@ type Props = {
   meta: string[];
   showScore: boolean;
   playTarget: { sid: number; nid: number } | null;
+  resumeTarget?: { sid: number; nid: number; label: string } | null;
+  /** 由列表卡片携带的封面图：在详情高清横图解码完成前承接底图，消除黑闪。 */
+  placeholderPoster?: string;
 };
 
 /**
@@ -37,13 +42,23 @@ function DetailHeroStage({
   meta,
   showScore,
   playTarget,
+  resumeTarget,
+  placeholderPoster,
   candidates,
 }: Props & { candidates: ReturnType<typeof buildDetailHeroCandidates> }) {
   const siteName = useSiteName();
+  const location = useLocation();
+  const session = useSession();
+  const { ids: favoriteIds } = useFavoriteIds();
+  const favToggle = useFavoriteToggle();
+  const favorited = Boolean(session.data) && favoriteIds.has(vod.vod_id);
+  const effectivePlay = resumeTarget ?? playTarget;
   const [failedCount, setFailedCount] = useState(0);
   const [loadedUrl, setLoadedUrl] = useState('');
+  const [instant, setInstant] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const imgRef = useRef<HTMLImageElement>(null);
+  const genRef = useRef(0);
 
   const media = resolveDetailHeroMedia(candidates, failedCount, loadedUrl);
   const currentUrl = media.current?.url ?? '';
@@ -51,37 +66,77 @@ function DetailHeroStage({
   const markFailed = useCallback(
     (url: string) => {
       if (!url) return;
+      genRef.current += 1;
       setLoadedUrl((prev) => (prev === url ? '' : prev));
+      setInstant(false);
       setFailedCount((prev) => (candidates[prev]?.url === url ? prev + 1 : prev));
     },
     [candidates],
   );
 
-  const markLoaded = useCallback((url: string, naturalWidth: number) => {
-    if (!url) return;
-    if (naturalWidth === 0) {
-      markFailed(url);
-      return;
-    }
-    setLoadedUrl(url);
-  }, [markFailed]);
+  const markLoaded = useCallback(
+    (url: string, el: HTMLImageElement, sync: boolean) => {
+      if (!url) return;
+      if (el.naturalWidth === 0) {
+        markFailed(url);
+        return;
+      }
+      if (sync) {
+        setInstant(true);
+        setLoadedUrl(url);
+        return;
+      }
+      const gen = genRef.current;
+      if (typeof el.decode === 'function') {
+        void el
+          .decode()
+          .catch(() => undefined)
+          .finally(() => {
+            if (genRef.current === gen) {
+              setInstant(false);
+              setLoadedUrl(url);
+            }
+          });
+        return;
+      }
+      setInstant(false);
+      setLoadedUrl(url);
+    },
+    [markFailed],
+  );
 
-  // 浏览器缓存秒出时避免首帧遗漏 onLoad
-  useEffect(() => {
+  // 首帧绘制前同步检查浏览器缓存命中：命中直接零闪烁立显，彻底消除 DetailSkeleton -> DetailHero 瞬闪。
+  useLayoutEffect(() => {
+    genRef.current += 1;
     const el = imgRef.current;
     if (!el || !currentUrl || !el.complete) return;
-    markLoaded(currentUrl, el.naturalWidth);
+    markLoaded(currentUrl, el, true);
   }, [currentUrl, retryNonce, markLoaded]);
 
   const handleRetry = () => {
     setFailedCount(0);
     setLoadedUrl('');
+    setInstant(false);
     setRetryNonce((n) => n + 1);
   };
+
+  const showPlaceholderBg =
+    Boolean(placeholderPoster) && !(instant && media.status === 'ready') && placeholderPoster !== currentUrl;
 
   return (
     <section className="detail-hero" data-hero-status={media.status} data-hero-kind={media.current?.kind ?? 'none'}>
       <div className={cn('detail-fallback', media.status === 'loading' && 'is-loading')} aria-hidden />
+      {showPlaceholderBg ? (
+        <img
+          src={placeholderPoster}
+          alt=""
+          aria-hidden
+          className={cn(
+            'detail-bg is-portrait',
+            media.status === 'ready' ? 'is-fading-out' : 'is-ready is-instant',
+          )}
+        />
+      ) : null}
       {media.current ? (
         <img
           ref={imgRef}
@@ -90,11 +145,12 @@ function DetailHeroStage({
           alt=""
           decoding="async"
           fetchPriority="high"
-          onLoad={(e) => markLoaded(currentUrl, e.currentTarget.naturalWidth)}
+          onLoad={(e) => markLoaded(currentUrl, e.currentTarget, false)}
           onError={() => markFailed(currentUrl)}
           className={cn(
             'detail-bg',
             media.status === 'ready' && 'is-ready',
+            instant && 'is-instant',
             media.isPortraitFallback && 'is-portrait',
           )}
         />
@@ -113,20 +169,41 @@ function DetailHeroStage({
           </ul>
           <p className="detail-desc">{vod.vod_blurb || '暂无简介。'}</p>
           <div className="detail-actions">
-            {playTarget ? (
+            {effectivePlay ? (
               <Link
                 to="/watch/$vodId/$sid/$nid"
                 params={{
                   vodId: String(vod.vod_id),
-                  sid: String(playTarget.sid),
-                  nid: String(playTarget.nid),
+                  sid: String(effectivePlay.sid),
+                  nid: String(effectivePlay.nid),
                 }}
                 className="detail-play"
               >
                 <Play weight="fill" className="size-4" aria-hidden />
-                播放
+                {resumeTarget ? `继续观看 · ${resumeTarget.label}` : '播放'}
               </Link>
             ) : null}
+            {session.data ? (
+              <button
+                type="button"
+                disabled={favToggle.isPending}
+                aria-pressed={favorited}
+                onClick={() => favToggle.mutate({ vodId: vod.vod_id, nextFavorited: !favorited })}
+                className="detail-ghost"
+              >
+                <Heart
+                  weight={favorited ? 'fill' : 'bold'}
+                  className={cn('size-4', favorited && 'text-danger')}
+                  aria-hidden
+                />
+                {favorited ? '已收藏' : '收藏'}
+              </button>
+            ) : (
+              <Link to="/login" search={{ redirect: location.pathname }} className="detail-ghost">
+                <Heart weight="bold" className="size-4" aria-hidden />
+                收藏
+              </Link>
+            )}
             <Link to="/filter" className="detail-ghost">
               更多影片
             </Link>
@@ -136,6 +213,7 @@ function DetailHeroStage({
         <HeroVisualDock
           media={media}
           vodName={vod.vod_name}
+          placeholderPoster={placeholderPoster}
           onRetry={handleRetry}
           onPosterError={() => markFailed(currentUrl)}
         />
@@ -147,11 +225,13 @@ function DetailHeroStage({
 function HeroVisualDock({
   media,
   vodName,
+  placeholderPoster,
   onRetry,
   onPosterError,
 }: {
   media: ReturnType<typeof resolveDetailHeroMedia>;
   vodName: string;
+  placeholderPoster?: string;
   onRetry: () => void;
   onPosterError: () => void;
 }) {
@@ -160,6 +240,14 @@ function HeroVisualDock({
       <figure className="detail-poster-dock" aria-label={`${vodName} 竖版封面`}>
         <img src={media.current.url} alt="" decoding="async" onError={onPosterError} className="detail-poster-img" />
         <figcaption className="detail-poster-badge">竖图兜底</figcaption>
+      </figure>
+    );
+  }
+
+  if (media.status === 'loading' && placeholderPoster && media.isPortraitFallback) {
+    return (
+      <figure className="detail-poster-dock" aria-label={`${vodName} 竖版封面`}>
+        <img src={placeholderPoster} alt="" decoding="async" className="detail-poster-img" />
       </figure>
     );
   }

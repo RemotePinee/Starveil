@@ -1,0 +1,352 @@
+/* ---- 短剧展示页：全幅氛围光幕 + 竖版三栏舞台 + 分段剧集目录（纯色阶分层，零边框） ---- */
+
+.sp-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(92px, 7.2vw, 112px) 0 44px;
+}
+
+.sp-hero-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  background:
+    radial-gradient(ellipse at 22% 16%, var(--color-accent-soft), transparent 56%),
+    linear-gradient(155deg, var(--color-surface), var(--color-canvas) 74%);
+}
+
+.sp-hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 24%;
+  opacity: 0.34;
+  filter: blur(44px) saturate(1.22);
+  transform: scale(1.18);
+  pointer-events: none;
+}
+
+:root[data-theme='light'] .sp-hero-bg {
+  opacity: 0.18;
+}
+
+.sp-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(
+      to top,
+      var(--color-canvas) 0%,
+      color-mix(in srgb, var(--color-canvas) 84%, transparent) 24%,
+      color-mix(in srgb, var(--color-canvas) 42%, transparent) 66%,
+      color-mix(in srgb, var(--color-canvas) 62%, transparent) 100%
+    ),
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--color-canvas) 54%, transparent) 0%,
+      transparent 48%,
+      color-mix(in srgb, var(--color-canvas) 48%, transparent) 100%
+    );
+  pointer-events: none;
+}
+
+.sp-hero-grid {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr) 292px;
+  align-items: start;
+  gap: 36px;
+  margin-top: 22px;
+}
+
+.sp-poster-frame {
+  position: relative;
+  overflow: hidden;
+  width: 256px;
+  height: 384px;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--radius-panel);
+  background: var(--color-raised);
+  box-shadow: var(--sf-shadow-card);
+}
+
+.sp-info-col {
+  display: flex;
+  min-width: 0;
+  min-height: 384px;
+  flex-direction: column;
+}
+
+.sp-poster-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 0 color-mix(in srgb, var(--color-onimage) 24%, transparent),
+    inset 0 -1px 0 0 color-mix(in srgb, var(--color-cinema) 40%, transparent);
+}
+
+.sp-poster-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-cinema) 74%, transparent);
+  padding: 4px 10px;
+  color: var(--color-onimage);
+  font-size: 11px;
+  font-weight: 600;
+  backdrop-filter: blur(10px);
+}
+
+.sp-poster-score {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--color-cinema) 76%, transparent);
+  padding: 4px 10px;
+  color: var(--color-gold);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  backdrop-filter: blur(10px);
+}
+
+.sp-poster-foot {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  left: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-onimage-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.sp-title {
+  margin: 12px 0 0;
+  color: var(--color-primary);
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.2vw, 44px);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.sp-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-raised) 82%, transparent);
+  padding: 4px 11px;
+  color: var(--color-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.sp-meta-chip.is-gold {
+  color: var(--color-gold);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.sp-app-dock {
+  display: grid;
+  height: 384px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto auto;
+  grid-template-areas: "head" "qr" "copy" "actions";
+  align-content: space-between;
+  row-gap: 12px;
+  border-radius: var(--radius-panel);
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  padding: 18px 20px;
+  backdrop-filter: blur(18px);
+  box-shadow: var(--sf-shadow-soft);
+  transition: background-color var(--duration-base) var(--ease-out-quint), transform var(--duration-base) var(--ease-out-quint);
+}
+
+.sp-dock-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-dock-qr {
+  grid-area: qr;
+  align-self: center;
+  justify-self: center;
+}
+
+.sp-dock-copy {
+  grid-area: copy;
+  min-width: 0;
+}
+
+.sp-dock-actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sp-app-dock.is-spotlight {
+  background: color-mix(in srgb, var(--color-raised) 94%, transparent);
+  animation: sp-dock-pulse 640ms var(--ease-out-quint);
+}
+
+@keyframes sp-dock-pulse {
+  0%, 100% { transform: scale(1); }
+  35% { transform: scale(1.018); }
+}
+
+.sp-qr-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 152px;
+  height: 152px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--color-onimage);
+  padding: 9px;
+}
+
+.sp-qr-box.is-empty {
+  background: var(--color-raised);
+  color: var(--color-tertiary);
+}
+
+.sp-qr-badge {
+  position: absolute;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--color-onimage);
+  color: var(--color-cinema);
+  box-shadow: var(--sf-shadow-soft);
+}
+
+.sp-ep-panel {
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  padding: 24px 26px 26px;
+}
+
+.sp-ep-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sp-ep-tile {
+  position: relative;
+  display: flex;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--color-raised) 82%, transparent);
+  padding: 0 8px;
+  color: var(--color-secondary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--duration-fast) var(--ease-out-quint),
+    color var(--duration-fast) var(--ease-out-quint),
+    transform var(--duration-fast) var(--ease-out-quint);
+}
+
+.sp-ep-tile:hover {
+  background: var(--color-overlay);
+  color: var(--color-primary);
+}
+
+.sp-ep-tile:active {
+  transform: scale(0.97);
+}
+
+.sp-ep-tile.is-active {
+  background: var(--color-selected);
+  color: var(--color-on-selected);
+  font-weight: 600;
+}
+
+@media (max-width: 1279px) {
+  .sp-hero-grid { grid-template-columns: 232px minmax(0, 1fr); gap: 28px; }
+  .sp-poster-frame { width: 100%; height: auto; }
+  .sp-info-col { min-height: 348px; }
+  .sp-app-dock {
+    grid-column: 1 / -1;
+    height: auto;
+    grid-template-columns: 112px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    grid-template-areas: "qr head actions" "qr copy actions";
+    align-items: center;
+    column-gap: 22px;
+    row-gap: 8px;
+    padding: 18px 22px;
+  }
+  .sp-dock-head { justify-content: flex-start; gap: 12px; }
+  .sp-dock-actions { justify-content: flex-end; }
+  .sp-qr-box { width: 112px; height: 112px; padding: 7px; }
+  .sp-ep-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+
+@media (max-width: 920px) {
+  .sp-app-dock {
+    grid-template-columns: 112px minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas: "qr head" "qr copy" "qr actions";
+    row-gap: 8px;
+  }
+  .sp-dock-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 767px) {
+  .sp-hero { padding: 84px 0 24px; }
+  .sp-hero-grid { grid-template-columns: 1fr; gap: 22px; }
+  .sp-info-col { min-height: 0; }
+  .sp-poster-frame { width: min(220px, 64vw); margin: 0 auto; }
+  .sp-app-dock {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    grid-template-areas: "head" "qr" "copy" "actions";
+    row-gap: 12px;
+    padding: 18px;
+    text-align: center;
+  }
+  .sp-dock-head { justify-content: space-between; }
+  .sp-dock-actions { justify-content: center; }
+  .sp-qr-box { width: 152px; height: 152px; padding: 9px; }
+  .sp-ep-panel { padding: 18px 16px 20px; }
+  .sp-ep-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+}

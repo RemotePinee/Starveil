@@ -65,7 +65,7 @@ export function SiteFooter() {
 
   return (
     <footer className="sf-site-footer">
-      <img src={footerArt} alt="" aria-hidden className="sf-footer-art" />
+      <img src={footerArt} alt="" aria-hidden loading="lazy" decoding="async" className="sf-footer-art" />
       <div className="page-shell">
         <div className="sf-footer-quick">
           <FooterColumn title="影视分类">

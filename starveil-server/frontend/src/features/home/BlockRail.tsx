@@ -8,7 +8,7 @@ import { activeAd, adInterval, shouldInsertFeed } from '@/shared/ads/ad';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { CoverFallback } from '@/shared/ui/CoverFallback';
 import { useCardTilt } from '@/shared/lib/useCardTilt';
-import { useCoverImage } from '@/shared/lib/useCoverImage';
+import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { ScrollRail } from './ScrollRail';
 
 type CardProps = {
@@ -24,7 +24,7 @@ type CardProps = {
  * - grid3（三列）：三联策展（黄金画幅建筑感网格，分类/品质微标与中心微光图腾）
  * - row（横排/默认）：全景画廊（流光宽幅一体化卡片横滑，内嵌磨砂渐变与元数据）
  */
-export function BlockRail({ block }: { block: HomeBlock }) {
+export function BlockRail({ block, eager = false }: { block: HomeBlock; eager?: boolean }) {
   const [brokenIds, setBrokenIds] = useState<number[]>([]);
   const feedAd = activeAd(useStartup().data?.ads?.sdk_informationflow);
   const feedEvery = feedAd ? adInterval(feedAd) : 0;
@@ -55,7 +55,7 @@ export function BlockRail({ block }: { block: HomeBlock }) {
       {isDuet ? (
         <div className="sf-block-grid-duet">
           {withSlots((vod, index) => (
-            <BlockDuetCard key={vod.vod_id} vod={vod} priority={index < 4} hideOnError onImageError={markBroken} />
+            <BlockDuetCard key={vod.vod_id} vod={vod} priority={eager && index < 2} hideOnError onImageError={markBroken} />
           ))}
         </div>
       ) : isTriptych ? (
@@ -64,7 +64,7 @@ export function BlockRail({ block }: { block: HomeBlock }) {
             <BlockTriptychCard
               key={vod.vod_id}
               vod={vod}
-              priority={index < 6}
+              priority={eager && index < 3}
               hideOnError
               onImageError={markBroken}
             />
@@ -76,7 +76,7 @@ export function BlockRail({ block }: { block: HomeBlock }) {
             <BlockPanoramicCard
               key={vod.vod_id}
               vod={vod}
-              priority={index < 6}
+              priority={eager && index < 3}
               hideOnError
               onImageError={markBroken}
             />
@@ -115,7 +115,18 @@ function BlockDuetCard({ vod, priority = false, hideOnError = false, onImageErro
 
   return (
     <article ref={innerRef} {...tiltProps} className="sf-block-card is-duet">
-      <Link to="/detail/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-block-link" aria-label={vod.vod_name}>
+      <Link
+        to="/detail/$vodId"
+        params={{ vodId: String(vod.vod_id) }}
+        state={{
+          poster: cover || vod.vod_pic,
+          name: vod.vod_name,
+          meta: [vod.vod_year, vod.vod_area, vod.type_name, vod.vod_remarks].filter(Boolean),
+          blurb: vod.vod_blurb,
+        }}
+        className="sf-block-link"
+        aria-label={vod.vod_name}
+      >
         <div className="sf-block-media">
           {showImage ? (
             <img
@@ -123,11 +134,10 @@ function BlockDuetCard({ vod, priority = false, hideOnError = false, onImageErro
               src={cover}
               alt=""
               loading={priority ? 'eager' : 'lazy'}
-              fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
               onLoad={onLoad}
               onError={onError}
-              className="sf-block-img"
+              className={`sf-block-img ${IMG_FADE_CLASS}`}
             />
           ) : (
             <CoverFallback />
@@ -180,7 +190,18 @@ function BlockTriptychCard({ vod, priority = false, hideOnError = false, onImage
 
   return (
     <article ref={innerRef} {...tiltProps} className="sf-block-card is-triptych">
-      <Link to="/detail/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-block-link" aria-label={vod.vod_name}>
+      <Link
+        to="/detail/$vodId"
+        params={{ vodId: String(vod.vod_id) }}
+        state={{
+          poster: cover || vod.vod_pic,
+          name: vod.vod_name,
+          meta: [vod.vod_year, vod.vod_area, vod.type_name, vod.vod_remarks].filter(Boolean),
+          blurb: vod.vod_blurb,
+        }}
+        className="sf-block-link"
+        aria-label={vod.vod_name}
+      >
         <div className="sf-block-media">
           {showImage ? (
             <img
@@ -188,11 +209,10 @@ function BlockTriptychCard({ vod, priority = false, hideOnError = false, onImage
               src={cover}
               alt=""
               loading={priority ? 'eager' : 'lazy'}
-              fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
               onLoad={onLoad}
               onError={onError}
-              className="sf-block-img"
+              className={`sf-block-img ${IMG_FADE_CLASS}`}
             />
           ) : (
             <CoverFallback />
@@ -242,7 +262,18 @@ export function BlockPanoramicCard({ vod, priority = false, hideOnError = false,
 
   return (
     <article ref={innerRef} {...tiltProps} className="sf-block-card is-panoramic">
-      <Link to="/detail/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-block-link" aria-label={vod.vod_name}>
+      <Link
+        to="/detail/$vodId"
+        params={{ vodId: String(vod.vod_id) }}
+        state={{
+          poster: cover || vod.vod_pic,
+          name: vod.vod_name,
+          meta: [vod.vod_year, vod.vod_area, vod.type_name, vod.vod_remarks].filter(Boolean),
+          blurb: vod.vod_blurb,
+        }}
+        className="sf-block-link"
+        aria-label={vod.vod_name}
+      >
         <div className="sf-block-media">
           {showImage ? (
             <img
@@ -250,11 +281,10 @@ export function BlockPanoramicCard({ vod, priority = false, hideOnError = false,
               src={cover}
               alt=""
               loading={priority ? 'eager' : 'lazy'}
-              fetchPriority={priority ? 'high' : 'auto'}
               decoding="async"
               onLoad={onLoad}
               onError={onError}
-              className="sf-block-img"
+              className={`sf-block-img ${IMG_FADE_CLASS}`}
             />
           ) : (
             <CoverFallback />

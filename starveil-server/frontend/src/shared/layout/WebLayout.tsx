@@ -36,12 +36,12 @@ export function WebLayout() {
       <SiteMeta />
       <SplashAd />
       <SiteHeader />
-      <main className="flex-1">
-        {/* 切页入场：220ms 淡入 + 6px 上浮，只播入场（详见 page-enter 样式） */}
+      <div className="flex-1">
+        {/* 切页入场：220ms 淡入 + 6px 上浮，只播入场（详见 page-enter 样式）；各页自带唯一 <main> 避免嵌套地标 */}
         <div key={routeKey} className="page-enter">
           <Outlet />
         </div>
-      </main>
+      </div>
       <BannerAd />
       <SiteFooter />
     </div>

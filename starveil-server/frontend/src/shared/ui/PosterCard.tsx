@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { VodItem } from '@/shared/api/types';
 import { cn } from '@/shared/lib/cn';
 import { useCardTilt } from '@/shared/lib/useCardTilt';
 import { useCardPress } from '@/shared/lib/useCardPress';
-import { useCoverImage } from '@/shared/lib/useCoverImage';
+import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { CoverFallback } from './CoverFallback';
 
 type Props = {
@@ -32,7 +32,7 @@ declare module '@tanstack/react-router' {
   }
 }
 
-export function PosterCard({
+export const PosterCard = memo(function PosterCard({
   vod,
   className,
   rank,
@@ -79,7 +79,7 @@ export function PosterCard({
                 decoding="async"
                 onLoad={onLoad}
                 onError={onError}
-                className="sf-card-img"
+                className={`sf-card-img ${IMG_FADE_CLASS}`}
               />
             ) : (
               <CoverFallback />
@@ -94,4 +94,4 @@ export function PosterCard({
       </Link>
     </div>
   );
-}
+});

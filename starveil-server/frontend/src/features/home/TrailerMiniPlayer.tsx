@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { ArrowClockwise, Pause, Play, SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
 import type { VodItem } from '@/shared/api/types';
 import { API_BASE } from '@/shared/api/client';
-import { Player, type PlayerController, type PlayerDanmaku } from '@/shared/player/Player';
+import type { PlayerController, PlayerDanmaku } from '@/shared/player/types';
 import './trailer-mini.css';
+
+const LazyPlayer = lazy(() =>
+  import('@/shared/player/Player').then((m) => ({ default: m.Player })),
+);
 
 const NO_DANMAKU: PlayerDanmaku[] = [];
 
@@ -202,43 +206,47 @@ export function TrailerMiniPlayer({
         <>
           <div className="trailer-mini__surface" onClick={togglePlay}>
             {activated ? (
-              <Player
-                key={`${vod.vod_id}-${retrySeed}`}
-                src={streamURL(vod.vod_id)}
-                poster={poster}
-                title={vod.vod_name}
-                startAt={0}
-                limitSec={0}
-                danmaku={NO_DANMAKU}
-                autoplay={inView}
-                muted={muted}
-                hideControls
-                disablePauseAd
-                disableDanmu
-                onController={(c) => {
-                  controller.current = c;
-                  c.setMuted?.(muted);
-                  setPlaying(!(c.state?.().paused ?? false));
-                }}
-                onTime={() => {
-                  setAlive(true);
-                  const st = controller.current?.state?.();
-                  if (st) setProgress({ time: st.time, total: st.duration });
-                }}
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                onEnded={() => {
-                  if (!inViewRef.current) return;
-                  if (onEnded) {
-                    onEnded();
-                  } else {
-                    controller.current?.seek?.(0);
-                    controller.current?.play?.();
-                  }
-                }}
-                onLimit={() => undefined}
-                onExpired={() => setFailed(true)}
-              />
+              <Suspense
+                fallback={poster ? <img src={poster} alt="" className="size-full object-contain" /> : null}
+              >
+                <LazyPlayer
+                  key={`${vod.vod_id}-${retrySeed}`}
+                  src={streamURL(vod.vod_id)}
+                  poster={poster}
+                  title={vod.vod_name}
+                  startAt={0}
+                  limitSec={0}
+                  danmaku={NO_DANMAKU}
+                  autoplay={inView}
+                  muted={muted}
+                  hideControls
+                  disablePauseAd
+                  disableDanmu
+                  onController={(c) => {
+                    controller.current = c;
+                    c.setMuted?.(muted);
+                    setPlaying(!(c.state?.().paused ?? false));
+                  }}
+                  onTime={() => {
+                    setAlive(true);
+                    const st = controller.current?.state?.();
+                    if (st) setProgress({ time: st.time, total: st.duration });
+                  }}
+                  onPlay={() => setPlaying(true)}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => {
+                    if (!inViewRef.current) return;
+                    if (onEnded) {
+                      onEnded();
+                    } else {
+                      controller.current?.seek?.(0);
+                      controller.current?.play?.();
+                    }
+                  }}
+                  onLimit={() => undefined}
+                  onExpired={() => setFailed(true)}
+                />
+              </Suspense>
             ) : poster ? (
               <img src={poster} alt="" className="size-full object-contain" />
             ) : null}

@@ -39,6 +39,8 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [routeChanging, setRouteChanging] = useState(false);
   const previousPath = useRef(location.pathname);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const name = site.data?.name?.trim() || 'STARVEIL';
   const configuredLogo = safeExternalHref(site.data?.logo || '');
   const logoSrc = configuredLogo || brandLogo;
@@ -91,8 +93,19 @@ export function SiteHeader() {
 
   useEffect(() => {
     document.body.style.overflow = menuOpen ? 'hidden' : '';
+    if (!menuOpen) return;
+    drawerCloseRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
+      menuTriggerRef.current?.focus();
     };
   }, [menuOpen]);
 
@@ -101,9 +114,11 @@ export function SiteHeader() {
       <header className={cn('sf-head', solid && 'is-scrolled', routeChanging && 'is-route-changing')}>
         <div className="sf-head-inner">
           <button
+            ref={menuTriggerRef}
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label="打开菜单"
+            aria-expanded={menuOpen}
             className="sf-icon-btn sf-mobile-menu mr-3"
           >
             <SidebarSimple className="size-5" weight="bold" aria-hidden />
@@ -206,6 +221,7 @@ export function SiteHeader() {
                 )}
               </span>
               <button
+                ref={drawerCloseRef}
                 type="button"
                 onClick={() => setMenuOpen(false)}
                 aria-label="关闭菜单"

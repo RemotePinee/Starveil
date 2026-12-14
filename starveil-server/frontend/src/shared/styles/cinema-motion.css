@@ -211,11 +211,11 @@
   }
 }
 
-/* 6. 生产级骨架流光 & 无闪烁延迟显现（先占位零跳动，超过 90ms 再平滑显形） */
+/* 6. 生产级影院骨架流光 & 无闪烁延迟显现（低对比色阶底 + 105° 微光斜扫 + 逐格波浪错峰，无边框） */
 .sf-skeleton {
   position: relative;
   overflow: hidden;
-  background: var(--color-raised);
+  background: var(--color-surface);
 }
 
 .sf-skeleton::after {
@@ -223,23 +223,29 @@
   inset: 0;
   content: "";
   background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--color-overlay) 72%, transparent) 50%,
-    transparent 100%
+    105deg,
+    transparent 24%,
+    color-mix(in srgb, var(--color-primary) 7%, transparent) 50%,
+    transparent 76%
   );
-  transform: translateX(-100%);
-  animation: sf-shimmer 1.4s var(--ease-in-out-soft) infinite;
+  transform: translateX(-110%);
+  animation: sf-shimmer 1.75s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: calc(var(--skel-i, 0) * 55ms);
   pointer-events: none;
 }
 
+.sf-skeleton-fade-r {
+  -webkit-mask-image: linear-gradient(to right, var(--color-onimage) 0, var(--color-onimage) 82%, transparent 100%);
+  mask-image: linear-gradient(to right, var(--color-onimage) 0, var(--color-onimage) 82%, transparent 100%);
+}
+
 .sf-skeleton-delay {
-  animation: sf-skeleton-reveal 180ms ease 90ms both;
+  animation: sf-skeleton-reveal 200ms var(--ease-out-quint) 80ms both;
 }
 
 @keyframes sf-shimmer {
   100% {
-    transform: translateX(100%);
+    transform: translateX(110%);
   }
 }
 

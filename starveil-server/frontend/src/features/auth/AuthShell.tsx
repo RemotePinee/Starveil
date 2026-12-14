@@ -4,6 +4,8 @@ import { ArrowLeft } from '@phosphor-icons/react';
 import { useSite } from '@/shared/api/config';
 import { safeExternalHref } from '@/shared/lib/format';
 import brandLogo from '@/assets/starveil-mark-transparent.png';
+import '@/shared/styles/cinema-auth.css';
+import '@/shared/styles/cinema-auth-forms.css';
 
 type Props = {
   title: string;

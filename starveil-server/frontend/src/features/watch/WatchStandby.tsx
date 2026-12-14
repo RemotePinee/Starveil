@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
-import { GrainGradient } from '@paper-design/shaders-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Play } from '@phosphor-icons/react';
+import '@/shared/styles/cinema-player-standby.css';
+
+const LazyGrainGradient = lazy(() => import('./StandbyShader'));
 
 export type WatchStandbyInfo = {
   title: string;
@@ -82,16 +84,18 @@ export function WatchStandby({ info, reason, onPlay }: Props) {
     >
       <span className="watch-standby__backdrop" aria-hidden>
         {shader ? (
-          <GrainGradient
-            className="watch-standby__shader"
-            colors={shader.colors}
-            colorBack={shader.back}
-            softness={1}
-            intensity={0.55}
-            noise={0.32}
-            shape="corners"
-            speed={shader.reduced ? 0 : 0.22}
-          />
+          <Suspense fallback={null}>
+            <LazyGrainGradient
+              className="watch-standby__shader"
+              colors={shader.colors}
+              colorBack={shader.back}
+              softness={1}
+              intensity={0.55}
+              noise={0.32}
+              shape="corners"
+              speed={shader.reduced ? 0 : 0.22}
+            />
+          </Suspense>
         ) : null}
         <span className="watch-standby__vignette" />
         <span className="watch-standby__flare" />

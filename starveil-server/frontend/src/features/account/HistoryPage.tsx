@@ -6,7 +6,7 @@ import type { Progress } from '@/shared/api/types';
 import { EmptyState, ErrorState, RailSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { fetchHistory } from '@/shared/api/community';
 
 function watched(seconds: number): string {
@@ -21,15 +21,26 @@ function updated(ts: number): string {
 }
 
 function HistoryRow({ item }: { item: Progress }) {
+  const { imgRef, showImage, onError, onLoad } = useCoverImage(item.vod_pic);
   return (
     <Link
       to="/detail/$vodId"
       params={{ vodId: String(item.vod_id) }}
+      state={{ poster: item.vod_pic, name: item.vod_name }}
       className="group flex items-center gap-4 rounded-card p-2.5 transition-colors duration-200 hover:bg-surface sm:gap-5"
     >
       <div className="relative aspect-2/3 w-16 shrink-0 overflow-hidden rounded-card bg-raised sm:w-20">
-        {item.vod_pic ? (
-          <img src={item.vod_pic} alt="" loading="lazy" className="size-full object-cover" />
+        {showImage ? (
+          <img
+            ref={imgRef}
+            src={item.vod_pic}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onLoad={onLoad}
+            onError={onError}
+            className={`size-full object-cover ${IMG_FADE_CLASS}`}
+          />
         ) : (
           <span className="grid size-full place-items-center font-display text-title text-tertiary">
             {item.vod_name.slice(0, 1)}
@@ -62,7 +73,6 @@ export function HistoryPage() {
     staleTime: 30 * 1000,
     retry: 1,
   });
-  const showLoading = useDelayedLoading(query.isLoading);
 
   return (
     <AuthGate title="登录后查看历史" hint="最近看过的 10 部影片会出现在这里。">
@@ -89,7 +99,7 @@ export function HistoryPage() {
 
           <div className="mt-10">
             {query.isError ? <ErrorState message="历史加载失败" onRetry={() => void query.refetch()} /> : null}
-            {showLoading ? <RailSkeleton count={4} /> : null}
+            {query.isLoading && !query.data ? <RailSkeleton count={4} /> : null}
             {query.data && query.data.list.length === 0 ? (
               <EmptyState title="还没有观看记录" hint="看过一集后，这里会自动留下进度" />
             ) : null}

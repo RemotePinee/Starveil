@@ -42,16 +42,21 @@ export class AuthError extends ApiError {
 type Primitive = string | number | boolean | undefined | null;
 export type QueryParams = Record<string, Primitive>;
 
-function signatureQuery(): URLSearchParams {
+const GET_KEYTIME_BUCKET_SEC = 60;
+
+function signatureQuery(bucketSeconds = 1): URLSearchParams {
   const params = new URLSearchParams();
   // 后端不校验；保留契约只为兼容既有网关与日志口径。
+  // GET 请求按分钟分桶，兼顾整数时间戳契约与浏览器/CDN 短期缓存命中。
+  const nowSec = Math.floor(Date.now() / 1000);
+  const keytime = bucketSeconds > 1 ? Math.floor(nowSec / bucketSeconds) * bucketSeconds : nowSec;
   params.set('apikey', 'web');
-  params.set('keytime', String(Math.floor(Date.now() / 1000)));
+  params.set('keytime', String(keytime));
   return params;
 }
 
-export function buildQuery(params: QueryParams = {}): string {
-  const query = signatureQuery();
+export function buildQuery(params: QueryParams = {}, bucketSeconds = GET_KEYTIME_BUCKET_SEC): string {
+  const query = signatureQuery(bucketSeconds);
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === '') continue;
     query.set(key, String(value));
@@ -74,14 +79,21 @@ type RequestOptions = {
   body?: Record<string, Primitive>;
   formData?: FormData;
   signal?: AbortSignal;
+  keepalive?: boolean;
 };
 
 async function requestEnvelope<T>(path: string, options: RequestOptions = {}): Promise<Envelope<T>> {
   const method = options.method ?? 'GET';
-  const query = buildQuery(options.params);
+  const query = buildQuery(options.params, method === 'GET' ? GET_KEYTIME_BUCKET_SEC : 1);
   const url = `${API_BASE}${path}${query ? `?${query}` : ''}`;
   const headers: HeadersInit = { Accept: 'application/json' };
-  const init: RequestInit = { method, headers, credentials: 'same-origin', signal: options.signal };
+  const init: RequestInit = {
+    method,
+    headers,
+    credentials: 'same-origin',
+    signal: options.signal,
+    ...(options.keepalive ? { keepalive: true } : {}),
+  };
 
   if (method === 'POST') {
     if (options.formData) {
@@ -119,8 +131,17 @@ async function requestEnvelope<T>(path: string, options: RequestOptions = {}): P
 export const api = {
   get: async <T>(path: string, params?: QueryParams, signal?: AbortSignal): Promise<T> =>
     (await requestEnvelope<T>(path, { params, signal })).data,
-  post: async <T>(path: string, body?: Record<string, Primitive>, signal?: AbortSignal): Promise<T> =>
-    (await requestEnvelope<T>(path, { method: 'POST', body, signal })).data,
+  post: async <T>(
+    path: string,
+    body?: Record<string, Primitive>,
+    signalOrOptions?: AbortSignal | { signal?: AbortSignal; keepalive?: boolean },
+  ): Promise<T> => {
+    const opts =
+      signalOrOptions && 'aborted' in signalOrOptions
+        ? { signal: signalOrOptions }
+        : (signalOrOptions ?? {});
+    return (await requestEnvelope<T>(path, { method: 'POST', body, ...opts })).data;
+  },
   del: async <T>(path: string, params?: QueryParams, signal?: AbortSignal): Promise<T> =>
     (await requestEnvelope<T>(path, { method: 'DELETE', params, signal })).data,
   getEnvelope: <T>(path: string, params?: QueryParams, signal?: AbortSignal) =>

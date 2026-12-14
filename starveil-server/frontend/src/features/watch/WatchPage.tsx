@@ -1,25 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { WarningCircle } from '@phosphor-icons/react';
 import { useSession, sessionKeys } from '@/shared/api/auth';
 import { useSiteName, useStartup } from '@/shared/api/config';
 import { ApiError } from '@/shared/api/client';
 import { unlockEpisode, watchKeys } from '@/shared/api/play';
-import { fetchDanmu, sendDanmu, socialKeys } from '@/shared/api/social';
 import type { PlaySource } from '@/shared/api/types';
 import { safeFrameUrl } from '@/shared/lib/format';
 import { isShortPlayCategory } from '@/shared/lib/shortplay';
+import { useMediaQuery } from '@/shared/lib/useMediaQuery';
 import { EmptyState, ErrorState, WatchSkeleton } from '@/shared/ui/States';
 import { buttonClass } from '@/shared/ui/Button';
-import { Player, type PlayerController, type PlayerDanmaku } from './Player';
+import { Player } from './Player';
+import { AutoNextOverlay } from './AutoNextOverlay';
 import { EpisodeRail } from './EpisodeRail';
-import { DEFAULT_DANMU_CONFIG, type DanmuConfig } from './DanmuControls';
 import { WatchInfo } from './WatchInfo';
 import { UnlockPanel } from './UnlockPanel';
 import { WatchActionBar } from './WatchActionBar';
 import { WatchBelow } from './WatchBelow';
 import { NeedsApp, ParseUnavailable } from './WatchFallbacks';
+import { useWatchDanmu } from './useWatchDanmu';
 import {
   usePlayInfo,
   useProgressReporter,
@@ -30,12 +31,18 @@ import {
 } from './useWatch';
 import { useWatchParams } from './useWatchParams';
 import { buildPlayerStandby, isDetailAutoplayEnabled } from './watchPlayback';
+import { findNextEpisode, pickNextPlayableLine } from './watchFailover';
+import { clearLocalProgress } from './localProgress';
 import { playErrorText, playRetryable } from './playErrors';
+import '@/shared/styles/cinema-watch.css';
+
+const AUTO_NEXT_SECONDS = 5;
 
 export function WatchPage() {
   const { vodId, sid, nid } = useWatchParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const isWide = useMediaQuery('(min-width: 1351px)', true);
 
   const detail = useWatchDetail(vodId);
   const play = usePlayInfo(vodId, sid, nid);
@@ -46,63 +53,50 @@ export function WatchPage() {
   const session = useSession();
   const startup = useStartup();
   const queryClient = useQueryClient();
+
   const expiredTries = useRef(0);
+  const triedSidsRef = useRef<Set<number>>(new Set());
 
   const [paywall, setPaywall] = useState(false);
   const [unlockNotice, setUnlockNotice] = useState('');
-  const [danmuNotice, setDanmuNotice] = useState('');
-  const [danmuText, setDanmuText] = useState('');
-
-  const [danmuOn, setDanmuOn] = useState(true);
-  const [danmuConfig, setDanmuConfig] = useState<DanmuConfig>(DEFAULT_DANMU_CONFIG);
   const [fatal, setFatal] = useState('');
-  const danmuController = useRef<PlayerController | null>(null);
-
-  const applyDanmuConfig = (config: DanmuConfig) => {
-    const controller = danmuController.current;
-    if (!controller) return;
-    controller.setDanmakuOpacity(config.opacity);
-    controller.setDanmakuArea({ start: config.areaStart / 100, end: config.areaEnd / 100 });
-    // 速度 100% = 4 秒穿过屏幕，0% = 12 秒。
-    controller.setDanmakuSpeed(12 - (config.speed / 100) * 8);
-    controller.setDanmakuMask('top', config.maskTop);
-    controller.setDanmakuMask('scroll', config.maskScroll);
-    controller.setDanmakuMask('bottom', config.maskBottom);
-  };
-
-  const updateDanmuConfig = (patch: Partial<DanmuConfig>) => {
-    const next = { ...danmuConfig, ...patch };
-    setDanmuConfig(next);
-    applyDanmuConfig(next);
-  };
+  const [failoverNotice, setFailoverNotice] = useState('');
+  const [nextCountdown, setNextCountdown] = useState<number | null>(null);
 
   const source: PlaySource | undefined = useMemo(
     () => detail.data?.vod_play_list.find((item) => item.sid === sid) ?? detail.data?.vod_play_list[0],
     [detail.data?.vod_play_list, sid],
   );
+  const nextEpisode = useMemo(() => findNextEpisode(source, nid), [source, nid]);
 
   const info = play.data;
   const mediaURL = info?.url ?? '';
   const trialSecs = info?.locked ? info.try_see_seconds : 0;
   const isParseLine = (source?.need_parse ?? 0) === 1;
-  // 红果中转 MP4 要 App 的 DataSource 解密；浏览器没有解密器，塞进 <video> 只会黑屏。
   const hongguoPatterns = (source?.player_info?.hongguo_match ?? '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
-  // 用详情里的原始集地址判断，而不是 playUrl 的签名地址：锁着的集 playUrl 是空的，
-  // 拿它判断会漏掉「还没解锁、但本来就是红果源」的情况。
   const episodeURL = source?.urls.find((episode) => episode.nid === nid)?.url ?? '';
   const needsAppDecrypt =
     source?.player_info?.hongguo === '1' &&
     hongguoPatterns.some((pattern) => (episodeURL || mediaURL).includes(pattern));
-  // 短剧一律引导到 App：按后台配置的分类判定，不看线路与片源（河马源其实能播，但不开先例）
   const shortplayOnly = isShortPlayCategory(detail.data?.type_id, startup.data);
   const needsApp = needsAppDecrypt || shortplayOnly;
-  // 锁着且没有地址（或试看到点）：面板常驻；要去 App 的两种情形不弹付费墙。
   const paywallOpen = (paywall || (Boolean(info?.locked) && !mediaURL)) && !isParseLine && !needsApp;
 
   const siteName = useSiteName();
+  const redirect = location.pathname;
+
+  const { visibleDanmaku, danmuBar, danmuNotice, bindController } = useWatchDanmu({
+    vodId,
+    sid,
+    nid,
+    loggedIn: Boolean(session.data),
+    redirect,
+    active: !isParseLine && !needsApp,
+    getCurrentTime: () => timeRef.current,
+  });
 
   useEffect(() => {
     const name = detail.data?.vod_name;
@@ -114,17 +108,40 @@ export function WatchPage() {
     setFatal('');
   }, [mediaURL]);
 
-  // 换集/换线路：清掉上一集的付费墙与提示，否则新的一集会顶着旧面板。
+  // 换影片或换集时才清空坏源记录与自动连播状态；同集自动换源保留 triedSidsRef 防止死循环。
+  useEffect(() => {
+    triedSidsRef.current = new Set();
+    setFailoverNotice('');
+    setNextCountdown(null);
+  }, [vodId, nid]);
+
   useEffect(() => {
     setPaywall(false);
     setUnlockNotice('');
   }, [vodId, sid, nid]);
 
+  const goNextEpisode = useCallback(() => {
+    if (!nextEpisode || !source) return;
+    setNextCountdown(null);
+    void navigate({
+      to: '/watch/$vodId/$sid/$nid',
+      params: { vodId: String(vodId), sid: String(source.sid), nid: String(nextEpisode.nid) },
+    });
+  }, [navigate, nextEpisode, source, vodId]);
+
+  useEffect(() => {
+    if (nextCountdown === null) return;
+    if (nextCountdown <= 0) {
+      goNextEpisode();
+      return;
+    }
+    const timer = window.setTimeout(() => setNextCountdown((v) => (v === null ? null : v - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [nextCountdown, goNextEpisode]);
+
   const unlock = useMutation({
     mutationFn: () => unlockEpisode(vodId, nid),
     onSuccess: () => {
-      // 解锁响应只带余额与 unlocked 标记，不带签名地址：必须重取 playUrl，
-      // 直接 setQueryData 会把 url 覆盖成空串，页面会显示"暂无可用地址"。
       setPaywall(false);
       setUnlockNotice('');
       void play.refetch();
@@ -140,78 +157,30 @@ export function WatchPage() {
     },
   });
 
-  const danmu = useQuery({
-    queryKey: socialKeys.danmu(vodId, sid, nid),
-    queryFn: () => fetchDanmu(vodId, sid, nid),
-    enabled: vodId > 0 && nid > 0,
-    refetchInterval: 10_000,
-    meta: { silent: true },
-    staleTime: 0,
-    retry: 1,
-  });
-
-  const send = useMutation({
-    mutationFn: (draft: { text: string; type: number; color: string }) =>
-      sendDanmu({ vodId, sid, nid, text: draft.text, at: timeRef.current, type: draft.type, color: draft.color }),
-    onSuccess: () => {
-      setDanmuNotice('弹幕已提交，审核通过后可见');
-      void queryClient.invalidateQueries({ queryKey: socialKeys.danmu(vodId, sid, nid) });
-    },
-    onError: (error) => {
-      if (error instanceof ApiError && error.code === 401) {
-        setDanmuNotice('请先登录再发弹幕');
-        return;
-      }
-      setDanmuNotice(error instanceof ApiError ? error.message : '弹幕发送失败');
-    },
-  });
-
-  async function submitDanmu(mode: 0 | 1 | 2, color: string) {
-    const text = danmuText.trim().slice(0, 200);
-    if (!text) return;
-    if (!session.data) {
-      setDanmuNotice('登录后才能发弹幕');
+  const handlePlaybackError = useCallback(() => {
+    triedSidsRef.current.add(sid);
+    const nextLine = pickNextPlayableLine(play.data?.lines, sid, triedSidsRef.current);
+    if (nextLine) {
+      triedSidsRef.current.add(nextLine.sid);
+      const nextLabel =
+        detail.data?.vod_play_list.find((item) => item.sid === nextLine.sid)?.show ||
+        nextLine.from ||
+        `线路 ${nextLine.sid + 1}`;
+      setFailoverNotice(`当前线路异常，已自动切换至「${nextLabel}」`);
+      void navigate({
+        to: '/watch/$vodId/$sid/$nid',
+        params: { vodId: String(vodId), sid: String(nextLine.sid), nid: String(nid) },
+        replace: true,
+      });
       return;
     }
-    try {
-      await send.mutateAsync({ text, type: mode, color });
-      danmuController.current?.sendDanmaku(text, mode, color);
-      setDanmuText('');
-    } catch {
-      // 发送失败的具体文案由 send.onError 写入 danmuNotice。
-    }
-  }
-
-  const expired = () => {
     if (expiredTries.current >= 2) {
-      setFatal('播放失败，刷新页面后重试。');
+      setFatal('播放失败，可尝试切换其他线路或点击下方“线路报错”。');
       return;
     }
     expiredTries.current += 1;
     void play.refetch();
-  };
-
-  // Hooks 必须早于任何条件 return：这个列表由 XGPlayer Danmu 插件渲染。
-  const items = danmu.data?.list ?? [];
-  const danmaku = useMemo<PlayerDanmaku[]>(
-    () =>
-      items
-        .filter((item) => !item.pending)
-        .map((item) => ({
-          text: item.danmaku_text,
-          time: item.danmaku_time,
-          mode: (item.danmaku_type === 1 || item.danmaku_type === 2 ? item.danmaku_type : 0) as 0 | 1 | 2,
-          color: item.danmaku_color || undefined,
-        })),
-    [items],
-  );
-  const visibleDanmaku = useMemo(
-    () =>
-      danmaku.filter(
-        (item) => !danmuConfig.blocked.some((word) => item.text.toLowerCase().includes(word.toLowerCase())),
-      ),
-    [danmaku, danmuConfig.blocked],
-  );
+  }, [navigate, nid, play, sid, vodId]);
 
   if (!vodId || !nid) {
     return (
@@ -239,7 +208,6 @@ export function WatchPage() {
   const canAd = (trySee.data?.can_ad ?? 0) === 1;
   const sections = startup.data?.detail_sections;
   const commentsOn = sections?.comment !== 0;
-  const redirect = location.pathname;
   const episode = source?.urls.find((item) => item.nid === nid);
   const detailAutoplay = isDetailAutoplayEnabled(startup.data);
   const standbyInfo = buildPlayerStandby({
@@ -250,36 +218,36 @@ export function WatchPage() {
     area: detail.data.vod_area,
     resumeSec: resumeAt,
   });
-  const danmuBar = {
-    enabled: danmuOn,
-    config: danmuConfig,
-    text: danmuText,
-    loggedIn: Boolean(session.data),
-    redirect,
-    onToggle: () => {
-      setDanmuOn((value) => !value);
-      danmuController.current?.toggleDanmaku();
-    },
-    onChange: updateDanmuConfig,
-    onReset: () => {
-      setDanmuConfig(DEFAULT_DANMU_CONFIG);
-      applyDanmuConfig(DEFAULT_DANMU_CONFIG);
-    },
-    onText: setDanmuText,
-    onSubmit: (mode: 0 | 1 | 2, color: string) => void submitDanmu(mode, color),
-  };
   const parseSrc = (() => {
     if (!isParseLine || !source?.parse_url || !episode?.url) return '';
     const target = source.parse_url + (/[&#]/.test(episode.url) ? encodeURIComponent(episode.url) : episode.url);
     return safeFrameUrl(target);
   })();
 
+  const episodeRailNode = source ? (
+    <EpisodeRail
+      bare
+      layout={isWide ? 'side' : 'inline'}
+      vodId={vodId}
+      vodName={detail.data.vod_name}
+      sources={detail.data.vod_play_list}
+      sid={source.sid}
+      nid={nid}
+      relatedVods={detail.data.vod_related}
+      blurb={detail.data.vod_blurb}
+      score={sections?.score !== 0 ? detail.data.vod_score : undefined}
+      meta={[detail.data.vod_year, detail.data.vod_area, detail.data.vod_remarks].filter(Boolean)}
+    />
+  ) : (
+    <EmptyState title="暂无可播放线路" compact />
+  );
+
   return (
     <main className="bg-canvas pt-[4.75rem]">
       <div className="watch-shell pb-20 pt-5">
         <div className="watch-stage">
-          <div className="min-w-0 overflow-hidden rounded-panel bg-surface/40">
-            <div className="relative aspect-video w-full">
+          <div className="watch-player-card min-w-0">
+            <div className="relative aspect-video w-full bg-cinema">
               {isParseLine && parseSrc ? (
                 <iframe
                   src={parseSrc}
@@ -296,7 +264,7 @@ export function WatchPage() {
                 <NeedsApp name={detail.data.vod_name} kind={shortplayOnly ? 'shortplay' : 'hongguo'} />
               ) : mediaURL && !session.isLoading && !startup.isLoading ? (
                 <Player
-                  key={`${sid}-${nid}`}
+                  key={`${vodId}-${nid}`}
                   src={mediaURL}
                   poster=""
                   title={detail.data.vod_name}
@@ -305,11 +273,7 @@ export function WatchPage() {
                   startAt={resumeAt}
                   limitSec={trialSecs}
                   danmaku={visibleDanmaku}
-                  onController={(controller) => {
-                    danmuController.current = controller;
-                    applyDanmuConfig(danmuConfig);
-                    if (!danmuOn) controller.toggleDanmaku();
-                  }}
+                  onController={bindController}
                   onTime={(seconds) => {
                     timeRef.current = seconds;
                     report(seconds);
@@ -319,21 +283,17 @@ export function WatchPage() {
                     report(seconds, true);
                   }}
                   onPlay={reportPlay}
+                  onEnded={() => {
+                    report(timeRef.current, true);
+                    timeRef.current = 0;
+                    clearLocalProgress(vodId, nid);
+                    if (!paywallOpen && nextEpisode) setNextCountdown(AUTO_NEXT_SECONDS);
+                  }}
                   onLimit={() => {
                     report(timeRef.current, true);
                     setPaywall(true);
                   }}
-                  onExpired={expired}
-                  lines={play.data?.lines}
-                  onLineChange={(line) => {
-                    // 自动换源成功：把 URL 的 sid 换成新线路，让 EpisodeRail 高亮和续播记录跟随。
-                    // 用 replace 不 push：用户返回时不该回到坏线路。
-                    void navigate({
-                      to: '/watch/$vodId/$sid/$nid',
-                      params: { vodId: String(vodId), sid: String(line.sid), nid: String(nid) },
-                      replace: true,
-                    });
-                  }}
+                  onExpired={handlePlaybackError}
                 />
               ) : (
                 <div className="grid size-full place-items-center px-6 text-center">
@@ -363,6 +323,21 @@ export function WatchPage() {
                   )}
                 </div>
               )}
+
+              {nextCountdown !== null && nextEpisode ? (
+                <AutoNextOverlay
+                  episodeLabel={nextEpisode.name || `第 ${nextEpisode.nid} 集`}
+                  secondsLeft={nextCountdown}
+                  onPlayNow={goNextEpisode}
+                  onCancel={() => setNextCountdown(null)}
+                />
+              ) : null}
+
+              {failoverNotice && !fatal ? (
+                <p role="status" className="absolute inset-x-0 bottom-3 mx-auto w-fit rounded-pill bg-scrim px-4 py-2 text-micro text-onimage backdrop-blur">
+                  {failoverNotice}
+                </p>
+              ) : null}
 
               {fatal ? (
                 <p className="absolute inset-x-0 bottom-3 mx-auto w-fit rounded-pill bg-scrim px-4 py-2 text-micro text-danger backdrop-blur">
@@ -395,6 +370,8 @@ export function WatchPage() {
 
             <WatchActionBar
               vodId={vodId}
+              sid={source?.sid ?? sid}
+              nid={nid}
               redirect={redirect}
               loggedIn={Boolean(session.data)}
               showComments={commentsOn}
@@ -402,15 +379,11 @@ export function WatchPage() {
             />
           </div>
 
-          <aside className="watch-side min-w-0 overflow-hidden">
-            <div className="p-6">
-              {source ? (
-                <EpisodeRail bare vodId={vodId} sources={detail.data.vod_play_list} sid={source.sid} nid={nid} />
-              ) : (
-                <EmptyState title="暂无可播放线路" compact />
-              )}
-            </div>
-          </aside>
+          {isWide ? (
+            <aside className="watch-side min-w-0">
+              <div className="watch-side-dock">{episodeRailNode}</div>
+            </aside>
+          ) : null}
         </div>
 
         {danmuNotice ? (
@@ -427,13 +400,7 @@ export function WatchPage() {
           showScore={sections?.score !== 0}
         />
 
-        <div className="watch-inline mt-6">
-          {source ? (
-            <EpisodeRail bare layout="inline" vodId={vodId} sources={detail.data.vod_play_list} sid={source.sid} nid={nid} />
-          ) : (
-            <EmptyState title="暂无可播放线路" compact />
-          )}
-        </div>
+        {!isWide ? <div className="watch-inline mt-6">{episodeRailNode}</div> : null}
 
         <WatchBelow
           vodId={vodId}

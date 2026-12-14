@@ -8,26 +8,33 @@ import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
 import { AuthGate } from '@/shared/auth/AuthGate';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Pagination } from '@/shared/ui/Pagination';
-import { useDelayedLoading } from '@/shared/lib/useDelayedLoading';
+import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { fetchFavorites, removeFavorites } from './api';
 
 const PAGE_SIZE = 24;
 
 function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void }) {
+  const { imgRef, showImage, onError, onLoad } = useCoverImage(item.poster);
+  const linkState = { poster: item.poster, name: item.title };
   return (
     <div className="group relative min-w-0">
       <Link
         to="/detail/$vodId"
         params={{ vodId: String(item.vod_id) }}
+        state={linkState}
         className="block"
       >
         <div className="relative aspect-2/3 overflow-hidden rounded-poster bg-raised">
-          {item.poster ? (
+          {showImage ? (
             <img
+              ref={imgRef}
               src={item.poster}
               alt=""
               loading="lazy"
-              className="size-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+              decoding="async"
+              onLoad={onLoad}
+              onError={onError}
+              className={`size-full object-cover transition-transform duration-700 group-hover:scale-[1.04] ${IMG_FADE_CLASS}`}
             />
           ) : (
             <div className="grid size-full place-items-center bg-[linear-gradient(155deg,var(--color-overlay),var(--color-sunken))] font-display text-hero text-primary/10">
@@ -48,6 +55,7 @@ function FavoriteCard({ item, onRemove }: { item: Favorite; onRemove: () => void
       <Link
         to="/detail/$vodId"
         params={{ vodId: String(item.vod_id) }}
+        state={linkState}
         className="mt-3 block"
       >
         <p className="line-clamp-1 text-body font-medium text-primary transition-colors group-hover:text-accent">
@@ -76,7 +84,6 @@ export function FavoritesPage() {
   });
 
   const totalPages = Math.max(1, Math.ceil((query.data?.total ?? 0) / PAGE_SIZE));
-  const showLoading = useDelayedLoading(query.isLoading);
 
   return (
     <AuthGate title="登录后查看收藏" hint="收藏跟账号绑定，换设备也能找到。">
@@ -105,7 +112,7 @@ export function FavoritesPage() {
             {query.isError ? (
               <ErrorState message="收藏加载失败" onRetry={() => void query.refetch()} />
             ) : null}
-            {showLoading ? <PosterGridSkeleton /> : null}
+            {query.isLoading && !query.data ? <PosterGridSkeleton /> : null}
             {query.data && query.data.list.length === 0 ? (
               <EmptyState title="还没有收藏" hint="在影片详情页点收藏，就会出现在这里" />
             ) : null}

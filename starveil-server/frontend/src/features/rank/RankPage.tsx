@@ -6,6 +6,7 @@ import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState, RankSkeleton } from '@/shared/ui/States';
 import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
+import { useProgressiveCount } from '@/shared/lib/useProgressiveCount';
 import { fetchRankCatalog } from './api';
 import type { RankTab } from './searchParams';
 
@@ -33,6 +34,7 @@ export function RankPage() {
   }, [siteName]);
 
   const groups = rank.data?.list ?? [];
+  const visibleGroups = useProgressiveCount(groups.length, 2);
   const { containerRef: tabsRef, indicatorRef: tabIndicatorRef } = useSlidingIndicator<HTMLDivElement>(tab);
 
   return (
@@ -74,8 +76,11 @@ export function RankPage() {
         ) : null}
 
         <div>
-          {groups.map((group, groupIndex) => (
-            <section key={group.vod_type_id} className="sf-section">
+          {groups.slice(0, visibleGroups).map((group, groupIndex) => (
+            <section
+              key={group.vod_type_id}
+              className={groupIndex >= 2 ? 'sf-section sf-deferred-section' : 'sf-section'}
+            >
               <div className="sf-section-head">
                 <h2 className="sf-section-title">{group.vod_type_name}</h2>
                 <span className="text-micro text-tertiary">{group.vod_list.length} 部</span>

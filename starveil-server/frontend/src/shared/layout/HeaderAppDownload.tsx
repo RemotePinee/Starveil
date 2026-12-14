@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import { AndroidLogo, AppleLogo, ArrowUpRight, DeviceMobileSpeaker, QrCode } from '@phosphor-icons/react';
 import { useSite } from '@/shared/api/config';
 import { useDismissable } from '@/shared/lib/useDismissable';
@@ -21,11 +20,14 @@ function useQrDataUrl(url: string): QrState {
     }
     let active = true;
     setState((prev) => ({ src: prev.src, failed: false }));
-    QRCode.toDataURL(url, {
-      width: 260,
-      margin: 1,
-      errorCorrectionLevel: 'M',
-    })
+    void import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toDataURL(url, {
+          width: 260,
+          margin: 1,
+          errorCorrectionLevel: 'M',
+        }),
+      )
       .then((src) => {
         if (active) setState({ src, failed: false });
       })

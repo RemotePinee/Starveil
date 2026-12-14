@@ -202,6 +202,22 @@
   object-fit: cover;
 }
 
+.sf-img-fade {
+  background: transparent;
+  opacity: 0;
+  transition:
+    opacity 260ms var(--ease-out-quint),
+    transform var(--duration-slow) var(--ease-out-quint);
+}
+
+.sf-img-fade.is-loaded {
+  opacity: 1;
+}
+
+.sf-img-fade.is-instant {
+  transition: transform var(--duration-slow) var(--ease-out-quint);
+}
+
 .sf-card-shade {
   position: absolute;
   right: 0;
@@ -272,4 +288,9 @@
 
 .sf-card.is-pressing .sf-card-title {
   opacity: 0.38;
+}
+
+.sf-deferred-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 720px;
 }

@@ -1,14 +1,17 @@
-import { createRootRoute } from '@tanstack/react-router';
+import type { QueryClient } from '@tanstack/react-query';
+import { createRootRouteWithContext } from '@tanstack/react-router';
 import { WebLayout } from '@/shared/layout/WebLayout';
 import { AssistantHost } from '@/features/assistant/AssistantHost';
 import { NotFound, RouteError } from './RouteStates';
 
+export type RouterContext = {
+  queryClient: QueryClient;
+};
+
 /**
  * 根路由：WebLayout 外壳 + 助手层。
- *
- * 助手层（FAB + 面板）必须挂在 Router 内部（它读当前路径判断播放页），
- * 但 `shared/layout` 不能依赖 `features`（依赖方向闸门）。
- * 所以在 routes 层包一层 `AssistantHost`，两边职责都不越界。
+ * 通过 RouterContext 注入 queryClient，供各路由在悬停预加载（defaultPreload: 'intent'）时
+ * 提前预取接口数据，且不破坏 routes 不能依赖 app 的边界约束。
  */
 function RootLayout() {
   return (
@@ -19,7 +22,7 @@ function RootLayout() {
   );
 }
 
-export const rootRoute = createRootRoute({
+export const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: RootLayout,
   notFoundComponent: NotFound,
   errorComponent: RouteError,

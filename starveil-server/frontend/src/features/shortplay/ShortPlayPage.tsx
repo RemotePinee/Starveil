@@ -1,57 +1,27 @@
-import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { DeviceMobile } from '@phosphor-icons/react';
-import { useStartup } from '@/shared/api/config';
+import { useSiteName, useStartup } from '@/shared/api/config';
 import { vodKeys } from '@/shared/api/queryKeys';
-import type { VodItem } from '@/shared/api/types';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { CoverFallback } from '@/shared/ui/CoverFallback';
 import { Pagination } from '@/shared/ui/Pagination';
 import { AnimatedNumber } from '@/shared/ui/AnimatedNumber';
 import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
-import { useCardTilt } from '@/shared/lib/useCardTilt';
+import { useProgressiveCount } from '@/shared/lib/useProgressiveCount';
 import { fetchVodPage } from '@/shared/api/vod';
+import { ShortPlayCard } from './ShortPlayCard';
 
 const PAGE_SIZE = 42;
 
-function ShortPlayCard({ vod }: { vod: VodItem }) {
-  const [broken, setBroken] = useState(false);
-  const { innerRef, tiltProps } = useCardTilt();
-  const score = vod.vod_score && Number(vod.vod_score) > 0 ? vod.vod_score : '';
-
-  return (
-    <div className="sf-card">
-      <Link to="/shortplay/$vodId" params={{ vodId: String(vod.vod_id) }} className="sf-card-link" {...tiltProps}>
-        <div ref={innerRef} className="sf-card-inner">
-          <div className="relative aspect-2/3 overflow-hidden rounded-poster bg-raised">
-            {vod.vod_pic && !broken ? (
-              <img
-                src={vod.vod_pic}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={() => setBroken(true)}
-                className="sf-card-img"
-              />
-            ) : (
-              <CoverFallback />
-            )}
-            <span className="sf-card-shade" aria-hidden />
-            {score ? <span className="sf-card-score">{score}</span> : null}
-            {vod.vod_remarks ? <span className="sf-card-remarks">{vod.vod_remarks}</span> : null}
-          </div>
-        </div>
-        <span className="sf-card-title">{vod.vod_name}</span>
-      </Link>
-    </div>
-  );
-}
-
 export function ShortPlayPage() {
+  const siteName = useSiteName();
   const startup = useStartup();
   const [selected, setSelected] = useState(0);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    document.title = `短剧 · ${siteName}`;
+  }, [siteName]);
 
   const types = startup.data?.shortplay_types ?? [];
   const fallbackId = startup.data?.shortplay_type_id ?? 0;
@@ -84,6 +54,8 @@ export function ShortPlayPage() {
     retry: 1,
   });
 
+  const listItems = query.data?.list ?? [];
+  const visibleCount = useProgressiveCount(listItems.length, 21);
   const initialLoading = startup.isLoading || (configured && !query.data && query.isLoading);
   const updating = Boolean(query.data) && query.isFetching && query.isPlaceholderData;
   const total = query.data?.total ?? 0;
@@ -182,8 +154,8 @@ export function ShortPlayPage() {
                 ) : null}
               </div>
               <div className={`sf-poster-grid transition-opacity duration-150${updating ? ' opacity-60' : ''}`}>
-                {query.data.list.map((vod) => (
-                  <ShortPlayCard key={vod.vod_id} vod={vod} />
+                {listItems.slice(0, visibleCount).map((vod, index) => (
+                  <ShortPlayCard key={vod.vod_id} vod={vod} priority={index < 14} />
                 ))}
               </div>
               <Pagination page={page} totalPages={totalPages} onChange={goPage} />
