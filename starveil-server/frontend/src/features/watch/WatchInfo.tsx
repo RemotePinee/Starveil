@@ -30,12 +30,12 @@ export function WatchInfo({ vodId, data, source, episodeName, showScore = true }
           .filter(Boolean)
           .map((item) => <span key={item}>{item}</span>)}
         {[data.type_name].filter(Boolean).map((item) => (
-          <span key={item} className="rounded-control border border-primary/15 px-2 py-1 text-body text-secondary">
+          <span key={item} className="rounded-control bg-raised px-2.5 py-0.5 text-kicker text-secondary">
             {item}
           </span>
         ))}
       </div>
-      <p className="mt-4 line-clamp-4 max-w-5xl text-body leading-7 text-secondary">
+      <p className="mt-4 line-clamp-4 text-body leading-7 text-secondary">
         简介：{data.vod_blurb || '暂无简介。'}
       </p>
     </header>

@@ -9,6 +9,7 @@ export const watchKeys = {
   play: (vodId: number, sid: number, nid: number) => [...watchKeys.all, 'play', vodId, sid, nid] as const,
   trySee: (vodId: number, nid: number) => [...watchKeys.all, 'trysee', vodId, nid] as const,
   progress: (vodId: number, nid: number) => [...watchKeys.all, 'progress', vodId, nid] as const,
+  latestProgress: (vodId: number) => [...watchKeys.all, 'progress-latest', vodId] as const,
 };
 
 export const fetchVodDetail = (vodId: number) =>
@@ -34,6 +35,10 @@ export const unlockEpisode = (vodId: number, nid: number) =>
 export const fetchWatchProgress = (vodId: number, nid: number) =>
   api.get<WatchProgress>('v1.vod/videoProgress', { vod_id: vodId, nid });
 
+/** 取该影片最近一次观看的集与进度（详情页“继续观看”入口使用）。 */
+export const fetchLatestWatchProgress = (vodId: number) =>
+  api.get<WatchProgress>('v1.vod/videoProgress', { vod_id: vodId });
+
 export type SaveProgressInput = {
   vodId: number;
   sid: number;
@@ -43,20 +48,36 @@ export type SaveProgressInput = {
   vodPic: string;
 };
 
-export const saveWatchProgress = (input: SaveProgressInput) =>
-  api.post<string>('v1.vod/videoProgress', {
-    vod_id: input.vodId,
-    source_index: input.sid,
-    episode_index: input.nid,
-    progress: Math.max(0, Math.floor(input.positionSec)),
-    vod_name: input.vodName,
-    vod_pic: input.vodPic,
-  });
+export const saveWatchProgress = (input: SaveProgressInput, options?: { keepalive?: boolean }) =>
+  api.post<string>(
+    'v1.vod/videoProgress',
+    {
+      vod_id: input.vodId,
+      source_index: input.sid,
+      episode_index: input.nid,
+      progress: Math.max(0, Math.floor(input.positionSec)),
+      vod_name: input.vodName,
+      vod_pic: input.vodPic,
+    },
+    options,
+  );
 
 /** 观看秒数是增量口径，重复提交累计值会被当成新增时长。 */
-export const addViewSeconds = (seconds: number) =>
-  api.post<{ score: string }>('v1.user/viewSeconds', { view_seconds: Math.max(0, Math.floor(seconds)) });
+export const addViewSeconds = (seconds: number, options?: { keepalive?: boolean }) =>
+  api.post<{ score: string }>(
+    'v1.user/viewSeconds',
+    { view_seconds: Math.max(0, Math.floor(seconds)) },
+    options,
+  );
 
 /** 起播上报一次（累计进 vod_play_daily，榜单热度来源）。 */
 export const recordVodPlay = (vodId: number) =>
   api.post<{ ok: boolean }>('v1.vod/play', { vod_id: vodId });
+
+/** 线路播放异常上报（匿名可用，后端按账号/IP 做 30 秒冷却）。 */
+export const reportLineFailure = (vodId: number, sid: number, nid: number) =>
+  api.post<{ ok: boolean; fail_count: number; status: string }>('v1.vod/lineFeedback', {
+    vod_id: vodId,
+    sid,
+    nid,
+  });

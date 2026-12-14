@@ -8,23 +8,28 @@ const shared = {
   refetchOnWindowFocus: false,
 } as const;
 
-export function useBanners() {
-  return useQuery({ queryKey: homeKeys.banners(), queryFn: fetchBanners, ...shared });
+export function useBanners(enabled = true) {
+  return useQuery({ queryKey: homeKeys.banners(), queryFn: fetchBanners, enabled, ...shared });
 }
 
-export function useBlocks() {
-  return useQuery({ queryKey: homeKeys.blocks(), queryFn: fetchBlocks, ...shared });
+export function useBlocks(enabled = true) {
+  return useQuery({ queryKey: homeKeys.blocks(), queryFn: fetchBlocks, enabled, ...shared });
 }
 
-export function useLinks() {
-  return useQuery({ queryKey: homeKeys.links(), queryFn: fetchLinks, ...shared });
+export function useLinks(enabled = true) {
+  return useQuery({ queryKey: homeKeys.links(), queryFn: fetchLinks, enabled, ...shared });
 }
 
-export function useSpotlight(slot: 'featured' | 'hot' | 'guess') {
-  return useQuery({ queryKey: homeKeys.spotlight(slot), queryFn: () => fetchSpotlight(slot), ...shared });
+export function useSpotlight(slot: 'featured' | 'hot' | 'guess', enabled = true) {
+  return useQuery({
+    queryKey: homeKeys.spotlight(slot),
+    queryFn: () => fetchSpotlight(slot),
+    enabled,
+    ...shared,
+  });
 }
 
-/** 卡片位没配时的兜底列表（App 也走这条切片，不是 Web 自创）。 */
-export function useFallbackVods() {
-  return useQuery({ queryKey: homeKeys.fallback(), queryFn: fetchHomeFallback, ...shared });
+/** 卡片位没配时的兜底列表：仅当 hot 或 guess 明确为空时按需拉取，避免首页白白多发一次 20 条查询。 */
+export function useFallbackVods(enabled = true) {
+  return useQuery({ queryKey: homeKeys.fallback(), queryFn: fetchHomeFallback, enabled, ...shared });
 }

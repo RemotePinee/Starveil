@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { Progress, Topic } from '@/shared/api/types';
-import { useCoverImage } from '@/shared/lib/useCoverImage';
+import { IMG_FADE_CLASS, useCoverImage } from '@/shared/lib/useCoverImage';
 import { SectionHeader } from '@/shared/ui/SectionHeader';
 import { ScrollRail } from './ScrollRail';
 
@@ -29,7 +29,7 @@ function TopicCard({ topic, onBroken }: { topic: Topic; onBroken: (id: string) =
             decoding="async"
             onLoad={onLoad}
             onError={onError}
-            className="size-full object-cover"
+            className={`size-full object-cover ${IMG_FADE_CLASS}`}
           />
           <span className="sf-card-shade" aria-hidden />
         </div>
@@ -92,7 +92,7 @@ function ContinueCard({
             decoding="async"
             onLoad={onLoad}
             onError={onError}
-            className="size-full object-cover"
+            className={`size-full object-cover ${IMG_FADE_CLASS}`}
           />
           <span className="sf-card-shade" aria-hidden />
         </div>

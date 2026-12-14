@@ -1,6 +1,13 @@
 /*
- * 影院视觉层入口。
- * 按职责拆分；import 顺序就是原 cinema.css 的级联顺序，不能随意调整。
+ * 影院视觉层全局入口（首屏公共样式）。
+ *
+ * 页面专属样式已下沉至对应懒加载路由按需加载：
+ * - cinema-auth.css / cinema-auth-forms.css → features/auth/AuthShell.tsx
+ * - cinema-detail.css / cinema-detail-status.css → features/detail/DetailPage.tsx
+ * - cinema-watch.css → shared/ui/EpisodePager.tsx & features/watch/WatchPage.tsx
+ * - cinema-player-standby.css → features/watch/WatchStandby.tsx
+ *
+ * 下列 import 顺序即原级联顺序，不能随意调整。
  */
 @import "./cinema-header.css";
 @import "./cinema-home.css";
@@ -8,16 +15,10 @@
 @import "./cinema-home-responsive.css";
 @import "./cinema-card-motion.css";
 @import "./cinema-filter.css";
-@import "./cinema-auth.css";
 @import "./cinema-home-rails.css";
 @import "./cinema-home-block.css";
-@import "./cinema-detail.css";
-@import "./cinema-detail-status.css";
 @import "./cinema-search.css";
 @import "./cinema-app-download.css";
-@import "./cinema-auth-forms.css";
-@import "./cinema-watch.css";
-@import "./cinema-player-standby.css";
 @import "./cinema-footer.css";
 @import "./cinema-ads.css";
 @import "./cinema-motion.css";

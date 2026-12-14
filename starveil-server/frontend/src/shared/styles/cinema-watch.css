@@ -9,6 +9,14 @@
   gap: 0;
 }
 
+.watch-player-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+}
+
 .watch-side {
   display: none;
 }
@@ -19,11 +27,27 @@
 
 @media (min-width: 1351px) {
   .watch-stage {
-    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1fr) 368px;
+    gap: 16px;
+    align-items: stretch;
   }
 
   .watch-side {
     display: block;
+    position: relative;
+    min-height: 0;
+  }
+
+  /* 贴合左侧「16:9 播放器 + 工具栏」真实高度：
+     无边框，与左侧 .watch-player-card 共用同一阶 surface 色块与圆角，顶底像素级对齐。 */
+  .watch-side-dock {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
   }
 
   .watch-inline {
@@ -31,15 +55,77 @@
   }
 }
 
-/* 参考站播放器工具栏：54px 高，右侧弹幕输入条 32px 高、6px 圆角、8% 白底。 */
+.watch-ep-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.watch-ep-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.watch-side-fade {
+  -webkit-mask-image: linear-gradient(to bottom, var(--color-onimage) 0, var(--color-onimage) calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--color-onimage) 0, var(--color-onimage) calc(100% - 18px), transparent 100%);
+}
+
+.watch-side-dock .sf-skeleton,
+.watch-player-card .sf-skeleton {
+  background: var(--color-raised);
+}
+
+.watch-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.watch-eq span {
+  width: 2px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  animation: watch-eq-bar 0.9s ease-in-out infinite alternate;
+}
+
+.watch-eq span:nth-child(1) {
+  height: 45%;
+  animation-delay: 0ms;
+}
+
+.watch-eq span:nth-child(2) {
+  height: 100%;
+  animation-delay: 220ms;
+}
+
+.watch-eq span:nth-child(3) {
+  height: 65%;
+  animation-delay: 420ms;
+}
+
+@keyframes watch-eq-bar {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* 播放器下沿工具栏：纯色阶（surface → raised 阶梯）自然区分视频黑场与页面底色，不使用边框。 */
 .watch-toolbar {
   position: relative;
   z-index: 30;
   display: flex;
+  flex: none;
   align-items: center;
-  height: 54px;
+  height: 56px;
   padding: 0 24px;
-  backdrop-filter: blur(10px);
+  background: var(--color-surface);
 }
 
 .watch-send {

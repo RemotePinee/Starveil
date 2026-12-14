@@ -413,12 +413,12 @@
  */
 @keyframes page-enter {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    opacity: 0.86;
+    transform: translate3d(0, 3px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 

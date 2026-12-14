@@ -64,15 +64,23 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
+const TITLE_WIDTHS = ['w-4/5', 'w-2/3', 'w-3/4', 'w-3/5', 'w-5/6', 'w-7/12', 'w-11/12'] as const;
+
 export function PosterGridSkeleton({ count = 21 }: { count?: number }) {
   return (
     <div className="sf-poster-grid sf-skeleton-delay" aria-hidden>
-      {Array.from({ length: count }, (_, index) => (
-        <div key={index}>
-          <div className="sf-skeleton aspect-2/3 rounded-poster" />
-          <div className="sf-skeleton mt-3 h-3.5 w-3/4 rounded-pill" />
-        </div>
-      ))}
+      {Array.from({ length: count }, (_, index) => {
+        const delayStyle = { '--skel-i': index % 7 } as React.CSSProperties;
+        return (
+          <div key={index}>
+            <div className="sf-skeleton aspect-2/3 rounded-poster" style={delayStyle} />
+            <div
+              className={`sf-skeleton mt-3 h-3.5 rounded-pill ${TITLE_WIDTHS[index % TITLE_WIDTHS.length]}`}
+              style={delayStyle}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -119,7 +127,7 @@ export function WatchSkeleton() {
     <main className="bg-canvas pt-19" aria-hidden>
       <div className="watch-shell sf-skeleton-delay pb-20 pt-5">
         <div className="watch-stage">
-          <div className="min-w-0 overflow-hidden rounded-panel bg-surface/40">
+          <div className="watch-player-card min-w-0">
             <div className="sf-skeleton aspect-video w-full" />
             <div className="watch-toolbar justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -134,14 +142,22 @@ export function WatchSkeleton() {
           </div>
 
           <aside className="watch-side min-w-0 overflow-hidden">
-            <div className="p-6">
+            <div className="watch-side-dock p-5">
               <div className="flex items-center justify-between">
-                <span className="sf-skeleton h-5 w-24 rounded-pill" />
-                <span className="sf-skeleton h-3.5 w-12 rounded-pill" />
+                <span className="sf-skeleton h-5 w-32 rounded-pill" />
+                <span className="sf-skeleton h-5 w-12 rounded-pill" />
               </div>
-              <div className="mt-5 grid grid-cols-4 gap-2">
-                {Array.from({ length: 16 }, (_, idx) => (
-                  <span key={idx} className="sf-skeleton watch-ep-card watch-ep-compact block" />
+              <div className="mt-4 flex gap-2">
+                <span className="sf-skeleton h-8 w-20 rounded-control" />
+                <span className="sf-skeleton h-8 w-20 rounded-control" />
+              </div>
+              <div className="mt-5 space-y-2.5">
+                {Array.from({ length: 6 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className="sf-skeleton block h-11 w-full rounded-control"
+                    style={{ '--skel-i': idx } as React.CSSProperties}
+                  />
                 ))}
               </div>
             </div>
@@ -155,9 +171,9 @@ export function WatchSkeleton() {
             <span className="sf-skeleton h-5 w-16 rounded-pill" />
             <span className="sf-skeleton h-5 w-20 rounded-pill" />
           </div>
-          <div className="mt-4 space-y-2.5 max-w-4xl">
+          <div className="mt-4 space-y-2.5">
             <span className="sf-skeleton block h-3.5 w-full rounded-pill" />
-            <span className="sf-skeleton block h-3.5 w-3/4 rounded-pill" />
+            <span className="sf-skeleton block h-3.5 w-4/5 rounded-pill" />
           </div>
         </div>
 

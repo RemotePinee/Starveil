@@ -25,8 +25,18 @@
   opacity: 0.72;
 }
 
+.detail-bg.is-instant {
+  transition: none;
+}
+
 .detail-bg.is-portrait.is-ready {
   opacity: 0.44;
+  filter: blur(28px) saturate(1.15);
+  transform: scale(1.12);
+}
+
+.detail-bg.is-portrait.is-fading-out {
+  opacity: 0;
   filter: blur(28px) saturate(1.15);
   transform: scale(1.12);
 }

@@ -24,8 +24,30 @@ type Props = {
  */
 export function TrailerOpaqueStage({ title, subtitle, list, active, onSelect, onItemBroken }: Props) {
   const current = list[active];
+  const sectionRef = useRef<HTMLElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
+  const [nearView, setNearView] = useState(false);
+  const [loadedIndices, setLoadedIndices] = useState<number[]>([active]);
+
+  useEffect(() => {
+    setLoadedIndices((prev) => (prev.includes(active) ? prev : [...prev, active]));
+  }, [active]);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || nearView) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        setNearView(true);
+        io.disconnect();
+      },
+      { rootMargin: '300px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [nearView]);
 
   useEffect(() => {
     scrollStripToCenter(stripRef.current, active);
@@ -74,7 +96,7 @@ export function TrailerOpaqueStage({ title, subtitle, list, active, onSelect, on
   const metaParts = [current.vod_year, current.vod_area, current.type_name].filter(Boolean);
 
   return (
-    <section className="sf-section page-shell trailer-board is-opaque">
+    <section ref={sectionRef} className="sf-section page-shell trailer-board is-opaque">
       <div className="sf-section-head trailer-opaque__head">
         <div>
           <h2 className="sf-section-title">{title}</h2>
@@ -85,6 +107,7 @@ export function TrailerOpaqueStage({ title, subtitle, list, active, onSelect, on
       <div className="trailer-opaque__stage">
         <div className="trailer-opaque__backdrop" aria-hidden>
           {list.map((item, idx) => {
+            if (!nearView || (idx !== active && !loadedIndices.includes(idx))) return null;
             const art = item.vod_pic_slide || item.vod_pic || '';
             if (!art) return null;
             return (

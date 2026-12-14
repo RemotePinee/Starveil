@@ -27,14 +27,38 @@ const LOOP_OFFSETS = [-4, -3, -2, -1, 0, 1, 2, 3, 4] as const;
  */
 export function TrailerMattingStage({ title, list, active, cutouts, onSelect, onItemBroken }: Props) {
   const current = list[active];
+  const sectionRef = useRef<HTMLElement>(null);
+  const [nearView, setNearView] = useState(false);
+  const [loadedIndices, setLoadedIndices] = useState<number[]>([active]);
   const [wideFlags, setWideFlags] = useState<Record<number, boolean>>({});
   const [failedCutouts, setFailedCutouts] = useState<number[]>([]);
 
-  // 预读所有透明主视觉的原始宽高比：
-  // >=1.85 视作参考站同款 1750:650 全幅透明底图；<1.85 视作人物主体抠图（自动配氛围光斑并锚在右侧）。
   useEffect(() => {
+    setLoadedIndices((prev) => (prev.includes(active) ? prev : [...prev, active]));
+  }, [active]);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || nearView) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        setNearView(true);
+        io.disconnect();
+      },
+      { rootMargin: '300px 0px' },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [nearView]);
+
+  // 仅当板块接近视口时，按当前及已激活项探测透明主视觉宽高比，避免首屏抢占 Hero 带宽。
+  useEffect(() => {
+    if (!nearView) return;
     let cancelled = false;
-    for (const item of list) {
+    for (const idx of loadedIndices) {
+      const item = list[idx];
+      if (!item) continue;
       const url = cutouts[String(item.vod_id)];
       if (!url || wideFlags[item.vod_id] !== undefined) continue;
       const img = new Image();
@@ -53,14 +77,16 @@ export function TrailerMattingStage({ title, list, active, cutouts, onSelect, on
     return () => {
       cancelled = true;
     };
-  }, [list, cutouts, wideFlags]);
+  }, [nearView, loadedIndices, list, cutouts, wideFlags, onItemBroken]);
 
   if (!current) return null;
 
   return (
-    <section className="sf-section page-shell trailer-board is-matting">
+    <section ref={sectionRef} className="sf-section page-shell trailer-board is-matting">
       <div className="trailer-crs">
         {list.map((item, index) => {
+          const shouldMountMedia = nearView && (index === active || loadedIndices.includes(index));
+          if (!shouldMountMedia) return null;
           const cutoutUrl = failedCutouts.includes(item.vod_id) ? '' : cutouts[String(item.vod_id)] || '';
           const fallbackUrl = item.vod_pic_slide || item.vod_pic || '';
           const isWideBanner = Boolean(cutoutUrl) && wideFlags[item.vod_id] === true;

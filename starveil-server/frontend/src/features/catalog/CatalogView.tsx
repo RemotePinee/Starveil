@@ -4,16 +4,31 @@ import { CaretLeft, CaretRight, ArrowCounterClockwise, X } from '@phosphor-icons
 import { useSiteName } from '@/shared/api/config';
 import { vodKeys } from '@/shared/api/queryKeys';
 import { PosterCard } from '@/shared/ui/PosterCard';
+import { Pagination } from '@/shared/ui/Pagination';
 import { EmptyState, ErrorState, PosterGridSkeleton } from '@/shared/ui/States';
 import { AnimatedNumber } from '@/shared/ui/AnimatedNumber';
 import { useSlidingIndicator } from '@/shared/lib/useSlidingIndicator';
+import { useProgressiveCount } from '@/shared/lib/useProgressiveCount';
 import { fetchCatalog, fetchVodTypes } from './api';
 import { FilterRowView } from './FilterRowView';
 import { buildFilterRows, type FilterKind } from './filters';
 import type { CatalogSearch } from './searchParams';
 
 const PAGE_SIZE = 42;
-const SKELETON_CHIPS = [44, 56, 56, 68, 56, 72, 64, 52];
+
+/**
+ * 骨架屏各行差异化宽度分布：保留真实 5 行筛选结构，避免每行完全一致的僵硬砖墙感。
+ * 静态文案（频道/类型/地区/年份/语言、按最新/按最热/按评分）直接落位，不打成灰块。
+ */
+const FILTER_SKELETON_ROWS: ReadonlyArray<{ label: string; widths: readonly string[]; hint?: boolean }> = [
+  { label: '频道', widths: ['w-14', 'w-14', 'w-14', 'w-14', 'w-20', 'w-18', 'w-22', 'w-18'] },
+  { label: '类型', widths: ['w-14'], hint: true },
+  { label: '地区', widths: ['w-14', 'w-14', 'w-20', 'w-14', 'w-14', 'w-20', 'w-14', 'w-18', 'w-14', 'w-20', 'w-14'] },
+  { label: '年份', widths: ['w-14', 'w-16', 'w-16', 'w-16', 'w-16', 'w-16', 'w-16', 'w-16', 'w-16', 'w-16', 'w-16'] },
+  { label: '语言', widths: ['w-14', 'w-14', 'w-24', 'w-14', 'w-14', 'w-14', 'w-14', 'w-20', 'w-14', 'w-20'] },
+];
+
+const SORT_LABELS = ['按最新', '按最热', '按评分'] as const;
 
 type Props = {
   search: CatalogSearch;
@@ -28,41 +43,62 @@ type ActiveChip = {
   onClear: () => void;
 };
 
-function CatalogSkeleton() {
+function FilterRowsSkeleton() {
+  return (
+    <section className="sf-filter sf-skeleton-delay" aria-hidden>
+      {FILTER_SKELETON_ROWS.map((row, rowIndex) => (
+        <div className="sf-filter-row" key={row.label}>
+          <span className="sf-filter-label opacity-55">{row.label}</span>
+          <div className={`sf-filter-options${row.hint ? '' : ' sf-skeleton-fade-r'}`}>
+            {row.widths.map((widthClass, chipIndex) => (
+              <span
+                key={chipIndex}
+                style={{ '--skel-i': rowIndex + chipIndex } as React.CSSProperties}
+                className={`sf-skeleton h-9 shrink-0 rounded-control ${widthClass}${
+                  chipIndex === 0 ? ' opacity-95' : ' opacity-60'
+                }`}
+              />
+            ))}
+            {row.hint ? (
+              <span
+                style={{ '--skel-i': rowIndex + 2 } as React.CSSProperties}
+                className="sf-skeleton ml-1 h-3 w-40 shrink-0 rounded-pill opacity-45"
+              />
+            ) : null}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function CatalogSortAndBarSkeleton() {
   return (
     <div className="sf-skeleton-delay" aria-hidden>
-      <section className="sf-filter">
-        {['频道', '类型', '地区', '年份', '语言'].map((label, row) => (
-          <div className="sf-filter-row" key={label}>
-            <span className="sf-filter-label">
-              <span className="sf-skeleton block h-3.5 w-8 rounded-pill" />
-            </span>
-            <div className="sf-filter-options">
-              {SKELETON_CHIPS.map((width, chip) => (
-                <span
-                  key={chip}
-                  className={`sf-filter-chip sf-skeleton ${width > 64 ? 'w-20' : width > 52 ? 'w-16' : 'w-12'}`}
-                  data-row={row}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-      </section>
       <div className="sf-filter-meta">
         <div />
-        <div className="sf-sort">
-          {[0, 1, 2].map((idx) => (
-            <span key={idx} className="sf-skeleton mx-0.5 block h-9 w-31 rounded-card" />
+        <div className="sf-sort opacity-70">
+          {SORT_LABELS.map((label, idx) => (
+            <span
+              key={label}
+              className={`inline-flex h-9 min-w-31 items-center justify-center rounded-control text-body ${
+                idx === 0 ? 'bg-raised/80 text-secondary' : 'text-tertiary'
+              }`}
+            >
+              {label}
+            </span>
           ))}
         </div>
         <div />
       </div>
       <div className="sf-result-bar">
-        <span className="sf-skeleton h-4 w-36 rounded-pill" />
-        <span className="sf-skeleton h-7 w-28 rounded-pill" />
+        <span className="sf-skeleton h-4 w-36 rounded-pill opacity-70" />
+        <div className="sf-result-pager opacity-60">
+          <span className="sf-skeleton h-3.5 w-14 rounded-pill" />
+          <span className="sf-skeleton size-7 rounded-pill" />
+          <span className="sf-skeleton size-7 rounded-pill" />
+        </div>
       </div>
-      <PosterGridSkeleton count={21} />
     </div>
   );
 }
@@ -83,7 +119,9 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
     retry: 1,
   });
 
-  const loaded = Boolean(types.data && list.data);
+  const typesReady = Boolean(types.data);
+  const listReady = Boolean(list.data);
+  const loaded = typesReady && listReady;
   const typeList = types.data?.list ?? [];
   const current = typeList.find((item) => item.type_id === selectedType);
   const rootSelected = current ? (current.type_pid > 0 ? current.type_pid : current.type_id) : 0;
@@ -93,9 +131,11 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
   const title = current?.type_name || '全部影片';
   const total = list.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const updating = loaded && list.isFetching && list.isPlaceholderData;
+  const listItems = list.data?.list ?? [];
+  const visibleCount = useProgressiveCount(listItems.length, 21);
+  const updating = listReady && list.isFetching && list.isPlaceholderData;
   const { containerRef: sortRef, indicatorRef: sortIndicatorRef } = useSlidingIndicator<HTMLDivElement>(
-    loaded && orderRow ? orderRow.selected || 'latest' : null,
+    typesReady && orderRow ? orderRow.selected || 'latest' : null,
   );
 
   const activeChips: ActiveChip[] = [];
@@ -179,17 +219,59 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
       <div className="page-shell">
         <h1 className="sr-only">{title}</h1>
 
-        {!loaded && (types.isLoading || list.isLoading) ? <CatalogSkeleton /> : null}
+        {!typesReady && types.isLoading ? <FilterRowsSkeleton /> : null}
+
+        {typesReady ? (
+          <section className="sf-filter" aria-label="筛选条件">
+            {filterRows.map((row) => (
+              <FilterRowView key={row.kind} row={row} onPick={pick} />
+            ))}
+            {filterRows.length === 0 ? <p className="py-3 text-kicker text-tertiary">分类配置加载中。</p> : null}
+          </section>
+        ) : null}
+
+        {!loaded && (types.isLoading || list.isLoading) ? (
+          <>
+            {!typesReady ? <CatalogSortAndBarSkeleton /> : (
+              <>
+                {orderRow ? (
+                  <div className="sf-filter-meta">
+                    <div />
+                    <div ref={sortRef} className="sf-sort is-sliding" role="tablist" aria-label="排序">
+                      <span ref={sortIndicatorRef} className="sf-sort-indicator" aria-hidden />
+                      {orderRow.options.map((option) => (
+                        <button
+                          key={option.value || 'latest'}
+                          type="button"
+                          role="tab"
+                          data-slide-key={option.value || 'latest'}
+                          aria-selected={orderRow.selected === option.value}
+                          className={orderRow.selected === option.value ? 'is-active' : ''}
+                          onClick={() => pick('order', option.value)}
+                        >
+                          按{option.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div />
+                  </div>
+                ) : null}
+                <div className="sf-result-bar sf-skeleton-delay" aria-hidden>
+                  <span className="sf-skeleton h-4 w-36 rounded-pill opacity-70" />
+                  <div className="sf-result-pager opacity-60">
+                    <span className="sf-skeleton h-3.5 w-14 rounded-pill" />
+                    <span className="sf-skeleton size-7 rounded-pill" />
+                    <span className="sf-skeleton size-7 rounded-pill" />
+                  </div>
+                </div>
+              </>
+            )}
+            <PosterGridSkeleton count={21} />
+          </>
+        ) : null}
 
         {loaded ? (
           <>
-            <section className="sf-filter" aria-label="筛选条件">
-              {filterRows.map((row) => (
-                <FilterRowView key={row.kind} row={row} onPick={pick} />
-              ))}
-              {filterRows.length === 0 ? <p className="py-3 text-kicker text-tertiary">分类配置加载中。</p> : null}
-            </section>
-
             {orderRow ? (
               <div className="sf-filter-meta">
                 <div />
@@ -275,11 +357,14 @@ export function CatalogView({ search, selectedType, onSearch, onTypeChange }: Pr
         ) : null}
 
         {loaded && list.data && list.data.list.length > 0 ? (
-          <div className={`sf-poster-grid transition-opacity duration-150${updating ? ' opacity-60' : ''}`}>
-            {list.data.list.map((vod) => (
-              <PosterCard key={vod.vod_id} vod={vod} className="w-full" />
-            ))}
-          </div>
+          <>
+            <div className={`sf-poster-grid transition-opacity duration-150${updating ? ' opacity-60' : ''}`}>
+              {listItems.slice(0, visibleCount).map((vod, index) => (
+                <PosterCard key={vod.vod_id} vod={vod} priority={index < 14} className="w-full" />
+              ))}
+            </div>
+            <Pagination page={page} totalPages={totalPages} onChange={goPage} />
+          </>
         ) : null}
       </div>
     </main>

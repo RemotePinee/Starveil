@@ -16,6 +16,7 @@ export function useSession() {
     queryFn: fetchMe,
     staleTime: 60 * 1000,
     retry: false,
+    refetchOnMount: false,
     refetchOnWindowFocus: true,
     meta: { silent: true },
   });

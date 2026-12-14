@@ -1,4 +1,5 @@
 import { createRouter } from '@tanstack/react-router';
+import { queryClient } from './queryClient';
 import { rootRoute } from '@/routes/rootRoute';
 import { homeRoute } from '@/routes/web/home';
 import { rankRoute } from '@/routes/web/rank';
@@ -30,6 +31,7 @@ import { watchRoute } from '@/routes/web/watch';
 import { vodAliasRoute } from '@/routes/web/vodAlias';
 import { playAliasRoute } from '@/routes/web/playAlias';
 import { assistantRoute } from '@/routes/web/assistant';
+import { searchRoute } from '@/routes/web/search';
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
@@ -61,15 +63,36 @@ const routeTree = rootRoute.addChildren([
   vodAliasRoute,
   playAliasRoute,
   assistantRoute,
+  searchRoute,
 ]);
 
 export const router = createRouter({
   routeTree,
+  context: { queryClient },
   defaultPreload: 'intent',
+  defaultPreloadDelay: 100,
+  defaultStaleTime: 60_000,
+  defaultPreloadStaleTime: 60_000,
   scrollRestoration: true,
   // 刷新/回退直接落到上次位置；逐帧滚过整页会把海报解码卡顿放大成掉帧。
   scrollRestorationBehavior: 'instant',
 });
+
+// 首屏渲染闲置后通过 router.loadRouteChunk 预热顶栏高频轻量路由块：
+// 直接填好 lazyRouteComponent 内部组件缓存并清掉 preload 标记，
+// 避免首次点击仍需走异步 chunk 等待；重依赖页面（播放/着色器/助手）绝不预热。
+if (typeof window !== 'undefined') {
+  const warmBrowseChunks = () => {
+    for (const route of [catalogRoute, rankRoute, shortplayRoute, topicsRoute, detailRoute]) {
+      void router.loadRouteChunk(route);
+    }
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(warmBrowseChunks, { timeout: 1500 });
+  } else {
+    window.setTimeout(warmBrowseChunks, 900);
+  }
+}
 
 declare module '@tanstack/react-router' {
   interface Register {

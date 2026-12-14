@@ -57,6 +57,20 @@ describe('api', () => {
     expect(body instanceof URLSearchParams ? body.get('user_name') : null).toBe('demo');
   });
 
+  it('forwards keepalive option on POST requests', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify({ code: 200, msg: 'ok', data: 'ok' }), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await api.post('v1.vod/videoProgress', { vod_id: 1 }, { keepalive: true });
+    expect(fetchMock.mock.calls[0]?.[1]?.keepalive).toBe(true);
+  });
+
+  it('buckets GET keytime to 60s multiples for short-lived HTTP caching', () => {
+    const params = new URLSearchParams(buildQuery({ page: 1 }));
+    expect(Number(params.get('keytime')) % 60).toBe(0);
+  });
+
   it('sends DELETE requests with query parameters', async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
       new Response(JSON.stringify({ code: 200, msg: 'ok', data: null }), { status: 200 }),

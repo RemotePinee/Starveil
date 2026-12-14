@@ -14,12 +14,14 @@ const BUDGETS = [
   {
     name: 'C 端（dist/assets）',
     dir: fileURLToPath(new URL('../dist/assets', import.meta.url)),
-    maxChunkKb: 420,
-    maxTotalKb: 550,
+    maxEntryKb: 80,
+    maxChunkKb: 190,
+    maxTotalKb: 520,
   },
   {
     name: '后台（dist/admin/assets）',
     dir: fileURLToPath(new URL('../dist/admin/assets', import.meta.url)),
+    maxEntryKb: 40,
     maxChunkKb: 180,
     maxTotalKb: 520,
   },
@@ -32,12 +34,19 @@ for (const budget of BUDGETS) {
   const jsFiles = entries.filter((name) => name.endsWith('.js'));
   let totalBytes = 0;
   let maxChunk = { name: '', kb: 0 };
+  let entryChunk = { name: '', kb: 0 };
 
   for (const name of jsFiles) {
     const gzBytes = gzipSync(await readFile(join(budget.dir, name))).length;
     totalBytes += gzBytes;
     const kb = gzBytes / 1024;
     if (kb > maxChunk.kb) maxChunk = { name, kb };
+    if (/^index-.*\.js$/.test(name)) {
+      entryChunk = { name, kb };
+      if (kb > budget.maxEntryKb) {
+        errors.push(`${budget.name} 首屏入口超限：${name} ${kb.toFixed(1)} kB gzip（上限 ${budget.maxEntryKb} kB）`);
+      }
+    }
     if (kb > budget.maxChunkKb) {
       errors.push(`${budget.name} 单 chunk 超限：${name} ${kb.toFixed(1)} kB gzip（上限 ${budget.maxChunkKb} kB）`);
     }
@@ -48,7 +57,7 @@ for (const budget of BUDGETS) {
     errors.push(`${budget.name} JS 总量超限：${totalKb.toFixed(1)} kB gzip（上限 ${budget.maxTotalKb} kB）`);
   }
   console.log(
-    `✓ ${budget.name}：${jsFiles.length} 个 JS，合计 ${totalKb.toFixed(1)} kB gzip（上限 ${budget.maxTotalKb} kB），最大 ${maxChunk.name} ${maxChunk.kb.toFixed(1)} kB`,
+    `✓ ${budget.name}：${jsFiles.length} 个 JS，合计 ${totalKb.toFixed(1)} kB gzip（上限 ${budget.maxTotalKb} kB），入口 ${entryChunk.name} ${entryChunk.kb.toFixed(1)} kB，最大 ${maxChunk.name} ${maxChunk.kb.toFixed(1)} kB`,
   );
 }
 

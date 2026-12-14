@@ -17,6 +17,8 @@ type DanmuBar = {
 
 type Props = {
   vodId: number;
+  sid: number;
+  nid: number;
   redirect: string;
   loggedIn: boolean;
   showComments: boolean;
@@ -24,10 +26,10 @@ type Props = {
 };
 
 /** 播放器下沿：账号动作 + 弹幕输入。 */
-export function WatchActionBar({ vodId, redirect, loggedIn, showComments, danmu }: Props) {
+export function WatchActionBar({ vodId, sid, nid, redirect, loggedIn, showComments, danmu }: Props) {
   return (
-    <div className="watch-toolbar justify-between gap-4 bg-surface/30">
-      <WatchToolbar vodId={vodId} redirect={redirect} loggedIn={loggedIn} showComments={showComments} />
+    <div className="watch-toolbar justify-between gap-4">
+      <WatchToolbar vodId={vodId} sid={sid} nid={nid} redirect={redirect} loggedIn={loggedIn} showComments={showComments} />
       <DanmuComposer
         controls={{
           enabled: danmu.enabled,

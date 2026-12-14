@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import { useSession } from '@/shared/api/auth';
 import { useSiteName, useStartup } from '@/shared/api/config';
-import { fetchVodDetail, watchKeys } from '@/shared/api/play';
+import { fetchLatestWatchProgress, fetchVodDetail, watchKeys } from '@/shared/api/play';
 import { fetchVodPage } from '@/shared/api/vod';
-import type { PlaySource } from '@/shared/api/types';
+import type { PlaySource, WatchProgress } from '@/shared/api/types';
 import { EpisodePager } from '@/shared/ui/EpisodePager';
 import { PosterCard } from '@/shared/ui/PosterCard';
 import { EmptyState, ErrorState } from '@/shared/ui/States';
 import { useTwoRowGrid } from '@/shared/lib/useTwoRowGrid';
 import { DetailHero } from './DetailHero';
+import '@/shared/styles/cinema-detail.css';
+import '@/shared/styles/cinema-detail-status.css';
 
 function toId(raw: string | undefined): number {
   const value = Number(raw);
@@ -20,6 +23,24 @@ function firstPlayable(source: PlaySource | undefined) {
   const episode = source?.urls[0];
   if (!source || !episode) return null;
   return { sid: source.sid, nid: episode.nid };
+}
+
+function resolveResumeTarget(
+  sources: PlaySource[] | undefined,
+  progress: WatchProgress | undefined,
+): { sid: number; nid: number; label: string } | null {
+  if (!sources || !progress || progress.episode_index <= 0) return null;
+  const matchedSource =
+    sources.find((s) => s.sid === progress.source_index && s.urls.some((u) => u.nid === progress.episode_index)) ??
+    sources.find((s) => s.urls.some((u) => u.nid === progress.episode_index));
+  if (!matchedSource) return null;
+  const ep = matchedSource.urls.find((u) => u.nid === progress.episode_index);
+  if (!ep) return null;
+  return {
+    sid: matchedSource.sid,
+    nid: ep.nid,
+    label: ep.name || `第 ${ep.nid} 集`,
+  };
 }
 
 /**
@@ -35,6 +56,7 @@ export function DetailPage() {
   const navState = useLocation({
     select: (s) => s.state as { poster?: string; name?: string; meta?: string[]; blurb?: string } | undefined,
   });
+  const session = useSession();
   const startup = useStartup();
   const sections = startup.data?.detail_sections;
   const id = toId(vodId);
@@ -55,9 +77,18 @@ export function DetailPage() {
     staleTime: 60 * 1000,
     retry: 1,
   });
+  const latestProgress = useQuery({
+    queryKey: watchKeys.latestProgress(id),
+    queryFn: () => fetchLatestWatchProgress(id),
+    enabled: id > 0 && Boolean(session.data),
+    staleTime: 30 * 1000,
+    retry: false,
+    meta: { silent: true },
+  });
   const data = query.data;
   const source = data?.vod_play_list[0];
   const first = firstPlayable(source);
+  const resumeTarget = resolveResumeTarget(data?.vod_play_list, latestProgress.data);
   const hasServerRelated = Boolean(data?.vod_related && data.vod_related.length > 0);
   const relatedFallback = useQuery({
     queryKey: ['detail', 'related', data?.type_id],
@@ -101,7 +132,14 @@ export function DetailPage() {
 
   return (
     <main>
-      <DetailHero vod={data} meta={meta} showScore={showScore} playTarget={first} />
+      <DetailHero
+        vod={data}
+        meta={meta}
+        showScore={showScore}
+        playTarget={first}
+        resumeTarget={resumeTarget}
+        placeholderPoster={navState?.poster}
+      />
 
       <div className="page-shell">
         {data.vod_play_list.map((line, index) => (

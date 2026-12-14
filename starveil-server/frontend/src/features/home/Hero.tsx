@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { CaretLeft, CaretRight, Heart, Play } from '@phosphor-icons/react';
-import { api } from '@/shared/api/client';
 import { useSession } from '@/shared/api/auth';
+import { useFavoriteIds, useFavoriteToggle } from '@/shared/api/favorites';
 import type { Banner } from '@/shared/api/types';
 import { clampHeroDesc, safeExternalHref, vodHref } from '@/shared/lib/format';
 
@@ -46,7 +45,9 @@ function HeroSlide({
         src={banner.pic}
         alt=""
         draggable={false}
-        fetchPriority={active ? 'high' : 'auto'}
+        loading={active ? 'eager' : 'lazy'}
+        decoding="async"
+        fetchPriority={active ? 'high' : 'low'}
         onLoad={(event) => {
           if (event.currentTarget.naturalWidth === 0) onBreak();
         }}
@@ -61,20 +62,30 @@ function HeroSlide({
               <span className="sf-hero-tag">精选推荐</span>
               {kind ? <span className="sf-hero-kind">{kind}</span> : null}
             </div>
-            <h1 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h1>
+            {active ? (
+              <h1 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h1>
+            ) : (
+              <h2 className="sf-hero-title">{banner.title || '今晚，看点好的'}</h2>
+            )}
             <p className="sf-hero-desc">{clampHeroDesc(banner.subtitle || '一部好片，留给今晚。')}</p>
             <div className="sf-hero-actions">
               {banner.vod_id > 0 ? (
                 <Link
                   to="/detail/$vodId"
                   params={{ vodId: String(banner.vod_id) }}
+                  state={{ poster: banner.pic, name: banner.title, blurb: banner.subtitle }}
                   className="sf-hero-btn is-primary"
                 >
                   <Play weight="fill" className="size-4" aria-hidden />
                   播放
                 </Link>
+              ) : target.startsWith('/') ? (
+                <Link to={target as '/filter'} className="sf-hero-btn is-primary">
+                  <Play weight="fill" className="size-4" aria-hidden />
+                  播放
+                </Link>
               ) : (
-                <a href={target} className="sf-hero-btn is-primary">
+                <a href={target} target="_blank" rel="noopener noreferrer" className="sf-hero-btn is-primary">
                   <Play weight="fill" className="size-4" aria-hidden />
                   播放
                 </a>
@@ -133,13 +144,12 @@ export function Hero({ banners }: Props) {
   const [animate, setAnimate] = useState(true);
   const [dragging, setDragging] = useState(false);
   const [dragX, setDragX] = useState(0);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
-  const [favoriteBusy, setFavoriteBusy] = useState<number | null>(null);
   const [favoriteNotice, setFavoriteNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const dragRef = useRef<{ startX: number; pointerId: number } | null>(null);
   const session = useSession();
-  const queryClient = useQueryClient();
+  const { ids: favoriteIds } = useFavoriteIds();
+  const favToggle = useFavoriteToggle();
 
   const showFavoriteNotice = (text: string, error = false) => {
     setFavoriteNotice({ text, error });
@@ -152,26 +162,14 @@ export function Hero({ banners }: Props) {
   }, []);
 
   const toggleFavorite = async (banner: Banner) => {
-    if (!session.data || banner.vod_id <= 0 || favoriteBusy === banner.vod_id) return;
+    if (!session.data || banner.vod_id <= 0 || favToggle.isPending) return;
     const id = banner.vod_id;
-    const already = favoriteIds.includes(id);
-    const previous = favoriteIds;
-    setFavoriteBusy(id);
-    // 先给按钮反馈，再等接口；失败时回滚，不让用户以为已经收藏成功。
-    setFavoriteIds(already ? favoriteIds.filter((value) => value !== id) : [...favoriteIds, id]);
+    const already = favoriteIds.has(id);
     try {
-      if (already) {
-        await api.del<null>('v1.user/ulog', { ids: String(id), type: 2 });
-      } else {
-        await api.post<null>('v1.user/ulog', { id });
-      }
-      void queryClient.invalidateQueries({ queryKey: ['account', 'favorites'] });
+      await favToggle.mutateAsync({ vodId: id, nextFavorited: !already });
       showFavoriteNotice(already ? '已取消收藏' : '已收藏');
     } catch {
-      setFavoriteIds(previous);
       showFavoriteNotice('收藏失败，请稍后重试', true);
-    } finally {
-      setFavoriteBusy(null);
     }
   };
 
@@ -266,7 +264,15 @@ export function Hero({ banners }: Props) {
   }
 
   return (
-    <section className="sf-hero" aria-roledescription="carousel" aria-label="首页推荐">
+    <section
+      className="sf-hero"
+      aria-roledescription="carousel"
+      aria-label="首页推荐"
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') go(-1);
+        else if (event.key === 'ArrowRight') go(1);
+      }}
+    >
       <div
         className={`sf-hero-track${dragging ? ' is-dragging' : ''}`}
         style={{
@@ -287,8 +293,8 @@ export function Hero({ banners }: Props) {
               banner={banner}
               active={index === position}
               onBreak={() => setBrokenIds((ids) => (ids.includes(banner.id) ? ids : [...ids, banner.id]))}
-              favorited={favoriteIds.includes(banner.vod_id)}
-              favoriteBusy={favoriteBusy === banner.vod_id}
+              favorited={favoriteIds.has(banner.vod_id)}
+              favoriteBusy={favToggle.isPending && favToggle.variables?.vodId === banner.vod_id}
               loggedIn={Boolean(session.data)}
               onFavorite={() => void toggleFavorite(banner)}
             />
