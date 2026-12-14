@@ -5,6 +5,7 @@
 package vodpage
 
 import (
+	"encoding/json"
 	"html/template"
 	"io"
 )
@@ -21,6 +22,7 @@ type Page struct {
 	Vod      Vod
 	Lines    []Line
 	PlayHref string
+	JsonLD   template.JS
 }
 
 // Vod 是页面展示所需的影片字段（不直接暴露领域模型，避免模板依赖仓储字段）。
@@ -55,7 +57,41 @@ func Render(w io.Writer, page Page) error {
 	if page.Accent == "" {
 		page.Accent = "#ffffff"
 	}
+	if page.JsonLD == "" {
+		page.JsonLD = buildJSONLD(page)
+	}
 	return detailTemplate.Execute(w, page)
+}
+
+func buildJSONLD(page Page) template.JS {
+	schemaType := "Movie"
+	for _, line := range page.Lines {
+		if len(line.Episodes) > 1 {
+			schemaType = "TVSeries"
+			break
+		}
+	}
+	payload := map[string]any{
+		"@context":    "https://schema.org",
+		"@type":       schemaType,
+		"name":        page.Vod.Name,
+		"description": page.Description,
+		"url":         page.Canonical,
+	}
+	if page.OgImage != "" {
+		payload["image"] = page.OgImage
+	}
+	if page.Vod.Year != "" {
+		payload["datePublished"] = page.Vod.Year
+	}
+	if page.Vod.Category != "" {
+		payload["genre"] = page.Vod.Category
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return template.JS(raw) //nolint:gosec // encoding/json 自动转义 < > &，仅用于 application/ld+json 数据块
 }
 
 //nolint:gochecknoglobals // 编译期模板，只读
@@ -74,6 +110,7 @@ var detailTemplate = template.Must(template.New("vod").Parse(`<!doctype html>
 <meta property="og:url" content="{{.Canonical}}">
 {{if .OgImage}}<meta property="og:image" content="{{.OgImage}}">{{end}}
 <meta name="twitter:card" content="summary_large_image">
+{{if .JsonLD}}<script type="application/ld+json">{{.JsonLD}}</script>{{end}}
 <style>
 :root{color-scheme:dark;--accent:{{.Accent}};--bg:#111319;--surface:#1a1d22;--raised:#22262d;--line:#2b3038;--fg:#f4f5f6;--fg2:#a4a9b0;--fg3:#6f747c}
 *{box-sizing:border-box}
@@ -191,7 +228,7 @@ h2{margin:0;font-size:22px;font-weight:700;line-height:32px}
     <div class="hero-shade"></div>
     <div class="sf-page">
       <div class="copy">
-        <p class="kicker">影视详情 · Starveil</p>
+        <p class="kicker">影视详情 · {{.SiteName}}</p>
         <h1>{{.Vod.Name}}</h1>
         <ul class="tags">
           {{if .Vod.Category}}<li>{{.Vod.Category}}</li>{{end}}
