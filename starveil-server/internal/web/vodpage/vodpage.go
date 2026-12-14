@@ -22,7 +22,7 @@ type Page struct {
 	Vod      Vod
 	Lines    []Line
 	PlayHref string
-	JsonLD   template.JS
+	JSONLD   template.JS
 }
 
 // Vod 是页面展示所需的影片字段（不直接暴露领域模型，避免模板依赖仓储字段）。
@@ -57,8 +57,8 @@ func Render(w io.Writer, page Page) error {
 	if page.Accent == "" {
 		page.Accent = "#ffffff"
 	}
-	if page.JsonLD == "" {
-		page.JsonLD = buildJSONLD(page)
+	if page.JSONLD == "" {
+		page.JSONLD = buildJSONLD(page)
 	}
 	return detailTemplate.Execute(w, page)
 }
@@ -110,7 +110,7 @@ var detailTemplate = template.Must(template.New("vod").Parse(`<!doctype html>
 <meta property="og:url" content="{{.Canonical}}">
 {{if .OgImage}}<meta property="og:image" content="{{.OgImage}}">{{end}}
 <meta name="twitter:card" content="summary_large_image">
-{{if .JsonLD}}<script type="application/ld+json">{{.JsonLD}}</script>{{end}}
+{{if .JSONLD}}<script type="application/ld+json">{{.JSONLD}}</script>{{end}}
 <style>
 :root{color-scheme:dark;--accent:{{.Accent}};--bg:#111319;--surface:#1a1d22;--raised:#22262d;--line:#2b3038;--fg:#f4f5f6;--fg2:#a4a9b0;--fg3:#6f747c}
 *{box-sizing:border-box}
