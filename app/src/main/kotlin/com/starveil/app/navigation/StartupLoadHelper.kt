@@ -1,19 +1,22 @@
 package com.starveil.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.starveil.app.AppContainer
 import com.starveil.core.common.AppError
 import com.starveil.core.common.AppResult
 import com.starveil.core.common.DetailSections
 import com.starveil.core.model.LoginMethod
 import com.starveil.core.model.StartupConfig
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 等启动配置的上限。
@@ -46,38 +49,55 @@ internal data class StartupLoadState(
 )
 
 /**
- * 启动配置加载过程。
+ * 启动配置加载与前后台热更新。
  *
  * 进程内缓存命中时直接 Ready，不经过启动门；没有缓存时必须等一次真实结果。
  * 失败不再伪装成 Ready(null)——否则 bottomTabSpecs 会退回默认五栏，用户会在断网时
- * 看到一套并不属于这个站的默认 dock。失败态由 NavHost 画成整页错误提示。
+ * 看到一套并不属于这个站的默认 dock。后续切回前台静默刷新成功会通过 `updates` 流
+ * 原地覆盖当前配置，刷新失败则保留已有好数据（AGENTS.md 第 9 节）。
  */
 @Composable
 internal fun rememberStartupLoad(container: AppContainer): StartupLoadState {
-    val cached = remember(container) { container.startupRepository.cached() }
+    val liveStartup by container.startupRepository.updates.collectAsStateWithLifecycle()
     var attempt by remember(container) { mutableIntStateOf(0) }
+    var cookiesReady by remember(container) { mutableStateOf(false) }
+    val initialLoad = rememberInitialStartupLoad(container, attempt) { cookiesReady = true }
+    val effectiveLoad = liveStartup?.let(StartupLoad::Ready) ?: initialLoad
+    val readyConfig = (effectiveLoad as? StartupLoad.Ready)?.config
+    // 收尾流程只等会话 Cookie 恢复后执行一次；后续前后台热更新不重复预热播放器或静默建号
+    LaunchedEffect(container, cookiesReady, readyConfig != null) {
+        if (cookiesReady && readyConfig != null) {
+            afterStartupLoaded(container, readyConfig)
+        }
+    }
+    return StartupLoadState(effectiveLoad) { attempt++ }
+}
+
+@Composable
+private fun rememberInitialStartupLoad(
+    container: AppContainer,
+    attempt: Int,
+    onCookiesRestored: () -> Unit,
+): StartupLoad {
+    val cached = remember(container) { container.startupRepository.cached() }
     val state by produceState<StartupLoad>(
-        initialValue = cached?.let { StartupLoad.Ready(it) } ?: StartupLoad.Loading,
+        initialValue = cached?.let(StartupLoad::Ready) ?: StartupLoad.Loading,
         container,
         attempt,
     ) {
         container.restoreSessionCookies()
-        val hit = cached
-        if (hit != null) {
-            value = StartupLoad.Ready(hit)
-            afterStartupLoaded(container, hit)
+        onCookiesRestored()
+        if (cached != null) {
+            value = StartupLoad.Ready(cached)
             return@produceState
         }
         value = StartupLoad.Loading
-        when (val result = fetchStartup(container)) {
-            is AppResult.Success -> {
-                value = StartupLoad.Ready(result.value)
-                afterStartupLoaded(container, result.value)
-            }
-            is AppResult.Failure -> value = StartupLoad.Failed(result.error.startupMessage())
+        value = when (val result = fetchStartup(container)) {
+            is AppResult.Success -> StartupLoad.Ready(result.value)
+            is AppResult.Failure -> StartupLoad.Failed(result.error.startupMessage())
         }
     }
-    return StartupLoadState(state) { attempt++ }
+    return state
 }
 
 /** 拉一次配置；失败保留分类，启动门据此给出不同提示。 */
