@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
-# 可选轻量提交前检查：只扫本次暂存文件，不跑耗时的全量 Gradle 构建。
+# 提交前门禁：检查暂存提交规模 + 轻量格式/前端快检，不跑耗时的全量 Gradle 构建。
 # 启用方式：git config core.hooksPath scripts/hooks
 set -euo pipefail
+
+all_staged="$(git diff --cached --name-only)"
+if [ -z "$all_staged" ]; then
+  exit 0
+fi
+
+# 0. 提交规模门禁（必须位于 ACMR 过滤之前，避免纯删文件的大提交漏检）
+if ! command -v node >/dev/null 2>&1; then
+  echo "✗ 提交规模门禁需要 Node.js（未找到 node 命令），拒绝静默跳过" >&2
+  exit 1
+fi
+node scripts/gates/commit-size.mjs --mode staged
 
 staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
 if [ -z "$staged_files" ]; then

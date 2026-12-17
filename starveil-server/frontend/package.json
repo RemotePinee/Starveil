@@ -18,8 +18,9 @@
     "gate:length": "node scripts/check-file-length.mjs && cd admin && node scripts/check-file-length.mjs",
     "gate:boundaries": "node scripts/check-boundaries.mjs",
     "gate:kb": "node scripts/gen-kb-settings.mjs --check",
+    "gate:commit-size": "node --test ../../scripts/gates/commit-size.test.mjs ../../scripts/gates/commit-size-e2e.test.mjs",
     "gate:bundle": "node scripts/check-bundle-size.mjs",
-    "gate": "npm run typecheck && npm run lint && npm run gate:tokens && npm run gate:length && npm run gate:boundaries && npm run gate:kb && npm test",
+    "gate": "npm run typecheck && npm run lint && npm run gate:tokens && npm run gate:length && npm run gate:boundaries && npm run gate:kb && npm run gate:commit-size && npm test",
     "e2e": "playwright test"
   },
   "dependencies": {

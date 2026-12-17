@@ -11,9 +11,10 @@
 ```bash
 ./gradlew check                 # Android 客户端
 ./starveil-ios/scripts/gate.sh  # iOS 客户端（SwiftLint + StarveilGate + swift test + xcodebuild）
+node --test scripts/gates/commit-size.test.mjs scripts/gates/commit-size-e2e.test.mjs  # 提交规模门禁红绿对抗自检
 ```
 
-改哪个端，对应闸门必须全绿。Android `./gradlew check` 聚合：编译、单元测试、Android Lint、detekt，以及三个 Gradle 规范闸门
+改哪个端，对应闸门必须全绿。提交规模统一受 `scripts/gates/commit-size.mjs` 约束（上限 30 有效文件 / 1500 有效行，精确排除锁文件，阻断式运行于 `scripts/hooks/pre-commit` 与 `.github/workflows/pr-size.yml`，并自带红绿对抗测试与门禁自身防降级自检）。Android `./gradlew check` 聚合：编译、单元测试、Android Lint、detekt，以及三个 Gradle 规范闸门
 （文件行数、依赖方向、安全基线），共五道；iOS `./starveil-ios/scripts/gate.sh` 执行同构约束（Swift 6 零警告严格并发、400/450 行数、SwiftPM 模块依赖图、安全基线、`View.body <= 80` 机器拦截与豁免审计）。任何一项红，视为未完成。
 
 五道闸门的实现：
