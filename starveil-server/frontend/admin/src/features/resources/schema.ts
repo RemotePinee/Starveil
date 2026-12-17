@@ -147,6 +147,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
   },
   live: {
     title: '直播',
+    hint: '仅 Android 与 Web 端展示；iOS 端暂未实现直播模块。',
     endpoint: 'live',
     idKey: 'id',
     columns: [
@@ -223,6 +224,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
   gbook: gbookResource,
   livegroups: {
     title: '直播分组',
+    hint: '仅 Android 与 Web 端展示；iOS 端暂未实现直播模块。',
     endpoint: 'live/groups',
     idKey: 'id',
     columns: [

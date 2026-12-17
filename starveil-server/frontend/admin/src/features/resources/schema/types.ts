@@ -125,6 +125,8 @@ export type RowAction = {
 export type ResourceConfig = {
   /** 左侧导航标题 */
   title: string;
+  /** 页面级补充说明（例如端侧生效范围），非空时在标题旁挂信息图标 Tooltip */
+  hint?: string;
   /** 后台接口路径（相对 /admin/api/） */
   endpoint: string;
   /** 主键字段名 */
