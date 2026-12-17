@@ -2,40 +2,39 @@ name: pr / size
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/gates/**'
+      - 'scripts/hooks/pre-commit'
+      - '.github/workflows/pr-size.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  group: pr-size-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   size:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # 先观察一周再改成阻断
-    continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - name: 检查 diff 规模
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin "${{ github.base_ref }}" || true
-          BASE=$(git merge-base "origin/${{ github.base_ref }}" HEAD \
-            || echo "${{ github.event.pull_request.base.sha }}")
-          # 只排除锁文件：不要用 \.json$ 一刀切，否则 i18n/契约 JSON 的几千行可以被绕过
-          EXCL='(^|/)(package-lock\.json|pnpm-lock\.yaml|go\.sum|Package\.resolved)$'
-          FILES=$(git diff --name-only "$BASE...HEAD" | wc -l)
-          EFFECTIVE=$(git diff --numstat "$BASE...HEAD" | grep -vE "$EXCL" || true)  # || true: 全是锁文件时 grep 返回 1，pipefail 会误红
-          ADD=$(printf '%s\n' "$EFFECTIVE" | awk '{a+=$1} END {print a+0}')
-          DEL=$(printf '%s\n' "$EFFECTIVE" | awk '{d+=$2} END {print d+0}')
-          LINES=$((ADD + DEL))
-          echo "文件 $FILES 个，有效改动 +$ADD/-$DEL（$LINES 行）"
-          MAX_FILES=30
-          MAX_LINES=1500
-          if [ "$FILES" -gt $MAX_FILES ] || [ "$LINES" -gt $MAX_LINES ]; then
-            echo "::error::PR 过大 — $FILES 个文件 / $LINES 行（上限 $MAX_FILES 文件 / $MAX_LINES 行）"
-            echo "拆分，或在 PR 描述里说明理由后由维护者加 label: large-pr"
-            exit 1
-          fi
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: 提交规模门禁红绿对抗自检
+        run: node --test scripts/gates/commit-size.test.mjs scripts/gates/commit-size-e2e.test.mjs
+      - name: 检查 PR diff 规模（阻断门禁）
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels) }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/gates/commit-size.mjs --mode pr
