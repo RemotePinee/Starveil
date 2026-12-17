@@ -88,7 +88,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
   },
   {
     title: '基础',
-    note: '短剧分类与皮肤 App/Web 共用；app_*、ui_* 只作用 App。',
+    note: '短剧与过滤分类 App/Web 共用；皮肤仅 Android 生效，其余外观与交互项的端侧差异见各字段说明。',
     fields: [
       {
         key: 'shortplay_type_id',

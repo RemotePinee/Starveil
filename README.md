@@ -27,7 +27,7 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 |---|---|---|---|
 | Android 客户端 | Kotlin / Compose / Media3 / Retrofit | `app/` `core/` `feature/` | 18 个 Gradle 模块（10 个业务 feature + 6 个 core + `:app` + `:tools:detekt-rules`），含 AI 找片助手与求片、评论互动 |
 | iOS 客户端 | Swift 6 / SwiftUI / AVFoundation / URLSession | `starveil-ios/` | 15 个 SwiftPM target（8 个业务 Feature + 6 个 Core + `StarveilAppKit`）+ Xcode App 壳 + `StarveilGate` 闸门，支持 iOS 16+ / iOS 26 液态玻璃、红果 CENC 回环解密、AI 找片与多模式在线更新 |
-| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 101 个 action 注册、后台 110 个 action（141 个方法）、101 个前向迁移（`0001`..`0102`） |
+| Go 后端 | Go 1.26 / MySQL 5.7+ / Redis | `starveil-server/` | 客户端 101 个 action 注册、后台 110 个 action（141 个方法）、102 个前向迁移（`0001`..`0103`） |
 | Web 与后台 | React / Vite / Tailwind | `starveil-server/frontend/` | C 端页面（黑白极简 + Material 3 圆角 + AI 找片/求片/评论互动/今日任务）+ `/admin/` 运营后台（含 Android/iOS/Web 三端首页预览、双端版本下发与运营助手），一次构建两个入口 |
 
 客户端按 `{code,msg,data}` 响应壳调用 `/api/v1.*`，后台走 `/admin/api/`；两条链路都在同一个 Go 进程里。
@@ -80,7 +80,7 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 
 5. **采集队列依赖 Redis，但 `/readyz` 只检查 MySQL。** Redis 挂了只影响采集页，不该摘掉整站流量。
 
-6. **客户端的启动配置有进程内缓存**（`DefaultStartupRepository.cachedDto`）。改完后台必须强杀进程重启才生效，切后台再回来不会重拉。
+6. **客户端启动配置缓存与刷新边界**：Android 端 `DefaultStartupRepository` 具备 5 分钟进程内 TTL，前后台切回时会静默回源刷新并广播最新配置（刷新失败保留已有好数据）；iOS 端 `LiveStartupRepository` 走本地磁盘 SWR 快照，当前仅在冷启动时拉取，前后台切回暂不自动重拉。
 
 7. **C 端与后台是同一个前端 package。** 两个入口共享依赖与构建链：C 端在 `frontend/src/`，后台在 `frontend/admin/src/`，`npm run build` 一次产出 `dist/` 与 `dist/admin/`。不要再引入第二套前端工程。
 

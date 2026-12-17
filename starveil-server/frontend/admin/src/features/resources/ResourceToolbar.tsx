@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 /**
  * 资源页表格上方的工具条：标题 + 条数 + 状态筛选 + 搜索 + 导出 + 新增。
  *
@@ -8,9 +7,11 @@ import { useEffect } from 'react';
  * 状态筛选（review 三件套）放在导出按钮左边、与它们同一行：
  * 运营的视线本来就在这一行，切「全部」找历史行不用换视线。
  */
-import { useId } from 'react';
+import { useEffect, useId } from 'react';
+import { Info } from '@phosphor-icons/react';
 import { useToast } from '@/components/ui/Toast';
 import { Select } from '@/components/ui/Select';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { apiUrl } from '@/lib/api';
 import type { ResourceConfig } from './schema';
 import { searchEnabled } from './resource-utils';
@@ -52,6 +53,17 @@ export function ResourceToolbar({
   return (
     <div className="pane-head">
       <h2 className="text-sm font-semibold text-fg">{cfg.title}</h2>
+      {cfg.hint ? (
+        <Tooltip text={cfg.hint}>
+          <button
+            type="button"
+            aria-label={`${cfg.title}说明`}
+            className="grid size-4 shrink-0 place-items-center rounded-full text-fg3 transition-colors hover:text-fg"
+          >
+            <Info className="size-3.5" aria-hidden />
+          </button>
+        </Tooltip>
+      ) : null}
       <span className="badge">{total}</span>
       <span className="flex-1" />
       {filter ? (
