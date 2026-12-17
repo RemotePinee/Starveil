@@ -107,8 +107,8 @@ fun StarveilNavHost(
         is StartupLoad.Ready -> Unit
     }
     val startup = (startupState.load as StartupLoad.Ready).config
-    // 首屏预取：冷启动配置一到就把剧场第一页写进快照。用户点短剧 tab 时
-    LaunchedEffect(startup) { prefetchShortPlay(container, startup) }
+    // 首屏预取：仅在短剧分类配置变化时触发，避免切换强制登录/皮肤等无关项重复预热
+    LaunchedEffect(startup.shortplayTabs, startup.shortplayTypes) { prefetchShortPlay(container, startup) }
     val session by container.session.collectAsStateWithLifecycle()
     // 启动门只会在 Ready 后放行，因此这里可以直接使用服务端值，不再从同步快照兜底。
     val forceLogin = startup.forceLogin
@@ -157,7 +157,7 @@ fun StarveilNavHost(
     }
     // "下次冷启动要不要为 SDK 开屏停一下"只按真实配置记：兜底 ads 里的平台配置是空的，
     // 拿它写会把 SDK 开屏标记误清成 false。
-    LaunchedEffect(startup) {
+    LaunchedEffect(startup.ads) {
         AdSplashGate.record(context, startup.ads)
     }
 

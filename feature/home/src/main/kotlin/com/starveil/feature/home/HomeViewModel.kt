@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,6 +70,7 @@ class HomeViewModel(
     private val firstPage = FirstPageReady(warmFirstPage, onReady)
 
     init {
+        viewModelScope.launch { startupRepository.updates.filterNotNull().collect(::applyStartup) }
         load(refreshing = false)
     }
 
@@ -125,6 +127,7 @@ class HomeViewModel(
                 loadContent()
                 layoutLoaded = true
             } else if (refreshing) {
+                (startupRepository.load() as? AppResult.Success)?.let { applyStartup(it.value) }
                 loadContent()
             }
             val typeId = draft.selectedTypeId
@@ -149,6 +152,17 @@ class HomeViewModel(
         snapshot?.saveLayout(draft.layout.variant, draft.layout.columns)
     }
 
+    private fun applyStartup(config: StartupConfig) {
+        val previous = draft.layout
+        draft = draft.withStartup(config)
+        snapshot?.saveLayout(draft.layout.variant, draft.layout.columns)
+        if (draft.layout == previous) return
+        _state.update { it.withLayout(draft.layout) }
+        if (layoutLoaded && draft.layout.modulesChangedFrom(previous)) {
+            viewModelScope.launch { refreshOptionalModules() }
+        }
+    }
+
     private suspend fun loadContent() {
         categoryLoader.rememberBanners(0, (repository.banners(0) as? AppResult.Success)?.value.orEmpty())
         castFeatured.setGlobal((repository.featured() as? AppResult.Success)?.value ?: HomeSpotlight())
@@ -156,17 +170,24 @@ class HomeViewModel(
         val hot = (repository.hot() as? AppResult.Success)?.value ?: HomeSpotlight()
         val guess = (repository.guess() as? AppResult.Success)?.value ?: HomeSpotlight()
         spotlights[0] = hot to guess
-        val modules = draft.layout.modules
         draft = draft.copy(
             blocks = (repository.blocks() as? AppResult.Success)?.value.orEmpty(),
             links = (repository.links() as? AppResult.Success)?.value.orEmpty(),
             hot = hot,
             guess = guess,
+        )
+        refreshOptionalModules()
+    }
+
+    private suspend fun refreshOptionalModules() {
+        val modules = draft.layout.modules
+        draft = draft.copy(
             pushCount = repository.homePushCount(draft.layout.pushEnabled),
             topics = topicRepository.homeTopics(modules),
             lives = liveRepository.homeLives(modules),
             continueWatching = continueWatchingRepository.homeContinueWatching(modules),
         )
+        _state.update { it.withOptionalModules(draft) }
     }
 
     private fun applyListFailure(typeId: Int, message: String) {

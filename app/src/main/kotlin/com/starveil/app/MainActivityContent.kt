@@ -13,7 +13,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -31,7 +30,6 @@ import com.starveil.app.navigation.LocalEnterPip
 import com.starveil.app.navigation.LocalPlayerBoundsReporter
 import com.starveil.app.navigation.PlayerBoundsReporter
 import com.starveil.app.navigation.StarveilNavHost
-import com.starveil.core.common.AppResult
 import com.starveil.core.common.AppearanceMode
 import com.starveil.core.designsystem.AppearanceSelection
 import com.starveil.core.designsystem.LocalAppearanceSelection
@@ -67,12 +65,9 @@ internal fun MainActivityContent(
     LaunchedEffect(container) {
         container.castRepository.status.collect { CastSessionService.sync(context, it) }
     }
-    val serverCode by produceState(initialValue = SplashSkinStore.read(context), container) {
-        value = when (val startup = container.startupRepository.load()) {
-            is AppResult.Success -> startup.value.skinCode
-            is AppResult.Failure -> ""
-        }
-    }
+    val startupUpdate by container.startupRepository.updates.collectAsStateWithLifecycle()
+    val initialSkin = remember(context) { SplashSkinStore.read(context) }
+    val serverCode = startupUpdate?.skinCode ?: initialSkin
     val localCode by container.themePreference.skinCode
         .collectAsStateWithLifecycle(initialValue = "")
     val skinCode = localCode.ifEmpty { serverCode }

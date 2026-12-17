@@ -22,7 +22,11 @@ internal data class HomeLayout(
     val modules: List<HomeModule> = HomeModule.entries.toList(),
     val searchHot: List<String> = emptyList(),
     val pushEnabled: Boolean = false,
-)
+) {
+    /** 模块列表或每日推荐开关变化时，需要补拉对应可选内容位。 */
+    fun modulesChangedFrom(other: HomeLayout): Boolean =
+        modules != other.modules || pushEnabled != other.pushEnabled
+}
 
 /**
  * 首页内部状态的不可变归约载体。
@@ -132,3 +136,12 @@ internal fun HomeUiState.withLayout(layout: HomeLayout): HomeUiState = when (thi
 
     else -> this
 }
+
+/** 启动配置热更新补拉可选模块后，只原地覆盖四个内容位，不动当前影片列表。 */
+internal fun HomeUiState.withOptionalModules(draft: HomeDraft): HomeUiState =
+    (this as? HomeUiState.Content)?.copy(
+        pushCount = draft.pushCount,
+        topics = draft.topics,
+        lives = draft.lives,
+        continueWatching = draft.continueWatching,
+    ) ?: this

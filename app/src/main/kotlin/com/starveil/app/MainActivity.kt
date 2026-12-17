@@ -56,20 +56,37 @@ class MainActivity : ComponentActivity() {
 
     private val warmUpPlayer = Runnable { PlayerEngineWarmUp.warm(this) }
 
+    override fun onStart() {
+        super.onStart()
+        if (wasBackgrounded) {
+            wasBackgrounded = false
+            refreshStartupSilently()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         PostUpdateNotifier.cancel(this)
         container.attachActivity(this)
-        if (wasBackgrounded) {
-            wasBackgrounded = false
-            container.startupRepository.invalidate()
-        }
     }
 
     override fun onPause() {
-        wasBackgrounded = true
         container.detachActivity(this)
         super.onPause()
+    }
+
+    override fun onStop() {
+        // 只有真正退到后台或被全屏页面遮挡才记为离场，系统权限弹窗/旋转不误触发刷新
+        if (!isChangingConfigurations) {
+            wasBackgrounded = true
+        }
+        super.onStop()
+    }
+
+    /** 从后台切回前台时静默回源：失败保留已有好配置，成功由 updates 流原地推送到根壳与首页。 */
+    private fun refreshStartupSilently() {
+        container.startupRepository.invalidate()
+        lifecycleScope.launch { container.startupRepository.load() }
     }
 
     override fun onDestroy() {
