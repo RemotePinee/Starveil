@@ -8,16 +8,17 @@ import (
 
 func TestValidateProdRequiresDSN(t *testing.T) {
 	base := Config{
-		Env:               EnvProd,
-		Addr:              ":8080",
-		ReadHeaderTimeout: time.Second,
-		ReadTimeout:       time.Second,
-		WriteTimeout:      time.Second,
-		IdleTimeout:       time.Second,
-		RequestTimeout:    time.Second,
-		MaxBodyBytes:      1 << 20,
-		LogLevel:          "info",
-		AdminPassword:     "admin-pass-123",
+		Env:                EnvProd,
+		Addr:               ":8080",
+		ReadHeaderTimeout:  time.Second,
+		ReadTimeout:        time.Second,
+		WriteTimeout:       time.Second,
+		IdleTimeout:        time.Second,
+		RequestTimeout:     time.Second,
+		MaxBodyBytes:       1 << 20,
+		LogLevel:           "info",
+		AdminPassword:      "admin-pass-123",
+		APISignatureSecret: "test-api-signature-secret-1234",
 	}
 
 	err := base.Validate()
@@ -30,6 +31,40 @@ func TestValidateProdRequiresDSN(t *testing.T) {
 	if err := withDSN.Validate(); err != nil {
 		t.Fatalf("合法配置不应报错: %v", err)
 	}
+
+	noSig := withDSN
+	noSig.APISignatureSecret = ""
+	if err := noSig.Validate(); err == nil || !strings.Contains(err.Error(), "API_SIGNATURE_SECRET") {
+		t.Fatalf("prod 缺 API_SIGNATURE_SECRET 必须报错，实际 err=%v", err)
+	}
+	shortSig := withDSN
+	shortSig.APISignatureSecret = "short-key"
+	if err := shortSig.Validate(); err == nil || !strings.Contains(err.Error(), "API_SIGNATURE_SECRET") {
+		t.Fatalf("过短 API_SIGNATURE_SECRET 必须报错，实际 err=%v", err)
+	}
+}
+
+func TestValidateStorageConfig(t *testing.T) {
+	base := Config{
+		Env: EnvDev, Addr: ":8080", ReadHeaderTimeout: time.Second,
+		ReadTimeout: time.Second, WriteTimeout: time.Second, IdleTimeout: time.Second,
+		RequestTimeout: time.Second, MaxBodyBytes: 1 << 20, LogLevel: "info",
+		Storage: StorageConfig{Driver: StorageDriverS3},
+	}
+	if err := base.Validate(); err == nil || !strings.Contains(err.Error(), "S3_ENDPOINT") {
+		t.Fatalf("s3 缺必填配置必须报错，实际 err=%v", err)
+	}
+	base.Storage.S3Endpoint = "https://s3.example.com"
+	base.Storage.S3Bucket = "starveil"
+	base.Storage.S3AccessKey = "ak"
+	base.Storage.S3SecretKey = "sk"
+	if err := base.Validate(); err != nil {
+		t.Fatalf("完整 s3 配置不应报错: %v", err)
+	}
+	base.Storage.Driver = "oss-unknown"
+	if err := base.Validate(); err == nil || !strings.Contains(err.Error(), "STORAGE_DRIVER") {
+		t.Fatalf("未知驱动必须报错，实际 err=%v", err)
+	}
 }
 
 // validDSN 是 prod 的完整写法：parseTime 与 loc 都显式写全。
@@ -40,16 +75,17 @@ const validDSN = "user:pass@tcp(127.0.0.1:3306)/starveil" +
 // 不能因为本地漏参数起不来。写错的 DSN 则任何环境都不放行。
 func TestValidateDSNParams(t *testing.T) {
 	base := Config{
-		Env:               EnvProd,
-		Addr:              ":8080",
-		ReadHeaderTimeout: time.Second,
-		ReadTimeout:       time.Second,
-		WriteTimeout:      time.Second,
-		IdleTimeout:       time.Second,
-		RequestTimeout:    time.Second,
-		MaxBodyBytes:      1 << 20,
-		LogLevel:          "info",
-		AdminPassword:     "admin-pass-123",
+		Env:                EnvProd,
+		Addr:               ":8080",
+		ReadHeaderTimeout:  time.Second,
+		ReadTimeout:        time.Second,
+		WriteTimeout:       time.Second,
+		IdleTimeout:        time.Second,
+		RequestTimeout:     time.Second,
+		MaxBodyBytes:       1 << 20,
+		LogLevel:           "info",
+		AdminPassword:      "admin-pass-123",
+		APISignatureSecret: "test-api-signature-secret-1234",
 	}
 
 	missing := base

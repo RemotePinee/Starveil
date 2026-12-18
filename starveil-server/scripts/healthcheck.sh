@@ -14,6 +14,10 @@ BACKUP_DIR="${BACKUP_DIR:-/srv/backup/starveil/daily}"
 BACKUP_MAX_AGE_HOURS="${BACKUP_MAX_AGE_HOURS:-36}"
 ACCESS_LOG="${ACCESS_LOG:-/var/log/nginx/starveil.access.log}"
 API_PROBE="${API_PROBE:-/api/v1.main/startup}"
+API_SIGNATURE_SECRET="${API_SIGNATURE_SECRET:-}"
+if [ -z "$API_SIGNATURE_SECRET" ] && [ -r "$APP_ROOT/.env" ]; then
+  API_SIGNATURE_SECRET=$(set -a; . "$APP_ROOT/.env"; printf '%s' "${API_SIGNATURE_SECRET:-}")
+fi
 
 fail() {
   local msg="$1"
@@ -29,8 +33,19 @@ fail() {
 curl -fsS --max-time "$TIMEOUT" "$BASE/livez" >/dev/null || fail "livez 失败：$BASE"
 curl -fsS --max-time "$TIMEOUT" "$BASE/readyz" >/dev/null || fail "readyz 失败（DB/schema）：$BASE"
 
-# 2) 真实接口延迟（不是只看进程活着）
-latency_s=$(curl -fsS --max-time "$TIMEOUT" -o /dev/null -w '%{time_total}' "$BASE$API_PROBE") \
+# 2) 真实接口延迟（带 HMAC-SHA256 签名直探，同时验证签名门）
+probe_url="$BASE$API_PROBE"
+if [[ "$API_PROBE" == /api/* ]]; then
+  [ -n "$API_SIGNATURE_SECRET" ] || fail "缺少 API_SIGNATURE_SECRET，无法签名探针：$API_PROBE"
+  keytime=$(date +%s)
+  probe_path="${API_PROBE%%\?*}"
+  apikey=$(printf '%s\nGET\n%s' "$keytime" "$probe_path" \
+    | openssl dgst -sha256 -hmac "$API_SIGNATURE_SECRET" | awk '{print $NF}')
+  sep="?"
+  [[ "$probe_url" == *\?* ]] && sep="&"
+  probe_url="${probe_url}${sep}apikey=${apikey}&keytime=${keytime}"
+fi
+latency_s=$(curl -fsS --max-time "$TIMEOUT" -o /dev/null -w '%{time_total}' "$probe_url") \
   || fail "接口探针失败：$BASE$API_PROBE"
 latency_ms=$(awk -v s="$latency_s" 'BEGIN { printf "%.0f", s * 1000 }')
 [ "$latency_ms" -le "$LATENCY_MAX_MS" ] || fail "接口延迟 ${latency_ms}ms 超过 ${LATENCY_MAX_MS}ms"

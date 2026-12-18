@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/web/playpage"
 )
 
@@ -40,6 +41,8 @@ type Deps struct {
 	AdminPrefix string
 	// Owner 解析客户端登录态，供 /upload/withdraw/ 归属校验使用。
 	Owner OwnerFunc
+	// UploadStore 是上传文件存储后端；为空时默认使用本机 UploadRoot。
+	UploadStore storage.Store
 	// WebPlay 是 Web 播放页（/play/{vod}/{sid}/{nid}）；nil 表示不挂载。
 	// 与客户端 API 分开：它是 HTML 页面，不进 v1.* 分发器。
 	WebPlay http.Handler
@@ -95,7 +98,7 @@ func NewRouter(deps Deps) *http.ServeMux {
 
 		// 用户上传（头像、提现收款码）：自定义 handler 而不是 FileServer，
 		// 因为后者会把目录列成 HTML 索引，全站头像与收款码一览无余。
-		uploads := Uploads{Root: UploadRoot, Owner: deps.Owner}
+		uploads := Uploads{Store: deps.UploadStore, Root: UploadRoot, Owner: deps.Owner}
 		mux.Handle("/uploads/", http.StripPrefix("/uploads/", uploads))
 		// 客户端契约里提现二维码是 /upload/withdraw/...（单数），两个前缀都给上
 		mux.Handle("/upload/", http.StripPrefix("/upload/", uploads))

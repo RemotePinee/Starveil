@@ -11,6 +11,7 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
 	"github.com/RemotePinee/starveil-server/internal/platform/admin"
+	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 )
 
@@ -46,8 +47,10 @@ type AdminRouter struct {
 	reconcile  *AdminReconcile
 	// uploadMax 是后台上传体积上限（配置可覆盖，缺省 12MB）。
 	uploadMax int64
-	deleters  map[string]func(http.ResponseWriter, *http.Request, int)
-	table     map[string]map[string]AdminHandler
+	// uploads 是统一对象存储（默认本机目录，可切换 S3/OSS）。
+	uploads  storage.Store
+	deleters map[string]func(http.ResponseWriter, *http.Request, int)
+	table    map[string]map[string]AdminHandler
 }
 
 // AdminDeps 是后台路由依赖的各资源处理器。
@@ -106,6 +109,18 @@ func (a *AdminRouter) SetUploadMaxBytes(n int64) {
 	if n > 0 {
 		a.uploadMax = n
 	}
+}
+
+// SetUploadStore 注入上传存储后端（本地目录或 S3/OSS 兼容存储）。
+func (a *AdminRouter) SetUploadStore(s storage.Store) {
+	a.uploads = s
+}
+
+func (a *AdminRouter) uploadStore() storage.Store {
+	if a.uploads != nil {
+		return a.uploads
+	}
+	return storage.NewLocalFS(transport.UploadRoot)
 }
 
 // collectStatus / collectEnqueue 允许 queue 为 nil（未配置 Redis 时返回 enabled=false）。

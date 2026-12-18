@@ -7,12 +7,12 @@ package handlers
 import (
 	"errors"
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 )
 
@@ -28,8 +28,9 @@ func (r *AdminRouter) DeleteUpload(w http.ResponseWriter, req *http.Request) {
 		transport.FailMsg(w, apierr.ParamInvalid, err.Error())
 		return
 	}
-	if err := os.Remove(filepath.Join("data", rel)); err != nil {
-		if os.IsNotExist(err) {
+	key := strings.TrimPrefix(filepath.ToSlash(rel), "uploads/")
+	if err := r.uploadStore().Delete(req.Context(), key); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
 			transport.FailMsg(w, apierr.ParamInvalid, "图片不存在，可能已被删除")
 			return
 		}

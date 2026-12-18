@@ -289,7 +289,9 @@ func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, a *a
 		transport.SecurityHeaders,
 		transport.BodyLimit(cfg.MaxBodyBytes, uploadPaths()...),
 		transport.Timeout(cfg.RequestTimeout, "/api/v1.assistant/chat", transport.AdminAPIPrefix(cfg.AdminBase)+"assistant/chat"),
-		// 频控门在最内层：先过限流、超时与体积，再判断能否放行到 handler
+		// 客户端接口强制 HMAC-SHA256 签名门（同源 Web 与外部回调白名单放行）
+		transport.NewSignatureGate(cfg.APISignatureSecret).Middleware,
+		// 频控门在最内层：先过限流、超时、体积与签名，再判断能否放行到 handler
 		transport.NewAuthGate(limiter).Middleware,
 	)
 
@@ -306,6 +308,10 @@ func newServer(ctx context.Context, cfg config.Config, logger *slog.Logger, a *a
 // newMux 装配路由与共享限流器（客户端接口、弹幕写接口与频控门用同一个）。
 func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	a *app) (http.Handler, *ratelimit.Limiter, error) {
+	uploadStore, err := openStorage(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	dispatcher := transport.NewDispatcher()
 	limiter := ratelimit.New(attemptStore(a.db), logger)
 	var ready transport.Readiness
@@ -323,7 +329,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 			PID: cfg.EpayPID, Key: cfg.EpayKey, API: cfg.EpayAPI,
 			NotifyURL: cfg.EpayNotifyURL, ReturnURL: cfg.EpayReturnURL, SiteName: cfg.EpaySiteName,
 		})
-		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, cfg.AdminBase, cfg.RedisAddr)
+		cw := newClientHandlers(ctx, logger, dispatcher, a.db, limiter, a.geo, paySvc, uploadStore, cfg.AdminBase, cfg.RedisAddr)
 		accounts, webPlay, webSEO = cw.accounts, cw.webPlay, cw.webSEO
 		// 后台改分类 / 改片库（上下架、硬删除）后，前台的分类、列表、榜单缓存一起失效：
 		// 三份缓存 TTL 不同（分类 5min、列表 20s、榜单 60s），只清其中一份就会
@@ -339,7 +345,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	// 后台口令不该让关单、主动查单、补发、对账、cron 一起静默停摆（见 startScheduler）。
 	runner := a.startScheduler(ctx, logger, paySvc)
 	if a.db != nil && cfg.AdminPassword != "" {
-		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner, onContentChange)
+		h, err := newAdminHandler(ctx, cfg, logger, a, paySvc, runner, uploadStore, onContentChange)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -348,7 +354,7 @@ func newMux(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	mux := transport.NewRouter(transport.Deps{
 		Logger: logger, Dispatcher: dispatcher, Ready: ready,
 		Admin: adminHandler, AdminPrefix: transport.AdminAPIPrefix(cfg.AdminBase),
-		Owner: accountOwner(accounts), WebPlay: webPlay, SEO: webSEO,
+		Owner: accountOwner(accounts), UploadStore: uploadStore, WebPlay: webPlay, SEO: webSEO,
 	})
 	return mux, limiter, nil
 }

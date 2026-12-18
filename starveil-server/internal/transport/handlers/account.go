@@ -8,6 +8,7 @@ import (
 
 	"github.com/RemotePinee/starveil-server/internal/domain/account"
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/service"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 	"github.com/RemotePinee/starveil-server/internal/transport/dto"
@@ -26,6 +27,8 @@ type Account struct {
 	payCfg service.PaymentConfig
 	// qr 是扫码登录的票据存储；与账号服务同生命周期（进程内单实例）。
 	qr *service.QRLoginService
+	// uploads 是用户头像与提现收款码的统一对象存储（默认本机目录，可切换 S3/OSS）。
+	uploads storage.Store
 }
 
 // NewAccount 构造处理器。
@@ -35,6 +38,16 @@ func NewAccount(svc *service.AccountService) *Account {
 
 // SetPayConfig 注入收银台参数；没有支付服务时传零值，收银台会回"支付通道未配置"。
 func (h *Account) SetPayConfig(cfg service.PaymentConfig) { h.payCfg = cfg }
+
+// SetUploadStore 注入用户上传存储后端（头像与提现收款码）。
+func (h *Account) SetUploadStore(s storage.Store) { h.uploads = s }
+
+func (h *Account) uploadStore() storage.Store {
+	if h.uploads != nil {
+		return h.uploads
+	}
+	return storage.NewLocalFS(transport.UploadRoot)
+}
 
 // Register 挂载账号相关接口。
 //
