@@ -15,6 +15,8 @@
 package handlers
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -25,7 +27,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -34,6 +36,7 @@ import (
 	"github.com/gen2brain/webp"
 
 	"github.com/RemotePinee/starveil-server/internal/domain/apierr"
+	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/transport"
 )
 
@@ -105,64 +108,34 @@ type UploadedFile struct {
 
 // ListUploads 返回已上传的图片，供后台"从已上传里选"使用。
 //
-// 只列一层 data/uploads/YYYYMM/：目录结构是我们自己写的，
-// 不做递归，避免有人塞了别的东西进来被当成素材展示。
-func (r *AdminRouter) ListUploads(w http.ResponseWriter, _ *http.Request) {
-	out, err := collectUploads(filepath.Join("data", "uploads"))
+// 只接受一层月份目录 YYYYMM/<file>：统一经 storage.Store 列举，兼容本地磁盘与 S3/OSS，
+// 避免把头像、提现二维码等子目录混入后台图库选择器。
+func (r *AdminRouter) ListUploads(w http.ResponseWriter, req *http.Request) {
+	objects, err := r.uploadStore().List(req.Context(), "")
 	if err != nil {
 		transport.Fail(w, apierr.Internal)
 		return
 	}
-	transport.OK(w, map[string]any{"list": newestUploads(out)})
-}
-
-// collectUploads 列一层月份目录下的图片；根目录不存在视为空图库。
-func collectUploads(root string) ([]UploadedFile, error) {
-	months, err := os.ReadDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []UploadedFile{}, nil
-		}
-		return nil, err
-	}
-	out := make([]UploadedFile, 0, 64)
-	for _, m := range months {
-		if m.IsDir() {
-			out = append(out, monthUploads(root, m.Name())...)
-		}
-	}
-	return out, nil
-}
-
-// monthUploads 列单个 YYYYMM 目录下的图片；读不到就整月跳过。
-func monthUploads(root, month string) []UploadedFile {
-	files, err := os.ReadDir(filepath.Join(root, month))
-	if err != nil {
-		return nil
-	}
-	out := make([]UploadedFile, 0, len(files))
-	for _, f := range files {
-		if uf, ok := toUploadedFile(month, f); ok {
+	out := make([]UploadedFile, 0, len(objects))
+	for _, obj := range objects {
+		if uf, ok := toUploadedFile(obj); ok {
 			out = append(out, uf)
 		}
 	}
-	return out
+	transport.OK(w, map[string]any{"list": newestUploads(out)})
 }
 
-// toUploadedFile 过滤目录与非图片，拼出后台能直接用的条目。
-func toUploadedFile(month string, f os.DirEntry) (UploadedFile, bool) {
-	if f.IsDir() || !isAllowedImageExt(strings.ToLower(filepath.Ext(f.Name()))) {
-		return UploadedFile{}, false
-	}
-	info, err := f.Info()
-	if err != nil {
+// toUploadedFile 只保留 YYYYMM/name.ext 的合法图库素材。
+func toUploadedFile(obj storage.ObjectInfo) (UploadedFile, bool) {
+	parts := strings.Split(obj.Key, "/")
+	if len(parts) != 2 || !isMonthDir(parts[0]) || !isSafeUploadName(parts[1]) {
 		return UploadedFile{}, false
 	}
 	return UploadedFile{
-		URL:   "/uploads/" + month + "/" + f.Name(),
-		Size:  info.Size(),
-		Month: month,
-		Time:  info.ModTime().Format("2006-01-02 15:04"),
+		URL:   "/uploads/" + parts[0] + "/" + parts[1],
+		Size:  obj.Size,
+		Month: parts[0],
+		Time:  obj.ModTime.Format("2006-01-02 15:04"),
 	}, true
 }
 
@@ -202,7 +175,7 @@ func (r *AdminRouter) Upload(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	month := time.Now().Format("200601")
-	url, width, height, err := writeUpload(fitLongEdge(src, maxLongEdge), month)
+	url, width, height, err := writeUpload(req.Context(), r.uploadStore(), fitLongEdge(src, maxLongEdge), month)
 	if err != nil {
 		failInternal(w, req, "保存图片失败", err)
 		return
@@ -255,38 +228,29 @@ func checkUpload(file multipart.File, header *multipart.FileHeader, limit int64)
 	return nil
 }
 
-// writeUpload 把处理后的图片落盘，返回可访问 URL 与最终尺寸。
+// writeUpload 把处理后的图片写入统一对象存储，返回可访问 URL 与最终尺寸。
 //
 // 文件名由服务端拼（时分秒 + 8 字节随机），扩展名按是否带透明通道决定：
 // 用客户端传来的文件名会留下路径穿越与 double-extension 的口子。
-func writeUpload(img image.Image, month string) (string, int, int, error) {
-	dir := filepath.Join("data", "uploads", month)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", 0, 0, fmt.Errorf("创建上传目录失败: %w", err)
-	}
+func writeUpload(ctx context.Context, store storage.Store, img image.Image, month string) (string, int, int, error) {
 	base, err := uploadBaseName()
 	if err != nil {
 		return "", 0, 0, err
 	}
-	outExt := ".jpg"
+	outExt, contentType := ".jpg", "image/jpeg"
 	if hasAlpha(img) {
 		// 透明通道用 WebP：有损但保留 alpha，同样的 1600px 抠图比 PNG 小 85%~90%
-		outExt = ".webp"
+		outExt, contentType = ".webp", "image/webp"
 	}
-	dst := filepath.Join(dir, base+outExt)
-	// dst 全由服务端拼成：month 取自 time.Now，base 是时分秒 + 8 字节随机，
-	// outExt 只有上面两个固定分支，客户端输入不参与路径。
-	out, err := os.Create(dst) //nolint:gosec // dst 由服务端生成，不含客户端输入
-	if err != nil {
-		return "", 0, 0, fmt.Errorf("创建文件失败: %w", err)
-	}
-	defer func() { _ = out.Close() }()
-	if err := encodeImage(out, img, outExt); err != nil {
-		_ = os.Remove(dst)
+	var buf bytes.Buffer
+	if err := encodeImage(&buf, img, outExt); err != nil {
 		return "", 0, 0, fmt.Errorf("编码图片失败: %w", err)
 	}
-	return fmt.Sprintf("/uploads/%s/%s%s", month, base, outExt),
-		img.Bounds().Dx(), img.Bounds().Dy(), nil
+	key := path.Join(month, base+outExt)
+	if err := store.Put(ctx, key, bytes.NewReader(buf.Bytes()), contentType); err != nil {
+		return "", 0, 0, fmt.Errorf("写入存储失败: %w", err)
+	}
+	return "/uploads/" + key, img.Bounds().Dx(), img.Bounds().Dy(), nil
 }
 
 // uploadBaseName 生成文件名主干：时分秒 + 8 字节随机，撞名概率可忽略。

@@ -24,6 +24,7 @@ import (
 	"github.com/RemotePinee/starveil-server/internal/platform/config"
 	"github.com/RemotePinee/starveil-server/internal/platform/geoip"
 	"github.com/RemotePinee/starveil-server/internal/platform/ratelimit"
+	"github.com/RemotePinee/starveil-server/internal/platform/storage"
 	"github.com/RemotePinee/starveil-server/internal/repo/mysql"
 	"github.com/RemotePinee/starveil-server/internal/schedule"
 	"github.com/RemotePinee/starveil-server/internal/service"
@@ -42,11 +43,12 @@ type clientWiring struct {
 // newClientHandlers 装配客户端接口（与 newServer 分开，避免主装配函数超长）。
 func newClientHandlers(ctx context.Context, logger *slog.Logger, d *transport.Dispatcher,
 	db *mysql.DB, limiter *ratelimit.Limiter, geo *geoip.Resolver,
-	paySvc *service.PaymentService, adminBase, redisAddr string) clientWiring {
+	paySvc *service.PaymentService, uploads storage.Store, adminBase, redisAddr string) clientWiring {
 	accountSvc := service.NewAccountService(mysql.NewAccountRepo(db), limiter, geo)
 	rds := wireEventRedis(logger, accountSvc, redisAddr)
 	accountSvc.SetPayReady(func() bool { return paySvc != nil && paySvc.Config().Enabled() })
 	accountHandler := handlers.NewAccount(accountSvc)
+	accountHandler.SetUploadStore(uploads)
 	llmResolver := wireAssistantHandler(logger, d, db, rds, accountHandler)
 	// 收银台参数从支付服务来，不再自己读一遍环境变量（改键名只需改 config 一处）。
 	if paySvc != nil {
@@ -181,7 +183,8 @@ func assertPlayGate(ctx context.Context, logger *slog.Logger, gate handlers.Play
 // runner 由 startScheduler 创建并已启动，这里只把它交给 cron 面板的"立即执行"：
 // 再 new 一个就是两个调度器实例，cron 任务会被跑两遍。
 func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger,
-	a *app, paySvc *service.PaymentService, runner *schedule.Runner, onContentChange func()) (http.Handler, error) {
+	a *app, paySvc *service.PaymentService, runner *schedule.Runner,
+	uploads storage.Store, onContentChange func()) (http.Handler, error) {
 	authStore := mysql.NewAdminAuthStore(a.db)
 	auth := admin.NewAuth(authStore)
 	// 引导：库里没有任何管理员时，用环境变量建第一个账号；
@@ -197,6 +200,7 @@ func newAdminHandler(ctx context.Context, cfg config.Config, logger *slog.Logger
 	deps, warmAdmin := adminDeps(a, opsRepo, authStore, runner, auth, paySvc, backdrop, onContentChange)
 	router := handlers.NewAdminRouter(auth, logger, deps, cfg.AdminBase)
 	router.SetUploadMaxBytes(cfg.UploadMaxBytes)
+	router.SetUploadStore(uploads)
 	startAdminWarmup(ctx, a, warmAdmin)
 	return router, nil
 }

@@ -84,6 +84,13 @@ type Config struct {
 	// 数据文件不入库，用 scripts/fetch-geoip.sh 拉取。
 	GeoIPDBPath string
 
+	// Storage 控制上传文件持久化后端（默认本机 data/uploads，可选 S3/OSS 兼容对象存储）。
+	Storage StorageConfig
+
+	// APISignatureSecret 是客户端 `/api/v1.*` 的 HMAC-SHA256 强制签名密钥；
+	// 生产必填（>= 16 位），运行时无条件强校验（同源 Web 浏览器请求与少量外部回调除外）。
+	APISignatureSecret string
+
 	// parseErrs 收集环境变量解析失败（例如 READ_TIMEOUT=30 漏了单位）。
 	// 由 Load 填入、Validate 一并报出：解析失败不静默回落默认值，
 	// 否则线上行为与 .env 里写的不是一回事。
@@ -93,29 +100,31 @@ type Config struct {
 func Load() (Config, error) {
 	var parseErrs []string
 	c := Config{
-		Env:               Env(strings.ToLower(getenv("ENV", string(EnvDev)))),
-		Addr:              getenv("ADDR", "127.0.0.1:8080"),
-		DBDSN:             os.Getenv("DB_DSN"),
-		RedisAddr:         os.Getenv("REDIS_ADDR"),
-		ReadHeaderTimeout: getdur("READ_HEADER_TIMEOUT", 5*time.Second, &parseErrs),
-		ReadTimeout:       getdur("READ_TIMEOUT", 15*time.Second, &parseErrs),
-		WriteTimeout:      getdur("WRITE_TIMEOUT", 20*time.Second, &parseErrs),
-		IdleTimeout:       getdur("IDLE_TIMEOUT", 60*time.Second, &parseErrs),
-		RequestTimeout:    getdur("REQUEST_TIMEOUT", 15*time.Second, &parseErrs),
-		MaxBodyBytes:      getint("MAX_BODY_BYTES", 1<<20, &parseErrs),
-		UploadMaxBytes:    getint("UPLOAD_MAX_BYTES", 12<<20, &parseErrs),
-		TrustedProxies:    getenv("TRUSTED_PROXIES", ""),
-		GeoIPDBPath:       getenv("GEOIP_XDB", "data/ip2region.xdb"),
-		LogLevel:          getenv("LOG_LEVEL", "info"),
-		AdminPassword:     getenv("ADMIN_PASSWORD", ""),
-		AdminUsername:     getenv("ADMIN_USERNAME", "admin"),
-		AdminBase:         normalizeAdminBase(getenv("ADMIN_BASE", DefaultAdminBase)),
-		EpayPID:           getenv("EPAY_PID", ""),
-		EpayKey:           getenv("EPAY_KEY", ""),
-		EpayAPI:           getenv("EPAY_API", ""),
-		EpayNotifyURL:     getenv("EPAY_NOTIFY_URL", ""),
-		EpayReturnURL:     getenv("EPAY_RETURN_URL", ""),
-		EpaySiteName:      getenv("EPAY_SITENAME", "Starveil"),
+		Env:                Env(strings.ToLower(getenv("ENV", string(EnvDev)))),
+		Addr:               getenv("ADDR", "127.0.0.1:8080"),
+		DBDSN:              os.Getenv("DB_DSN"),
+		RedisAddr:          os.Getenv("REDIS_ADDR"),
+		ReadHeaderTimeout:  getdur("READ_HEADER_TIMEOUT", 5*time.Second, &parseErrs),
+		ReadTimeout:        getdur("READ_TIMEOUT", 15*time.Second, &parseErrs),
+		WriteTimeout:       getdur("WRITE_TIMEOUT", 20*time.Second, &parseErrs),
+		IdleTimeout:        getdur("IDLE_TIMEOUT", 60*time.Second, &parseErrs),
+		RequestTimeout:     getdur("REQUEST_TIMEOUT", 15*time.Second, &parseErrs),
+		MaxBodyBytes:       getint("MAX_BODY_BYTES", 1<<20, &parseErrs),
+		UploadMaxBytes:     getint("UPLOAD_MAX_BYTES", 12<<20, &parseErrs),
+		TrustedProxies:     getenv("TRUSTED_PROXIES", ""),
+		GeoIPDBPath:        getenv("GEOIP_XDB", "data/ip2region.xdb"),
+		Storage:            loadStorageConfig(&parseErrs),
+		APISignatureSecret: os.Getenv("API_SIGNATURE_SECRET"),
+		LogLevel:           getenv("LOG_LEVEL", "info"),
+		AdminPassword:      getenv("ADMIN_PASSWORD", ""),
+		AdminUsername:      getenv("ADMIN_USERNAME", "admin"),
+		AdminBase:          normalizeAdminBase(getenv("ADMIN_BASE", DefaultAdminBase)),
+		EpayPID:            getenv("EPAY_PID", ""),
+		EpayKey:            getenv("EPAY_KEY", ""),
+		EpayAPI:            getenv("EPAY_API", ""),
+		EpayNotifyURL:      getenv("EPAY_NOTIFY_URL", ""),
+		EpayReturnURL:      getenv("EPAY_RETURN_URL", ""),
+		EpaySiteName:       getenv("EPAY_SITENAME", "Starveil"),
 	}
 	c.parseErrs = parseErrs
 	if err := c.Validate(); err != nil {
@@ -134,6 +143,8 @@ func (c Config) Validate() error {
 		c.checkBody(),
 		c.checkLogLevel(),
 		c.checkAdminPassword(),
+		c.checkStorage(),
+		c.checkAPISignatureSecret(),
 	}
 	problems := make([]string, 0, len(checks)+len(c.parseErrs))
 	// 解析错误排在最前：它们是"环境变量本身就写错了"，比边界校验更贴近根因。

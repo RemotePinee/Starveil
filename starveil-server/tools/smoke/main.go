@@ -24,8 +24,11 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RemotePinee/starveil-server/internal/transport"
 )
 
 type envelope struct {
@@ -35,9 +38,10 @@ type envelope struct {
 }
 
 type client struct {
-	base string
-	http *http.Client
-	csrf string
+	base      string
+	http      *http.Client
+	csrf      string
+	apiSecret string
 }
 
 var failures int //nolint:gochecknoglobals // 冒烟工具的全局失败计数，只在 main 里用
@@ -45,7 +49,11 @@ var failures int //nolint:gochecknoglobals // 冒烟工具的全局失败计数�
 func main() {
 	base := env("BASE", "http://127.0.0.1:8080")
 	jar, _ := cookiejar.New(nil)
-	c := &client{base: strings.TrimRight(base, "/"), http: &http.Client{Jar: jar, Timeout: 15 * time.Second}}
+	c := &client{
+		base:      strings.TrimRight(base, "/"),
+		http:      &http.Client{Jar: jar, Timeout: 15 * time.Second},
+		apiSecret: env("API_SIGNATURE_SECRET", ""),
+	}
 
 	c.probeSmoke()
 	c.publicSmoke()
@@ -271,6 +279,9 @@ func (c *client) do(method, path string, body any, admin bool) (int, string) {
 	if err != nil {
 		return 0, err.Error()
 	}
+	if !admin {
+		c.signAPI(req)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -291,6 +302,7 @@ func (c *client) form(path string, values url.Values) (int, string) {
 	if err != nil {
 		return 0, err.Error()
 	}
+	c.signAPI(req)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -314,6 +326,18 @@ func (c *client) rawGET(path string) (int, string) {
 	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, string(b)
+}
+
+// signAPI 给 /api/ 客户端冒烟请求追加 HMAC-SHA256 签名，使冒烟同时覆盖强制签名门。
+func (c *client) signAPI(req *http.Request) {
+	if c.apiSecret == "" || !strings.HasPrefix(req.URL.Path, transport.APIPrefix) {
+		return
+	}
+	ts := time.Now().Unix()
+	q := req.URL.Query()
+	q.Set("apikey", transport.SignRequest(c.apiSecret, req.Method, req.URL.Path, ts))
+	q.Set("keytime", strconv.FormatInt(ts, 10))
+	req.URL.RawQuery = q.Encode()
 }
 
 // apiPath 客户端接口统一挂在 /api/ 下，后台走 /admin/api/。

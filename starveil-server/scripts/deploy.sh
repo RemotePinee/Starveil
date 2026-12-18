@@ -148,8 +148,9 @@ else
   SKIP_WRITE=1
 fi
 if ! printf '%s\n' "${ADMIN_PASSWORD:-}" "${SMOKE_USER:-}" "${SMOKE_PASSWORD:-}" \
-  | ssh_run "read -r ADMIN_PASSWORD; read -r SMOKE_USER; read -r SMOKE_PASSWORD
-      export ADMIN_PASSWORD SMOKE_USER SMOKE_PASSWORD
+  | ssh_run "API_SIGNATURE_SECRET=\$(set -a; . '$DIR/.env'; printf '%s' \"\${API_SIGNATURE_SECRET:-}\")
+      read -r ADMIN_PASSWORD; read -r SMOKE_USER; read -r SMOKE_PASSWORD
+      export ADMIN_PASSWORD SMOKE_USER SMOKE_PASSWORD API_SIGNATURE_SECRET
       cd '$DIR' && ADMIN_USERNAME='${ADMIN_USERNAME:-admin}' SMOKE_SKIP_WRITE=$SKIP_WRITE BASE=http://127.0.0.1:8080 '$REL_DIR/bin/smoke'"; then
   rollback
 fi
