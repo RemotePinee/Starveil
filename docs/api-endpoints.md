@@ -13,7 +13,7 @@
 | 前缀 | `https://{host}/api/`（`ApiPaths.PREFIX`）——弹幕 `v1.danmu` 也在这下面，没有第二套前缀 |
 | 路径形态 | `v1.<domain>/<action>`，方法名大小写不敏感，后端按 action 前缀反射分发 `get*/post*/delete*` |
 | 响应壳 | `{ code: Int, msg: String, data: T? }`，`code == 200` 为成功；业务码沿用旧值（401 未登录、403 禁登、900x 参数/风控） |
-| 签名 | 每个请求带 `apikey` / `keytime`（`ApiSignatureInterceptor`）——**后端不校验，客户端仍发，勿当安全机制** |
+| 签名 | 原生客户端 `/api/v1.*` 请求由 `ApiSignatureInterceptor` 注入 HMAC-SHA256 `apikey`（64 位小写 hex，`HMAC-SHA256(secret, "<keytime>\n<UPPER_METHOD>\n<PATH>")`）与秒级 UTC `keytime`（服务端强制校验 ±300s 窗口，缺失/旧版 MD5/篡改均 403）；同源 Web 浏览器请求由服务端按 Origin/Referer/Sec-Fetch-Site 校验放行；外部回调（`v1.Payment/notify`、`v1.Payment/return`、`v1.user/pay`、`v1.ad/ssv`）与公开分发清单（`v1.main/iosSource.json`、`v1.main/iosManifest.plist`）走显式白名单 |
 | 登录态 | Cookie（`Set-Cookie` 7 个），核心是 `user_check = md5(user_random-user_name-user_id-)`；无 Bearer |
 | 分页 | `page` 从 1 起；`limit` 各接口上限不同（见备注） |
 | 编码 | 表单 `application/x-www-form-urlencoded`；上传 multipart 字段名固定 `file` |

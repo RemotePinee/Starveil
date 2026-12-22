@@ -8,6 +8,8 @@
 | 项 | 状态 | 怎么验 |
 |---|---|---|
 | 客户端 61 个路径常量全部有实现 | ✅ | `comm -23` 比对 `ApiPaths.kt` 与路由表，结果为空 |
+| 客户端接口强制 HMAC-SHA256 签名门 | ✅ | `SignatureGate` 强制校验 `/api/v1.*`（±300s 窗口，老版 MD5 / 未签名一律 403）；同源 Web 浏览器与外部回调白名单放行；跨端向量 Go/Android 单测对齐 |
+| 上传存储统一抽象（本地默认 + S3/OSS 适配） | ✅ | 默认 `STORAGE_DRIVER=local` 零改动兼容 `data/uploads`；切 `STORAGE_DRIVER=s3` 支持多机扩容，保留 `withdraw/` 属主校验 |
 | 启动配置字段名与 `StartupDto` 一致 | ✅ | `v1.main/startup` 返回 `force_login`/`member_enabled`/`payments`；`TestStartupMapsToClientContract` |
 | 弹幕走 `v1.danmu`（不再有 CMS 兼容壳） | ✅ | `code==200`，`data.{total,list}` 与客户端 `DanmuDto` 对齐；参数非法 400、未登录 401、频控 429、`client_msg_id` 幂等 |
 | 支付回调 | ✅（协议层） | 验签 → 金额 → **主动查单** → 幂等 → 发权益；4 个流程测试 |
@@ -50,6 +52,11 @@
    合并前需在本地跑 `go run ./tools/gate`。开启方式见 `deploy.md`。
 3. **广告 SSV 密钥**：`ad_ssv_secret` 在后台设置页填，广告平台侧回调地址填
    `https://<域名>/api/v1.ad/ssv`。
+4. **客户端接口签名密钥（`API_SIGNATURE_SECRET`）与双端同步发布**：
+   - 生产 `.env` 必须配置 ≥16 位随机密钥（`openssl rand -hex 32`），否则 `ENV=prod` 拒绝启动；
+   - **破坏性变更提醒**：服务端无过渡兼容模式，上线后已安装的老版 Android APK 与未同步的 iOS 端会立即返回 **403**。Android 必须注入同款 `STARVEIL_API_SIGNATURE_SECRET` 重打包；iOS 需在 macOS 同步改造 `ApiSignature` 为同款 HMAC-SHA256 并过 `./starveil-ios/scripts/gate.sh` 后重打包（详见 `deploy.md` §14）。
+   - 运营后台、C 端 Web 网页、易支付回调/收银台、广告 SSV 与公开 iOS 清单不受影响。
+5. **多机对象存储切换（可选）**：单机默认 `STORAGE_DRIVER=local` 无需改配置；后续切 `STORAGE_DRIVER=s3` 前需先将 `data/uploads/` 存量文件按原相对路径同步至目标 Bucket（详见 `deploy.md` §14.2）。
 
 ## 五、部署动作（按顺序）
 
@@ -59,13 +66,13 @@ mysql -uroot -p -e "CREATE DATABASE starveil DEFAULT CHARSET utf8mb4;"
 DB_DSN="..." go run ./cmd/migrate
 
 # 2. 配置（见 deploy.md 第 3 节：.env + chmod 600）
-#    至少要有 DB_DSN / ADMIN_PASSWORD / EPAY_*，Redis 可选
+#    至少要有 DB_DSN / ADMIN_PASSWORD / API_SIGNATURE_SECRET / EPAY_*，Redis 与 S3 可选
 
-# 3. 发布（迁移由脚本在重启前自动执行；冒烟默认只读）
+# 3. 发布（迁移由脚本在重启前自动执行；冒烟自动读取服务端 .env 的 API_SIGNATURE_SECRET）
 DEPLOY_HOST=root@your.host bash scripts/deploy.sh
 
 # 4. 自检
-BASE=https://your.domain ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \
+BASE=https://your.domain API_SIGNATURE_SECRET='<签名密钥>' ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \
   SMOKE_SKIP_WRITE=1 go run ./tools/smoke
 ```
 

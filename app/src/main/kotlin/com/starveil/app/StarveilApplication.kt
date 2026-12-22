@@ -30,9 +30,8 @@ class StarveilApplication : Application(), SingletonImageLoader.Factory {
         container = AppContainer(
             context = this,
             apiHost = getString(R.string.starveil_api_host),
-            // 接口签名密钥不得写进仓库（docs/security.md 第 2 节）。
-            // 首期占位为空串：后端不校验该参数，接入真实密钥前不影响功能。
-            signatureSecret = "",
+            // 接口签名密钥由构建期环境变量 / local.properties 注入，禁止硬编码进仓库。
+            signatureSecret = BuildConfig.API_SIGNATURE_SECRET,
         )
         preloadSplashLottie()
     }
