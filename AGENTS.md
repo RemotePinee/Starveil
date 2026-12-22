@@ -138,7 +138,7 @@ node --test scripts/gates/commit-size.test.mjs scripts/gates/commit-size-e2e.tes
 - DTO 只在 `:core:network`，以 `Dto` 结尾；领域模型只在 `:core:model`。
   两者之间必须有显式 `toDomain()` 映射，**不得让 DTO 直接进入 UI 层**。
 - 后端契约固定：响应壳 `{code,msg,data}`，`code == 200` 为成功，其余归为 `AppError.Business`。
-- 后端 `apikey`/`keytime` 实际不校验，但新客户端仍按契约携带，并在代码注释标注"后端不校验，勿作为安全机制"。
+- 客户端接口强制 HMAC-SHA256 签名校验：`apikey = hex(HMAC-SHA256(secret, "<keytime>\n<UPPER_METHOD>\n<PATH>"))`、`keytime` 为秒级 UTC 时间戳（±300s 防重放窗口）；未签名、旧版 MD5、过期或跨接口重放一律 403 fail-closed。同源 Web 浏览器请求走 Origin/Referer/Sec-Fetch-Site 严格同源放行（严禁把签名密钥写进前端 JS）；第三方回调与公开 iOS 分发清单走显式白名单。Android 密钥经构建期 `STARVEIL_API_SIGNATURE_SECRET` / `starveil.apiSignatureSecret` 注入，禁止硬编码。
 - base url 通过 `/api/` 前缀拼接，路径常量集中在一个文件，**禁止散落字符串字面量**。
 
 ## 5. 错误与状态

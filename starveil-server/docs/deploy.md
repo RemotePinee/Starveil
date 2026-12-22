@@ -61,10 +61,12 @@ sudo vi /srv/starveil-server/.env
 
 | 键 | 说明 |
 |---|---|
-| `ENV` | `prod`。缺 `DB_DSN` / `ADMIN_PASSWORD` 会直接拒绝启动 |
+| `ENV` | `prod`。缺 `DB_DSN` / `ADMIN_PASSWORD` / `API_SIGNATURE_SECRET` 会直接拒绝启动 |
 | `ADDR` | `127.0.0.1:8080`，只监听回环，公网由 nginx 反代 |
 | `DB_DSN` | `user:pass@tcp(127.0.0.1:3306)/starveil?parseTime=true&loc=Asia%2FShanghai&charset=utf8mb4` |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | 只在库里没有任何管理员时用于建号；建号后立刻在后台改口令 |
+| `API_SIGNATURE_SECRET` | 客户端 `/api/v1.*` 强制 HMAC-SHA256 签名密钥（≥16 位，建议 `openssl rand -hex 32`），必须与客户端构建期密钥一致；同源 Web 不需要此密钥 |
+| `STORAGE_DRIVER` | 可选：`local`（默认，写 `UPLOAD_DIR`，默认 `data/uploads`）或 `s3`（多机扩容对接 S3/OSS/COS/R2/MinIO，需补齐 `S3_ENDPOINT`/`S3_REGION`/`S3_BUCKET`/`S3_ACCESS_KEY`/`S3_SECRET_KEY`，无需改 nginx） |
 | `EPAY_*` | 易支付商户参数，见第 9 节 |
 
 超时项（`READ_TIMEOUT` 等）**必须带单位**：写 `30` 会被启动校验拒绝并指出是哪个键，
@@ -206,8 +208,8 @@ curl -fsS http://127.0.0.1:8080/livez
 # 就绪：DB 可 ping 且 schema 已跟到最新；不满足返回 503（不是 500）
 curl -i http://127.0.0.1:8080/readyz
 
-# 端到端冒烟（默认只读）
-BASE=http://127.0.0.1:8080 ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \
+# 端到端冒烟（默认只读；API_SIGNATURE_SECRET 必须与服务端一致）
+BASE=http://127.0.0.1:8080 API_SIGNATURE_SECRET='<签名密钥>' ADMIN_USERNAME=admin ADMIN_PASSWORD='<口令>' \
   SMOKE_SKIP_WRITE=1 go run ./tools/smoke
 ```
 
@@ -427,6 +429,8 @@ sudo install -d -m 700 /etc/starveil
 sudo tee /etc/starveil/health.env >/dev/null <<'EOF'
 BASE=https://your.domain
 ALERT_WEBHOOK=https://hooks.example.com/your-webhook
+# 若定时任务运行账号无权读取 /srv/starveil-server/.env，需在此同步填写服务端同款签名密钥
+API_SIGNATURE_SECRET=
 EOF
 sudo chmod 600 /etc/starveil/health.env
 sudo systemctl daemon-reload
@@ -484,5 +488,31 @@ sudo systemctl start starveil && curl -fsS http://127.0.0.1:8080/readyz
 | 后台白屏、控制台 `/admin/assets/*.js` 404 | 产物没用 `base=/admin/` 构建，或 nginx alias 没指向 `current/frontend/dist/admin/`，或 current 没切到新 release。重新 `deploy.sh` 并按第 6 节核对 |
 | 后台上传图片返回 413 | `/admin/api/` 的 `client_max_body_size` 还是默认 1m |
 | `/readyz` 返回 503 | DB 不可连，或 schema 落后（跑 `cmd/migrate`）；响应体 `msg` 是"服务异常"，细节看 `journalctl -u starveil` |
-| 重启后立刻又挂 | `.env` 写错被配置校验拒绝，`journalctl` 里会点名具体键（例如 `READ_TIMEOUT 不是合法时长`） |
+| 重启后立刻又挂 | `.env` 写错被配置校验拒绝，`journalctl` 里会点名具体键（例如 `READ_TIMEOUT 不是合法时长`、`prod 环境必须配置 API_SIGNATURE_SECRET`） |
 | 登录后刷新又掉登录 | 反代没传 `X-Forwarded-Proto`，cookie 的 Secure 标志与实际协议不一致 |
+| `/api/v1.*` 返回 403（缺少接口签名 / 签名校验失败 / 已过期） | 按顺序核对：① 服务端 `.env` 的 `API_SIGNATURE_SECRET` 与客户端构建期密钥是否一致；② 客户端是否为旧版 MD5 老包或尚未在 macOS 同步的 iOS 包；③ 设备或服务器系统时钟偏差是否超过 ±5 分钟；④ Web 端确认 nginx 已传 `Host` 与 `X-Forwarded-Proto`（用于同源浏览器校验） |
+
+## 14. 接口签名与对象存储升级注意事项
+
+升级到「服务端强制 HMAC-SHA256 签名门 + 统一 `storage.Store` 存储抽象」版本前，逐条核对以下影响面与动作：
+
+### 14.1 零影响项（升级后立即可用）
+
+- **单机上传存储**：默认 `STORAGE_DRIVER=local`（`UPLOAD_DIR=data/uploads`），历史磁盘文件、`/uploads/` 与 `/upload/` 路径、提现收款码属主校验与 nginx 配置完全不变。
+- **运营后台（`/admin/`、`/admin/api/`）**：不经过 `/api/` 签名门，不受影响。
+- **C 端 Web 网页**：首页、播放页 `/play/`、预告片代理流 `/api/v1.vod/trailerStream`、扫码登录与 AI 助手 SSE 由服务端校验同源浏览器头（`Origin` / `Referer` / `Sec-Fetch-Site`）自动放行，前端严禁打包密钥。
+- **外部回调与公开清单**：`v1.Payment/notify`、`v1.Payment/return`、`v1.user/pay`、`v1.ad/ssv`、`v1.main/iosSource.json`、`v1.main/iosManifest.plist` 已列入白名单。
+- **自动化部署与巡检**：`scripts/deploy.sh`、`tools/smoke`、`scripts/healthcheck.sh` 已自动读取 `API_SIGNATURE_SECRET` 计算签名。
+
+### 14.2 强制变更与上线前必做动作（不留老签名兼容模式）
+
+1. **服务端 `.env` 补齐 `API_SIGNATURE_SECRET`**：至少 16 位随机串（推荐 `openssl rand -hex 32`）；`ENV=prod` 缺失将拒绝启动。若 `starveil-health.timer` 运行账号无权读取 `/srv/starveil-server/.env`，同步写入 `/etc/starveil/health.env`。
+2. **Android 必须同步密钥并重新打包**：
+   - 老版本 APK 发的是旧版 MD5，服务端上线后会直接 **403**。
+   - 在 CI 环境变量 `STARVEIL_API_SIGNATURE_SECRET` 或本地 `local.properties` 的 `starveil.apiSignatureSecret` 填入与服务端完全一致的密钥后重新打包；Release 构建缺此项会直接阻断，Debug 不填虽可编译但连线上同样会 403。
+   - 拦截器已限定仅对后端同 host `/api/` 路径签名，不会把签名参数发往第三方解析站或官方弹幕域名。
+3. **iOS 需在 macOS 同步改造后重新打包**：
+   - 未改造的 iOS 客户端发旧签名会被服务端 **403** 拦截。
+   - 在 macOS 环境完成三步并跑通 `./starveil-ios/scripts/gate.sh`：① `starveil-ios/App/Config/Local.xcconfig` 增加 `STARVEIL_API_SIGNATURE_SECRET` 经构建配置注入；② `ApiSignature` 改为 `CryptoKit.HMAC<SHA256>`，对 `"<keytime>\n<UPPER_METHOD>\n<PATH>"` 输出 64 位小写 hex（跨端校验向量：`("test-secret", "GET", "/api/v1.vod", 1700000000)` → `94da044dfb0153fb24c43a94982f4c310bdddc2cadaf0542fd611a6282ead1d6`）；③ 拦截器仅对同 host `/api/` 路径注入 `apikey` / `keytime`。
+4. **手工调试口径变化**：裸 `curl http://127.0.0.1:8080/api/v1.*` 会返回 403（`/livez`、`/readyz` 仍可直接 `curl`）；接口验证请使用 `API_SIGNATURE_SECRET=... go run ./tools/smoke`。
+5. **切换多机对象存储（`STORAGE_DRIVER=s3`）前的数据迁移**：若从单机 `local` 切换至 S3/OSS/COS/R2/MinIO，需先把本机 `data/uploads/` 现有文件按原相对路径（`YYYYMM/...`、`avatar/...`、`withdraw/...`）同步到目标 Bucket，再在 `.env` 启用 `STORAGE_DRIVER=s3` 与 `S3_*`；nginx 保持将 `/uploads/` 与 `/upload/` 反代到 Go（切勿改成本地 `alias`，否则既读不到对象存储也会暴露提现收款码）。

@@ -5,7 +5,8 @@ import type { Envelope } from './types';
  *
  * - 同源 `/api/`，开发环境由 Vite 代理到 Go；
  * - 表单 `application/x-www-form-urlencoded`，与 Android 客户端一致；
- * - `apikey` / `keytime` 是历史契约参数，后端不校验，不能当安全机制；
+ * - 服务端对原生客户端强制校验 HMAC-SHA256 `apikey`/`keytime`，同源 Web 浏览器请求由
+ *   服务端严格校验 Origin/Referer/Sec-Fetch-Site 放行，严禁把签名密钥写进前端 JS；
  * - 只在这里 fetch，页面与 feature 禁止直连。
  */
 
@@ -46,8 +47,8 @@ const GET_KEYTIME_BUCKET_SEC = 60;
 
 function signatureQuery(bucketSeconds = 1): URLSearchParams {
   const params = new URLSearchParams();
-  // 后端不校验；保留契约只为兼容既有网关与日志口径。
-  // GET 请求按分钟分桶，兼顾整数时间戳契约与浏览器/CDN 短期缓存命中。
+  // 同源 Web 请求由服务端 SignatureGate 按 Origin/Referer/Sec-Fetch-Site 校验放行，
+  // 不在前端打包签名密钥；保留参数只为兼容既有日志口径与 GET 分钟分桶缓存命中。
   const nowSec = Math.floor(Date.now() / 1000);
   const keytime = bucketSeconds > 1 ? Math.floor(nowSec / bucketSeconds) * bucketSeconds : nowSec;
   params.set('apikey', 'web');

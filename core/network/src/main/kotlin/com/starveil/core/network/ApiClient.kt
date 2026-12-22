@@ -15,6 +15,7 @@ import com.starveil.core.network.dto.ParseResultDto
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -151,8 +152,8 @@ class ApiClient(
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
-        // 签名参数集中注入：接口方法不再逐个声明 apikey/keytime
-        .addInterceptor(ApiSignatureInterceptor(signature))
+        // 签名参数集中注入，且限定只对后端同 host 的 /api/ 请求签名，避免泄露给第三方解析/弹幕站
+        .addInterceptor(ApiSignatureInterceptor(signature, targetHost = host.trim().toHttpUrlOrNull()?.host))
         // 用 TimeUnit 重载而非 java.time.Duration：后者要求 minSdk 26 或脱糖，
         // 本工程 minSdk 24 且不引入 desugaring。
         .connectTimeout(10, TimeUnit.SECONDS)

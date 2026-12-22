@@ -10,15 +10,24 @@ android {
     namespace = "com.starveil.app"
     compileSdk = 36
 
+    val localProps: Properties? = rootProject.file("local.properties")
+        .takeIf { it.exists() }
+        ?.let { props -> Properties().apply { props.inputStream().use { load(it) } } }
+
     // 站点地址优先级：环境变量 STARVEIL_API_HOST → local.properties 的 starveil.apiHost → 占位符。
     // 占位符保证开源用户克隆下来能编译、能跑测试，只是连不上任何后端。
     val apiHost: String? = System.getenv("STARVEIL_API_HOST")?.takeIf { it.isNotBlank() }
-        ?: run {
-            val props = rootProject.file("local.properties")
-            if (!props.exists()) return@run null
-            Properties().apply { props.inputStream().use { load(it) } }
-                .getProperty("starveil.apiHost")?.takeIf { it.isNotBlank() }
-        }
+        ?: localProps?.getProperty("starveil.apiHost")?.takeIf { it.isNotBlank() }
+
+    // 接口 HMAC-SHA256 签名密钥：环境变量 STARVEIL_API_SIGNATURE_SECRET → local.properties
+    // 的 starveil.apiSignatureSecret → 空串（仅允许 debug/check；Release 构建缺失直接失败）。
+    val apiSignatureKey: String? = System.getenv("STARVEIL_API_SIGNATURE_SECRET")
+        ?.takeIf { it.isNotBlank() }
+        ?: localProps?.getProperty("starveil.apiSignatureSecret")?.takeIf { it.isNotBlank() }
+
+    val escapedApiSignatureKey = apiSignatureKey.orEmpty()
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
 
     defaultConfig {
         applicationId = "com.starveil.app"
@@ -28,6 +37,8 @@ android {
         versionName = "0.1.6"
         // resValue 而不是 strings.xml：源码里不出现真实域名，见 docs/security.md 第 2 节
         resValue("string", "starveil_api_host", apiHost ?: "https://api.example.com")
+        // BuildConfig 注入签名密钥：规避 Android strings 资源对 @ / ? / % 字符的转义坑
+        buildConfigField("String", "API_SIGNATURE_SECRET", "\"$escapedApiSignatureKey\"")
     }
 
     // Release 签名只从环境变量读取，缺失即构建失败。
@@ -58,6 +69,13 @@ android {
             "Release 构建缺少签名环境变量：" + missingSigningEnv.joinToString("、") +
                 "。见 docs/security.md 第 2 节（口令只能来自环境变量）。" +
                 "只想出 debug 包请用 ./gradlew assembleDebug。",
+        )
+    }
+    if (releaseTaskRequested && apiSignatureKey.isNullOrBlank()) {
+        throw GradleException(
+            "Release 构建缺少接口签名密钥 STARVEIL_API_SIGNATURE_SECRET" +
+                "（或在 local.properties 配置 starveil.apiSignatureSecret）。" +
+                "服务端已强制校验 HMAC-SHA256 签名，空密钥包将无法访问接口。",
         )
     }
 

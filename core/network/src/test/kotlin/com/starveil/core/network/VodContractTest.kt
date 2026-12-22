@@ -63,13 +63,17 @@ class VodContractTest {
 
         api.listVod(type = 0, page = 1, limit = 20)
 
-        val url = requireNotNull(server.takeRequest().requestUrl)
+        val request = server.takeRequest()
+        val url = requireNotNull(request.requestUrl)
         val apiKey = requireNotNull(url.queryParameter("apikey"))
         val keyTime = requireNotNull(url.queryParameter("keytime"))
-        // 后端的 md5 是 32 位小写十六进制，keytime 是秒级时间戳
-        assertEquals(32, apiKey.length)
+        // 服务端强制校验 64 位小写 HMAC-SHA256，keytime 是秒级 UTC 时间戳
+        assertEquals(64, apiKey.length)
         assertEquals(10, keyTime.length)
         assertTrue(apiKey.all { it in "0123456789abcdef" })
+        val expected = ApiSignature(secret = "test-secret")
+            .sign(method = request.method.orEmpty(), path = url.encodedPath, epochSeconds = keyTime.toLong())
+        assertEquals(expected.apiKey, apiKey)
     }
 
     @Test

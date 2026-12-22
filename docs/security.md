@@ -15,8 +15,7 @@
 | 接口鉴权、越权校验、支付验签、限流 | **服务端** | 同类后端常见 3 处可直接利用的越权，见本文件第 10 节；客户端不能替代 |
 | 内容版权、分发合规 | 运营 | 不在工程范围 |
 
-**客户端不做"伪安全"**：不实现自定义加密协议、不做客户端签名校验业务、不依赖
-"参数里塞个签名就安全"（常见实现里 `apikey` 后端根本不校验）。
+**客户端不做"伪安全"**：不实现自定义加密协议、不把客户端签名当成身份鉴权或权限边界（虽然服务端已强制校验 HMAC-SHA256 `apikey`/`keytime` 防直接裸调与重放，但业务权限、越权与支付校验仍完全以服务端会话与业务规则为准）。
 
 ## 1. 传输安全
 
@@ -47,7 +46,7 @@
 - 仓库内**不得**出现任何真实密钥：签名口令、API key、广告 SDK key、友盟 key、
   推送 key、支付私钥。全部走 `local.properties`（不入库）或 CI 环境变量。
 - 签名配置从环境读取，缺失时 Release 构建**失败**而不是用调试签名兜底。
-- `apikey`/`keytime` 按契约携带，但代码注释必须写明"后端不校验，不是安全机制"。
+- `apikey`/`keytime` 走 HMAC-SHA256 强校验（`<keytime>\n<UPPER_METHOD>\n<PATH>`，±300s 窗口），Android 通过构建期 `STARVEIL_API_SIGNATURE_SECRET` / `starveil.apiSignatureSecret` 注入（Release 缺失即失败），绝不硬编码入库，也绝不发送给第三方解析站或弹幕域名。
 - 混淆后不得在字符串常量里保留密钥（R8 不会加密字符串）。
 
 机器校验黑名单（`kt`/`xml`/`gradle` 文件）：
@@ -194,6 +193,7 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 | 回调验签 | 验签失败一律拒绝，不 fail-open |
 | 后台账号接管 | 会话 HttpOnly + CSRF；管理员可启用 TOTP 两步验证；重置口令会清 TOTP 并吊销会话 |
 | C 端 Web 会话 | `user_check` 等会话 Cookie HttpOnly；登出必须走服务端轮换盐，不能只删浏览器 Cookie |
+| C 端接口签名与防重放 | `SignatureGate` 强制校验 `/api/v1.*` 的 HMAC-SHA256 `apikey`/`keytime`（±300s 窗口、恒定时间比对、空密钥 fail-closed 403）；同源 Web 走 Origin/Referer/Sec-Fetch-Site 放行；外部回调与公开清单显式白名单 |
 | C 端 Web 写请求 | SameSite=Lax + Origin / Sec-Fetch-Site 同源校验；非浏览器客户端（无这些头）保持兼容 |
 | 依赖漏洞 | CI 跑 `govulncheck` 与 `npm audit --audit-level=high`，任一失败即阻断 |
 
@@ -202,7 +202,7 @@ SDK 初始化必须在用户同意隐私政策之后（`AppContainer` 里做开�
 
 仍然需要部署方自己确认：
 
-- `apikey` / `keytime` 服务端**不校验**，客户端携带它只为兼容契约，**不要当作安全机制**
+- 生产必须配置强随机 `API_SIGNATURE_SECRET`（≥16 位，推荐 `openssl rand -hex 32`）并与客户端构建期密钥同步
 - 接口限流、日志留存、证书与 HTTPS（见 §1）
 
 ## 11. 机器校验映射

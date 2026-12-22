@@ -72,9 +72,9 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 
 1. **客户端与服务端同仓但不同进程，契约是唯一纽带。** 改字段名、改响应结构必须两端同时改，否则运行时静默降级（`@JsonNames` 只覆盖少数字段）。接口清单见 [`docs/api-endpoints.md`](docs/api-endpoints.md) 与 [`docs/api-usage.md`](docs/api-usage.md)。
 
-2. **`apikey` / `keytime` 不是安全机制。** 服务端不校验这两个参数，客户端仍按契约携带只是为了兼容其它实现。真正的鉴权靠会话 cookie 与路由白名单。**不要**把它当成防刷/防盗链手段。
+2. **`apikey` / `keytime` 服务端强制校验（HMAC-SHA256 + ±5 分钟防重放）。** 服务端 `SignatureGate` 对客户端 `/api/v1.*` 无条件校验 `HMAC-SHA256(API_SIGNATURE_SECRET, "<keytime>\n<UPPER_METHOD>\n<PATH>")`（未签名、旧版 MD5、超时或跨接口重放一律 403 fail-closed）；同源 Web 浏览器请求由服务端严格校验 `Origin` / `Referer` / `Sec-Fetch-Site` 放行（不在前端打包密钥）；支付回调、广告 SSV 与公开 iOS 清单走显式白名单。Android 构建期通过 `STARVEIL_API_SIGNATURE_SECRET`（或 `local.properties` 的 `starveil.apiSignatureSecret`）注入；iOS 需在 macOS 同步改造 `ApiSignature` 为同算法并过 `./starveil-ios/scripts/gate.sh`。注意接口签名是防直接裸调/防重放层，用户身份鉴权与越权控制仍由服务端会话 Cookie 与路由白名单兜底。
 
-3. **定时任务用 MySQL `GET_LOCK` 选主。** 多个 API 实例同时存在时只有 leader 执行订单治理、对账与 `cron_task`，不会重复执行；但上传文件仍落本机 `data/uploads`，跨主机扩容需要共享存储/对象存储。
+3. **定时任务用 MySQL `GET_LOCK` 选主，上传存储已抽象统一接口。** 多个 API 实例同时存在时只有 leader 执行订单治理、对账与 `cron_task`；上传（后台素材、头像、提现收款码）通过 `internal/platform/storage.Store` 解耦，默认 `STORAGE_DRIVER=local`（落本机 `UPLOAD_DIR`，默认 `data/uploads`，零破坏兼容单机部署），多机扩容切换 `STORAGE_DRIVER=s3` 并配置 `S3_*` 即可对接 S3/OSS/COS/R2/MinIO。
 
 4. **迁移只增不改。** `starveil-server/migrations/` 文件名即版本号，运行时会校验已应用脚本的 checksum；改历史迁移会让 `/readyz` 直接 503。
 
@@ -156,11 +156,10 @@ npm run gate       # typecheck + lint + 令牌/行数/边界/语料 + 单测
 
 这些是真实的未完成项，不要以为克隆下来就能上线：
 
-- **站点地址在编译期注入**：Android 靠 `local.properties` 的 `starveil.apiHost`（没配时用占位地址 `https://api.example.com`）；iOS 靠 `starveil-ios/App/Config/Local.xcconfig` 或构建环境变量 `STARVEIL_API_HOST`（未配时启动 fail-fast）——**第一次构建前先填自己的 `https://` 域名**。
-- **iOS 端已知边界**：不走 App Store 上架链路（支持软件源未签名 IPA / UDID 证书站分发页 / 企业或 Ad-Hoc OTA 三种在线更新模式）；固定极简影院深色主题与 iOS 26 原生悬浮底栏（固定首页 / 短剧 / 搜索，不消费后台 `bottom_tabs` 与 `app_theme_ui` 配置）；首页暂未实现直播模块。
-- **`apikey` 未在服务端校验**，见上文特殊性第 2 条。
+- **站点地址与接口签名密钥在编译期注入**：Android 靠 `STARVEIL_API_HOST` / `starveil.apiHost` 与 `STARVEIL_API_SIGNATURE_SECRET` / `starveil.apiSignatureSecret`（Release 构建缺失密钥直接失败；`check` 与 debug 允许占位）；iOS 靠 `starveil-ios/App/Config/Local.xcconfig` 或构建环境变量 `STARVEIL_API_HOST`（未配时启动 fail-fast）——**第一次构建前先填自己的 `https://` 域名与服务端一致的 `API_SIGNATURE_SECRET`**。
+- **iOS 端已知边界**：不走 App Store 上架链路（支持软件源未签名 IPA / UDID 证书站分发页 / 企业或 Ad-Hoc OTA 三种在线更新模式）；固定极简影院深色主题与 iOS 26 原生悬浮底栏（固定首页 / 短剧 / 搜索，不消费后台 `bottom_tabs` 与 `app_theme_ui` 配置）；首页暂未实现直播模块；iOS 端 `ApiSignature` 需在 macOS 同步切至 HMAC-SHA256 才能通过服务端强制签名门。
 - **支付只实测了易支付（Epay）**，微信/支付宝原生参数未接。
-- **默认按单机部署**：调度器已有 MySQL leader 锁，但上传落本机 `data/uploads`；多主机扩容要先接共享存储/对象存储。
+- **默认按单机本地存储部署**：调度器已有 MySQL leader 锁，上传默认 `STORAGE_DRIVER=local`（`data/uploads`）；多主机扩容只需配置 `STORAGE_DRIVER=s3` 及 `S3_*` 即可切至对象存储（无需改 Nginx）。
 - **短剧广告 SSV 接口已就绪，但客户端 `AdGateway` 仍是 Noop**，需要你接入真实广告平台后才能真正解锁。
 
 ## 社区
