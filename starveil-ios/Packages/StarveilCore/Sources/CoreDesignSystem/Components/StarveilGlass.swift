@@ -131,10 +131,14 @@ public extension View {
 
     /// 圆形液态玻璃（iOS 26 原生 `.glassEffect`）。
     @ViewBuilder
-    func starveilGlassCircle(clear: Bool = false) -> some View {
+    func starveilGlassCircle(clear: Bool = false, interactive: Bool = true) -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            self.glassEffect(clear ? .clear.interactive() : .regular.interactive(), in: .circle)
+            if clear {
+                self.glassEffect(interactive ? .clear.interactive() : .clear, in: .circle)
+            } else {
+                self.glassEffect(interactive ? .regular.interactive() : .regular, in: .circle)
+            }
         } else {
             self.background(.ultraThinMaterial, in: Circle())
         }
@@ -145,10 +149,15 @@ public extension View {
 
     /// 胶囊液态玻璃（iOS 26 原生 `.glassEffect`）。
     @ViewBuilder
-    func starveilGlassCapsule(clear: Bool = false) -> some View {
+    func starveilGlassCapsule(clear: Bool = false, interactive: Bool? = nil) -> some View {
+        let isInteractive = interactive ?? !clear
         #if os(iOS)
         if #available(iOS 26.0, *) {
-            self.glassEffect(clear ? .clear : .regular.interactive(), in: .capsule)
+            if clear {
+                self.glassEffect(isInteractive ? .clear.interactive() : .clear, in: .capsule)
+            } else {
+                self.glassEffect(isInteractive ? .regular.interactive() : .regular, in: .capsule)
+            }
         } else {
             self.background(.ultraThinMaterial, in: Capsule())
         }

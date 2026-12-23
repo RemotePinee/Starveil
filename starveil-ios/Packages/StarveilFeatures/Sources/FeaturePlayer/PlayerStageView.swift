@@ -18,7 +18,6 @@ public struct PlayerStageView: View {
     @State private var seekAccumulator = 0
     @State private var seekFeedbackTask: Task<Void, Never>?
     @State private var isSpeedBoosting = false
-    @State private var savedRateBeforeBoost: Float = 1.0
     @State private var isClosing = false
     @State private var pauseAdDismissed = false
 
@@ -43,6 +42,15 @@ public struct PlayerStageView: View {
 
     private var currentTarget: PlaybackTarget { viewModel.activeTarget ?? target }
 
+    private var hasBlockingModal: Bool {
+        showDanmuPanel || showCastDrawer || showEpisodeDrawer
+            || viewModel.isPaywallBlocked || viewModel.activeAdSession != nil
+    }
+
+    private var isChromeShowing: Bool {
+        chromeVisible && !hasBlockingModal
+    }
+
     private var danmuDisplayConfig: DanmuDisplayConfig {
         DanmuDisplayConfig(
             fontScale: danmuPrefs.fontScale,
@@ -66,13 +74,14 @@ public struct PlayerStageView: View {
                 playbackSpeed: Double(isSpeedBoosting ? 2.0 : viewModel.playbackSpeed),
                 displayConfig: danmuDisplayConfig
             )
+            .zIndex(1)
             gestureCatcher
-            statusBadges
+                .zIndex(2)
             PlayerChromeOverlay(
                 viewModel: viewModel,
                 title: currentTarget.vodName,
                 subtitle: currentTarget.episode.name,
-                isVisible: chromeVisible && !showDanmuPanel && !showCastDrawer && !showEpisodeDrawer,
+                isVisible: isChromeShowing,
                 showEpisodesButton: currentTarget.allSources.count > 1 || currentTarget.source.episodes.count > 1,
                 onBack: { dismissPlayer() },
                 onOpenCast: {
@@ -85,6 +94,9 @@ public struct PlayerStageView: View {
                     withAnimation(.easeOut(duration: 0.2)) { showEpisodeDrawer = true }
                 }
             )
+            .zIndex(5)
+            statusBadges
+                .zIndex(6)
             overlayModals
         }
         #if os(iOS)
@@ -95,11 +107,16 @@ public struct PlayerStageView: View {
         }
         .onDisappear {
             seekFeedbackTask?.cancel()
+            handleSpeedBoost(active: false)
             BackgroundMotion.shared.uncover()
             viewModel.stop()
         }
         .onChange(of: viewModel.isPlaying) { playing in
-            if playing { pauseAdDismissed = false }
+            if playing {
+                pauseAdDismissed = false
+            } else {
+                handleSpeedBoost(active: false)
+            }
         }
         .task(id: target) { await viewModel.load(target: target) }
     }
@@ -203,8 +220,14 @@ private extension PlayerStageView {
 
     @ViewBuilder
     var statusBadges: some View {
-        if viewModel.isBuffering {
-            ProgressView().controlSize(.large).tint(theme.onImage)
+        // 控制层展开时缓冲态已收纳到中央播放键内，此处仅在隐藏控制层缓冲时单独浮现，彻底杜绝加载圈压在暂停键下方。
+        if viewModel.isBuffering && !isChromeShowing && viewModel.errorMessage == nil && !hasBlockingModal {
+            ProgressView()
+                .controlSize(.large)
+                .tint(theme.onImage)
+                .frame(width: 68, height: 68)
+                .starveilGlassCircle(clear: true, interactive: false)
+                .allowsHitTesting(false)
         }
         if let error = viewModel.errorMessage {
             VStack(spacing: 12) {
@@ -256,6 +279,7 @@ private extension PlayerStageView {
             .padding(.vertical, 10)
             .starveilGlassCapsule(clear: true)
             .transition(.scale.combined(with: .opacity))
+            .allowsHitTesting(false)
         }
         if isSpeedBoosting {
             VStack {
@@ -290,41 +314,28 @@ private extension PlayerStageView {
         }
     }
 
-    func handleSpeedBoost(pressing: Bool) {
-        if !pressing {
+    func handleSpeedBoost(active: Bool) {
+        if !active {
             if isSpeedBoosting {
                 isSpeedBoosting = false
-                if viewModel.isPlaying {
-                    viewModel.engine.player.rate = savedRateBeforeBoost
-                }
+                viewModel.setTemporarySpeedBoost(false)
             }
             return
         }
-        guard viewModel.isPlaying, !isSpeedBoosting else { return }
-        savedRateBeforeBoost = viewModel.playbackSpeed
-        isSpeedBoosting = true
-        viewModel.engine.player.rate = 2.0
+        guard !isSpeedBoosting else { return }
+        if viewModel.setTemporarySpeedBoost(true) {
+            isSpeedBoosting = true
+        }
     }
 
     var gestureCatcher: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { triggerDoubleTapSeek(-10) }
-                    .onTapGesture { toggleChrome() }
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture(count: 2) { triggerDoubleTapSeek(10) }
-                    .onTapGesture { toggleChrome() }
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .onLongPressGesture(
-                minimumDuration: 0.45,
-                pressing: { pressing in handleSpeedBoost(pressing: pressing) },
-                perform: {}
-            )
-        }
+        PlayerGestureSurfaceView(
+            isEnabled: !hasBlockingModal && viewModel.errorMessage == nil,
+            isSpeedBoostEnabled: viewModel.isPlaying && !viewModel.isBuffering,
+            onSingleTap: { toggleChrome() },
+            onDoubleTap: { isLeftHalf in triggerDoubleTapSeek(isLeftHalf ? -10 : 10) },
+            onSpeedBoostChanged: { active in handleSpeedBoost(active: active) }
+        )
         .ignoresSafeArea()
     }
 

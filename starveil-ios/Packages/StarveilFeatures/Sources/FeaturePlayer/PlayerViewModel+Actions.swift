@@ -121,9 +121,72 @@ public extension PlayerViewModel {
             await applyRecheckedGate(gate, target: target)
         }
     }
+
+    /// 长按临时 2× 倍速（仅在正常播放且非缓冲态生效；松手恢复用户设定倍速）。
+    @discardableResult
+    func setTemporarySpeedBoost(_ active: Bool) -> Bool {
+        if active {
+            guard isPlaying, !isBuffering else { return false }
+            engine.player.defaultRate = 2.0
+            engine.player.rate = 2.0
+            lastTickDate = Date()
+            return true
+        }
+        engine.player.defaultRate = playbackSpeed
+        if isPlaying {
+            engine.player.rate = playbackSpeed
+        }
+        lastTickDate = Date()
+        return false
+    }
 }
 
 extension PlayerViewModel {
+    func showToast(_ text: String) {
+        toastMessage = text
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.toastMessage = nil
+        }
+    }
+
+    func appendLocalDanmu(_ item: DanmuItem) {
+        danmuList.append(item)
+    }
+
+    func setSendingDanmu(_ sending: Bool) {
+        isSendingDanmu = sending
+    }
+
+    func setUnlocking(_ unlocking: Bool) {
+        isUnlocking = unlocking
+    }
+
+    func setPlaybackFailure(_ message: String) {
+        isBuffering = false
+        isPlaying = false
+        errorMessage = message
+    }
+
+    func syncPlaybackStatus(fallbackBuffering: Bool = false) {
+        switch engine.player.timeControlStatus {
+        case .playing:
+            isBuffering = false
+            isPlaying = true
+        case .waitingToPlayAtSpecifiedRate:
+            isBuffering = true
+            isPlaying = false
+        case .paused:
+            isBuffering = fallbackBuffering
+            isPlaying = false
+        @unknown default:
+            isBuffering = false
+            isPlaying = false
+        }
+    }
+
     func observeCurrentItem() {
         itemStatusObserver?.invalidate()
         guard let item = engine.player.currentItem else { return }
@@ -133,7 +196,7 @@ extension PlayerViewModel {
                 if observed.status == .failed {
                     self.setPlaybackFailure("视频加载失败，请切换线路或重试")
                 } else if observed.status == .readyToPlay {
-                    self.updatePlaybackState(buffering: false, playing: self.isPlaying)
+                    self.syncPlaybackStatus()
                 }
             }
         }
@@ -152,12 +215,13 @@ extension PlayerViewModel {
             }
         }
         if statusObserver == nil {
-            statusObserver = engine.player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            statusObserver = engine.player.observe(
+                \.timeControlStatus,
+                options: [.initial, .new]
+            ) { [weak self] _, _ in
                 Task { @MainActor [weak self] in
-                    self?.updatePlaybackState(
-                        buffering: player.timeControlStatus == .waitingToPlayAtSpecifiedRate,
-                        playing: player.timeControlStatus == .playing
-                    )
+                    guard let self, self.engine.player.currentItem != nil else { return }
+                    self.syncPlaybackStatus()
                 }
             }
         }

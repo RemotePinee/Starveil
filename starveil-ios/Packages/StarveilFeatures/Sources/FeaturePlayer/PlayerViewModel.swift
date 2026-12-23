@@ -51,22 +51,22 @@ public struct PlaybackTarget: Sendable, Equatable {
 @MainActor
 public final class PlayerViewModel: ObservableObject {
     @Published public private(set) var activeTarget: PlaybackTarget?
-    @Published public private(set) var isPlaying = false
-    @Published public private(set) var isBuffering = false
+    @Published public internal(set) var isPlaying = false
+    @Published public internal(set) var isBuffering = false
     @Published public private(set) var currentSeconds: Double = 0
-    @Published public private(set) var lastTickDate = Date()
+    @Published public internal(set) var lastTickDate = Date()
     @Published public private(set) var durationSeconds: Double = 0
     @Published public private(set) var playbackSpeed: Float = 1.0
     @Published public var danmuEnabled = true
-    @Published public private(set) var danmuList: [DanmuItem] = []
-    @Published public private(set) var isSendingDanmu = false
+    @Published public internal(set) var danmuList: [DanmuItem] = []
+    @Published public internal(set) var isSendingDanmu = false
     @Published public private(set) var activeStreamURL: String?
     @Published public private(set) var trySeeGate: TrySeeGate?
     @Published public private(set) var isPaywallBlocked = false
-    @Published public private(set) var isUnlocking = false
+    @Published public internal(set) var isUnlocking = false
     @Published public var activeAdSession: AdRewardSession?
-    @Published public private(set) var errorMessage: String?
-    @Published public private(set) var toastMessage: String?
+    @Published public internal(set) var errorMessage: String?
+    @Published public internal(set) var toastMessage: String?
 
     public let engine = AVPlayerEngine()
     let repository: VodPlaybackRepository?
@@ -127,6 +127,7 @@ public final class PlayerViewModel: ObservableObject {
         activeTarget = target
         errorMessage = nil
         isPaywallBlocked = false
+        isPlaying = false
         isBuffering = true
         lastReportedSecond = -1
         lastWatchClock = nil
@@ -161,17 +162,18 @@ public final class PlayerViewModel: ObservableObject {
 
     public func togglePlayPause() {
         guard !isPaywallBlocked else { return }
-        if isPlaying {
+        if isPlaying || isBuffering {
             engine.pause()
             isPlaying = false
+            isBuffering = false
             flushWatchClock()
             Task { await persistProgressNow() }
         } else {
+            engine.player.defaultRate = playbackSpeed
             engine.play()
-            engine.player.rate = playbackSpeed
             lastTickDate = Date()
             lastWatchClock = Date()
-            isPlaying = true
+            syncPlaybackStatus(fallbackBuffering: engine.player.currentItem != nil)
         }
     }
 
@@ -212,6 +214,7 @@ public final class PlayerViewModel: ObservableObject {
         let idx = Self.speeds.firstIndex(of: playbackSpeed) ?? 1
         let next = Self.speeds[(idx + 1) % Self.speeds.count]
         playbackSpeed = next
+        engine.player.defaultRate = next
         lastTickDate = Date()
         if isPlaying { engine.player.rate = next }
         showToast(String(format: "已切换 %.2g× 倍速", next))
@@ -252,49 +255,19 @@ public final class PlayerViewModel: ObservableObject {
             await flushViewSecondsNow()
         }
         detachObservers()
+        engine.player.defaultRate = playbackSpeed
         engine.stop()
         isPlaying = false
+        isBuffering = false
     }
 }
 
 extension PlayerViewModel {
-    func showToast(_ text: String) {
-        toastMessage = text
-        toastTask?.cancel()
-        toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            self?.toastMessage = nil
-        }
-    }
-
-    func appendLocalDanmu(_ item: DanmuItem) {
-        danmuList.append(item)
-    }
-
-    func setSendingDanmu(_ sending: Bool) {
-        isSendingDanmu = sending
-    }
-
-    func setUnlocking(_ unlocking: Bool) {
-        isUnlocking = unlocking
-    }
-
     func pauseForOverlay() {
         engine.pause()
         isPlaying = false
-        flushWatchClock()
-    }
-
-    func setPlaybackFailure(_ message: String) {
         isBuffering = false
-        isPlaying = false
-        errorMessage = message
-    }
-
-    func updatePlaybackState(buffering: Bool, playing: Bool) {
-        isBuffering = buffering
-        isPlaying = playing
+        flushWatchClock()
     }
 
     func handleItemFinished() async {
@@ -313,11 +286,11 @@ extension PlayerViewModel {
             if engine.player.currentItem == nil {
                 await startPlayback(target: target, generation: loadGeneration)
             } else {
+                engine.player.defaultRate = playbackSpeed
                 engine.play()
-                engine.player.rate = playbackSpeed
                 lastTickDate = Date()
                 lastWatchClock = Date()
-                isPlaying = true
+                syncPlaybackStatus(fallbackBuffering: true)
             }
         }
     }
@@ -343,17 +316,18 @@ private extension PlayerViewModel {
             let clamped = min(target.resumeSeconds, maxSeek)
             if clamped > 3 { engine.seek(toSeconds: Double(clamped)) }
         }
+        engine.player.defaultRate = playbackSpeed
         engine.play()
-        engine.player.rate = playbackSpeed
         lastTickDate = Date()
         lastWatchClock = Date()
-        isPlaying = true
+        syncPlaybackStatus(fallbackBuffering: true)
     }
 
     func triggerPaywallBlock() {
         isPaywallBlocked = true
         engine.pause()
         isPlaying = false
+        isBuffering = false
         flushWatchClock()
     }
 
@@ -374,9 +348,8 @@ private extension PlayerViewModel {
         }
         currentSeconds = seconds
         lastTickDate = Date()
-        let playingNow = engine.player.timeControlStatus == .playing || engine.player.rate > 0
-        isPlaying = playingNow
-        if playingNow { accumulateWatchClock() } else { lastWatchClock = nil }
+        syncPlaybackStatus()
+        if isPlaying { accumulateWatchClock() } else { lastWatchClock = nil }
 
         if let total = engine.player.currentItem?.duration.seconds, total.isFinite, total > 0 {
             durationSeconds = total

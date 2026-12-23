@@ -173,6 +173,42 @@ final class PlayerEngineTests: XCTestCase {
         XCTAssertEqual(detail.defaultPlaySource?.sid, 2)
         XCTAssertEqual(detail.defaultPlaySource?.episodes.count, 1)
     }
+
+    @MainActor
+    func testPlayerViewModelSpeedBoostRejectsIdleOrBufferingAndRestoresRate() {
+        let vm = PlayerViewModel(repository: nil)
+        defer { vm.stop() }
+
+        XCTAssertFalse(vm.setTemporarySpeedBoost(true))
+        XCTAssertEqual(vm.engine.player.defaultRate, 1.0)
+
+        vm.isPlaying = true
+        vm.isBuffering = true
+        XCTAssertFalse(vm.setTemporarySpeedBoost(true))
+        XCTAssertEqual(vm.engine.player.defaultRate, 1.0)
+
+        vm.isBuffering = false
+        vm.cycleSpeed()
+        XCTAssertEqual(vm.playbackSpeed, 1.25)
+        XCTAssertTrue(vm.setTemporarySpeedBoost(true))
+        XCTAssertEqual(vm.engine.player.defaultRate, 2.0)
+
+        XCTAssertFalse(vm.setTemporarySpeedBoost(false))
+        XCTAssertEqual(vm.engine.player.defaultRate, 1.25)
+    }
+
+    @MainActor
+    func testPlayerViewModelTogglePauseClearsBufferingState() {
+        let vm = PlayerViewModel(repository: nil)
+        defer { vm.stop() }
+
+        vm.isBuffering = true
+        vm.isPlaying = false
+        vm.togglePlayPause()
+
+        XCTAssertFalse(vm.isBuffering)
+        XCTAssertFalse(vm.isPlaying)
+    }
 }
 
 private final class AtomicCounter: @unchecked Sendable {
