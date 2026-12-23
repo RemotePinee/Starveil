@@ -142,6 +142,7 @@ public struct StarveilRootView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 Task { await updateCoordinator.recheckIfForced(repository: repositories?.update) }
+                Task { await refreshStartupConfigSilently() }
             }
         }
         .task { await bootstrap() }

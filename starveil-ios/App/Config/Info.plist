@@ -46,6 +46,8 @@
 	</dict>
 	<key>STARVEIL_API_HOST</key>
 	<string>$(STARVEIL_API_HOST)</string>
+	<key>STARVEIL_API_SIGNATURE_SECRET</key>
+	<string>$(STARVEIL_API_SIGNATURE_SECRET)</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIRequiresFullScreen</key>

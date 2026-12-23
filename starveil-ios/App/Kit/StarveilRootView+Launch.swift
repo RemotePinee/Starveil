@@ -105,4 +105,13 @@ extension StarveilRootView {
             hasStoredConfig = true
         }
     }
+
+    /// 切回前台静默刷新启动配置（对齐安卓前后台热更新）：失败保留当前有效配置不清空。
+    func refreshStartupConfigSilently() async {
+        guard hasResolvedSession, let startupRepository = repositories?.startup else { return }
+        if case let .success(latest) = await startupRepository.fetchConfig() {
+            config = latest
+            hasStoredConfig = true
+        }
+    }
 }
