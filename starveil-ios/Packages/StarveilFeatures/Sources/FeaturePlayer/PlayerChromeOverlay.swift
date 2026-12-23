@@ -20,12 +20,15 @@ struct PlayerChromeOverlay: View {
     var body: some View {
         ZStack {
             if isVisible {
-                VStack(spacing: 0) {
-                    topBar
-                    Spacer()
-                    centerControls
-                    Spacer()
-                    bottomCluster
+                ZStack {
+                    VStack(spacing: 0) {
+                        topBar
+                        Spacer(minLength: 0)
+                        bottomCluster
+                    }
+                    if viewModel.errorMessage == nil {
+                        centerControls
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -66,9 +69,11 @@ struct PlayerChromeOverlay: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .starveilGlassCapsule(clear: true)
+                    .starveilGlassCapsule(clear: true, interactive: true)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
                 Spacer()
             }
             .padding(.leading, 20)
@@ -83,10 +88,11 @@ struct PlayerChromeOverlay: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(theme.onImage)
                     .frame(width: 44, height: 44)
-                    .contentShape(Circle())
                     .starveilGlassCircle(clear: true)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .contentShape(Circle())
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
@@ -111,10 +117,11 @@ struct PlayerChromeOverlay: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(theme.onImage)
                     .frame(width: 44, height: 44)
-                    .contentShape(Circle())
                     .starveilGlassCircle(clear: true)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .contentShape(Circle())
             .accessibilityLabel("投屏播放")
         }
     }
@@ -126,35 +133,49 @@ struct PlayerChromeOverlay: View {
                     .font(.system(size: 29, weight: .medium))
                     .foregroundStyle(theme.onImage)
                     .frame(width: 64, height: 64)
-                    .contentShape(Circle())
                     .starveilGlassCircle(clear: true)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .contentShape(Circle())
 
             Button { viewModel.togglePlayPause() } label: {
-                Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 46, weight: .semibold))
-                    .foregroundStyle(theme.onImage)
-                    .offset(x: viewModel.isPlaying ? 0 : 3)
-                    .frame(width: 92, height: 92)
-                    .contentShape(Circle())
-                    .starveilGlassCircle(clear: true)
+                Group {
+                    if viewModel.isBuffering {
+                        ProgressView()
+                            .controlSize(.large)
+                            .tint(theme.onImage)
+                    } else {
+                        Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 46, weight: .semibold))
+                            .foregroundStyle(theme.onImage)
+                            .offset(x: viewModel.isPlaying ? 0 : 3)
+                    }
+                }
+                .frame(width: 92, height: 92)
+                .starveilGlassCircle(clear: true)
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .contentShape(Circle())
+            .accessibilityLabel(viewModel.isBuffering ? "缓冲中" : (viewModel.isPlaying ? "暂停" : "播放"))
 
             Button { viewModel.seekBy(deltaSeconds: 10) } label: {
                 Image(systemName: "goforward.10")
                     .font(.system(size: 29, weight: .medium))
                     .foregroundStyle(theme.onImage)
                     .frame(width: 64, height: 64)
-                    .contentShape(Circle())
                     .starveilGlassCircle(clear: true)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .contentShape(Circle())
         }
     }
+}
 
-    private var bottomCluster: some View {
+private extension PlayerChromeOverlay {
+    var bottomCluster: some View {
         VStack(alignment: .trailing, spacing: 10) {
             actionPillsRow
             PlayerScrubberCapsule(
@@ -167,7 +188,7 @@ struct PlayerChromeOverlay: View {
         }
     }
 
-    private var actionPillsRow: some View {
+    var actionPillsRow: some View {
         HStack(spacing: 8) {
             Spacer()
             if viewModel.hasNextEpisode {
@@ -177,9 +198,11 @@ struct PlayerChromeOverlay: View {
                         .foregroundStyle(theme.onImage)
                         .padding(.horizontal, 12)
                         .frame(height: 36)
-                        .starveilGlassCapsule(clear: true)
+                        .starveilGlassCapsule(clear: true, interactive: true)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
             }
             if showEpisodesButton {
                 Button(action: onOpenEpisodes) {
@@ -188,9 +211,11 @@ struct PlayerChromeOverlay: View {
                         .foregroundStyle(theme.onImage)
                         .padding(.horizontal, 12)
                         .frame(height: 36)
-                        .starveilGlassCapsule(clear: true)
+                        .starveilGlassCapsule(clear: true, interactive: true)
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .contentShape(Capsule())
             }
             danmuTogglePill
             Button(action: onOpenDanmuComposer) {
@@ -199,9 +224,11 @@ struct PlayerChromeOverlay: View {
                     .foregroundStyle(theme.onImage)
                     .padding(.horizontal, 12)
                     .frame(height: 36)
-                    .starveilGlassCapsule(clear: true)
+                    .starveilGlassCapsule(clear: true, interactive: true)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .contentShape(Capsule())
 
             Button { viewModel.cycleSpeed() } label: {
                 Text(String(format: "%.2g×", viewModel.playbackSpeed))
@@ -209,14 +236,14 @@ struct PlayerChromeOverlay: View {
                     .foregroundStyle(theme.onImage)
                     .padding(.horizontal, 14)
                     .frame(height: 36)
-                    .starveilGlassCapsule(clear: true)
+                    .starveilGlassCapsule(clear: true, interactive: true)
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .contentShape(Capsule())
         }
     }
-}
 
-private extension PlayerChromeOverlay {
     var danmuTogglePill: some View {
         Button { viewModel.danmuEnabled.toggle() } label: {
             Label(
@@ -227,9 +254,11 @@ private extension PlayerChromeOverlay {
             .foregroundStyle(viewModel.danmuEnabled ? theme.onImage : theme.onImageFaint)
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .starveilGlassCapsule(clear: true)
+            .starveilGlassCapsule(clear: true, interactive: true)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .contentShape(Capsule())
     }
 }
 
@@ -291,6 +320,7 @@ private struct PlayerScrubberCapsule: View {
         .padding(.horizontal, 16)
         .frame(height: 44)
         .starveilGlassCapsule(clear: true)
+        .contentShape(Capsule())
     }
 
     private func formatTime(_ seconds: Double) -> String {
