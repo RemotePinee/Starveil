@@ -4,20 +4,25 @@ import Foundation
 /// 统一网络客户端：封装 {code,msg,data} 解包、Cookie 注入、204 上报与 SSE 流。
 public final class ApiClient: Sendable {
     private static let defaultTimeoutSeconds: TimeInterval = 15
+    private static let apiKeyParam = "apikey"
+    private static let keyTimeParam = "keytime"
 
     private let baseURL: URL
     let session: URLSession
     private let cookieStore: KeychainCookieStore
+    private let signature: ApiSignature
     private let decoder: JSONDecoder
 
     public init(
         baseURL: URL,
         session: URLSession = .shared,
-        cookieStore: KeychainCookieStore = KeychainCookieStore()
+        cookieStore: KeychainCookieStore = KeychainCookieStore(),
+        signature: ApiSignature = ApiSignature(secret: "")
     ) {
         self.baseURL = baseURL
         self.session = session
         self.cookieStore = cookieStore
+        self.signature = signature
         self.decoder = JSONDecoder()
     }
 
@@ -161,7 +166,9 @@ public final class ApiClient: Sendable {
         }
         return String(text[swiftRange])
     }
+}
 
+extension ApiClient {
     func buildRequest(
         path: String,
         method: String,
@@ -173,8 +180,14 @@ public final class ApiClient: Sendable {
         guard var components = URLComponents(url: fullURL, resolvingAgainstBaseURL: false) else {
             return nil
         }
-        if !query.isEmpty {
-            components.queryItems = query
+        var items = query
+        if shouldSign(components: components, existingItems: items) {
+            let signed = signature.sign(method: method, path: components.path)
+            items.append(URLQueryItem(name: Self.apiKeyParam, value: signed.apiKey))
+            items.append(URLQueryItem(name: Self.keyTimeParam, value: signed.keyTime))
+        }
+        if !items.isEmpty {
+            components.queryItems = items
         }
         guard let finalURL = components.url else {
             return nil
@@ -189,6 +202,16 @@ public final class ApiClient: Sendable {
             request.setValue(cookie, forHTTPHeaderField: "Cookie")
         }
         return request
+    }
+
+    private func shouldSign(components: URLComponents, existingItems: [URLQueryItem]) -> Bool {
+        guard components.path.hasPrefix("/" + ApiPaths.prefix) else { return false }
+        if let baseHost = baseURL.host, !baseHost.isEmpty {
+            guard components.host?.caseInsensitiveCompare(baseHost) == .orderedSame else {
+                return false
+            }
+        }
+        return !existingItems.contains { $0.name == Self.apiKeyParam || $0.name == Self.keyTimeParam }
     }
 
     private func decodeEnvelope<T: Decodable & Sendable>(

@@ -21,7 +21,11 @@ struct AppRepositories {
             return nil
         }
         let cookieStore = KeychainCookieStore()
-        let client = ApiClient(baseURL: appConfig.apiBaseURL, cookieStore: cookieStore)
+        let client = ApiClient(
+            baseURL: appConfig.apiBaseURL,
+            cookieStore: cookieStore,
+            signature: ApiSignature(secret: appConfig.apiSignatureSecret)
+        )
         let store = SnapshotStore()
         let clientEvents = LiveClientEventRepository(transport: ApiClientEventTransport(apiClient: client))
         let sessionRepo = LiveUserSessionRepository(

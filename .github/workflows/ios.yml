@@ -54,3 +54,4 @@ jobs:
         run: ./starveil-ios/scripts/gate.sh
         env:
           STARVEIL_API_HOST: ${{ secrets.STARVEIL_API_HOST }}
+          STARVEIL_API_SIGNATURE_SECRET: ${{ secrets.STARVEIL_API_SIGNATURE_SECRET }}
