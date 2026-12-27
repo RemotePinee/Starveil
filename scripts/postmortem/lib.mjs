@@ -73,6 +73,8 @@ export function listCommits(base, head, { onlyFix = false } = {}) {
     const [hash, subject, date, body = ''] = rec.split('\x1f');
     if (!hash || !subject) continue;
     if (onlyFix && !isFixSubject(subject)) continue;
+    // 已经带手写复盘编号（(postmortem NNN)）的 fix 提交不再重复生成一篇。
+    if (onlyFix && /\(postmortem\s+\d+\)/i.test(`${subject}\n${body}`)) continue;
     const files = git(['show', '--name-only', '--format=', hash])
       .split('\n')
       .map((s) => s.trim())
@@ -160,6 +162,7 @@ ${rows}
 
 - 手动：复制 \`TEMPLATE.md\` 为 \`NNN-<english-slug>.md\`（编号取当前最大 + 1），写完更新上面的索引表。
 - 自动：打 \`v*\` tag 会触发 \`.github/workflows/postmortem-generate.yml\`，让 AI 把本版 fix 提交写成复盘并自动提 PR 合并；发版前可手动触发 \`postmortem-check.yml\`，让 AI 对照历史复盘检查回归风险。
+- 自动修复：给 issue 打 \`ai-fix\` 标签会触发 \`.github/workflows/issue-agent.yml\`，由 omp 修复、跑闸门、写复盘并提 PR，CI 全绿后自动合并、升版打 tag；提交已带 \`(postmortem NNN)\` 时生成流程会跳过，不重复生成。
 `;
   writeFileSync(join(POSTMORTEM_DIR, 'README.md'), content, 'utf8');
 }
