@@ -3,5 +3,5 @@
 // 与 Android app/build.gradle.kts 的 versionName / versionCode 保持一致：
 //   0.1.7 = 对外版本号（两端同一个号，用户报版本时不用问平台）
 //   9     = 构建号（各自单调递增；哪一端单独修 bug 多发一版时只递增那一端）
-MARKETING_VERSION = 0.1.7
-CURRENT_PROJECT_VERSION = 9
+MARKETING_VERSION = 0.1.8
+CURRENT_PROJECT_VERSION = 10
