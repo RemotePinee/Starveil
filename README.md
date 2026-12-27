@@ -88,13 +88,13 @@ Android 客户端 + iOS 客户端 + 独立 Go 后端 + Web/运营后台。**不�
 
 ### Android 客户端
 
-需要 JDK 17、Android Studio 最新稳定版。
+需要 JDK 21（与 CI `.github/workflows/android.yml` 一致）、Android Studio 最新稳定版。
 
 **本项目不发布预编译 APK / IPA。** 站点地址在编译期注入，每个人的后端不一样，所以必须自己打包——release workflow 也是因此不做。打包方法见下。
 
 ```bash
 git clone <repo>
-cd starveil-android
+cd Starveil
 ./gradlew :app:assembleDebug
 ```
 
