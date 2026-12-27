@@ -1,0 +1,45 @@
+name: postmortem / check
+
+# 发版/部署前手动触发：让 AI 对照 postmortem/ 里的历史复盘，
+# 检查本次改动有没有重蹈覆辙的风险。结果写到 workflow 摘要。
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: '基准 ref（上一个 tag 或 commit）'
+        required: true
+        type: string
+      head_ref:
+        description: '目标 ref（默认 HEAD）'
+        required: false
+        default: 'HEAD'
+        type: string
+      fail_on_issues:
+        description: '发现问题时让 workflow 失败'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Check changes against past postmortems
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          POSTMORTEM_BASE_URL: ${{ vars.POSTMORTEM_BASE_URL }}
+          POSTMORTEM_MODEL: ${{ vars.POSTMORTEM_MODEL }}
+          FAIL_ON_ISSUES: ${{ inputs.fail_on_issues == true && '1' || '0' }}
+        run: node scripts/postmortem/check.mjs "${{ inputs.base_ref }}" "${{ inputs.head_ref }}"
