@@ -1,0 +1,88 @@
+name: postmortem / generate
+
+# 打 v* tag 后，把这一版的 fix 提交交给 AI 写成 postmortem 复盘，
+# 自动提 PR 并 squash merge 回 main。手动触发可指定任意区间。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: '基准 ref（上一个 tag，例如 v0.1.6-8）'
+        required: true
+        type: string
+      head_ref:
+        description: '目标 ref（当前 tag，例如 v0.1.7-9）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: postmortem-generate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Resolve refs
+        id: refs
+        run: |
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            HEAD_REF="${{ github.ref_name }}"
+            BASE_REF=$(git tag --sort=-version:refname | grep -E '^v[0-9]' | grep -v "^${HEAD_REF}$" | head -1)
+            if [ -z "$BASE_REF" ]; then
+              BASE_REF=$(git rev-list --max-parents=0 HEAD | head -1)
+            fi
+          else
+            BASE_REF="${{ github.event.inputs.base_ref }}"
+            HEAD_REF="${{ github.event.inputs.head_ref }}"
+          fi
+          echo "base_ref=$BASE_REF" >> "$GITHUB_OUTPUT"
+          echo "head_ref=$HEAD_REF" >> "$GITHUB_OUTPUT"
+          echo "分析区间：$BASE_REF..$HEAD_REF"
+
+      - name: Generate postmortem reports
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          POSTMORTEM_BASE_URL: ${{ vars.POSTMORTEM_BASE_URL }}
+          POSTMORTEM_MODEL: ${{ vars.POSTMORTEM_MODEL }}
+        run: node scripts/postmortem/generate.mjs "${{ steps.refs.outputs.base_ref }}" "${{ steps.refs.outputs.head_ref }}"
+
+      - name: Open and merge PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_REF: ${{ steps.refs.outputs.base_ref }}
+          HEAD_REF: ${{ steps.refs.outputs.head_ref }}
+        run: |
+          if [ -z "$(git status --porcelain postmortem/)" ]; then
+            echo "没有新的复盘报告，跳过 PR。"
+            exit 0
+          fi
+          BRANCH="postmortem/${HEAD_REF}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add postmortem/
+          git commit -m "docs(postmortem): add reports for ${HEAD_REF}"
+          git push -u origin "$BRANCH" --force
+          BODY="自动生成 ${BASE_REF}..${HEAD_REF} 区间 fix 提交的 postmortem 复盘报告。"
+          if ! gh pr view "$BRANCH" >/dev/null 2>&1; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "📋 Postmortem reports for ${HEAD_REF}" --body "$BODY"
+          fi
+          gh pr merge "$BRANCH" --squash --delete-branch
