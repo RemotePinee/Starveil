@@ -15,7 +15,8 @@ permissions:
 
 concurrency:
   group: issue-agent-${{ github.event.issue.number }}
-  cancel-in-progress: false
+  # 同一 issue 重复触发（重复打标签/重试）时只保留最新一次，避免排队跑两遍。
+  cancel-in-progress: true
 
 jobs:
   fix:
