@@ -7,6 +7,7 @@
 | ID | 标题 | 严重级别 | 平台 | 日期 |
 |----|------|---------|------|------|
 | [001](./001-admin-stale-chunk-reload.md) | 后台发版后旧 chunk 404，页面自动刷新一次 | P2 | Web/后台 | 2026-12-11 |
+| [002](./002-readme-android-quickstart.md) | README Android 快速开始命令目录名不存在且 JDK 版本与 CI 不一致 | P3 | Android / 文档 | 2026-12-27 |
 
 ## 怎么新增
 
