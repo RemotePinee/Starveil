@@ -6,6 +6,13 @@
 > 违反会在 `./gradlew check` 阶段直接失败。
 > 文档没写但检查器能查的，以检查器为准。
 
+## Postmortem（修 bug 前先看，修完要写）
+
+- **修 bug 前**先搜 `postmortem/`（`grep -ril "<关键词>" postmortem/`），读相关复盘；根因、教训、相关文件都在里面。
+- **修完**在 `postmortem/` 新增或更新一篇报告（格式见 `postmortem/TEMPLATE.md`），编号取当前最大 + 1，并更新 `postmortem/README.md` 索引。
+- 提交信息末尾写 `(postmortem NNN)`；来自 issue 的修复写 `Reported by <name> on GitHub (#N).`。
+- 发版/部署前可手动触发 `.github/workflows/postmortem-check.yml`（`postmortem / check`），让 AI 对照历史复盘检查本次改动的回归风险；打 `v*` tag 会自动触发 `postmortem-generate.yml` 生成复盘报告、提 PR 并合并回 main。
+
 ## 0. 提交前唯一闸门
 
 ```bash
