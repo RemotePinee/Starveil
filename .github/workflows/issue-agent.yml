@@ -1,0 +1,232 @@
+name: issue / agent
+
+# 给 issue 打 ai-fix 标签后：runner 上的 omp（coding agent，走 WD 渠道）读规则书和
+# postmortem/、修代码、跑闸门、写复盘、提 PR；PR 的 CI 全绿后 squash merge，
+# 自动升版本号并打 v* tag（tag 触发 postmortem / generate），最后回帖关 issue。
+# 对齐作者在 CLAUDE.md 里的规则：修 bug 先搜 postmortem、修完跑闸门、写完就发版。
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: issue-agent-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: github.event.label.name == 'ai-fix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      ISSUE_NUMBER: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GH_PAT }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: starveil-server/go.mod
+          cache-dependency-path: starveil-server/go.sum
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.5.0'
+
+      - name: Install omp
+        run: bun add -g @oh-my-pi/pi-coding-agent@19.8.15
+
+      - name: Configure omp
+        env:
+          POSTMORTEM_BASE_URL: ${{ vars.POSTMORTEM_BASE_URL }}
+        run: |
+          mkdir -p "$HOME/.omp/agent"
+          cat > "$HOME/.omp/agent/models.yml" <<EOF
+          providers:
+            wd:
+              baseUrl: "${POSTMORTEM_BASE_URL}"
+              apiKey: "DEEPSEEK_API_KEY"
+              api: openai-completions
+              models:
+                - id: "cn:deepseek-v4.1-flash"
+                  name: "DeepSeek V4.1 Flash"
+                  api: openai-completions
+                  reasoning: true
+                  supportsTools: true
+                  input: [text]
+                  contextWindow: 128000
+                  maxTokens: 16384
+                - id: "cn:deepseek-v4-pro"
+                  name: "DeepSeek V4 Pro"
+                  api: openai-completions
+                  reasoning: true
+                  supportsTools: true
+                  input: [text]
+                  contextWindow: 128000
+                  maxTokens: 16384
+          EOF
+          cat > "$HOME/.omp/agent/config.yml" <<EOF
+          modelRoles:
+            default: wd/cn:deepseek-v4.1-flash
+            smol: wd/cn:deepseek-v4.1-flash
+            slow: wd/cn:deepseek-v4-pro
+            plan: wd/cn:deepseek-v4-pro
+          defaultThinkingLevel: max
+          EOF
+
+      - name: Fetch issue and build prompt
+        id: issue
+        run: |
+          set -euo pipefail
+          AUTHOR=$(gh issue view "$ISSUE_NUMBER" --json author --jq '.author.login')
+          echo "author=$AUTHOR" >> "$GITHUB_OUTPUT"
+          gh issue view "$ISSUE_NUMBER" --comments > /tmp/issue.md
+          {
+            cat .github/issue-agent-prompt.md
+            echo
+            echo "## 要修的 Issue"
+            echo
+            echo "Issue 作者 login：\`$AUTHOR\`（提交信息里的 Reported by 写这个 login）"
+            echo
+            cat /tmp/issue.md
+          } > /tmp/prompt.md
+
+      - name: Run omp
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          set -euo pipefail
+          git config user.name "alma-bot"
+          git config user.email "alma-bot@users.noreply.github.com"
+          omp -p "$(cat /tmp/prompt.md)" --auto-approve --thinking max --max-time 90m
+
+      - name: Commit and open PR
+        id: pr
+        run: |
+          set -euo pipefail
+          BRANCH="ai-fix/issue-${ISSUE_NUMBER}"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "fix(issue): resolve #${ISSUE_NUMBER} (Reported by ${{ steps.issue.outputs.author }} on GitHub (#${ISSUE_NUMBER}).)"
+          fi
+          if [ "$(git log --oneline origin/main..HEAD | wc -l)" -eq 0 ]; then
+            echo "::error::omp 没有产生任何改动"
+            exit 1
+          fi
+          git checkout -B "$BRANCH"
+          git push -u origin "$BRANCH" --force
+          SUBJECT=$(git log -1 --format=%s)
+          BODY=$(git log -1 --format=%b)
+          PR_BODY=$(printf 'Fixes #%s\n\n%s\n\n> 由 `issue / agent` workflow 的 omp 自动生成；CI 全绿后自动合并、升版本并打 tag。\n' "$ISSUE_NUMBER" "$BODY")
+          PR_URL=$(gh pr create --base main --head "$BRANCH" --title "$SUBJECT" --body "$PR_BODY")
+          PR_NUMBER="${PR_URL##*/}"
+          echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+          gh issue comment "$ISSUE_NUMBER" --body "🤖 已提交修复 PR：${PR_URL} ，等待 CI 检查。"
+
+      - name: Wait for CI green
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess, sys, time
+          pr = os.environ["PR_NUMBER"]
+          OK = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+          for _ in range(180):
+              out = subprocess.run(
+                  ["gh", "pr", "view", pr, "--json", "statusCheckRollup"],
+                  capture_output=True, text=True, check=True,
+              ).stdout
+              items = json.loads(out).get("statusCheckRollup") or []
+              if not items:
+                  time.sleep(30)
+                  continue
+              pending = []
+              bad = []
+              for it in items:
+                  name = it.get("name") or it.get("context") or "?"
+                  if "conclusion" in it or "status" in it:
+                      if it.get("status") != "COMPLETED":
+                          pending.append(name)
+                      elif it.get("conclusion") not in OK:
+                          bad.append(f"{name}={it.get('conclusion')}")
+                  else:
+                      state = it.get("state")
+                      if state in ("PENDING", "EXPECTED", None):
+                          pending.append(name)
+                      elif state != "SUCCESS":
+                          bad.append(f"{name}={state}")
+              if pending:
+                  time.sleep(30)
+                  continue
+              if bad:
+                  print("失败的检查：", ", ".join(bad))
+                  sys.exit(1)
+              print(f"CI 全绿（{len(items)} 项检查）")
+              sys.exit(0)
+          print("等待 CI 超时")
+          sys.exit(1)
+          PY
+
+      - name: Merge PR
+        run: |
+          set -euo pipefail
+          SUBJECT=$(git log -1 --format=%s)
+          BODY=$(git log -1 --format=%b)
+          gh pr merge "${{ steps.pr.outputs.number }}" --squash --delete-branch --subject "$SUBJECT" --body "$BODY"
+
+      - name: Bump version and tag
+        id: release
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
+          NAME=$(grep -oE 'versionName = "[0-9]+\.[0-9]+\.[0-9]+"' app/build.gradle.kts | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+          CODE=$(grep -oE 'versionCode = [0-9]+' app/build.gradle.kts | head -1 | grep -oE '[0-9]+')
+          NEW_CODE=$((CODE + 1))
+          NEW_NAME=$(echo "$NAME" | awk -F. '{print $1"."$2"."$3+1}')
+          sed -i "s/versionCode = ${CODE}/versionCode = ${NEW_CODE}/" app/build.gradle.kts
+          sed -i "s/versionName = \"${NAME}\"/versionName = \"${NEW_NAME}\"/" app/build.gradle.kts
+          sed -i "s/^MARKETING_VERSION = ${NAME}$/MARKETING_VERSION = ${NEW_NAME}/" starveil-ios/App/Config/Version.xcconfig
+          sed -i "s/^CURRENT_PROJECT_VERSION = ${CODE}$/CURRENT_PROJECT_VERSION = ${NEW_CODE}/" starveil-ios/App/Config/Version.xcconfig
+          git config user.name "alma-bot"
+          git config user.email "alma-bot@users.noreply.github.com"
+          git commit -am "chore(release): 升版到 ${NEW_NAME}(${NEW_CODE})"
+          git push origin main
+          TAG="v${NEW_NAME}-${NEW_CODE}"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Comment and close issue
+        run: |
+          set -euo pipefail
+          gh issue comment "$ISSUE_NUMBER" --body "✅ 修复已合并：${{ steps.pr.outputs.url }} ，版本已升到 \`${{ steps.release.outputs.tag }}\` 并已打 tag（触发 postmortem / generate）。"
+          gh issue close "$ISSUE_NUMBER" --reason completed
+
+      - name: Report failure
+        if: failure()
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "🤖 自动修复流程失败，日志：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          如果 PR 已创建但 CI 未通过，PR 会保留待人工处理。移除再重新添加 \`ai-fix\` 标签可重试。"

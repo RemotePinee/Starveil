@@ -22,3 +22,8 @@
 - Android：`app/build.gradle.kts` 的 `versionCode` / `versionName`
 - iOS：`starveil-ios/App/Config/Version.xcconfig` 的 `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`
 - 发版/部署前可手动跑 GitHub Actions 的 `postmortem / check`，让 AI 对照历史复盘检查回归风险；打 `v*` tag 后 `postmortem / generate` 会自动生成复盘 PR 并合并。
+
+## 自动修复闭环（issue / agent）
+
+- 给 issue 打 `ai-fix` 标签会触发 `.github/workflows/issue-agent.yml`：omp 在 runner 上按本文件流程修代码、跑闸门、写复盘、提 PR；PR 的 CI 全绿后自动 squash merge，再自动升版本号并打 `vX.Y.Z-N` tag（触发 `postmortem / generate`），最后回帖关 issue。
+- 提交信息带 `(postmortem NNN)` 的 fix 提交，`postmortem / generate` 会跳过，不再重复生成复盘。
