@@ -116,8 +116,8 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           set -euo pipefail
-          git config user.name "alma-bot"
-          git config user.email "alma-bot@users.noreply.github.com"
+          git config user.name "RemotePinee"
+          git config user.email "76951454+RemotePinee@users.noreply.github.com"
           omp -p "$(cat /tmp/prompt.md)" --auto-approve --thinking max --max-time 90m
 
       - name: Commit and open PR
@@ -211,8 +211,8 @@ jobs:
           sed -i "s/versionName = \"${NAME}\"/versionName = \"${NEW_NAME}\"/" app/build.gradle.kts
           sed -i "s/^MARKETING_VERSION = ${NAME}$/MARKETING_VERSION = ${NEW_NAME}/" starveil-ios/App/Config/Version.xcconfig
           sed -i "s/^CURRENT_PROJECT_VERSION = ${CODE}$/CURRENT_PROJECT_VERSION = ${NEW_CODE}/" starveil-ios/App/Config/Version.xcconfig
-          git config user.name "alma-bot"
-          git config user.email "alma-bot@users.noreply.github.com"
+          git config user.name "RemotePinee"
+          git config user.email "76951454+RemotePinee@users.noreply.github.com"
           git commit -am "chore(release): 升版到 ${NEW_NAME}(${NEW_CODE})"
           git push origin main
           TAG="v${NEW_NAME}-${NEW_CODE}"
