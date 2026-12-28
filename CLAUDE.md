@@ -27,3 +27,4 @@
 
 - 给 issue 打 `ai-fix` 标签会触发 `.github/workflows/issue-agent.yml`：omp 在 runner 上按本文件流程修代码、跑闸门、写复盘、提 PR；PR 的 CI 全绿后自动 squash merge，再自动升版本号并打 `vX.Y.Z-N` tag（触发 `postmortem / generate`），最后回帖关 issue。
 - 提交信息带 `(postmortem NNN)` 的 fix 提交，`postmortem / generate` 会跳过，不再重复生成复盘。
+- **本地推送前必须先 `git pull --rebase origin main`**（本仓库只推 GitHub）：GitHub Actions 会自动往 `main` 写入提交（升版、postmortem PR 合并、issue-agent 修复），不先 rebase 拉取直接 push 会被 non-fast-forward 挡回。

@@ -24,6 +24,8 @@ node --test scripts/gates/commit-size.test.mjs scripts/gates/commit-size-e2e.tes
 改哪个端，对应闸门必须全绿。提交规模统一受 `scripts/gates/commit-size.mjs` 约束（上限 30 有效文件 / 1500 有效行，精确排除锁文件，阻断式运行于 `scripts/hooks/pre-commit` 与 `.github/workflows/pr-size.yml`，并自带红绿对抗测试与门禁自身防降级自检）。Android `./gradlew check` 聚合：编译、单元测试、Android Lint、detekt，以及三个 Gradle 规范闸门
 （文件行数、依赖方向、安全基线），共五道；iOS `./starveil-ios/scripts/gate.sh` 执行同构约束（Swift 6 零警告严格并发、400/450 行数、SwiftPM 模块依赖图、安全基线、`View.body <= 80` 机器拦截与豁免审计）。任何一项红，视为未完成。
 
+> **推送前必做（只推 GitHub）**：每次推送前必须先执行 `git pull --rebase origin main`——GitHub Actions 会自动往 `main` 写入提交（升版、postmortem PR 合并、`issue-agent` 自动修复），本地不先 rebase 拉取直接推送会被 non-fast-forward 挡回。
+
 五道闸门的实现：
 
 | 闸门 | 任务 | 配置 |
